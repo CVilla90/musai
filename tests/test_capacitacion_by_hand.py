@@ -95,7 +95,9 @@ def test_any_professor_may_add_it_by_hand_and_then_use_its_courses(client, profe
 
 
 def test_the_authoring_pilot_stays_the_owners_local_workspace(client, professor):
-    from musai.web.routes_content import authoring_enabled
+    """Authoring itself is open to colleagues since December 14 (tests below); the pilot extras
+    and the recovery simulation are not."""
+    from musai.web.routes_content import owner_pilot
     from musai.web.routes_recovery import simulation_available
 
     client.post("/settings/moodle", data={
@@ -105,5 +107,98 @@ def test_the_authoring_pilot_stays_the_owners_local_workspace(client, professor)
         course = sess.get(Course, _staging_course(professor))
     assert capacitacion_access(professor)
     assert not development_access(professor)
-    assert not authoring_enabled(professor, course)
+    assert not owner_pilot(professor, course)
     assert not simulation_available(professor, course)
+
+
+# ── Course Assistant in Capacitación, and the hosts a professor may add (December 14, 2026) ──
+
+from types import SimpleNamespace
+
+from musai.coursebuild import content_moodle
+from musai.coursebuild.content_agent import PILOT_COURSE, PILOT_SECTION
+from musai.moodle_spaces import source_host
+from musai.web import routes_content
+
+
+@pytest.mark.parametrize(("value", "host"), [
+    ("aulas1.uach.mx", "aulas1.uach.mx"), ("aulas7", "aulas7.uach.mx"),
+    ("https://virtual12.uach.mx/", "virtual12.uach.mx"), ("Virtual3.UACH.mx", "virtual3.uach.mx"),
+    ("capacitacion", "capacitacion.uach.mx"), ("capacitacion.uach.mx", "capacitacion.uach.mx"),
+    ("capacitacion2", "capacitacion2.uach.mx"), ("capacitacion15.uach.mx", "capacitacion15.uach.mx"),
+    ("campusvirtual.uach.mx", "campusvirtual.uach.mx"),
+    ("aulas", ""), ("aulas0.uach.mx", ""), ("capacitacion0", ""), ("aulas100.uach.mx", ""),
+    ("capacitacionx.uach.mx", ""), ("moodle.uach.mx", ""), ("aulas1.uach.mx.example.com", ""),
+    ("aulas1.uach.com", ""), ("aulas1.example.mx", ""), ("", ""), (None, ""),
+])
+def test_only_aulas_virtual_and_capacitacion_hosts_on_uach_are_accepted(value, host):
+    assert source_host(value) == host
+
+
+def test_a_numbered_capacitacion_is_an_ordinary_space_added_by_hand(client, professor):
+    r = client.post("/settings/moodle", data={
+        "mode": "direct", "sources": ["virtual3.uach.mx"], "add_host": "capacitacion2", "intent": "save"})
+    assert r.status_code == 303, r.text[:300]
+    with Session(engine) as sess:
+        enabled, available = source_preferences(sess, professor)
+    assert "capacitacion2.uach.mx" in enabled and "capacitacion2.uach.mx" in available
+    assert not capacitacion_access(professor)   # not the Capacitación space itself
+
+    r = client.post("/settings/moodle", data={
+        "mode": "direct", "sources": ["virtual3.uach.mx"], "add_host": "moodle.example.com", "intent": "save"})
+    assert r.status_code == 200 and "supported UACH Moodle space" in r.text
+
+
+def test_a_colleague_who_added_it_may_author_hidden_content_without_the_pilot(client, professor, monkeypatch):
+    course_id = _staging_course(professor)
+    with Session(engine) as sess:
+        course = sess.get(Course, course_id)
+    assert not routes_content.authoring_enabled(professor, course)
+
+    client.post("/settings/moodle", data={
+        "mode": "direct", "sources": ["virtual3.uach.mx"], "add_host": "capacitacion", "intent": "save"})
+    assert routes_content.authoring_enabled(professor, course)
+    assert routes_content.enabled(professor, course)
+    assert not routes_content.owner_pilot(professor, course)
+    with Session(engine) as sess:
+        assert routes_content.context(sess, professor, course)["content_always_hidden"]
+    assert client.get(f"/courses/{course_id}/workspace/content").status_code == 200
+
+    # Asking for visible content still starts it hidden, as in a production course.
+    started = {}
+    monkeypatch.setattr(routes_content.jobs, "running_for", lambda *_, **__: None)
+    monkeypatch.setattr(routes_content.jobs, "start",
+                        lambda kind, owner, params, work: started.update(params) or 1)
+    r = client.post(f"/courses/{course_id}/content-assistant/propose", data={
+        "csrf": routes_content._csrf(professor.id, course_id), "prompt": "Create a new tab called abc",
+        "hidden": False})
+    assert r.status_code in (200, 303), r.text[:300]
+    assert started["hidden"] is True
+
+    # Not their course, or not yet approved: no authoring.
+    other = Professor(id=professor.id + 10_000, email="someone.else@uach.mx", access="approved")
+    assert not routes_content.authoring_enabled(other, course)
+    monkeypatch.setattr(settings, "access_review", True)
+    assert routes_content.authoring_enabled(professor, course)
+    pending = Professor(**{**professor.model_dump(), "access": "pending"})
+    assert not routes_content.authoring_enabled(pending, course)
+
+
+def _moodle(pilot_allowed):
+    site = content_moodle.ContentMoodle(SimpleNamespace(), f"https://{CAPACITACION}", int(PILOT_COURSE), "key")
+    site.authoring = True
+    site.pilot_allowed = pilot_allowed
+    site.course_form = lambda: {"controls": {"format": ["onetopic"]}, "data": {"format": "onetopic"}}
+    site.state = lambda: {"cm": [], "section": [
+        {"id": PILOT_SECTION, "number": 1, "title": "Pilot", "visible": True, "cmlist": []}]}
+    return site
+
+
+def test_the_course_162_pilot_extras_need_the_owners_flag():
+    snapshot = _moodle(False).snapshot()
+    assert snapshot["introduction_authoring"] and not snapshot["pilot_course"] and not snapshot["pilot"]
+    with pytest.raises(RuntimeError, match="pilot tab"):
+        _moodle(False).pilot_tab(PILOT_SECTION)
+
+    snapshot = _moodle(True).snapshot()
+    assert snapshot["pilot_course"] and snapshot["pilot"]

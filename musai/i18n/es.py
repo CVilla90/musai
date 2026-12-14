@@ -362,6 +362,8 @@ CATALOGUE: dict[str, str] = {
     "Your {n} courses in {sem}.": "Tus {n} cursos en {sem}.",
     "Academic period": "Periodo académico",
     "Add a UACH Moodle host": "Agregar un sitio Moodle de la UACH",
+    "Accepted: aulas#, virtual#, capacitacion or capacitacion#, on .uach.mx.":
+        "Se aceptan aulas#, virtual#, capacitacion o capacitacion#, en .uach.mx.",
     "Activity import is available. Refresh from Campus Virtual to enable the other course tools.":
         "Puedes importar actividades. Actualiza desde Campus Virtual para habilitar las demás herramientas del curso.",
     "All faculties": "Todas las facultades",

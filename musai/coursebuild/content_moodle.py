@@ -204,6 +204,10 @@ class ContentMoodle:
         # (`routes_content.authoring_enabled`). Off by default: a session someone opens without
         # deciding that can read, never author.
         self.authoring = False
+        # Set by the cockpit only in the owner's local development workspace
+        # (`routes_content.owner_pilot`): the Capacitación course-162 pilot extras. Other
+        # professors in Capacitación author there as in any production course.
+        self.pilot_allowed = False
 
     def event(self, event, **details):
         if self.on_event:
@@ -289,7 +293,8 @@ class ContentMoodle:
         state = self.state()
         options = form["controls"].get("format")
         require(options and form["data"].get("format"), "Course format settings are unavailable.")
-        authoring_pilot = self.origin == f"https://{CAPACITACION}" and self.course_id == PILOT_COURSE
+        authoring_pilot = (self.pilot_allowed and self.origin == f"https://{CAPACITACION}"
+                           and self.course_id == PILOT_COURSE)
         authoring = authoring_pilot or self.authoring
         return {
             "format": form["data"]["format"], "formats": sorted(set(options) & FORMATS.keys()),
@@ -557,7 +562,8 @@ class ContentMoodle:
         return questions
 
     def pilot_tab(self, section_id):
-        require(self.origin == f"https://{CAPACITACION}" and self.course_id == PILOT_COURSE and section_id == PILOT_SECTION,
+        require(self.pilot_allowed and self.origin == f"https://{CAPACITACION}"
+                and self.course_id == PILOT_COURSE and section_id == PILOT_SECTION,
                 "This action is available only in the Capacitación pilot tab.")
         return self.quiz_tab(section_id)
 

@@ -11,11 +11,15 @@ PORTAL = "campusvirtual.uach.mx"
 CAPACITACION = "capacitacion.uach.mx"
 KNOWN_SOURCES = (PORTAL, "virtual3.uach.mx", "aulas1.uach.mx", "aulas2.uach.mx")
 DEFAULT_SOURCES = ("aulas1.uach.mx", "virtual3.uach.mx")
-_DIRECT = re.compile(r"(?:virtual|aulas)[1-9][0-9]?\.uach\.mx")
+# Spaces a professor may add by hand (owner decision, December 14, 2026): aulas#, virtual# and
+# a numbered capacitacion#. A numbered Capacitación is an ordinary Moodle space, like aulas#;
+# only the unnumbered capacitacion.uach.mx is the Capacitación space (`moodle_env="staging"`).
+_DIRECT = re.compile(r"(?:virtual|aulas|capacitacion)[1-9][0-9]?\.uach\.mx")
 
 
 def source_host(value: str | None) -> str:
-    """Accept only the UACH portal and named UACH Moodle hosts."""
+    """Accept only the UACH portal and named UACH Moodle hosts: aulas#, virtual#,
+    capacitacion and capacitacion#, each on .uach.mx."""
     host = (value or "").strip().lower().removeprefix("https://").rstrip("/")
     if host and "." not in host:
         host += ".uach.mx"

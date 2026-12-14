@@ -30,7 +30,7 @@ from musai.coursebuild import (
 from musai.coursedates.discover import snapshot_from_editor
 from musai.db import engine
 from musai.models import JobRequest, Professor, ProfessorContentPreferences
-from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, development_access
+from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, development_access
 from musai.professors import owns
 from musai.web.deps import owned_course
 from musai.web.language import current
@@ -66,19 +66,29 @@ def trace(job_id, event, *, message=None, result=None, **details):
     jobs.update(job_id, **fields)
 
 
+def owner_pilot(professor, course):
+    """The owner's local development workspace in Capacitación: content may start visible, and
+    the course-162 pilot extras apply. Everyone else authors there as in a production course."""
+    return course.moodle_env == "staging" and development_access(professor)
+
+
 def authoring_enabled(professor, course):
     """May this professor create and change content in this course through the Course Assistant?
 
-    Capacitación: the owner, locally (the development space). A production course: any
-    approved professor, in their own course on a Moodle host (not the Campus Virtual portal),
-    while `COURSE_AUTHORING` is on. Ownership itself is checked by every route before this.
-    New content is always hidden; removals need two confirmations.
+    Any approved professor, in their own course, while `COURSE_AUTHORING` is on, on a Moodle
+    host (not the Campus Virtual portal) or in Capacitación once they have added it in Settings
+    (owner decision, December 14, 2026). Ownership itself is checked by every route before
+    this. New content is always hidden; removals need two confirmations. The owner's local
+    development workspace keeps its pilot rules (`owner_pilot`).
     """
+    if owner_pilot(professor, course):
+        return True
     if course.moodle_env == "staging":
-        return development_access(professor)
-    if not settings.course_authoring or course.moodle_env != "prod":
+        if not capacitacion_access(professor):
+            return False
+    elif course.moodle_env != "prod" or course_host(course) in ("", PORTAL, CAPACITACION):
         return False
-    if course_host(course) in ("", PORTAL, CAPACITACION) or course.professor_id != professor.id:
+    if not settings.course_authoring or course.professor_id != professor.id:
         return False
     return access.status_of(professor) == access.APPROVED or not settings.access_review
 
@@ -111,7 +121,7 @@ def context(sess, professor, course):
         "content_timezone": settings.timezone,
         "content_origin": f"https://{course_host(course)}",
         "content_authoring": authoring_enabled(professor, course),
-        "content_always_hidden": course.moodle_env != "staging",
+        "content_always_hidden": not owner_pilot(professor, course),
         "content_moodle_ready": enabled(professor, course),
         "content_input_limit": syllabus.MAX_TEXT,
         "content_activity_catalog": activity_catalog.BRANCHES,
@@ -280,7 +290,7 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = _scope(request, sess, course_id, csrf)
         if authoring_enabled(professor, course):
-            if course.moodle_env != "staging":
+            if not owner_pilot(professor, course):
                 hidden = True  # in a real course new content starts hidden; "show" reveals it
             _save_preferences(sess, professor.id, hidden, auto_approve)
         else:
@@ -560,6 +570,7 @@ def _propose(job_id, professor_id, params):
         with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
             site.on_event = lambda event, **detail: trace(job_id, event, **detail)
             site.authoring = allow_authoring
+            site.pilot_allowed = owner_pilot(professor, course)
             snapshot = site.snapshot()
             trace(job_id, "moodle_snapshot_read", sections=len(snapshot["sections"]),
                   quizzes=len(snapshot["quizzes"]), format=snapshot["format"], message="Preparing your proposal…")
@@ -624,6 +635,7 @@ def _apply_restore(job_id, professor_id, course_id, review, path):
         with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
             site.on_event = lambda event, **detail: trace(job_id, event, **detail)
             site.authoring = True
+            site.pilot_allowed = owner_pilot(professor, course)
             snapshot = site.snapshot()
             proposal = content_agent.validated(json.dumps(review["proposal"]), snapshot, hidden=True)
             action = proposal.actions[0]
@@ -676,6 +688,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
         with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
             site.on_event = lambda event, **detail: trace(job_id, event, **detail)
             site.authoring = allow_authoring
+            site.pilot_allowed = owner_pilot(professor, course)
             snapshot = site.snapshot()
             fingerprint = content_agent.fingerprint(snapshot)
             if continuing:

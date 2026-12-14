@@ -142,7 +142,7 @@ def partial_view(request: Request, course_id: int, partial_id: int):
     n_extra = sum(1 for r in rows if r["extra"])
     n_pass = sum(1 for r in rows if r["final_10"] is not None and r["final_10"] >= 7.0)
     graded = [r for r in rows if r["final_10"] is not None]
-    return templates.TemplateResponse("partial_grades.html", {
+    return templates.TemplateResponse(request, "partial_grades.html", {
         "request": request,
         "course": course,
         "partial": partial,
@@ -352,7 +352,7 @@ def sega_dryrun(request: Request, course_id: int, partial_id: int):
                   env=course.moodle_env, dry_run=True, detail={"students": len(results)})
         sess.commit()
 
-    return templates.TemplateResponse("sega_dryrun.html", {
+    return templates.TemplateResponse(request, "sega_dryrun.html", {
         "request": request,
         "course": course,
         "partial": partial,

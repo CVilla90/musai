@@ -414,7 +414,7 @@ def refresh_inventory(request: Request, course_id: int, activity_id: int):
     target = _target(course_id, activity_id)
     running = jobs.running_for(owner, JOB_KIND, target=target)
     if running:
-        return templates.TemplateResponse("grader_inventory.html", {
+        return templates.TemplateResponse(request, "grader_inventory.html", {
             "request": request, "job": running, "course_id": course_id,
             "activity_id": activity_id,
         })
@@ -439,7 +439,7 @@ def refresh_inventory(request: Request, course_id: int, activity_id: int):
         "target": target, "course_id": course_id, "activity_id": activity_id,
     }, work=work)
     job = jobs.get(job_id, owner=owner)
-    return templates.TemplateResponse("grader_inventory.html", {
+    return templates.TemplateResponse(request, "grader_inventory.html", {
         "request": request, "job": job, "course_id": course_id,
         "activity_id": activity_id,
     })
@@ -455,7 +455,7 @@ def inventory_job(request: Request, course_id: int, activity_id: int, job_id: in
     if (job is None or job["kind"] != JOB_KIND or
             str(job["params"].get("target")) != _target(course_id, activity_id)):
         raise HTTPException(404, "No such job.")
-    return templates.TemplateResponse("grader_inventory.html", {
+    return templates.TemplateResponse(request, "grader_inventory.html", {
         "request": request, "job": job, "course_id": course_id,
         "activity_id": activity_id,
     })
@@ -488,7 +488,7 @@ def zero_dry_run(request: Request, course_id: int, activity_id: int):
     target = _target(course_id, activity_id)
     running = jobs.running_for(owner, jobs.ACTIVITY_ZERO_DRYRUN, target=target)
     if running:
-        return templates.TemplateResponse("grader_zero_job.html", {
+        return templates.TemplateResponse(request, "grader_zero_job.html", {
             "request": request, "job": running, "course_id": course_id,
             "activity_id": activity_id,
         })
@@ -517,7 +517,7 @@ def zero_dry_run(request: Request, course_id: int, activity_id: int):
     job_id = jobs.start(jobs.ACTIVITY_ZERO_DRYRUN, owner=owner,
                         params={"target": target, "course_id": course_id,
                                 "activity_id": activity_id}, work=work)
-    return templates.TemplateResponse("grader_zero_job.html", {
+    return templates.TemplateResponse(request, "grader_zero_job.html", {
         "request": request, "job": jobs.get(job_id, owner=owner),
         "course_id": course_id, "activity_id": activity_id,
     })
@@ -551,7 +551,7 @@ def apply_zero_plan(request: Request, course_id: int, activity_id: int,
     target = _target(course_id, activity_id)
     running = jobs.running_for(owner, jobs.ACTIVITY_ZERO_APPLY, target=target)
     if running:
-        return templates.TemplateResponse("grader_zero_job.html", {
+        return templates.TemplateResponse(request, "grader_zero_job.html", {
             "request": request, "job": running, "course_id": course_id,
             "activity_id": activity_id,
         })
@@ -584,7 +584,7 @@ def apply_zero_plan(request: Request, course_id: int, activity_id: int,
                         params={"target": target, "course_id": course_id,
                                 "activity_id": activity_id,
                                 "approved_job_id": approved_job_id}, work=work)
-    return templates.TemplateResponse("grader_zero_job.html", {
+    return templates.TemplateResponse(request, "grader_zero_job.html", {
         "request": request, "job": jobs.get(job_id, owner=owner),
         "course_id": course_id, "activity_id": activity_id,
     })
@@ -600,7 +600,7 @@ def zero_job(request: Request, course_id: int, activity_id: int, job_id: int):
     if (job is None or job["kind"] not in ZERO_KINDS or
             str(job["params"].get("target")) != _target(course_id, activity_id)):
         raise HTTPException(404, "No such job.")
-    return templates.TemplateResponse("grader_zero_job.html", {
+    return templates.TemplateResponse(request, "grader_zero_job.html", {
         "request": request, "job": job, "course_id": course_id,
         "activity_id": activity_id,
     })

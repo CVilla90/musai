@@ -265,7 +265,7 @@ def save_settings(request: Request, course_id: int,
         store.save_settings(sess, course_id, starts=starts, ends=ends,
                             periods=int(periods_), exam_days=int(exam_days),
                             cutoff=bool(cutoff))
-    return templates.TemplateResponse("course_dates_plan.html",
+    return templates.TemplateResponse(request, "course_dates_plan.html",
                                       _context(request, course, saved=True))
 
 
@@ -292,7 +292,7 @@ def save_tab(request: Request, course_id: int,
         rules.append({"section": section, "kind": kind, "period": period, "slot": slot,
                       "manual": True})
         store.save_settings(sess, course_id, tabmap={"rules": rules})
-    return templates.TemplateResponse("course_dates_plan.html", _context(request, course))
+    return templates.TemplateResponse(request, "course_dates_plan.html", _context(request, course))
 
 
 @router.post("/courses/{course_id}/cronograma/shift", response_class=HTMLResponse)
@@ -313,7 +313,7 @@ def add_shift(request: Request, course_id: int,
         shifts = list(data.get("shifts") or [])
         shifts.append({"period": int(period) if period else None, "days": int(days)})
         store.save_settings(sess, course_id, shifts=shifts)
-    return templates.TemplateResponse("course_dates_plan.html", _context(request, course))
+    return templates.TemplateResponse(request, "course_dates_plan.html", _context(request, course))
 
 
 @router.post("/courses/{course_id}/cronograma/shift/drop", response_class=HTMLResponse)
@@ -325,7 +325,7 @@ def drop_shift(request: Request, course_id: int, index: int = Form(...)):
         if 0 <= index < len(shifts):
             shifts.pop(index)
         store.save_settings(sess, course_id, shifts=shifts)
-    return templates.TemplateResponse("course_dates_plan.html", _context(request, course))
+    return templates.TemplateResponse(request, "course_dates_plan.html", _context(request, course))
 
 
 @router.post("/courses/{course_id}/cronograma/run", response_class=HTMLResponse)
@@ -363,7 +363,7 @@ def _work(request: Request, job_id: int, owner: str):
 
     job = jobs.get(job_id, owner=owner)
     return templates.TemplateResponse(
-        "work_progress.html", _work_context(request, job, job_id=job_id, kind=COURSE_DATES))
+        request, "work_progress.html", _work_context(request, job, job_id=job_id, kind=COURSE_DATES))
 
 
 def _dates_work(job_id: int, professor_id: int, course_id: int) -> dict:

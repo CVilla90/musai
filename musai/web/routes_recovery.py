@@ -74,7 +74,7 @@ def simulation_view(request: Request, course_id: int, run: int | None = None):
         else:
             job = next((item for item in jobs.recent(owner=professor.email, kind=simulation.JOB_KIND)
                         if item["params"].get("target") == course.id), None)
-    return templates.TemplateResponse("recovery_simulation.html", {
+    return templates.TemplateResponse(request, "recovery_simulation.html", {
         "request": request, "course": course, "job": job,
         "csrf": _simulation_token(professor.id, course.id),
     })
@@ -112,5 +112,5 @@ def recovery_view(request: Request, course_id: int):
             cards.append({"window": window, "baseline": baseline, "inspection": inspection,
                           "proposal": proposal, "status": status,
                           "close": close, "rows": sorted(rows, key=lambda r: r["student"]["full_name"])})
-    return templates.TemplateResponse("course_recovery.html", {
+    return templates.TemplateResponse(request, "course_recovery.html", {
         "request": request, "course": course, "cards": cards})

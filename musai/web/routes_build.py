@@ -42,7 +42,7 @@ def build_page(request: Request, course_id: int):
         prof = current_professor(request, sess)
         usage = bud.summary(sess, prof.email, is_admin=prof.is_admin)
         spend = metering.month_to_date(sess, prof.email, is_admin=prof.is_admin)
-    return templates.TemplateResponse("course_build.html", {
+    return templates.TemplateResponse(request, "course_build.html", {
         "request": request, "course": course,
         "sections": SECTIONS, "palettes": sorted(PALETTES), "usage": usage, "spend": spend,
         "compose_cost": metering.price_micro_usd(
@@ -68,7 +68,7 @@ def build_preview(request: Request, course_id: int, prompt: str = Form(...),
     if not allowed:
         error = ("You have no MUS+AI usage available. See Settings ▸ Usage."
                  if why == "credit_used_up" else f"Daily AI budget ({why}) is used up. See Settings ▸ Usage.")
-        return templates.TemplateResponse("course_build_result.html", {
+        return templates.TemplateResponse(request, "course_build_result.html", {
             "request": request, "course": course, "section": section, "error": error,
         })
 
@@ -86,7 +86,7 @@ def build_preview(request: Request, course_id: int, prompt: str = Form(...),
         usage = bud.summary(sess, owner, is_admin=is_admin)
 
     if not out["ok"]:
-        return templates.TemplateResponse("course_build_result.html", {
+        return templates.TemplateResponse(request, "course_build_result.html", {
             "request": request, "course": course, "section": section, "usage": usage,
             "error": f"Could not compose that ({out['reason']}). Try rephrasing.",
         })
@@ -96,7 +96,7 @@ def build_preview(request: Request, course_id: int, prompt: str = Form(...),
         job_id = jobs.start_publish(course.id, out["html"], section, dry_run=False, owner=owner)
         job = jobs.get_job(job_id)
 
-    return templates.TemplateResponse("course_build_result.html", {
+    return templates.TemplateResponse(request, "course_build_result.html", {
         "request": request, "course": course, "section": section, "usage": usage,
         "prompt": prompt.strip(), "block": out["block"], "html": out["html"],
         "lucky_job": job_id, "job": job, "job_id": job_id,
@@ -116,14 +116,14 @@ def build_publish(request: Request, course_id: int, html: str = Form(...),
 
     problems = lint(html)
     if problems:
-        return templates.TemplateResponse("job_progress.html", {
+        return templates.TemplateResponse(request, "job_progress.html", {
             "request": request, "course": course,
             "job": {"status": "failed", "result": {
                 "ok": False, "error": "Refused — not Moodle-safe: " + "; ".join(problems),
                 "steps": []}}})
 
     job_id = jobs.start_publish(course.id, html, section, dry_run=False, owner=owner)
-    return templates.TemplateResponse("job_progress.html", {
+    return templates.TemplateResponse(request, "job_progress.html", {
         "request": request, "course": course, "job": jobs.get_job(job_id),
         "job_id": job_id,
     })
@@ -138,7 +138,7 @@ def job_progress(request: Request, job_id: int):
     with everything else — three near-identical job stores meant three places to add an
     ownership check to, and two of them had been missed.
     """
-    return templates.TemplateResponse("job_progress.html", {
+    return templates.TemplateResponse(request, "job_progress.html", {
         "request": request, "job": owned_job(request, jobs.get_job(job_id)),
         "job_id": job_id, "course": None,
     })

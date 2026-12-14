@@ -67,7 +67,13 @@ def _required_form(route) -> dict:
     if dependant is None:
         return {}
     return {p.name: FORM_VALUES.get(p.name, "x")
-            for p in dependant.body_params if p.required}
+            for p in dependant.body_params if _is_required(p)}
+
+
+def _is_required(field) -> bool:
+    # FastAPI 0.133 dropped `ModelField.required`; the field's own info still knows.
+    required = getattr(field, "required", None)
+    return field.field_info.is_required() if required is None else bool(required)
 
 
 def _course_routes(app):

@@ -152,7 +152,7 @@ def course_overview(request: Request, course_id: int):
         semester = sess.get(Semester, course.semester_id)
         faculty = sess.get(CourseFaculty, course_id)
 
-    return templates.TemplateResponse("course_overview.html", {
+    return templates.TemplateResponse(request, "course_overview.html", {
         "request": request,
         "course": course,
         "semester": semester,
@@ -199,7 +199,7 @@ def course_workspace(request: Request, course_id: int, area: str, proposal: int 
         elif area == "management" and routes_content.enabled(professor, course):
             content["activity_backups"] = routes_content.recent_activity_backups(professor, course)
     syllabus_error = getattr(request.state, "syllabus_error", None)
-    return templates.TemplateResponse("course_workspace.html", {
+    return templates.TemplateResponse(request, "course_workspace.html", {
         "request": request,
         "course": course,
         "area": area,
@@ -279,7 +279,7 @@ def activities_page(request: Request, course_id: int, saved: str = ""):
         by_activity = {p.activity_id: p for p in proposals}
         period_ids = {evaluation_label(p.sega_evaluacion): p.id for p in reversed(state["partials"])}
 
-    return templates.TemplateResponse("course_activities.html", {
+    return templates.TemplateResponse(request, "course_activities.html", {
         "request": request,
         "course": course,
         "categories": categories,
@@ -597,7 +597,7 @@ def grades_page(request: Request, course_id: int, view: str = "summary"):
                                   .where(Activity.course_id == course.id, Grade.note.contains("AI grading: "))
                                   .order_by(Activity.name, Student.full_name)).all()
 
-    return templates.TemplateResponse("course_grades.html", {
+    return templates.TemplateResponse(request, "course_grades.html", {
         "request": request,
         "course": course,
         "rows": rows,
@@ -645,7 +645,7 @@ def grade_matrix_page(request: Request, course_id: int):
         state = _course_state(sess, course)
         matrix = build_grade_matrix(sess, course)
 
-    return templates.TemplateResponse("course_grade_matrix.html", {
+    return templates.TemplateResponse(request, "course_grade_matrix.html", {
         "request": request,
         "course": course,
         "tab_badges": _tab_badges(state),
@@ -684,7 +684,7 @@ def _mapping_page(request, course, *, proposal=None, token="", error="", status=
     with Session(engine) as sess:
         state = mapping_prompt.course_state(sess, course.id)
         professor_id = course.professor_id
-    return templates.TemplateResponse("course_mapping_proposal.html", {
+    return templates.TemplateResponse(request, "course_mapping_proposal.html", {
         "request": request, "course": course, "proposal": proposal, "token": token, "error": error,
         "periods": state["periods"], "categories": state["categories"],
         "csrf": _csrf(professor_id, course.id),

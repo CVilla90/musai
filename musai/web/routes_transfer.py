@@ -235,7 +235,7 @@ def transfer_page(request: Request, course_id: int, notice: str = "", error: str
         archive = transfer.last_backup_for(prof, course)
         info = transfer.describe_archive(archive) if archive else None
     return _templates().TemplateResponse(
-        "course_transfer.html",
+        request, "course_transfer.html",
         {
             "request": request,
             "course": course,

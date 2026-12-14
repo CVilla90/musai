@@ -304,7 +304,7 @@ def status(request: Request, course_id: int, job_id: int):
         professor, course = _scope(request, sess, course_id)
         values = context(sess, professor, course)
         job = _job(professor.email, course_id, job_id)
-    return templates.TemplateResponse("content_assistant_status.html", {
+    return templates.TemplateResponse(request, "content_assistant_status.html", {
         "request": request, "course": course, "content_job": job, **values,
     })
 

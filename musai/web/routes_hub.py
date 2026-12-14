@@ -57,7 +57,7 @@ def hub_page(request: Request, course_id: int, example: str = ""):
         known = {c for c in hub.BY_KEY["lang"].choices}
         data = hub.resolve(hub.example_data(example if example in known else "es"),
                            course=course)
-    return templates.TemplateResponse("course_hub.html", _context(request, course, data))
+    return templates.TemplateResponse(request, "course_hub.html", _context(request, course, data))
 
 
 @router.post("/courses/{course_id}/hub/save", response_class=HTMLResponse)
@@ -71,7 +71,7 @@ async def hub_save(request: Request, course_id: int):
         hub_store.save_course(sess, course_id, submitted)
         data = hub_store.load_merged(sess, course, owner)
     return templates.TemplateResponse(
-        "course_hub_preview.html", _context(request, course, data, saved=True))
+        request, "course_hub_preview.html", _context(request, course, data, saved=True))
 
 
 @router.post("/courses/{course_id}/hub/publish", response_class=HTMLResponse)
@@ -99,7 +99,7 @@ def hub_publish(request: Request, course_id: int, action: str = Form(""),
     html = hub.render_hub(data)
     problems = lint(html)
     if problems:
-        return templates.TemplateResponse("job_progress.html", {
+        return templates.TemplateResponse(request, "job_progress.html", {
             "request": request, "course": course,
             "job": {"status": "failed", "result": {
                 "ok": False, "error": "Refused — not Moodle-safe: " + "; ".join(problems),
@@ -108,6 +108,6 @@ def hub_publish(request: Request, course_id: int, action: str = Form(""),
     job_id = jobs.start_publish(course.id, html, HUB_SECTION, dry_run=False,
                                 target=jobs.SECTION_SUMMARY,
                                 overwrite_foreign=overwrite == "1", owner=owner)
-    return templates.TemplateResponse("job_progress.html", {
+    return templates.TemplateResponse(request, "job_progress.html", {
         "request": request, "course": course, "job": jobs.get_job(job_id), "job_id": job_id,
     })

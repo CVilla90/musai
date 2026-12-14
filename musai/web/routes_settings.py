@@ -83,7 +83,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
         spend = metering.credit(sess, prof.email, is_admin=prof.is_admin) if tab == "usage" else None
     mode, checked = moodle_selection or ("portal" if not sources or PORTAL in sources else "direct", sources)
     return _templates().TemplateResponse(
-        "settings.html",
+        request, "settings.html",
         {
             "request": request,
             "professor": prof,

@@ -224,7 +224,7 @@ def home(request: Request, semester: str | None = None):
     """
     if not auth_mod.current_user(request):
         return templates.TemplateResponse(
-            "landing.html",
+            request, "landing.html",
             {
                 "request": request,
                 "auth_configured": settings.auth_configured,
@@ -363,7 +363,7 @@ def _cockpit(request: Request, semester: str | None = None):
                and (not filters["faculty"] or faculty_names.get(course.id) == filters["faculty"])]
 
     return templates.TemplateResponse(
-        "index.html",
+        request, "index.html",
         {
             "request": request,
             "courses": courses,

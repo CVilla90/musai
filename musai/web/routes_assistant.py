@@ -37,7 +37,7 @@ def assistant_page(request: Request):
     actor, is_admin, _lang = _me(request)
     with Session(engine) as sess:
         spend = metering.month_to_date(sess, actor, is_admin=is_admin)
-    return templates.TemplateResponse("assistant.html", {
+    return templates.TemplateResponse(request, "assistant.html", {
         "request": request,
         "has_key": bool(settings.gemini_api_key),
         "model": settings.gemini_model,
@@ -58,7 +58,7 @@ def assistant_ask(request: Request, q: str = Form(..., max_length=2000), history
               else {"answer": "", "tools": [], "ok": False})
     token, trimmed = (conversation.append(turns, q.strip(), result["answer"], actor)
                       if result["ok"] else (history, False))
-    return templates.TemplateResponse("assistant_reply.html", {
+    return templates.TemplateResponse(request, "assistant_reply.html", {
         "request": request, "q": q.strip(), "result": result,
         "history_token": token, "history_trimmed": trimmed,
     }, headers={"Cache-Control": "no-store"})

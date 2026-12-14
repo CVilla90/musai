@@ -5,7 +5,7 @@ packages = ["alsa-lib", "at-spi2-atk", "at-spi2-core", "atk", "cairo", "cups", "
 [agent]
 expertMode = true
 [deployment]
-deploymentTarget = "vm"
+deploymentTarget = "autoscale"
 run = ["bash", "-lc", "export PATH=\"$PWD/.pythonlibs/bin:$PATH\" && export DATABASE_URL_READONLY=\"$DATABASE_URL\" && export PLAYWRIGHT_BROWSERS_PATH=\"$PWD/.cache/ms-playwright\" && exec uvicorn musai.web.app:app --host 0.0.0.0 --port 5000"]
 build = ["bash", "-lc", "export PLAYWRIGHT_BROWSERS_PATH=\"$PWD/.cache/ms-playwright\" && python -m pip install --prefix \"$PWD/.pythonlibs\" --ignore-installed -r requirements.txt && python -m playwright install chromium"]
 [workflows]

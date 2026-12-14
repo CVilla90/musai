@@ -19,6 +19,7 @@ there is no way to map a course you do not teach, and no reason to want one.
 
 from __future__ import annotations
 
+import faulthandler
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -301,9 +302,6 @@ def read_tiles(professor: Professor, *, source: str = PORTAL, headless: bool = T
     from musai.automation._log import logger as log
     from musai.automation._loop import ensure_subprocess_capable_loop
     from musai.automation.credentials import resolve_for_professor
-    from musai.automation.moodle_direct import enrolled_courses, sign_in
-    from musai.automation.moodle_export import _login_campusvirtual, _shot
-    from musai.config import settings
 
     def step(msg: str) -> None:
         log.step(msg)
@@ -320,7 +318,29 @@ def read_tiles(professor: Professor, *, source: str = PORTAL, headless: bool = T
 
     ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
     out: list[Tile] = []
+    # 🔴 Diagnostic (December 14, 2026): on Replit the first cloud jobs froze right after the
+    # step above, past every Playwright time limit and without an error. If this run is still
+    # going after STUCK_DUMP_S, every thread's stack (file, line and function only, no values)
+    # goes to the hosting logs, which names the exact call that froze.
+    faulthandler.dump_traceback_later(STUCK_DUMP_S, exit=False)
+    try:
+        return _read_tiles_in_browser(sync_playwright, step, source, identity, headless, out)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
+#: Seconds after which a still-running course read dumps its threads' stacks; see above.
+STUCK_DUMP_S = 120
+
+
+def _read_tiles_in_browser(sync_playwright, step, source, identity, headless, out):
+    from musai.automation.moodle_direct import enrolled_courses, sign_in
+    from musai.automation.moodle_export import _login_campusvirtual, _shot
+    from musai.config import settings
+
+    step("Starting the browser engine")
     with sync_playwright() as p:
+        step("Browser engine ready — starting Chromium")
         browser = p.chromium.launch(headless=headless)
         ctx = browser.new_context()
         page = ctx.new_page()

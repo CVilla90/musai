@@ -32,12 +32,19 @@ from pathlib import Path
 # Same family as `_no_real_delegate_passwords` and `_vault_key_is_fake` below: make the suite
 # structurally unable to reach the real thing rather than careful about not reaching it.
 # ─────────────────────────────────────────────────────────────────────────────
+#
+# 🔴 And never the environment's DATABASE_URL either (December 13, 2026). Replit injects it for
+# the production Postgres, so `pytest` in a deployment shell would have run the suite against
+# real data. Without a local dev file (a fresh clone, CI) the suite used to fall back to
+# `./musai_dev.db` and keep it between runs, so one run's rows broke the next. Every run now
+# gets its own throwaway SQLite file; MUSAI_TEST_DATABASE_URL is the explicit way to point it
+# at a disposable database instead.
 _REAL_DB = Path(__file__).resolve().parent.parent / "musai_dev.db"
-if _REAL_DB.is_file() and not os.environ.get("DATABASE_URL"):
-    _TEST_DB = Path(tempfile.mkdtemp(prefix="musai-tests-")) / "musai_test.db"
+_TEST_DB = Path(tempfile.mkdtemp(prefix="musai-tests-")) / "musai_test.db"
+if _REAL_DB.is_file():
     shutil.copy2(_REAL_DB, _TEST_DB)
-    os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB.as_posix()}"
-    os.environ["DATABASE_URL_READONLY"] = os.environ["DATABASE_URL"]
+os.environ["DATABASE_URL"] = os.environ.get("MUSAI_TEST_DATABASE_URL") or f"sqlite:///{_TEST_DB.as_posix()}"
+os.environ["DATABASE_URL_READONLY"] = os.environ["DATABASE_URL"]
 
 import pytest  # noqa: E402
 from itsdangerous import TimestampSigner  # noqa: E402

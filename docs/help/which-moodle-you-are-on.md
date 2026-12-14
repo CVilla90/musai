@@ -28,7 +28,7 @@ apply to your Moodle, that is the filter doing its job — not a gap.
 
 ## Which one are your courses on?
 
-MUSAI records it per course when it maps them, and it uses that host every time it opens a
+MUS+AI records it per course when it maps them, and it uses that host every time it opens a
 course. If your courses are on Campus Virtual, you will be given 3.3 procedures; if on Aulas
 Virtuales, 4.5 ones.
 

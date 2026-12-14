@@ -1,33 +1,52 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from time import monotonic
+from unicodedata import normalize
+from urllib.parse import urlencode
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
+from starlette.concurrency import run_in_threadpool
 
-from musai import i18n
+from musai import access, i18n, metering, observability
 from musai.config import settings
 from musai.db import init_db, engine
-from musai.models import Course, Semester
-from musai.professors import courses_owned_by, credential_status, semester_ids_with_courses
-from musai.security.vault import key_configured as vault_key_configured
-from musai.semesters import (active_semester, courses_in, ensure_current_semester,
-                             resolve_semester, semester_label)
+from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
+from musai.moodle_spaces import (CAPACITACION, PORTAL, course_host, development_access,
+                                 source_host, source_preferences)
+from musai.professors import courses_owned_by, semester_ids_with_courses
+from musai.version import LABEL as VERSION_LABEL
+from musai.semesters import ensure_current_semester, resolve_semester, semester_label, semester_window
 
 from musai.web import auth as auth_mod
 from musai.web import language as lang_mod
+from musai.web import pwa
 from musai.web.deps import current_professor
-from musai.web.format import grade_pill_style, grade_colors
+from musai.web.format import grade_pill_style, grade_colors, recovery_deadline
+from musai.web.markdown import render_markdown
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+FOUNDER_PORTRAIT = Path(__file__).parent / "assets" / "founder-portrait.jpg"
+BRAND_NAME = "MUS+AI"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.globals["brand_name"] = BRAND_NAME
 templates.env.globals["grade_pill_style"] = grade_pill_style
 templates.env.globals["grade_colors"] = grade_colors
 # Every template can ask who is signed in without each route passing it down.
 templates.env.globals["current_user"] = auth_mod.current_user
+templates.env.globals["is_panel_owner"] = auth_mod.is_panel_owner
+templates.env.filters["assistant_markdown"] = render_markdown
+templates.env.filters["recovery_deadline"] = recovery_deadline
+templates.env.globals["moodle_course_host"] = course_host
+templates.env.globals["period_name"] = semester_label
+COCKPIT_FILTERS = ("space", "subject", "level", "faculty")
 
 
 @pass_context
@@ -52,6 +71,22 @@ def t(ctx, text: str, **params) -> Markup:
 
 
 @pass_context
+def msg(ctx, text) -> Markup:
+    """`{{ msg(result.error) }}`: a job's error or step, in this request's language, escaped.
+
+    Unlike `t()`, the text is data: a Moodle page or an exception can put `<` in it. An exact
+    catalogue match is translated; anything else renders as written. Either way it is escaped.
+    """
+    from markupsafe import escape
+
+    if not text:
+        return Markup("")
+    request = ctx.get("request")
+    language = lang_mod.current(request) if request is not None else i18n.DEFAULT
+    return escape(i18n.translate(str(text), language))
+
+
+@pass_context
 def lang(ctx) -> str:
     """The BCP-47 code for `<html lang="…">`.
 
@@ -66,9 +101,11 @@ def lang(ctx) -> str:
 
 
 templates.env.globals["t"] = t
+templates.env.globals["msg"] = msg
 templates.env.globals["lang"] = lang
 templates.env.globals["LANGUAGES"] = i18n.LANGUAGES
 templates.env.globals["LANGUAGE_NAMES"] = i18n.LANGUAGE_NAMES
+templates.env.globals["round_cost"] = metering.round_cost
 
 
 def usage_meter(request: Request):
@@ -95,7 +132,7 @@ def usage_meter(request: Request):
 
             with Session(engine) as sess:
                 prof = current_professor(request, sess)
-                meter = metering.month_to_date(sess, prof.email, is_admin=prof.is_admin)
+                meter = metering.credit(sess, prof.email, is_admin=prof.is_admin)
     except Exception:                                            # noqa: BLE001
         meter = None
     request.state._usage_meter = meter
@@ -103,6 +140,7 @@ def usage_meter(request: Request):
 
 
 templates.env.globals["usage_meter"] = usage_meter
+templates.env.globals["app_version"] = VERSION_LABEL
 
 
 @asynccontextmanager
@@ -110,11 +148,23 @@ async def lifespan(app: FastAPI):
     # On local dev (SQLite): creates all tables on startup.
     # On Replit Postgres: Alembic migration handles it; init_db is a no-op.
     init_db()
-    yield
+    # The once-a-minute loop kept the database awake between visits (task 06). By default the
+    # same checks run after signed-in requests instead; see the middleware below.
+    late_monitor = None
+    if settings.background_loop:
+        from musai.coursedates.late_windows import monitor
+        late_monitor = asyncio.create_task(monitor())
+    try:
+        yield
+    finally:
+        if late_monitor is not None:
+            late_monitor.cancel()
+            with suppress(asyncio.CancelledError):
+                await late_monitor
 
 
 app = FastAPI(
-    title="MUSAI",
+    title=BRAND_NAME,
     description="Moodle UACH Suite + AI — Professor Cockpit",
     lifespan=lifespan,
 )
@@ -123,9 +173,46 @@ app = FastAPI(
 auth_mod.install(app)
 
 
+@app.middleware("http")
+async def capture_http_errors(request: Request, call_next):
+    started = monotonic()
+
+    async def report(status, error_type=None):
+        await run_in_threadpool(
+            observability.http_error, route=getattr(request.scope.get("route"), "path", None),
+            method=request.method, status=status, exception_type=error_type,
+            elapsed_ms=round((monotonic() - started) * 1000),
+        )
+
+    with observability.trace_scope() as reference:
+        request.state.diagnostics_request_id = reference
+        try:
+            response = await call_next(request)
+        except Exception as error:
+            await report(500, type(error).__name__)
+            raise
+        if response.status_code >= 500:
+            await report(response.status_code)
+        response.headers["X-Request-ID"] = reference
+        # Scheduled grading and late windows are checked after a signed-in request, at most once
+        # a minute, while the database is already awake for that visit. The session is read
+        # after the inner middleware has decoded it.
+        if not settings.background_loop and (request.scope.get("session") or {}).get("user"):
+            from musai.coursedates.late_windows import maybe_check_on_request
+            maybe_check_on_request()
+        return response
+
+
+@app.exception_handler(Exception)
+async def internal_error(request: Request, error: Exception):
+    reference = getattr(request.state, "diagnostics_request_id", None)
+    headers = {"X-Request-ID": reference} if reference else {}
+    return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "dry_run": settings.dry_run, "app": "MUSAI"}
+    return {"status": "ok", "app": "MUSAI"}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -140,7 +227,6 @@ def home(request: Request, semester: str | None = None):
             "landing.html",
             {
                 "request": request,
-                "dry_run": settings.dry_run,
                 "auth_configured": settings.auth_configured,
                 "missing_config": auth_mod.missing_config(),
                 "allowed_domain": settings.allowed_email_domain,
@@ -151,6 +237,69 @@ def home(request: Request, semester: str | None = None):
             },
         )
     return _cockpit(request, semester)
+
+
+@app.get("/about", response_class=HTMLResponse)
+def about(request: Request):
+    # A professor still in review sees the public layout: the cockpit nav would only lead back
+    # to the "request sent" page.
+    signed_in = False
+    if auth_mod.current_user(request) is not None:
+        with Session(engine) as sess:
+            prof = current_professor(request, sess)
+            signed_in = access.may_use(sess, prof.email)
+    return templates.TemplateResponse(
+        request=request, name="about.html",
+        context={"signed_in": signed_in},
+    )
+
+
+@app.get(auth_mod.PENDING_PATH, response_class=HTMLResponse)
+def pending(request: Request):
+    """The "request sent" page for a professor awaiting review, or whose access was removed.
+
+    Opening it records the request: `current_professor` creates the pending row the owner sees
+    in the admin panel's Requests tab.
+    """
+    user = auth_mod.current_user(request)
+    if user is None:
+        return RedirectResponse("/", status_code=303)
+    with Session(engine) as sess:
+        prof = current_professor(request, sess)
+        if access.may_use(sess, prof.email):
+            return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(request=request, name="pending.html",
+                                      context={"email": prof.email}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/about/portrait.jpg")
+def about_portrait():
+    return FileResponse(FOUNDER_PORTRAIT, media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.post("/cockpit/filters")
+def save_cockpit_filters(request: Request, semester: str = Form(""), space: str = Form(""),
+                         subject: str = Form(""), level: str = Form(""), faculty: str = Form(""),
+                         intent: str = Form("apply")):
+    filters = {"space": source_host(space), "subject": subject.strip()[:150],
+               "level": level.strip()[:150], "faculty": faculty.strip()[:150]}
+    with Session(engine) as sess:
+        professor = current_professor(request, sess)
+        if intent == "clear":
+            filters = dict.fromkeys(COCKPIT_FILTERS, "")
+        if filters["space"] == PORTAL or (filters["space"] == CAPACITACION
+                                          and not development_access(professor)):
+            filters["space"] = ""
+        period = resolve_semester(sess, semester) if semester else None
+        # A saved current-period view follows the calendar when the next period begins.
+        filters["semester"] = period.name if period and period.name != semester_window()[0] else ""
+        insert = sqlite_insert if engine.dialect.name == "sqlite" else postgresql_insert
+        statement = insert(ProfessorCockpitFilters).values(professor_id=professor.id, **filters)
+        sess.execute(statement.on_conflict_do_update(index_elements=["professor_id"], set_=filters))
+        sess.commit()
+    query = urlencode({key: value for key, value in filters.items() if value})
+    return RedirectResponse(f"/?{query}" if query else "/", status_code=303)
 
 
 def _cockpit(request: Request, semester: str | None = None):
@@ -170,11 +319,29 @@ def _cockpit(request: Request, semester: str | None = None):
     """
     with Session(engine, expire_on_commit=False) as sess:
         prof = current_professor(request, sess)
+        query = request.query_params
+        if any(key in query for key in COCKPIT_FILTERS):
+            filters = {key: query.get(key, "").strip()[:150] for key in COCKPIT_FILTERS}
+        else:
+            saved = sess.get(ProfessorCockpitFilters, prof.id)
+            filters = {key: getattr(saved, key, "") for key in COCKPIT_FILTERS}
+            if semester is None and saved:
+                semester = saved.semester
         # The calendar decides which semester it is, so a professor signing in for the first
         # time on a fresh database still lands somewhere real. Existing rows are never rewritten.
         current = ensure_current_semester(sess)
         shown = resolve_semester(sess, semester) or current
-        courses = courses_owned_by(sess, prof.id, semester_id=shown.id)
+        courses = [course for course in courses_owned_by(sess, prof.id, semester_id=shown.id)
+                   if course.moodle_env != "staging" or development_access(prof)]
+        enabled, _ = source_preferences(sess, prof)
+        hosts = sorted((set(enabled) | {course_host(course) for course in courses}) - {"", PORTAL})
+        from musai import professors as prof_store
+        from musai.security import vault
+
+        refresh_ready = vault.key_configured() and prof_store.credential_status(sess, prof.id)[prof_store.MOODLE]["stored"]
+        faculty_names = {entry.course_id: entry.name for entry in sess.exec(
+            select(CourseFaculty).where(CourseFaculty.course_id.in_([c.id for c in courses]))
+        )} if courses else {}
 
         # Only semesters this professor actually taught in — offering someone a dropdown of
         # terms they have no history in is an invitation to a blank page they cannot explain.
@@ -183,38 +350,69 @@ def _cockpit(request: Request, semester: str | None = None):
             (s for s in sess.exec(select(Semester)).all() if s.id in mine),
             key=lambda s: s.starts_on, reverse=True,
         )
-        creds = credential_status(sess, prof.id)
+
+    if filters["space"] not in hosts:
+        filters["space"] = ""
+    levels = sorted({course.cycle for course in courses if course.cycle})
+    numbered_levels = sorted({course.level for course in courses if not course.cycle and course.level})
+    filters_active = any(filters.values())
+    courses = [course for course in courses
+               if (not filters["space"] or course_host(course) == filters["space"])
+               and (not filters["subject"] or _search_key(filters["subject"]) in _search_key(course.subject))
+               and (not filters["level"] or str(course.cycle or course.level) == filters["level"])
+               and (not filters["faculty"] or faculty_names.get(course.id) == filters["faculty"])]
 
     return templates.TemplateResponse(
         "index.html",
         {
             "request": request,
-            "dry_run": settings.dry_run,
             "courses": courses,
             "professor": prof,
             "semester": shown,
             "semester_label": semester_label(shown.name),
             "semesters": all_semesters,
-            "is_current": bool(shown and current and shown.id == current.id),
-            "moodle_stored": creds["moodle"]["stored"],
-            "vault_ready": vault_key_configured(),
+            "moodle_hosts": hosts,
+            "refresh_sources": enabled,
+            "refresh_ready": refresh_ready,
+            "development_host": CAPACITACION,
+            "filters": filters,
+            "filters_active": filters_active,
+            "levels": levels,
+            "numbered_levels": numbered_levels,
+            "faculty_names": faculty_names,
+            "faculties": sorted(set(faculty_names.values()), key=str.casefold),
         },
     )
 
 
-from musai.web import (routes_assistant, routes_build, routes_course,  # noqa: E402
-                       routes_dates, routes_hub, routes_messages, routes_partial,
-                       routes_settings, routes_transfer)
+def _search_key(value: str) -> str:
+    return normalize("NFKD", value.casefold()).encode("ascii", "ignore").decode("ascii")
+
+
+from musai.web import (routes_admin, routes_assistant, routes_build, routes_content, routes_course,  # noqa: E402
+                       routes_dates, routes_gradebook, routes_grader, routes_hub, routes_messages,
+                       routes_partial, routes_settings, routes_special_exams, routes_syllabus, routes_transfer,
+                       routes_weights)
 from musai.susai import webhook as susai_webhook  # noqa: E402
 app.include_router(auth_mod.router)
 app.include_router(lang_mod.router)
+app.include_router(pwa.router)
+app.include_router(routes_admin.router)
 app.include_router(routes_settings.router)
 app.include_router(routes_transfer.router)
 app.include_router(routes_course.router)
+app.include_router(routes_gradebook.router)
+app.include_router(routes_weights.router)
+app.include_router(routes_content.router)
+app.include_router(routes_syllabus.router)
 app.include_router(routes_partial.router)
 app.include_router(routes_assistant.router)
 app.include_router(routes_build.router)
 app.include_router(routes_hub.router)
 app.include_router(routes_dates.router)
+app.include_router(routes_grader.router)
+from musai.web import routes_recovery
+app.include_router(routes_recovery.router)
 app.include_router(routes_messages.router)
+app.include_router(routes_special_exams.router)
 app.include_router(susai_webhook.router)

@@ -35,7 +35,8 @@ def verify(
 ):
     """Meta calls this once when you save the webhook. Echo the challenge back
     only if the verify token matches the one we configured."""
-    if hub_mode == "subscribe" and hub_verify_token == settings.whatsapp_verify_token:
+    if (hub_mode == "subscribe" and settings.whatsapp_verify_token
+            and hmac.compare_digest(hub_verify_token, settings.whatsapp_verify_token)):
         logger.success("Webhook verified by Meta.")
         return PlainTextResponse(hub_challenge)
     logger.warning("Webhook verify failed (token mismatch).")
@@ -47,8 +48,11 @@ def _valid_signature(body: bytes, header: str | None) -> bool:
     sha256=... value in X-Hub-Signature-256."""
     secret = settings.whatsapp_app_secret
     if not secret:
-        logger.warning("WHATSAPP_APP_SECRET not set — skipping signature check (dev only).")
-        return True
+        # 🔴 Fails CLOSED (task 07, December 13, 2026). It used to skip the check, so a deploy
+        # without the secret let anyone post forged student messages: Gemini spend on demand and
+        # a sender phone number that SUSAI trusts as the student's identity.
+        logger.error("WHATSAPP_APP_SECRET not set — refusing webhook events until it is.")
+        return False
     if not header or not header.startswith("sha256="):
         return False
     expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -72,10 +76,11 @@ def _process(payload: dict) -> None:
                     continue
                 if msg.get("type") == "text":
                     body = msg.get("text", {}).get("body", "")
-                    logger.success(f"📩 {who} ({sender}): {body}")
+                    # Task 07: no student name, phone number or message text in server logs.
+                    logger.success(f"📩 text from …{str(sender)[-4:]} ({len(body)} chars)")
                     brain.respond(sender, who, body, msg.get("id"))
                 else:
-                    logger.info(f"📩 {who} ({sender}): [{msg.get('type')}] non-text")
+                    logger.info(f"📩 [{msg.get('type')}] non-text from …{str(sender)[-4:]}")
                     brain.respond_nontext(sender, msg.get("type", "unknown"))
             for status in value.get("statuses", []):
                 logger.info(f"· delivery status: {status.get('status')} ({status.get('id', '')[:18]}…)")

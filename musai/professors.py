@@ -19,6 +19,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from musai.access import initial_status
 from musai.config import settings
 from musai.models import Course, Professor, ProfessorCredential
 from musai.security import vault
@@ -36,7 +37,7 @@ SYSTEM_INFO = {
     },
     SEGA: {
         "label": "SEGA · sega.uach.mx",
-        "why": "Uploads partial grades. MUSAI only ever clicks Guardar, never Confirmar.",
+        "why": "Uploads partial grades. MUS+AI only ever clicks Guardar, never Confirmar.",
         "host": "sega.uach.mx",
     },
 }
@@ -47,9 +48,9 @@ def get_or_create(sess: Session, *, email: str, full_name: str = "",
                   picture: str | None = None) -> Professor:
     """The row for this signed-in address, created on first sign-in.
 
-    No invite flow and no approval step, deliberately: `musai/web/auth.py` has already decided
-    whether this address may be here at all (domain + verified + not a student local-part).
-    Duplicating that judgement here would give it two places to disagree.
+    `musai/web/auth.py` has already decided whether this address may sign in at all (domain +
+    verified + not a student local-part). Whether it may USE the cockpit is the pilot review in
+    `musai/access.py`: a new row starts pending until the owner approves it.
     """
     email = (email or "").strip().lower()
     if not email:
@@ -64,6 +65,8 @@ def get_or_create(sess: Session, *, email: str, full_name: str = "",
             # The admin is named in config, not granted in the UI: a self-grantable admin flag
             # is not a flag. Everyone else starts with no powers beyond their own courses.
             is_admin=(email == (settings.admin_email or "").strip().lower()),
+            # Pilot access review: a new address waits for the owner's approval.
+            access=initial_status(email),
         )
     else:
         # Google is the source of truth for the display fields; refresh them quietly.
@@ -175,7 +178,7 @@ def store_credential(sess: Session, professor_id: int, system: str, *,
         raise ValueError(f"Unknown system {system!r}; expected one of {SYSTEMS}.")
     username = (username or "").strip()
     if not username:
-        raise ValueError("A username is required — MUSAI cannot guess which account this is.")
+        raise ValueError("A username is required — MUS+AI cannot guess which account this is.")
     if not password:
         raise ValueError("A password is required. To remove a stored one, use Delete.")
 
@@ -183,6 +186,7 @@ def store_credential(sess: Session, professor_id: int, system: str, *,
     cred = get_credential(sess, professor_id, system)
     if cred is None:
         cred = ProfessorCredential(professor_id=professor_id, system=system)
+    _forget_sessions(cred.username, username)
     cred.username = username
     cred.secret_enc = token
     cred.updated_at = datetime.utcnow()
@@ -204,9 +208,27 @@ def delete_credential(sess: Session, professor_id: int, system: str) -> bool:
     cred = get_credential(sess, professor_id, system)
     if cred is None:
         return False
+    _forget_sessions(cred.username)
     sess.delete(cred)
     sess.commit()
     return True
+
+
+def _forget_sessions(*usernames: str | None) -> None:
+    """A changed or withdrawn credential ends any cached Moodle session for that account."""
+    from musai.automation import moodle_direct
+
+    for username in {u for u in usernames if u}:
+        moodle_direct.forget(username=username)
+
+
+def forget_moodle_sessions(sess: Session, email: str) -> None:
+    """Signing out of MUS+AI ends the cached Moodle sessions of the professor's saved accounts."""
+    prof = by_email(sess, email)
+    if prof is None:
+        return
+    _forget_sessions(*(cred.username for cred in sess.exec(
+        select(ProfessorCredential).where(ProfessorCredential.professor_id == prof.id))))
 
 
 def mark_used(sess: Session, professor_id: int, system: str, *, ok: bool) -> None:

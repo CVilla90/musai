@@ -117,6 +117,21 @@ def pct_to_10(pct: float, min_grade: float = MIN_GRADE_10) -> float:
     return round(clamped, ROUND_DECIMALS)
 
 
+def weighted_categories(results, shares, bucket_for):
+    categories = {key: {"weight": share, "items": []} for key, share in shares.items()}
+    for result in results:
+        categories[bucket_for(result.category)]["items"].append({
+            "id": result.activity_id, "name": result.name, "pct": result.value_pct,
+        })
+
+    for category in categories.values():
+        category["average"] = _safe_avg([item["pct"] or 0.0 for item in category["items"]])
+    if not results:
+        return None, categories
+    total = sum(item["weight"] * (item["average"] or 0.0) for item in categories.values())
+    return total, categories
+
+
 def components_to_json(components: PartialComponents) -> str:
     return json.dumps(
         {

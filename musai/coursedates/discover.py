@@ -12,10 +12,13 @@ to report "ZERO activities" about a restore that had just placed 80.
 the whole reason the plan is built from a saved snapshot: 14 loads once, not 14 per question.
 """
 
+from html import unescape
 from typing import Callable, Dict, List, Optional
+from urllib.parse import urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as BrowserError, sync_playwright
 
+from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.coursebuild.publish import enter_course
@@ -38,10 +41,11 @@ _TABS_JS = """
 """
 
 _SECTION_JS = """
-(n) => {
+({n, inline}) => {
   const sec = document.querySelector('#section-' + n);
   const acts = [];
-  document.querySelectorAll('[id^="module-"]').forEach(el => {
+  const root = inline ? sec : document;
+  root?.querySelectorAll('[id^="module-"]').forEach(el => {
     const cls = el.className || '';
     const m = cls.match(/modtype_([a-z]+)/);
     const nameEl = el.querySelector('.instancename') || el.querySelector('.activityname a')
@@ -84,6 +88,48 @@ _SECTION_JS = """
 }
 """
 
+_INLINE_SECTIONS_JS = """
+() => Array.from(document.querySelectorAll('[id^="section-"]'))
+  .filter(section => /^section-[0-9]+$/.test(section.id))
+  .map(section => ({
+    section: Number(section.id.slice(8)),
+    label: section.querySelector('.sectionname, h3, h4')?.textContent.trim() || '',
+    hidden: section.classList.contains('hidden'),
+  }))
+"""
+
+
+def snapshot_from_editor(site):
+    """Read the whole course inventory through Moodle's structured course state."""
+    state = site.state()
+    sections = {}
+    for section in state["section"]:
+        sid = str(section["id"])
+        if sid in sections:
+            raise MoodleSourceError("Moodle returned duplicate sections.")
+        sections[sid] = {
+            "section": int(section["number"]), "section_id": sid,
+            "name": " ".join(unescape(section.get("rawtitle") or section["title"]).split()),
+            "hidden": not section["visible"], "activities": [],
+        }
+    seen = set()
+    for module in state["cm"]:
+        cmid = str(module["id"])
+        sid = str(module["sectionid"])
+        if cmid in seen or sid not in sections:
+            raise MoodleSourceError("Moodle returned an inconsistent activity inventory.")
+        seen.add(cmid)
+        sections[sid]["activities"].append({
+            "cmid": cmid, "name": " ".join(unescape(module["name"]).split()),
+            "modname": module["module"], "hidden": not module["visible"],
+        })
+    if not sections:
+        raise MoodleSourceError("Moodle did not return the course sections.")
+    ordered = sorted(sections.values(), key=lambda section: section["section"])
+    tabs = [{"section": item["section"], "label": item["name"], "hidden": item["hidden"]} for item in ordered]
+    return {"idc": site.course_id, "moodle_host": urlsplit(site.origin).hostname,
+            "sections": ordered, "tabs": tabs}
+
 
 def read_course_structure(
     idc: str,
@@ -92,6 +138,10 @@ def read_course_structure(
     as_user: Optional[str] = None,
     identity=None,
     on_step: Optional[Callable[[str], None]] = None,
+    direct_host: str = "",
+    prefer_native: bool = False,
+    grading_settings: bool = False,
+    grading_targets: Optional[Callable[[Dict], set[str]]] = None,
 ) -> Dict:
     """Return `{"idc", "tabs", "sections"}` — the input `build_plan` expects.
 
@@ -126,9 +176,38 @@ def read_course_structure(
         ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
         try:
             page = ctx.new_page()
-            vpage, host = enter_course(ctx, page, idc, as_user=as_user, identity=identity)
+            if direct_host:
+                from musai.automation.moodle_direct import open_course
+
+                open_course(page, host=direct_host, idc=idc, identity=identity)
+                vpage, host = page, direct_host
+            else:
+                vpage, host = enter_course(ctx, page, idc, as_user=as_user, identity=identity)
+
+            if prefer_native:
+                from musai.coursebuild.content_moodle import ContentMoodle
+
+                try:
+                    key = vpage.evaluate("window.M?.cfg?.sesskey")
+                    if key:
+                        site = ContentMoodle(vpage, f"https://{host}", idc, key)
+                        snapshot = snapshot_from_editor(site)
+                        if grading_settings:
+                            from musai.grading.methods import inspect_settings
+
+                            step("Checking Moodle grading settings…")
+                            module_ids = grading_targets(snapshot) if grading_targets else None
+                            inspect_settings(site, snapshot, module_ids)
+                        step(f"Activity inventory read: {len(snapshot['sections'])} sections.")
+                        return snapshot
+                except (BrowserError, MoodleSourceError, KeyError, TypeError, ValueError):
+                    step("Reading the course tabs in Moodle…")
 
             tabs: List[Dict] = vpage.evaluate(_TABS_JS)
+            inline_sections = vpage.evaluate(_INLINE_SECTIONS_JS) if direct_host else []
+            inline = bool(inline_sections and (len(inline_sections) > 1 or not tabs))
+            if inline:
+                tabs = inline_sections
             # A tab strip that names sections the course does not have (the language menu and
             # the editing toggle both carry `section=0`) is filtered by asking each one.
             step(f"{len(tabs)} pestañas encontradas.")
@@ -136,10 +215,11 @@ def read_course_structure(
             sections: List[Dict] = []
             for t in tabs:
                 n = t["section"]
-                vpage.goto(f"https://{host}/course/view.php?id={idc}&section={n}",
-                           wait_until="domcontentloaded", timeout=60000)
-                vpage.wait_for_load_state("networkidle", timeout=25000)
-                data = vpage.evaluate(_SECTION_JS, n)
+                if not inline:
+                    vpage.goto(f"https://{host}/course/view.php?id={idc}&section={n}",
+                               wait_until="domcontentloaded", timeout=60000)
+                    vpage.wait_for_load_state("networkidle", timeout=25000)
+                data = vpage.evaluate(_SECTION_JS, {"n": n, "inline": inline})
                 # 🔴 The section HEADING wins over the tab strip's text. The strip also carries
                 # the editing toggle and the language menu, which both link to `section=0` —
                 # trusting it would name section 0 "Activar edición" and hand the tab map a
@@ -149,7 +229,7 @@ def read_course_structure(
                                  "activities": data["activities"]})
                 step(f"§{n} {t['label'][:34]} — {len(data['activities'])} actividades")
 
-            return {"idc": idc, "tabs": tabs, "sections": sections}
+            return {"idc": idc, "moodle_host": host, "tabs": tabs, "sections": sections}
         finally:
             ctx.close()
             browser.close()

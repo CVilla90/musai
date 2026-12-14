@@ -224,6 +224,9 @@ def test_an_unresolvable_actor_reads_nothing(two_professors):
     assert "error" in nobody["group_status"]("1-LED-A")
     assert "error" in nobody["at_risk"]("1-LED-A")
     assert nobody["partial_trend"]("1-LED-A").get("error")
+    assert nobody["recovery_status"]("1-LED-A").get("error")
+    assert nobody["compare_participation"]().get("error")
+    assert nobody["group_activity_grades"]("1-LED-A", "Parcial 1").get("error")
 
 
 def test_the_semester_list_is_the_calendar_plus_your_own_history(two_professors):
@@ -250,6 +253,32 @@ def test_the_legacy_actor_is_not_a_professor(two_professors):
 
     with Session(T.ro_engine) as s:
         assert by_email(s, ACTOR) is None
+
+
+def test_activity_details_are_scoped_and_missing_is_not_zero(two_professors):
+    from sqlmodel import select
+    from musai.models import Activity, Grade
+    owner_id = two_professors[OWNER]['prof_id']
+    with Session(T.ro_engine) as s:
+        course_id = two_professors[OWNER]['course_id']
+        partial = s.exec(select(Partial).where(Partial.course_id == course_id)).first()
+        student = s.exec(select(Student).where(Student.matricula == '111111')).first()
+        a = Activity(course_id=course_id, partial_id=partial.id, name='Quiz', category='exam')
+        b = Activity(course_id=course_id, partial_id=partial.id, name='Workbook', category='general')
+        s.add(a); s.add(b); s.commit(); s.refresh(a)
+        s.add(Grade(student_id=student.id, activity_id=a.id, value=0, needs_review=True))
+        s.commit()
+    tool = _named(owner_id)['student_activity_grades']
+    result = tool('111111', 'Parcial 1')
+    assert result['activities'][0]['percentage'] == 0
+    assert result['activities'][0]['needs_review'] is True
+    assert result['activities'][1]['percentage'] is None
+    assert result['activities'][1]['status'] == 'not_recorded'
+    assert result['final_0_10'] == 5
+    assert 'error' in tool('222222', 'Parcial 1')
+    assert 'error' in _named(None)['student_activity_grades']('111111', 'Parcial 1')
+    assert 'error' in _named(two_professors[COLLEAGUE]['prof_id'])['student_activity_grades']('111111', 'Parcial 1')
+    assert 'available_partials' in tool('111111', 'Parcial 9')
 
 
 # ---------------------------------------------------------------------------

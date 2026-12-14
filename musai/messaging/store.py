@@ -10,6 +10,7 @@ that failed and the run that retries.
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Sequence
 
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from musai.automation.messaging import PURPOSES, body_hash
@@ -27,7 +28,7 @@ def enrolled_students(sess: Session, course_id: int) -> List[Student]:
     """MUSAI's own enrolment — the number the page's checkbox count is checked against."""
     rows = sess.exec(
         select(Student).join(Enrollment, Enrollment.student_id == Student.id)
-        .where(Enrollment.course_id == course_id).order_by(Student.full_name)).all()
+        .where(Enrollment.course_id == course_id).distinct().order_by(Student.full_name, Student.id)).all()
     return list(rows)
 
 
@@ -38,20 +39,31 @@ def recent_duplicate(sess: Session, course_id: int, body: str,
     Only non-dry-run, successful batches count: a dry run said nothing to anybody, and a
     failed send is the case where retrying is precisely what you want to do.
     """
+    return next(iter(recent_sends(sess, course_id, body, hours=hours)), None)
+
+
+def recent_sends(sess: Session, course_id: int, body: str, *, hours: int = REPEAT_WINDOW_HOURS):
     since = datetime.utcnow() - timedelta(hours=hours)
     return sess.exec(
         select(MessageBatch)
+        .options(selectinload(MessageBatch.recipients))
         .where(MessageBatch.course_id == course_id,
                MessageBatch.body_hash == body_hash(body),
                MessageBatch.dry_run == False,          # noqa: E712 — SQL, not Python
                MessageBatch.ok == True,                # noqa: E712
                MessageBatch.created_at >= since)
-        .order_by(MessageBatch.id.desc())).first()
+        .order_by(MessageBatch.id.desc())).all()
 
 
 def record(sess: Session, *, course: Course, purpose: str, body: str, result: Dict,
-           actor: str = "carlos") -> MessageBatch:
-    """Persist one batch and everyone it touched — included and excluded alike."""
+           actor: str | None = None) -> MessageBatch:
+    """Persist one batch and everyone it touched — included and excluded alike.
+
+    `actor` defaults to the professor the job runs for (`audit.current_actor`), never a name.
+    """
+    from musai.audit import current_actor
+
+    actor = actor or current_actor()
     if purpose not in PURPOSES:
         purpose = "aviso"
 
@@ -113,13 +125,19 @@ def _detail(batch: MessageBatch, result: Dict) -> str:
                      for r in result.get("excluded", [])],
         "moodle_count": result.get("moodle_count"),
         "screenshot": result.get("screenshot"),
+        "transport": result.get("transport"),
+        "delivery_unknown": result.get("delivery_unknown", False),
+        "delivery_results": result.get("delivery_results", []),
+        "elapsed_seconds": result.get("elapsed_seconds"),
     }, ensure_ascii=False)
 
 
-def history(sess: Session, course_id: int, limit: int = 25) -> List[MessageBatch]:
-    return list(sess.exec(
-        select(MessageBatch).where(MessageBatch.course_id == course_id)
-        .order_by(MessageBatch.id.desc()).limit(limit)).all())
+def history(sess: Session, course_id: int, limit: int = 25, *, deliveries_only: bool = False) -> List[MessageBatch]:
+    query = select(MessageBatch).where(MessageBatch.course_id == course_id)
+    if deliveries_only:
+        query = query.options(selectinload(MessageBatch.recipients)).where(
+            MessageBatch.dry_run.is_(False), MessageBatch.only_me.is_(False))
+    return list(sess.exec(query.order_by(MessageBatch.id.desc()).limit(limit)).all())
 
 
 def rubric_counts(sess: Session, course_id: int) -> Dict[str, int]:

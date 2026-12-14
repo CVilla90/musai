@@ -27,7 +27,7 @@ does not start.
 ## Interpolation
 
 `t("Your {n} courses in {sem}.", n=3, sem="Aug–Dec 2026")`. `str.format`, not `%`, because `%`
-is a literal in a surprising amount of this app's prose (`{pct}% of free usage`) and a literal
+is a literal in a surprising amount of this app's prose (`{pct}% credit left`) and a literal
 `{` is not. **Values are HTML-escaped before substitution**, so a course name with an `&` in it
 is safe even though the translated string itself is trusted markup.
 """

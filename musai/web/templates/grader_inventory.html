@@ -1,0 +1,106 @@
+{% set result = job.result or {} %}
+{% set running = job.status in ('pending', 'running') %}
+
+<div class="card p-5 border-l-4"
+     style="border-left-color:{% if job.status == 'done' %}var(--success){% elif job.status == 'failed' %}var(--danger){% else %}var(--warning){% endif %}"
+     {% if running %}
+     hx-get="/courses/{{ course_id }}/activities/{{ activity_id }}/grader/jobs/{{ job.id }}"
+     hx-trigger="every 1s" hx-swap="outerHTML"
+     {% endif %}>
+  <div class="flex items-center gap-3">
+    {% if running %}<span class="spin"></span>{% endif %}
+    <p class="font-semibold text-ink">
+      {% if job.status == 'pending' %}{{ t('Waiting for the browser…') }}
+      {% elif job.status == 'running' %}{{ t('Reading Moodle…') }}
+      {% elif job.status == 'done' %}{{ t('Submission inventory ready') }}
+      {% else %}{{ t('Could not read this assignment') }}{% endif %}
+    </p>
+  </div>
+
+  {% if result.steps %}
+  <ol class="text-xs font-mono space-y-1 mt-3">
+    {% for item in result.steps %}
+    <li class="text-muted"><span style="opacity:.55">{{ item.t }}</span>
+      <span class="ml-2">{% if running and loop.last %}▸{% else %}✓{% endif %} {{ msg(item.msg) }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+
+  {% if job.status == 'failed' %}
+  <p class="text-sm text-ink mt-3">{{ msg(result.error) or t('The browser job stopped without a readable inventory.') }}</p>
+  <p class="text-xs text-muted mt-2">{{ t('No grade or comment was changed.') }}</p>
+  {% elif job.status == 'done' %}
+  {% set counts = result.status_counts or {} %}
+  <div class="flex flex-wrap gap-2 mt-4">
+    <span class="chip chip-quiet">{{ t('{count} students', count=result.participants) }}</span>
+    <span class="chip chip-quiet">{{ t('{count} with no submission', count=counts.get('missing', 0)) }}</span>
+    <span class="chip chip-quiet">{{ t('{count} submitted', count=counts.get('submitted', 0)) }}</span>
+    {% if counts.get('other', 0) %}<span class="chip">{{ t('{count} need attention', count=counts.get('other')) }}</span>{% endif %}
+    {% if result.deadline %}<span class="chip chip-quiet">{{ t('Due {date}', date=result.deadline) }}</span>{% endif %}
+  </div>
+
+  {% if result.description %}
+  <details class="mt-4 border border-line rounded-lg p-3">
+    <summary class="text-sm font-semibold text-ink cursor-pointer">{{ t('Instructions read from Moodle') }}</summary>
+    <p class="text-xs text-muted mt-3 whitespace-pre-line leading-relaxed">{{ result.description }}</p>
+  </details>
+  {% endif %}
+
+  {% set missing = result.rows | selectattr('status', 'equalto', 'missing') | list %}
+  {% if missing %}
+  <details class="mt-4 border border-line rounded-lg p-3">
+    <summary class="text-sm font-semibold text-ink cursor-pointer">
+      {{ t('No submission · {count} students · proposed grade: 0', count=missing|length) }}
+    </summary>
+    <div class="grid sm:grid-cols-2 gap-x-5 gap-y-1 mt-3 text-xs text-muted">
+      {% for row in missing %}<span>{{ row.full_name }}</span>{% endfor %}
+    </div>
+    <p class="text-xs text-muted mt-3">
+      {{ t('This inventory shows the proposed rule. Review the students in the next step before approving any grades.') }}
+    </p>
+  </details>
+  <div class="mt-4 flex items-center gap-3 flex-wrap">
+    <button class="btn btn-accent"
+            hx-post="/courses/{{ course_id }}/activities/{{ activity_id }}/grader/zeros/dry-run"
+            hx-target="#zero-work" hx-swap="innerHTML">
+      {{ t('Review {count} proposed zero grades', count=missing|length) }}
+    </button>
+    <span class="text-xs text-muted">{{ t('Fresh Moodle read · still no grade write.') }}</span>
+  </div>
+  {% endif %}
+
+  {% set submitted = result.rows | selectattr('status', 'equalto', 'submitted') | list %}
+  {% if submitted %}
+  <div class="mt-4 border border-line rounded-lg overflow-hidden">
+    <div class="px-4 py-3 border-b border-line">
+      <p class="text-sm font-semibold text-ink">{{ t('Submitted work') }}</p>
+    </div>
+    <div class="divide-y divide-line">
+      {% for row in submitted %}
+      <div class="p-4 flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <p class="text-sm font-semibold text-ink">{{ row.full_name }}</p>
+          <p class="text-xs text-muted mt-1">{{ row.submitted_at or row.status_text }}</p>
+          <p class="text-xs text-muted mt-1">
+            {% if row.file_names %}{{ row.file_names | join(', ') }}{% else %}{{ t('No file attachment found') }}{% endif %}
+          </p>
+        </div>
+        <div class="text-right text-xs text-muted">
+          {% if row.current_grade %}<span class="chip">{{ t('Existing grade {grade}', grade=row.current_grade) }}</span>
+          {% else %}<span class="chip chip-quiet">{{ t('Ready for a draft') }}</span>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="mt-5 flex items-center gap-3 flex-wrap">
+    <button class="btn btn-accent" disabled title="{{ t('The vision draft is the next build slice') }}">
+      {{ t('Draft submitted work with AI') }}
+    </button>
+    <span class="text-xs text-muted">{{ t('Next slice · no AI call was made here.') }}</span>
+  </div>
+  {% endif %}
+</div>

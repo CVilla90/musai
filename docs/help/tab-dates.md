@@ -1,7 +1,7 @@
 ---
 id: tab-dates
 title: Dates (Cronograma) — setting every activity's dates at once
-summary: Give MUSAI the term window and the number of parciales; it cuts a plan tab by tab, you check it, then Simulacro before Aplicar.
+summary: Set the term dates and number of parciales, review the plan, then apply the dates in Moodle.
 applies_to: musai
 tab: Dates
 keywords: dates, cronograma, fechas, availability, due date, deadline, calendar, extension, prórroga, shift
@@ -10,7 +10,7 @@ keywords: dates, cronograma, fechas, availability, due date, deadline, calendar,
 At `/courses/{course_id}/cronograma`. This is the tab that replaces an afternoon: setting open
 and close dates on every quiz, assignment and activity in a course, one form at a time.
 
-Its screens are in Spanish; the rest of MUSAI is in English.
+Its screens are in Spanish; the rest of MUS+AI is in English.
 
 ## How it thinks
 
@@ -22,18 +22,18 @@ and per type, because a quiz, an assignment and a book do not share a single dat
 
 - **Primer día de clases** — first teaching day.
 - **Último día de clases** — last teaching day. Note this is almost never the semester's
-  administrative end date, which is what MUSAI pre-fills when it has to guess. Adjust it.
+  administrative end date, which is what MUS+AI pre-fills when it has to guess. Adjust it.
 - **Parciales** — how many periods to cut the term into.
 - **Ventana de examen (días)** — how long an exam stays open.
 
 There is also a checkbox to close assignments **en firme** at the end of a parcial. Without it,
 a late submission is still received and marked late; with it, it is refused.
 
-Press **Recalcular** and MUSAI cuts the plan.
+Press **Recalcular** and MUS+AI cuts the plan.
 
 ## The tab map
 
-MUSAI guesses which parcial each tab belongs to. The guess is only a pre-fill — correct it, and
+MUS+AI guesses which parcial each tab belongs to. The guess is only a pre-fill — correct it, and
 your correction persists. The map is re-guessed on every re-read of the course, and a manual
 decision is flagged so that re-reading never silently undoes it.
 
@@ -49,13 +49,8 @@ action or nobody experiments.
 
 ## Running it
 
-Two buttons at the bottom, plus one checkbox:
-
-- **👓 Simulacro** — walks the whole path and writes nothing.
-- **✅ Aplicar** — writes, but **only if the checkbox *Escribir de verdad en Moodle* is
-  ticked**. Without the tick, *Aplicar* does a simulacro. That fallback is deliberate here: a
-  dry run of a date change is useful on its own, so the safe outcome is also a useful one.
-- An undo file is always saved, holding the previous values.
+Review the plan and select **He revisado el plan**. Then choose **Aplicar fechas en Moodle**
+to save the dates to the course. MUS+AI records the previous values in an undo file.
 
 Writing dates is a browser job. It takes minutes, and you can close the tab — see
 `waiting-on-a-job`.

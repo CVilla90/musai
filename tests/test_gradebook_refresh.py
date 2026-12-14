@@ -22,7 +22,9 @@ Three separate defects sat behind one wrong number, and this file pins all three
 from __future__ import annotations
 
 import inspect
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,6 +70,39 @@ def test_passing_both_identity_and_as_user_is_refused():
     """
     with pytest.raises(RuntimeError, match="never both"):
         export_gradebook_ods("9023", identity=object(), as_user="colleague1")
+
+
+def test_gradebook_export_uses_the_mapped_moodle_host(monkeypatch, tmp_path):
+    from musai.automation import moodle_export
+
+    page = object()
+    context = SimpleNamespace(new_page=lambda: page, close=lambda: None)
+    browser = SimpleNamespace(new_context=lambda **kwargs: context, close=lambda: None)
+    identity = SimpleNamespace(username="test-professor", password="test-password")
+    steps = []
+
+    @contextmanager
+    def playwright():
+        yield SimpleNamespace(chromium=SimpleNamespace(launch=lambda **kwargs: browser))
+
+    def open_course(browser_page, *, host, idc, identity):
+        assert (browser_page, host, idc) == (page, "virtual3.uach.mx", "9048")
+        assert identity.username == "test-professor"
+        steps.append("Direct Moodle course opened")
+
+    def download(browser_page, host, idc, destination):
+        assert (browser_page, host, idc) == (page, "virtual3.uach.mx", "9048")
+        assert steps[:3] == ["Signing in directly to Moodle at virtual3.uach.mx…",
+                             "Direct Moodle course opened", "Signed in to Moodle at virtual3.uach.mx"]
+        return destination
+
+    monkeypatch.setattr(moodle_export, "sync_playwright", playwright)
+    monkeypatch.setattr(moodle_export, "open_course", open_course)
+    monkeypatch.setattr(moodle_export, "_download_export", download)
+    monkeypatch.setattr(moodle_export, "_login_campusvirtual", lambda *_: pytest.fail("Called the portal"))
+    result = export_gradebook_ods("9048", expected_host="virtual3.uach.mx", identity=identity,
+                                  download_dir=tmp_path, on_step=steps.append)
+    assert result.parent == tmp_path and result.suffix == ".ods"
 
 
 def test_the_refresh_route_resolves_the_signed_in_professors_own_credential():
@@ -200,9 +235,10 @@ def test_the_grades_tab_offers_the_refresh_and_explains_what_the_count_is(sign_i
     assert f'hx-post="/courses/{cid}/gradebook/refresh"' in body, (
         "the Grades tab has no refresh control — a professor seeing a wrong student count still "
         "has nowhere to press.")
-    assert "not from the course's participants list" in body, (
-        "the page no longer says what the count actually is. That sentence is the fix: the number "
-        "was never wrong, the label was.")
+    assert f'href="/courses/{cid}/grades?view=tools"' in body
+    tools = client.get(f"/courses/{cid}/grades?view=tools")
+    assert tools.status_code == 200
+    assert "not from the course's participants list" in tools.text
 
 
 def test_the_overview_students_tile_links_somewhere_and_carries_its_age(sign_in, my_course):
@@ -211,12 +247,16 @@ def test_the_overview_students_tile_links_somewhere_and_carries_its_age(sign_in,
     _prof_id, cid = my_course
 
     client = sign_in(TestClient(app))
-    body = client.get(f"/courses/{cid}").text
+    response = client.get(f"/courses/{cid}/overview")
+    assert response.status_code == 200
+    before_label, label, after_label = response.text.partition(">Students</p>")
+    assert label, "The Overview is missing its Students tile."
+    tile_contents = after_label.split("</a>", 1)[0]
     # All three honest labels, one of which must be present. A bare number is the failure.
-    assert any(s in body for s in ("as of ", "date unknown", "never imported")), (
+    assert any(s in tile_contents for s in ("as of ", "date unknown", "never imported")), (
         "the Students tile shows a bare number again — it must say when it was taken, or say "
         "that it does not know.")
-    assert f'href="/courses/{cid}/grades"' in body, (
+    assert f'href="/courses/{cid}/grades"' in before_label.rsplit("</a>", 1)[-1], (
         "the Students tile is unlinked again — the number is wrong and there is nowhere to go.")
 
 

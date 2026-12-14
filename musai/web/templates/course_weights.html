@@ -1,0 +1,127 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'weights' %}
+{% set tab_title = t('Weights') %}
+{% block feature %}grades{% endblock %}
+
+{% block course_content %}
+<div class="max-w-3xl space-y-4">
+  <header>
+    <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('Weights') }}</h2>
+    <p class="mt-1 text-sm text-muted">{{ t('Set how much each category counts for this grading period.') }}</p>
+  </header>
+
+  {% if error %}
+  {% set messages = {
+    'name_length': t('Use a category name with 1 to 70 characters.'),
+    'name_taken': t('Choose a different category name.'),
+    'category': t('Choose categories from this course.'),
+    'activity_share': t('Activity weights exceed the available percentage in a category.'),
+    'percentage': t('Enter a percentage from 0 to 100 with up to two decimal places.'),
+    'total': t('Category percentages cannot add up to more than 100%.')
+  } %}
+  <p class="card p-3 text-sm text-danger" role="alert">{{ messages[error] }}</p>
+  {% elif saved == 'category' %}
+  <p class="text-sm text-ink" role="status">{{ t('Category added. You can now select it in Activities.') }}</p>
+  {% elif saved == 'weights' %}
+  <p class="text-sm text-ink" role="status">{{ t('Weights saved.') }}</p>
+  {% endif %}
+
+  <section class="card p-4 sm:p-5 space-y-4">
+    <form method="get" class="flex flex-wrap items-end gap-3">
+      <label class="grid gap-1 text-sm font-medium">
+        {{ t('Grading period') }}
+        <select name="period" class="rounded-md border border-line px-3 py-2 text-sm bg-surface">
+          {% for key, period in periods.items() %}
+          <option value="{{ key }}" {% if key == selected_period %}selected{% endif %}>{{ period.name if period else key }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-ghost">{{ t('Open period') }}</button>
+    </form>
+
+    <form method="post" action="/courses/{{ course.id }}/weights" id="period-weights" class="space-y-3">
+      <input type="hidden" name="period" value="{{ selected_period }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-left text-muted border-b border-line">
+            <tr>
+              <th scope="col" class="py-2 pr-3">{{ t('Category') }}</th>
+              <th scope="col" class="py-2 pr-3 text-right">{{ t('Activities') }}</th>
+              <th scope="col" class="py-2 text-right">{{ t('Weight (%)') }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {% for key, name in category_rows.items() %}
+            <tr>
+              <th scope="row" class="py-2 pr-3 text-left font-medium">{{ name if key.startswith('category-') else t(name) }}</th>
+              <td class="py-2 pr-3 text-right val">{{ counts.get(key, 0) }}</td>
+              <td class="py-2 text-right">
+                <input type="number" inputmode="decimal" name="weight_{{ key }}" min="0" max="100" step="0.01"
+                       value="{{ ('%.2f'|format(values[key])).rstrip('0').rstrip('.') if key in values else '' }}"
+                       aria-label="{{ t('Weight for {name}', name=name if key.startswith('category-') else t(name)) }}"
+                       class="w-24 text-right rounded-md border border-line bg-surface px-2 py-1.5">
+              </td>
+            </tr>
+            {% endfor %}
+            <tr class="bg-paper">
+              <th scope="row" class="py-2 pr-3 text-left font-semibold">{{ t('Default') }}</th>
+              <td class="py-2 pr-3 text-right val">{{ counts.get('default', 0) }}</td>
+              <td class="py-2 pr-2 text-right val"><span id="default-weight">{{ ('%.2f'|format(default_pct)).rstrip('0').rstrip('.') }}</span>%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-xs text-muted">{{ t('Default averages the activities without a category weight and uses the remaining percentage.') }}</p>
+      {% if legacy_forum %}
+      <p class="text-xs text-muted">{{ t('Activities in Forum share the Exam weight.') }}</p>
+      {% endif %}
+      {% for key, name in category_rows.items() if values.get(key, 0) > 0 and not counts.get(key, 0) %}
+      <p class="text-xs text-muted">{{ t('{name} has a weight and no activities yet.',
+        name=name if key.startswith('category-') else t(name)) }}</p>
+      {% endfor %}
+      {% if counts.get('default', 0) and default_pct == 0 %}
+      <p class="text-sm text-warning">{{ t('Activities in Default count for 0% of this period.') }}</p>
+      {% endif %}
+      {% if default_pct > 0 and not counts.get('default', 0) %}
+      <p class="text-sm text-muted">{{ t('Assign activities to this period to use the Default weight.') }}</p>
+      {% endif %}
+      <div class="flex flex-wrap items-center gap-3">
+        <button type="submit" class="btn btn-accent">{{ t('Save weights') }}</button>
+        <a href="/courses/{{ course.id }}/activities" class="btn btn-ghost">{{ t('Assign activities') }}</a>
+        <span class="text-xs text-muted ml-auto" aria-live="polite">
+          <span id="assigned-weight">{{ ('%.2f'|format(assigned_pct)).rstrip('0').rstrip('.') }}</span>% {{ t('assigned') }}
+        </span>
+      </div>
+    </form>
+  </section>
+
+  <form method="post" action="/courses/{{ course.id }}/weights/categories" class="card p-4 sm:p-5 flex flex-wrap items-end gap-3">
+    <input type="hidden" name="period" value="{{ selected_period }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="grid gap-1 text-sm font-medium grow">
+      {{ t('New category name') }}
+      <input name="name" maxlength="70" required class="rounded-md border border-line bg-surface px-3 py-2">
+    </label>
+    <button type="submit" class="btn btn-ghost">{{ t('Add category') }}</button>
+  </form>
+</div>
+{% endblock %}
+
+{% block body_extra %}
+<script>
+  (() => {
+    const form = document.getElementById('period-weights');
+    const inputs = [...form.querySelectorAll('input[type="number"]')];
+    const assigned = document.getElementById('assigned-weight');
+    const remaining = document.getElementById('default-weight');
+    const invalid = {{ t('Category percentages cannot add up to more than 100%.')|striptags|tojson }};
+    form.addEventListener('input', () => {
+      const sum = inputs.reduce((points, input) => points + Math.round((input.valueAsNumber || 0) * 100), 0);
+      assigned.textContent = sum / 100;
+      remaining.textContent = Math.max(0, 10000 - sum) / 100;
+      inputs[0]?.setCustomValidity(sum > 10000 ? invalid : '');
+    });
+  })();
+</script>
+{% endblock %}

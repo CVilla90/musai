@@ -124,7 +124,7 @@ def test_every_tab_named_in_frontmatter_is_a_real_tab():
     # ⚠️ The label is inside `t('…')` since the EN/ES release. The ENGLISH label is still the
     # right thing to match on: `tab:` in the frontmatter is a facet, and the corpus is written
     # in English — the professor's Spanish tab name comes from the catalogue at render time.
-    tabs = {label for label in re.findall(r"\(\s*'[a-z]+',\s*t\('([A-Za-z]+)'\)", body)}
+    tabs = {label for label in re.findall(r"\(\s*'[a-z]+',\s*t\('([A-Za-z ]+)'\)", body)}
     assert tabs, "could not read the tab strip out of course_base.html"
 
     extra = {"Settings", "Overview"}          # a real page, not a course tab
@@ -277,5 +277,5 @@ def test_the_system_prompt_forbids_inventing_a_procedure():
     from musai.assistant.agent import SYSTEM
 
     assert "list_help_topics" in SYSTEM and "read_help_topic" in SYSTEM
-    assert "NEVER describe a MUSAI or Moodle procedure" in SYSTEM
+    assert "NEVER describe a MUS+AI or Moodle procedure" in SYSTEM
     assert "say so plainly and stop" in SYSTEM

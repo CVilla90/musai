@@ -1,0 +1,37 @@
+{# Requests tab: professors waiting for the owner's review. Accepting gives them the one-time
+   pilot usage; declining shows them the "request sent" page for good (Unban in People undoes it). #}
+<section class="card p-5">
+  <h2 class="font-serif text-2xl font-semibold mb-1">{{ t("Requests") }}</h2>
+  <p class="text-sm text-muted mb-4">{{ t("Professors who signed in and are waiting to join the pilot.") }}</p>
+  {% if requests %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead class="text-muted border-b border-line">
+        <tr><th scope="col" class="text-left py-2">{{ t("Name") }}</th>
+          <th scope="col" class="text-left">{{ t("Email") }}</th>
+          <th scope="col" class="text-left">{{ t("Requested") }}</th>
+          <th scope="col"><span class="sr-only">{{ t("Actions") }}</span></th></tr>
+      </thead>
+      <tbody>
+      {% for person in requests %}
+        <tr class="border-b border-line">
+          <th scope="row" class="text-left py-3 font-semibold">{{ person.full_name or person.email.split('@')[0] }}</th>
+          <td>{{ person.email }}</td>
+          <td class="tabular-nums">{{ person.created_at.strftime('%Y-%m-%d %H:%M') }}{{ ' UTC' }}</td>
+          <td class="text-right whitespace-nowrap">
+            <form method="post" action="/admin/people/{{ person.id }}/access" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="back" value="requests">
+              <button class="btn btn-accent" name="action" value="approve">{{ t("Accept") }}</button>
+              <button class="btn btn-ghost" name="action" value="decline">{{ t("Decline") }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-muted">{{ t("No requests are waiting.") }}</p>
+  {% endif %}
+</section>

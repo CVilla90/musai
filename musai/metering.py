@@ -37,17 +37,33 @@ browsing is free. **Where the money isn't is useful information too, and it fits
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_CEILING
 from typing import Optional
 
 from sqlmodel import Session, func, select
 
 from musai.config import settings
-from musai.models import UsageEvent
+from musai.models import Professor, UsageEvent
 from musai.semesters import today_local
 
 #: Bump when a rate below changes. Stamped onto every row so an old number stays explainable.
 RATE_CARD = "2026-08-16"
+
+POSTGRES_RATES = (
+    Decimal("0.16"), Decimal("0.35"), Decimal("0.20"), Decimal("0.09"),
+)
+
+
+def round_cost(usd: Decimal | float) -> Decimal:
+    return Decimal(str(usd)).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+
+
+def postgres_estimate(hours: Decimal, data: Decimal, recovery: Decimal, backups: Decimal) -> dict:
+    quantities = (hours, data, recovery, backups)
+    costs = [round_cost(quantity * rate) for quantity, rate in zip(quantities, POSTGRES_RATES)]
+    return {"quantities": quantities, "rates": POSTGRES_RATES, "costs": costs, "total": sum(costs)}
 
 # ── Replit Autoscale ──────────────────────────────────────────────────────────
 # docs.replit.com/billing/deployment-pricing, read 2026-08-16.
@@ -66,6 +82,7 @@ CU_PER_SECOND = CU_PER_CPU_SECOND * CONTAINER_VCPU + CU_PER_GIB_SECOND * CONTAIN
 USD_PER_SECOND = CU_PER_SECOND * USD_PER_COMPUTE_UNIT
 
 MICRO = 1_000_000  # micro-USD per USD
+ESTIMATE_BUFFER_PCT = 15
 
 
 # ── kinds ─────────────────────────────────────────────────────────────────────
@@ -233,6 +250,75 @@ def breakdown(sess: Session, actor: str, *, days: int = 30,
     return out
 
 
+def owner_usage_report(sess: Session, *, lifetime: bool = False, today: date | None = None,
+                       professor: str = "", start_date: date | None = None,
+                       end_date: date | None = None) -> dict:
+    """Summarize the recorded ledger for the professors edition."""
+    end = end_date or today or today_local()
+    start = start_date or (None if lifetime else end - timedelta(days=29))
+    has_ai = (UsageEvent.tokens_in + UsageEvent.tokens_out) > 0
+    query = (
+        select(Professor.email, Professor.full_name, UsageEvent.kind, has_ai,
+               func.count(UsageEvent.id), func.sum(UsageEvent.tokens_in),
+               func.sum(UsageEvent.tokens_out), func.sum(UsageEvent.seconds),
+               func.sum(UsageEvent.requests), func.sum(UsageEvent.micro_usd))
+        .select_from(UsageEvent)
+        .join(Professor, Professor.email == UsageEvent.actor, isouter=True)
+        .where(UsageEvent.day <= end)
+        .group_by(Professor.email, Professor.full_name, UsageEvent.kind, has_ai)
+    )
+    if start is not None:
+        query = query.where(UsageEvent.day >= start)
+    if professor:
+        query = query.where(Professor.email == professor)
+
+    total = Counter()
+    by_professor = defaultdict(Counter)
+    by_workflow = defaultdict(Counter)
+    for email, name, kind, ai, actions, tokens_in, tokens_out, seconds, requests, cost in sess.exec(query):
+        # Historical receipts store combined costs. Preserve their prices and estimate
+        # the hosting portion for rows that include both hosting and Gemini tokens.
+        modeled_hosting = round((requests * USD_PER_REQUEST + seconds * USD_PER_SECOND) * MICRO)
+        hosting = min(cost, modeled_hosting) if ai else cost
+        usage = dict(actions=actions, tokens_in=tokens_in, tokens_out=tokens_out,
+                     seconds=seconds, cost=cost, hosting=hosting)
+        total.update(usage)
+        by_professor[email, name].update(usage)
+        by_workflow[kind].update(usage)
+
+    def summarize(usage: Counter) -> dict:
+        combined_micro = usage["cost"]
+        hosting_micro = usage["hosting"]
+        buffered_micro = (combined_micro * (100 + ESTIMATE_BUFFER_PCT) + 99) // 100
+        return {
+            "actions": usage["actions"],
+            "tokens_in": usage["tokens_in"],
+            "tokens_out": usage["tokens_out"],
+            "minutes": usage["seconds"] / 60,
+            "hosting_usd": hosting_micro / MICRO,
+            "gemini_usd": (combined_micro - hosting_micro) / MICRO,
+            "combined_usd": combined_micro / MICRO,
+            "buffered_usd": buffered_micro / MICRO,
+        }
+
+    return {
+        "total": summarize(total),
+        "professors": [
+            {"email": email, "name": name, **summarize(usage)}
+            for (email, name), usage in sorted(by_professor.items(), key=lambda row: -row[1]["cost"])
+        ],
+        "workflows": [
+            {"label": label_for(kind), **summarize(usage)}
+            for kind, usage in sorted(by_workflow.items(), key=lambda row: -row[1]["cost"])
+        ],
+        "professor_count": sum(bool(email) for email, _ in by_professor),
+        "lifetime": lifetime,
+        "start": start,
+        "end": end,
+        "buffer_pct": ESTIMATE_BUFFER_PCT,
+    }
+
+
 def recent(sess: Session, actor: str, *, limit: int = 25) -> list[dict]:
     rows = sess.exec(
         select(UsageEvent).where(UsageEvent.actor == actor)
@@ -244,17 +330,55 @@ def recent(sess: Session, actor: str, *, limit: int = 25) -> list[dict]:
             for e in rows]
 
 
-def check(sess: Session, actor: str, *, is_admin: bool = False) -> tuple[bool, str]:
-    """(allowed, reason) for the MONTHLY allowance.
+#: Below this share of credit left, every page warns the professor to finish and save.
+CREDIT_LOW_PCT = 10
 
-    ⚠️ Returns `True` unless `settings.usage_enforce` is on, which it is not by default. The
-    numbers behind the allowance are estimates of job durations, not measurements; enforcing
-    them before a month of real rows exist would refuse work on a guess. Measure, then enforce.
+
+def with_cushion(micro: int) -> int:
+    """Recorded cost plus the 15% safety cushion, rounded up to the micro-dollar."""
+    return (int(micro) * (100 + ESTIMATE_BUFFER_PCT) + 99) // 100
+
+
+def credit_micro_usd(is_admin: bool) -> int:
+    return max(0, int(settings.credit_admin_micro_usd if is_admin else settings.credit_user_micro_usd))
+
+
+def credit(sess: Session, actor: str, *, is_admin: bool = False) -> dict:
+    """The one-time pilot credit (the owner's decision, December 13, 2026): what is left, without amounts.
+
+    The grant is the one-time amount plus any usage the owner added by hand (`UsageGrant`).
+
+    Lifetime recorded usage plus the safety cushion draws the grant down, so the real bill
+    stays under the grant even when the estimate is low. `state` is `ok`, `low` (under
+    `CREDIT_LOW_PCT` left: warn) or `empty` (AI actions are refused while enforcement is on).
     """
-    mtd = month_to_date(sess, actor, is_admin=is_admin)
-    if not settings.usage_enforce or mtd["unlimited"] or not mtd["over"]:
+    from musai.access import granted_micro_usd
+
+    grant = credit_micro_usd(is_admin) + granted_micro_usd(sess, actor)
+    spent = sess.exec(select(func.coalesce(func.sum(UsageEvent.micro_usd), 0))
+                      .where(UsageEvent.actor == actor)).one()
+    used = with_cushion(int(spent or 0))
+    left = max(0, grant - used)
+    pct_left = (100 * left) // grant if grant else 0
+    state = "empty" if left <= 0 else "low" if pct_left < CREDIT_LOW_PCT else "ok"
+    return {"actor": actor, "grant_micro_usd": grant, "used_micro_usd": used,
+            "left_micro_usd": left, "pct_left": int(pct_left), "state": state,
+            "enforced": settings.usage_enforce}
+
+
+def check(sess: Session, actor: str, *, is_admin: bool = False) -> tuple[bool, str]:
+    """(allowed, reason) before an AI action: refused only when the pilot credit is used up.
+
+    Only AI actions call this. Saving grades, Moodle jobs and browsing never do: their cost is
+    a fraction of a cent, and blocking a professor's grades mid-semester costs far more.
+    """
+    # Professor accounts only (an email). SUSAI's per-phone actors (`wa:<phone>`) keep their own
+    # message and daily caps; the pilot credit is a professor allowance.
+    if "@" not in (actor or ""):
         return True, ""
-    return False, "monthly_allowance"
+    if settings.usage_enforce and credit(sess, actor, is_admin=is_admin)["state"] == "empty":
+        return False, "credit_used_up"
+    return True, ""
 
 
 # ── the rate card, for the Usage tab ──────────────────────────────────────────

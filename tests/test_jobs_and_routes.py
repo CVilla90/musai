@@ -7,13 +7,72 @@ why `jobs.get` takes an owner and these tests exist.
 
 import json
 from datetime import datetime, timedelta
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
 from musai import jobs
 from musai.models import JobRequest
+
+
+@pytest.mark.parametrize("page, data", [
+    ("build", {"html": "<p>Welcome</p>", "section": "1"}),
+    ("hub", {}),
+])
+def test_publish_forms_require_explicit_publish_intent(sign_in, my_course, monkeypatch, page, data):
+    from musai.web.app import app
+    from musai.coursebuild import jobs as publishing
+
+    _, course_id = my_course
+    path = f"/courses/{course_id}/{page}/publish"
+    client = sign_in(TestClient(app))
+    launched = []
+
+    def start(selected_course, html, section, *, dry_run, owner, **kwargs):
+        launched.append((selected_course, dry_run, kwargs.get("overwrite_foreign", False)))
+        return 21
+
+    monkeypatch.setattr(publishing, "start_publish", start)
+    monkeypatch.setattr(publishing, "get_job", lambda _: {"status": "pending", "result": {}})
+    assert client.post(path, data=data).status_code == 409
+    assert not launched
+    assert client.post(path, data={**data, "action": "publish"}).status_code == 200
+    assert launched == [(course_id, False, False)]
+
+
+def test_confirmed_date_plan_is_saved_and_previous_simulation_is_refused(sign_in, my_course, monkeypatch):
+    from musai.web.app import app
+    from musai.automation import credentials
+    from musai.coursedates import apply
+    from musai.web import routes_dates
+
+    _, course_id = my_course
+    client = sign_in(TestClient(app))
+    path = f"/courses/{course_id}/cronograma/run"
+    plan = object()
+    identity = SimpleNamespace(username="test-professor")
+    writes = []
+    monkeypatch.setattr(routes_dates.store, "compose", lambda *args: (None, None, None, plan))
+    monkeypatch.setattr(credentials, "resolve_for_professor", lambda *args, **kwargs: identity)
+    monkeypatch.setattr(jobs, "running_for", lambda *args, **kwargs: None)
+    monkeypatch.setattr(jobs, "update", lambda *args, **kwargs: None)
+    monkeypatch.setattr(jobs, "start", lambda kind, *, owner, params, work: work(21))
+    monkeypatch.setattr(routes_dates, "_work", lambda request, receipt, owner: JSONResponse(receipt))
+
+    def save_dates(*, plan, dry_run, identity, **kwargs):
+        writes.append((plan, dry_run, identity))
+        return {"ok": True}
+
+    monkeypatch.setattr(apply, "apply_plan", save_dates)
+    assert client.post(path, data={"action": "dryrun"}).status_code == 409
+    assert client.post(path, data={"action": "apply"}).status_code == 409
+    assert not writes
+    assert client.post(path, data={"confirm": "apply"}).json() == {"ok": True, "action": "apply"}
+    assert writes == [(plan, False, identity)]
 
 
 @pytest.fixture
@@ -68,6 +127,115 @@ def test_recent_lists_only_your_own_jobs(job_db):
     mine = jobs.recent(owner="colleague4@uach.mx")
     assert len(mine) == 1
     assert mine[0]["owner"] == "colleague4@uach.mx"
+
+
+@pytest.mark.parametrize(("mode", "expected"), [
+    ("portal", ["campusvirtual.uach.mx"]),
+    ("direct", ["aulas1.uach.mx", "virtual3.uach.mx"]),
+])
+def test_settings_refresh_uses_only_the_chosen_source_mode(job_db, sign_in, monkeypatch, mode, expected):
+    from musai.web import routes_settings, routes_transfer
+    from musai.web.app import app
+
+    monkeypatch.setattr(routes_settings, "engine", job_db)
+    email = "refresh-settings@uach.mx"
+    client = TestClient(app)
+    sign_in(client, email=email)
+    saved = client.post("/settings/passwords/moodle", data={
+        "username": "test-professor", "password": "test-password",
+    }, follow_redirects=False)
+    assert saved.status_code == 303
+
+    visited = []
+
+    def map_space(_job_id, _professor_id, _semester_id, period, *, source):
+        visited.append(source)
+        if source == "aulas1.uach.mx":
+            return {"ok": False, "error": "Source unavailable"}
+        return {"ok": True, "created": 1, "source": source, "semester": period}
+
+    monkeypatch.setattr(routes_transfer, "_map_work", map_space)
+    if mode == "direct":
+        invalid = client.post("/settings/moodle", data={
+            "mode": "direct", "sources": ["aulas1.uach.mx"], "add_host": "campusvirtual.uach.mx",
+            "intent": "refresh",
+        })
+        assert invalid.status_code == 200
+        assert "Choose at least one supported UACH Moodle space" in invalid.text
+        assert not visited
+    response = client.post("/settings/moodle", data={
+        "mode": mode, "sources": ["aulas1.uach.mx", "virtual3.uach.mx"], "intent": "refresh",
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    job_id = int(parse_qs(urlsplit(location).query)["refresh_job"][0])
+    _wait(job_id, email)
+    assert visited == expected
+    page = client.get(location)
+    assert page.status_code == 200
+    assert "moodle-refresh" in page.text and "See my courses" in page.text
+    if mode == "direct":
+        assert "Source unavailable" in page.text
+        assert "1 added" in page.text
+
+
+def test_cockpit_remembers_and_clears_each_professors_filters(job_db, sign_in, monkeypatch):
+    from musai.config import settings
+    from musai.models import Course, Professor, ProfessorCockpitFilters
+    from musai.semesters import ensure_current_semester
+    from musai.web.app import app
+
+    owner_email = "filter-owner@uach.mx"
+    monkeypatch.setattr(settings, "admin_email", owner_email)
+    monkeypatch.setattr(settings, "moodle_development_space_enabled", True)
+    monkeypatch.setattr("musai.web.app.engine", job_db)
+    with Session(job_db) as sess:
+        period = ensure_current_semester(sess)
+        owner = Professor(email=owner_email)
+        colleague = Professor(email="another-professor@uach.mx")
+        sess.add_all([owner, colleague])
+        sess.flush()
+        owner_id = owner.id
+        period_name = period.name
+        sess.add_all([
+            Course(professor_id=owner_id, semester_id=period.id, group_code="TEST-A",
+                   subject="Design workshop", level=1, moodle_env="staging", moodle_server="capacitacion"),
+            Course(professor_id=owner_id, semester_id=period.id, group_code="TEST-B",
+                   subject="History workshop", level=1, moodle_server="virtual3"),
+            Course(professor_id=colleague.id, semester_id=period.id, group_code="TEST-C",
+                   subject="Biology workshop", level=1, moodle_server="virtual3"),
+        ])
+        sess.commit()
+
+    client = sign_in(TestClient(app), email=owner_email)
+    result = client.post("/cockpit/filters", data={
+        "space": "capacitacion.uach.mx", "subject": "Design", "semester": period_name,
+    }, follow_redirects=False)
+    assert result.status_code == 303
+    with Session(job_db) as sess:
+        saved = sess.get(ProfessorCockpitFilters, owner_id)
+        assert saved.space == "capacitacion.uach.mx"
+        assert saved.semester == ""
+
+    client = sign_in(TestClient(app), email=owner_email)
+    page = client.get("/").text
+    assert "Design workshop" in page
+    assert "History workshop" not in page
+    assert f'value="capacitacion.uach.mx" selected' in page
+    assert "Design workshop" in client.get(f"/?semester={period_name}").text
+    assert "History workshop" in client.get("/?space=virtual3.uach.mx").text
+    assert "History workshop" not in client.get("/").text
+
+    other = sign_in(TestClient(app), email="another-professor@uach.mx")
+    assert "Biology workshop" in other.get("/").text
+    assert "Design workshop" not in other.get("/").text
+
+    result = client.post("/cockpit/filters", data={
+        "intent": "clear", "space": "capacitacion.uach.mx", "subject": "Design", "semester": period_name,
+    })
+    assert "Design workshop" in result.text
+    assert "History workshop" in result.text
+    assert "History workshop" in client.get("/").text
 
 
 # ── the double-click guard ────────────────────────────────────────────────────
@@ -216,5 +384,5 @@ def test_the_cockpit_lists_only_the_signed_in_professors_courses(sign_in):
     r = c.get("/")
     assert r.status_code == 200
     # A professor with no courses gets the empty state, not somebody else's group codes.
-    assert "No courses loaded for" in r.text
+    assert "No courses in" in r.text
     assert "1-LED-A" not in r.text

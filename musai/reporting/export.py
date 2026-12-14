@@ -20,6 +20,7 @@ from sqlmodel import Session, select
 
 from musai.db import engine
 from musai.models import Course, Semester, Student, Enrollment, Partial, PartialGrade
+from musai.sega_periods import is_special_period
 from musai.web.format import grade_hex
 
 # Institutional weighting of the three partials into the final course grade.
@@ -43,9 +44,9 @@ def _gather(course_id: int) -> dict:
         if course is None:
             raise ValueError(f"No course id {course_id}")
         semester = s.get(Semester, course.semester_id)
-        partials = s.exec(
+        partials = [partial for partial in s.exec(
             select(Partial).where(Partial.course_id == course_id).order_by(Partial.id)
-        ).all()
+        ) if not is_special_period(partial.sega_evaluacion)]
         enrolls = s.exec(select(Enrollment).where(Enrollment.course_id == course_id)).all()
         students = [st for st in (s.get(Student, e.student_id) for e in enrolls) if st]
         students.sort(key=lambda x: x.full_name)
@@ -101,7 +102,7 @@ def build_group_workbook(course_id: int) -> Workbook:
 
     # ── title block ───────────────────────────────────────────────────────────
     ws.merge_cells(f"A1:{last_letter}1")
-    t = ws["A1"]; t.value = "MUSAI · Resumen de calificaciones"
+    t = ws["A1"]; t.value = "MUS+AI · Resumen de calificaciones"
     t.font = Font(name="Calibri", size=16, bold=True, color=_argb(CLAY_DK))
     t.alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 26

@@ -1,0 +1,340 @@
+{% extends "course_base.html" %}
+{% set pages = {
+  'content': ('content', t('Course Assistant'), t('Plan a course, build a lesson, or create one Moodle activity.')),
+  'dates': ('dates', t('Dates'), t('Plan when coursework opens, closes, and reopens for recovery.')),
+  'grading': ('grades', t('Grading'), t('Review and grade coursework at the scope you choose.')),
+  'management': ('transfer', t('Management'), t('Manage course backups and restores.')),
+} %}
+{% set active_tab, tab_title, description = pages[area] %}
+{% block feature %}{{ active_tab }}{% endblock %}
+
+{% block head_extra %}
+{{ super() }}
+{% if area == 'content' %}
+<style>
+  .course-content-workspace {
+    --content-primary-start: #6754A4;
+    --content-primary-hover-start: #705CB0;
+    --content-primary-text: #FFF9ED;
+    --content-secondary-start: #FFFCF2;
+    --content-secondary-hover-start: #F9F0DF;
+    --content-secondary-end: #F2E9DA;
+  }
+  :root[data-theme="dark"] .course-content-workspace {
+    --content-primary-start: #E8DDF8;
+    --content-primary-hover-start: #F1E8F9;
+    --content-primary-text: #17181C;
+    --content-secondary-start: #333235;
+    --content-secondary-hover-start: #3A373B;
+    --content-secondary-end: #232427;
+  }
+  .course-content-workspace .btn-accent {
+    background-image: linear-gradient(150deg, var(--content-primary-start), var(--accent-deep));
+    color: var(--content-primary-text);
+  }
+  .course-content-workspace .btn-ghost {
+    background-image: linear-gradient(150deg, var(--content-secondary-start), var(--content-secondary-end));
+  }
+  @media (hover: hover) {
+    .course-content-workspace .btn-accent:hover:not(:disabled, [aria-disabled="true"]) {
+      background-image: linear-gradient(150deg, var(--content-primary-hover-start), var(--accent-deep));
+    }
+    .course-content-workspace .btn-ghost:hover:not(:disabled, [aria-disabled="true"]) {
+      background-image: linear-gradient(150deg, var(--content-secondary-hover-start), var(--content-secondary-end));
+    }
+  }
+</style>
+{% endif %}
+{% if assistant_url %}
+<style>
+  .content-workflow { max-width: 48rem; margin-inline: auto; }
+  .syllabus-intake:has(input[value="paste"]:checked) [data-syllabus-drop],
+  .syllabus-intake:has(input[value="file"]:checked) [data-syllabus-paste] { display: none; }
+  .syllabus-drop[data-dragging] {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+  }
+  .syllabus-build-action { margin-top: .75rem; }
+  .syllabus-build-action > [role="status"]:not([hidden]) { display: block; margin-top: .25rem; }
+  @supports (grid-template-columns: subgrid) and selector(details::details-content) {
+    .syllabus-checklist {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 .75rem;
+    }
+    .syllabus-checklist > details {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-template-rows: subgrid;
+      grid-area: 1 / 1 / 3 / -1;
+    }
+    .syllabus-checklist > details > summary { grid-area: 1 / 1; align-self: center; }
+    .syllabus-checklist > details::details-content { grid-area: 2 / 1 / 3 / -1; }
+    .syllabus-checklist > details:not([open])::details-content { display: none; }
+    .syllabus-build-action { grid-area: 1 / 2; align-self: center; margin-top: 0; }
+  }
+  [data-syllabus-edit] .field {
+    display: block;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: .45rem .65rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .55rem;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  [data-syllabus-edit] .field:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .content-intro {
+    margin: clamp(.15rem, 4vh - 1.25rem, 1.5rem) auto 1rem;
+    text-align: center;
+  }
+  .content-intro h2 { font-size: clamp(1.75rem, 3.2vw, 2.25rem); line-height: 1.15; text-wrap: balance; }
+  .content-composer-field { padding: .45rem .75rem .7rem; border-radius: 1.2rem; border-color: var(--line-strong); }
+  .content-composer-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint), var(--shadow); }
+  .content-prompt {
+    display: block;
+    width: 100%;
+    min-height: 6.5rem;
+    max-height: 16rem;
+    resize: vertical;
+    padding: .9rem .55rem .75rem;
+    background: transparent;
+    line-height: 1.6;
+  }
+  @supports (field-sizing: content) {
+    .content-prompt { field-sizing: content; resize: none; }
+  }
+  .content-prompt:focus-visible { outline: none; }
+  .content-composer-toolbar, .content-composer-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+  }
+  .content-composer-toolbar { padding-inline-start: .25rem; }
+  .content-send { margin-inline-start: auto; border-radius: 999px; padding-inline: 1rem; }
+  .content-send span[aria-hidden] { font-size: 1rem; line-height: 1; }
+  .content-composer #content-visibility[data-visible="true"] { background: var(--warning-tint); color: var(--warning); }
+  .content-composer [hidden] { display: none; }
+  .activity-restore-picker {
+    display: grid;
+    place-items: center;
+    position: relative;
+    min-height: 5rem;
+    padding: 1rem;
+    border: 1px dashed var(--line-strong);
+    border-radius: .75rem;
+    text-align: center;
+  }
+  .activity-restore-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .activity-restore-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .content-composer-footer { align-items: flex-start; margin: .35rem .25rem 0; }
+  .content-composer-footer > [role="status"] { padding-top: .55rem; }
+  .content-prompt-count {
+    margin-inline-start: auto;
+    padding: .55rem .5rem 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .content-options { max-width: 100%; }
+  .content-options summary { cursor: pointer; padding: .55rem .5rem; border-radius: .55rem; }
+  .content-options summary:hover { background: var(--line-soft); }
+  .content-option-panel { display: grid; gap: .15rem; max-width: 32rem; padding: .65rem .85rem; }
+  .content-option-panel input[type="checkbox"] { flex: none; }
+  .content-exchange { display: grid; align-content: start; gap: .8rem; margin-top: 1.25rem; overflow-wrap: anywhere; }
+  .content-request {
+    justify-self: end;
+    max-width: min(90%, 37rem);
+    padding: .65rem .9rem;
+    border-radius: 1rem 1rem .25rem 1rem;
+    background: var(--accent-tint);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .content-status-card[data-state="working"] { border-left: 3px solid var(--accent); }
+  .content-status-card[data-state="paused"] { border-left: 3px solid var(--warning); }
+  .content-status-card[data-state="success"] { border-left: 3px solid var(--success); }
+  .content-status-card[data-state="success"] .content-status-icon { color: var(--success); }
+  .content-status-card[data-state="error"] { border-left: 3px solid var(--danger); }
+  .content-status-card[data-state="error"] [role="alert"] > h3 { color: var(--danger); }
+  .content-status-icon { min-width: 1.1rem; text-align: center; line-height: 1; }
+  .content-status-card { position: relative; scroll-margin-top: 5rem; }
+  .content-status-card:has(.content-run-details) #content-proposal-title { padding-inline-end: 2.25rem; }
+  .content-run-details > summary {
+    position: absolute;
+    inset-block-start: 1rem;
+    inset-inline-end: 1rem;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--line);
+    border-radius: .65rem;
+    color: var(--muted);
+    cursor: pointer;
+    list-style: none;
+  }
+  .content-run-details > summary::-webkit-details-marker { display: none; }
+  .content-run-details > summary:hover { background: var(--line-soft); color: var(--ink); }
+  .content-run-details[open] > summary svg { transform: rotate(180deg); }
+  .content-run-details[open] { margin-top: 1rem; }
+  .content-run-timeline {
+    display: grid;
+    gap: .65rem;
+    margin-inline-start: .3rem;
+    padding-inline-start: .9rem;
+    border-inline-start: 1px solid var(--line-strong);
+  }
+  .content-run-step { position: relative; background: var(--surface); }
+  .content-run-step::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 1rem;
+    inset-inline-start: -1.16rem;
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+    background: var(--line-strong);
+  }
+  .content-run-state { color: var(--muted); }
+  .content-run-step[data-step-state="running"]::before { background: var(--accent); }
+  .content-run-step[data-step-state="running"] .content-run-state { color: var(--accent-deep); }
+  .content-run-step[data-step-state="verified"]::before { background: var(--success); }
+  .content-run-step[data-step-state="verified"] .content-run-state { color: var(--success); }
+  .content-run-step[data-step-state="check"]::before { background: var(--warning); }
+  .content-run-step[data-step-state="check"] .content-run-state { color: var(--warning); }
+  @media (min-width: 90rem) and (min-height: 45rem) {
+    .course-tab-content:has(.content-workflow--with-request),
+    .course-content-workspace:has(.content-workflow--with-request) {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+    }
+    .content-workflow--with-request {
+      display: grid;
+      grid-template-columns: minmax(0, 48rem) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      align-items: start;
+      gap: 2rem;
+      flex: 1;
+      width: 100%;
+      max-width: none;
+      min-height: 0;
+      margin-top: .5rem;
+    }
+    .content-workflow--with-request .content-intro { margin-top: 0; text-align: start; }
+    .content-workflow--with-request .content-intro h2 { text-wrap: wrap; }
+    .content-exchange {
+      max-height: 100%;
+      margin: 0;
+      padding: .2rem .35rem .8rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+  }
+  @media (max-width: 640px) {
+    .content-status-card { scroll-margin-top: 9rem; }
+  }
+</style>
+{% endif %}
+{% endblock %}
+
+{% block course_content %}
+{% if area == 'content' %}<div class="course-content-workspace">{% endif %}
+{% if assistant_url %}
+{% include "content_assistant.html" %}
+{% if not content_moodle_ready and not plan_job %}
+<div class="mt-6">
+{% if sections %}
+<details class="card p-4 mt-4">
+  <summary class="cursor-pointer font-medium text-ink">{{ t("Imported course sections") }}</summary>
+  <ul class="mt-3 grid gap-2 text-sm text-muted">
+    {% for section in sections %}
+    <li>{% if section.section == 0 %}{{ t("General") }}{% else %}{{ section.name }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% else %}
+<a href="/courses/{{ course.id }}/activities" class="btn btn-ghost mt-4">{{ t("Import the course outline") }}</a>
+{% endif %}
+{% if not course.catalog_only %}
+<div class="flex flex-wrap gap-3 mt-4">
+  <a href="/courses/{{ course.id }}/hub" class="btn btn-ghost">{{ t("Course Hub") }}</a>
+  <a href="/courses/{{ course.id }}/build" class="btn btn-ghost">{{ t("Course Builder") }}</a>
+</div>
+{% endif %}
+</div>
+{% endif %}
+{% else %}
+<header class="card course-area-intro p-5 mb-5">
+  <h2 class="font-serif text-2xl font-semibold text-ink">{{ tab_title }}</h2>
+  <p class="text-sm text-ink mt-1">{{ description }}</p>
+  <p class="text-sm text-muted mt-2">{{ t("Planned for this workspace") }}</p>
+</header>
+
+{% if area == 'dates' %}
+<ol class="card divide-y divide-line">
+  <li class="p-5">
+    <h3 class="font-semibold text-ink">{{ t("Set the original dates") }}</h3>
+    <p class="text-sm text-muted mt-1">{{ t("Choose when activities open and when on-time work is due.") }}</p>
+  </li>
+  <li class="p-5">
+    <h3 class="font-semibold text-ink">{{ t("Complete on-time grading") }}</h3>
+    <p class="text-sm text-muted mt-1">{{ t("Confirm the original coursework has been graded before reopening it.") }}</p>
+  </li>
+  <li class="p-5">
+    <h3 class="font-semibold text-ink">{{ t("Set a recovery window") }}</h3>
+    <p class="text-sm text-muted mt-1">{{ t("Optionally reopen work with an editable end date and grading scale.") }}</p>
+  </li>
+</ol>
+
+{% elif area == 'grading' %}
+{% if recovery_simulation_url %}
+<section class="card p-5 mb-4">
+  <h3 class="font-semibold text-ink">{{ t('Recovery simulation') }}</h3>
+  <p class="mt-1 mb-3 text-sm text-muted">{{ t('Try the full grading and recovery flow with simulated learners.') }}</p>
+  <a class="btn btn-accent" href="{{ recovery_simulation_url }}">{{ t('Open recovery simulation') }}</a>
+</section>
+{% endif %}
+<section class="card p-5">
+  <h3 class="font-semibold text-ink">{{ t("Choose what to grade") }}</h3>
+  <p class="text-sm text-muted mt-1">{{ t("Select a student or the whole group, then an activity, a partial, or the entire course.") }}</p>
+  <h3 class="font-semibold text-ink mt-4">{{ t("Grade now or schedule it") }}</h3>
+  <p class="text-sm text-muted mt-1">{{ t("Review results and resolve exceptions before grading is marked complete.") }}</p>
+</section>
+
+{% else %}
+{% if activity_backups %}
+<section class="card p-5 mb-4" aria-labelledby="activity-backups-title">
+  <h3 id="activity-backups-title" class="font-semibold text-ink">{{ t('Activity backups') }}</h3>
+  <ul class="mt-2 grid gap-3">
+    {% for archive in activity_backups %}
+    <li class="flex flex-wrap gap-2 items-center justify-between text-sm">
+      <span>{{ archive.name }} <span class="text-muted">· {{ t('Request') }} #{{ archive.job_id }}</span></span>
+      <a class="btn btn-ghost" href="/courses/{{ course.id }}/content-assistant/{{ archive.job_id }}/activity-backup">{{ t('Download backup (.mbz)') }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<div class="grid gap-4 sm:grid-cols-2">
+  <section class="card p-5">
+    <h3 class="font-semibold text-ink">{{ t("Create and download a backup") }}</h3>
+    <p class="text-sm text-muted mt-1">{{ t("Use course structure and materials as the default backup contents.") }}</p>
+  </section>
+  <section class="card p-5">
+    <h3 class="font-semibold text-ink">{{ t("Load a course backup") }}</h3>
+    <p class="text-sm text-muted mt-1">{{ t("Keep current participants and review which existing course items the restore will replace.") }}</p>
+  </section>
+</div>
+{% endif %}
+{% endif %}
+{% if area == 'content' %}</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,332 @@
+{% set last_prompt = (plan_job or content_job).params.prompt | default('') if plan_job or content_job else '' %}
+{% set retry = content_job and ((content_job.result.error and not (content_job.result.completed or content_job.result.check_moodle))
+                    or content_job.result.decision == 'decline'
+                    or (content_job.result.proposal and not content_job.result.proposal.actions)) %}
+{% set automatic = content_authoring and hidden and auto_approve %}
+<div class="content-workflow{% if content_job or plan_job %} content-workflow--with-request{% endif %}">
+  <section class="content-composer" aria-labelledby="content-assistant-title">
+    <header class="content-intro">
+      <p class="eyebrow mb-1.5">{{ t('MUS+AI Course Assistant') }}</p>
+      <h2 id="content-assistant-title" class="font-serif font-semibold text-ink">
+        {{ t('What would you like to do in this course?') }}
+      </h2>
+      <p id="content-prompt-hint" class="text-sm text-muted mt-2">
+        {% if content_authoring %}{{ t('Ask to create tabs or activities, hide, show or remove them, update an activity, or back up or restore a quiz.') }}
+        {% elif content_moodle_ready %}{{ t('Ask to change a quiz’s dates, time limit, or number of attempts.') }}{% endif %}
+        {{ t('Paste a syllabus here or ask to attach a file.') }}
+      </p>
+    </header>
+    <form id="content-prompt-form" action="{{ assistant_url }}/propose" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="card content-composer-field">
+        <textarea id="content-prompt" name="prompt" rows="3" required maxlength="{{ content_input_limit }}"
+                  class="content-prompt text-base text-ink"
+                  placeholder="{{ t('Describe what you want to create or change…') }}"
+                  aria-labelledby="content-assistant-title"
+                  aria-describedby="content-prompt-hint content-prompt-count">{{ last_prompt if retry else '' }}</textarea>
+        <div class="content-composer-toolbar">
+          {% if content_authoring %}
+          <div class="flex flex-wrap items-center gap-1.5" aria-live="polite">
+            <span id="content-visibility" class="chip chip-quiet" data-visible="{{ 'false' if hidden else 'true' }}"
+                  data-hidden-label="{{ t('Hidden from students') }}"
+                  data-visible-label="{{ t('Visible to students') }}">
+              {{ t('Hidden from students') if hidden else t('Visible to students') }}
+            </span>
+            <span id="content-automatic" class="chip chip-warning" {% if not automatic %}hidden{% endif %}>
+              {{ t('Auto-approval on') }}
+            </span>
+          </div>
+          {% endif %}
+          <button class="btn btn-accent content-send min-h-11" type="submit"
+                  aria-keyshortcuts="Control+Enter Meta+Enter" title="{{ t('Submit with Ctrl or ⌘ + Enter') }}">
+            <span id="content-submit-label" data-review="{{ t('Show proposal') }}" data-send="{{ t('Send request') }}">
+              {{ t('Send request') if automatic else t('Show proposal') }}
+            </span>
+            <span aria-hidden="true">↑</span>
+          </button>
+        </div>
+      </div>
+      <div class="content-composer-footer">
+        {% if content_authoring %}
+        <details class="content-options">
+          <summary class="text-sm font-medium text-ink-soft">{{ t('Draft settings') }}</summary>
+          <div class="card-flat content-option-panel">
+            <label class="inline-flex min-h-8 items-center gap-2 text-sm text-ink">
+              {% if content_always_hidden %}
+              <input type="checkbox" checked disabled aria-describedby="content-hidden-hint">
+              <input type="hidden" name="hidden" value="true">
+              {% else %}
+              <input type="checkbox" name="hidden" value="true" {% if hidden %}checked{% endif %}>
+              {% endif %}
+              {{ t('Hide new content from students') }}
+            </label>
+            {% if content_always_hidden %}
+            <p id="content-hidden-hint" class="text-sm text-muted">{{ t('In a live course, new content always starts hidden. Ask the Course Assistant to show it when it is ready.') }}</p>
+            {% endif %}
+            <label class="inline-flex min-h-8 items-center gap-2 text-sm text-ink">
+              <input type="checkbox" name="auto_approve" value="true"
+                     aria-describedby="content-auto-hint" {% if auto_approve %}checked{% endif %}>
+              {{ t('Auto-approve hidden drafts') }}
+            </label>
+            <p id="content-auto-hint" class="text-sm text-muted" {% if not auto_approve %}hidden{% endif %}>{{ t('Changes to existing content, course format, visible drafts, and scheduled quizzes need your approval.') }}</p>
+          </div>
+        </details>
+        {% endif %}
+        <span role="status" class="text-sm text-muted" data-content-submitting hidden>
+          <span class="spin inline-block align-middle" aria-hidden="true"></span>
+          {{ t('Preparing your proposal…') }}
+        </span>
+        <span id="content-prompt-count" class="content-prompt-count text-xs text-muted">
+          <span class="sr-only">{{ t('Characters used / limit') }}</span>
+          <span data-content-count>{{ (last_prompt if retry else '') | length }} / {{ '{:,}'.format(content_input_limit) }}</span>
+        </span>
+      </div>
+      <p id="content-preference-error" class="mt-2 text-sm text-danger" role="status" hidden>{{ t('Could not save your preferences. You can try again by requesting a proposal.') }}</p>
+    </form>
+    <details class="content-options mt-2">
+      <summary class="text-sm font-medium text-ink-soft">{{ t('Update the Gradebook') }}</summary>
+      <div class="card-flat content-option-panel space-y-3">
+        <p class="text-sm text-muted">{{ t('Upload a workbook or ask to add an activity and record marks for this group.') }}</p>
+        <a href="/courses/{{ course.id }}/grades/upload" class="btn btn-ghost">{{ t('Upload Gradebook workbook') }}</a>
+        <p class="text-xs text-muted">{{ t('Example Gradebook request') }}</p>
+        <code class="block text-xs break-words">{{ t('Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100') }}</code>
+      </div>
+    </details>
+    {% if recent_requests %}
+    <details class="content-options mt-2">
+      <summary class="text-sm font-medium text-ink-soft">{{ t('Recent requests') }}</summary>
+      <ul class="card-flat divide-y divide-line px-3">
+        {% for saved in recent_requests %}
+        {% set suffix = '?plan=' ~ saved.id ~ '#syllabus-workflow' if saved.kind == 'syllabus_plan'
+                        else '?proposal=' ~ saved.id ~ '#content-proposal' %}
+        <li class="flex items-start justify-between gap-3 py-2">
+          <a class="min-w-0 self-center break-words text-sm text-ink underline"
+             data-saved-prompt href="/courses/{{ course.id }}/workspace/content{{ suffix }}">{{ saved.prompt }}</a>
+          <button class="btn btn-ghost min-h-9 shrink-0 text-xs" type="button"
+                  data-edit-saved-prompt>{{ t('Reuse prompt') }}</button>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+  <p id="content-announcement" class="sr-only" aria-live="polite"></p>
+  {% if content_job or plan_job %}
+  <div class="content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="0">
+    {% if last_prompt and not retry %}
+    <p class="content-request text-sm text-ink"><span class="sr-only">{{ t('Your request') }} </span>{{ last_prompt }}</p>
+    {% endif %}
+    {% if plan_job %}{% include "syllabus_status.html" %}
+    {% else %}{% include "content_assistant_status.html" %}{% endif %}
+  </div>
+  {% endif %}
+</div>
+<script>
+  (() => {
+    const form = document.getElementById('content-prompt-form');
+    const prompt = form.elements.prompt;
+    const count = form.querySelector('[data-content-count]');
+    const numberFormat = new Intl.NumberFormat(document.documentElement.lang);
+    const submit = form.querySelector('button[type=submit]');
+    const submitLabel = document.getElementById('content-submit-label');
+    const visibility = document.getElementById('content-visibility');
+    const automatic = document.getElementById('content-automatic');
+    const hint = document.getElementById('content-auto-hint');
+    const error = document.getElementById('content-preference-error');
+    const announcement = document.getElementById('content-announcement');
+    const workflowKey = 'musai-open-workflow';
+    const initialCard = document.getElementById('content-proposal');
+    try {
+      if (initialCard && sessionStorage.getItem(workflowKey) === initialCard.dataset.jobId) {
+        const details = initialCard.querySelector('[data-content-workflow]');
+        if (details) details.open = true;
+        sessionStorage.removeItem(workflowKey);
+      }
+    } catch {}
+    let saves = Promise.resolve();
+    let sending = false;
+    if (location.hash.startsWith('#syllabus-task-')) {
+      const edited = document.getElementById(location.hash.slice(1));
+      for (let panel = edited?.closest('details'); panel; panel = panel.parentElement.closest('details')) {
+        panel.open = true;
+      }
+      edited?.scrollIntoView({block: 'nearest'});
+    }
+
+    function syncSubmit() {
+      const running = document.getElementById('content-proposal')?.dataset.statusUrl;
+      submit.disabled = !prompt.value.trim() || Boolean(running);
+      count.textContent = `${numberFormat.format(prompt.value.length)} / ${numberFormat.format(prompt.maxLength)}`;
+    }
+    prompt.addEventListener('input', syncSubmit);
+    document.querySelectorAll('[data-edit-saved-prompt]').forEach(button => {
+      button.addEventListener('click', () => {
+        prompt.value = button.closest('li').querySelector('[data-saved-prompt]').textContent;
+        prompt.focus();
+        prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+        syncSubmit();
+      });
+    });
+    prompt.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || submit.disabled) return;
+      event.preventDefault();
+      form.requestSubmit(submit);
+    });
+    syncSubmit();
+
+    document.addEventListener('change', (event) => {
+      const picker = event.target.closest('.activity-restore-picker');
+      if (picker) {
+        picker.querySelector('[data-restore-filename]').textContent =
+          event.target.files[0]?.name || event.target.getAttribute('aria-label');
+      }
+      const dropArea = event.target.closest('[data-syllabus-drop]');
+      if (dropArea) dropArea.querySelector('[data-syllabus-drop-error]').hidden = true;
+    });
+
+    document.addEventListener('dragover', event => {
+      const area = event.target.closest('[data-syllabus-drop]');
+      if (!area || !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      area.setAttribute('data-dragging', '');
+    });
+    document.addEventListener('dragleave', event => {
+      const area = event.target.closest('[data-syllabus-drop]');
+      if (area && !area.contains(event.relatedTarget)) area.removeAttribute('data-dragging');
+    });
+    document.addEventListener('drop', event => {
+      const area = event.target.closest('[data-syllabus-drop]');
+      if (!area || !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      area.removeAttribute('data-dragging');
+      if (event.dataTransfer.files.length !== 1) {
+        area.querySelector('[data-syllabus-drop-error]').hidden = false;
+        return;
+      }
+      const file = area.querySelector('input[type=file]');
+      file.files = event.dataTransfer.files;
+      file.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+
+    document.addEventListener('submit', (event) => {
+      const pending = event.target.querySelector('[data-content-submitting]');
+      if (!pending || event.submitter?.value === 'decline') return;
+      if (sending) {
+        event.preventDefault();
+        return;
+      }
+      const card = event.target.closest('#content-proposal');
+      if (card?.querySelector('[data-content-workflow]')?.open) {
+        try { sessionStorage.setItem(workflowKey, card.dataset.jobId); } catch {}
+      }
+      sending = true;
+      pending.hidden = false;
+      event.submitter?.setAttribute('aria-disabled', 'true');
+    });
+    document.addEventListener('reset', event => {
+      if (!event.target.matches('[data-syllabus-edit]')) return;
+      const editor = event.target.closest('details');
+      editor.open = false;
+      editor.querySelector('summary').focus();
+      event.target.querySelector('[data-syllabus-edit-error]').hidden = true;
+    });
+    document.addEventListener('submit', async event => {
+      const editor = event.target;
+      if (!editor.matches('[data-syllabus-edit]')) return;
+      event.preventDefault();
+      const save = editor.querySelector('button[type=submit]');
+      if (save.disabled) return;
+      const failure = editor.querySelector('[data-syllabus-edit-error]');
+      failure.hidden = true;
+      save.disabled = true;
+      try {
+        const response = await fetch(editor.action, {
+          method: 'POST', body: new FormData(editor), headers: {Accept: 'application/json'}, redirect: 'error',
+        });
+        if (response.status === 204) {
+          location.hash = editor.dataset.syllabusEdit;
+          location.reload();
+          return;
+        }
+        failure.textContent = response.status === 409 ? '{{ t("The draft changed. Reload it and try again.") }}'
+          : response.status === 422 ? '{{ t("Check the draft fields and choose valid, distinct answers.") }}'
+          : '{{ t("The draft edit could not be saved.") }}';
+      } catch {
+        failure.textContent = '{{ t("The draft edit could not be saved.") }}';
+      } finally {
+        save.disabled = false;
+      }
+      failure.hidden = false;
+    });
+    window.addEventListener('pageshow', () => {
+      sending = false;
+      document.querySelectorAll('[data-content-submitting]').forEach((pending) => {
+        pending.hidden = true;
+        pending.closest('form').querySelectorAll('[aria-disabled=true]').forEach((button) => {
+          button.removeAttribute('aria-disabled');
+        });
+      });
+      syncSubmit();
+    });
+
+    function poll() {
+      const card = document.getElementById('content-proposal');
+      if (!card?.dataset.statusUrl) return;
+      setTimeout(async () => {
+        try {
+          const response = await fetch(card.dataset.statusUrl, {cache: 'no-store'});
+          if (!response.ok || response.redirected) throw new Error();
+          const html = await response.text();
+          const details = card.querySelector('[data-content-workflow]');
+          const keepFocus = card.contains(document.activeElement);
+          card.outerHTML = html;
+          const status = document.getElementById('content-proposal');
+          if (status) window.htmx?.process(status);
+          const updatedDetails = status?.querySelector('[data-content-workflow]');
+          if (updatedDetails && details?.open) {
+            updatedDetails.open = true;
+            const log = updatedDetails.querySelector('[data-content-log]');
+            const previousLog = details.querySelector('[data-content-log]');
+            if (log && previousLog?.open) log.open = true;
+          }
+          if (keepFocus) updatedDetails?.querySelector('summary').focus({preventScroll: true});
+          syncSubmit();
+          if (status && !status.dataset.statusUrl) {
+            announcement.textContent = status.querySelector('h3').textContent.trim();
+          }
+        } catch {
+          card.querySelector('[data-content-connection]').hidden = false;
+        }
+        poll();
+      }, 1200);
+    }
+    poll();
+
+    form.addEventListener('change', (event) => {
+      if (event.target.type !== 'checkbox') return;
+      const hidden = form.elements.hidden.checked;
+      const autoApprove = form.elements.auto_approve.checked;
+      const appliesAutomatically = hidden && autoApprove;
+      visibility.dataset.visible = String(!hidden);
+      visibility.textContent = hidden ? visibility.dataset.hiddenLabel : visibility.dataset.visibleLabel;
+      automatic.hidden = !appliesAutomatically;
+      submitLabel.textContent = appliesAutomatically ? submitLabel.dataset.send : submitLabel.dataset.review;
+      hint.hidden = !autoApprove;
+      const values = new URLSearchParams({
+        csrf: form.elements.csrf.value,
+        hidden,
+        auto_approve: autoApprove,
+      });
+      const endpoint = form.action.replace(/\/propose$/, '/preferences');
+      saves = saves.then(async () => {
+        try {
+          const response = await fetch(endpoint, {method: 'POST', body: values, keepalive: true});
+          error.hidden = response.ok;
+        } catch {
+          error.hidden = false;
+        }
+      });
+    });
+  })();
+</script>

@@ -2,7 +2,7 @@
 
 `README.md` says, of this repository:
 
-    > Nothing here identifies a person.
+    > Student records, operational notes, and live course data stay private.
 
 and the source keeps that promise by convention: real colleagues appear as **Colleague A / B /
 C**, never by name (`backup.py`, `restore.py`, `hub.py`, `discover.py` all do this).
@@ -105,7 +105,7 @@ def test_the_readme_still_makes_the_promise_this_enforces():
     """⚠️ If someone deletes the promise, this whole file becomes a rule nobody agreed to.
     Then the test should be reconsidered — not silently kept enforcing a dead policy."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "Nothing here identifies a person" in readme, (
+    assert "Student records, operational notes, and live course data stay private" in readme, (
         "README no longer promises anonymity — decide deliberately whether these guards "
         "still represent the project's intent before deleting them")
 

@@ -31,6 +31,7 @@ DEFAULTS: Dict = {
     # Storing the operations keeps them visible, individually removable, and replayable, and
     # it keeps the professor's original window intact underneath as the thing to return to.
     "shifts": [],
+    "date_editor": None,
 }
 
 
@@ -50,14 +51,15 @@ def suggest_window(semester: Optional[Semester]) -> Tuple[str, str]:
     return start.isoformat(), (start + timedelta(days=DEFAULT_TEACHING_WEEKS * 7 - 1)).isoformat()
 
 
-def _row(sess: Session, course_id: int) -> CourseSchedule:
+def _row(sess: Session, course_id: int, *, commit: bool = True) -> CourseSchedule:
     row = sess.exec(select(CourseSchedule)
                     .where(CourseSchedule.course_id == course_id)).first()
     if row is None:
         row = CourseSchedule(course_id=course_id)
         sess.add(row)
-        sess.commit()
-        sess.refresh(row)
+        if commit:
+            sess.commit()
+            sess.refresh(row)
     return row
 
 
@@ -89,17 +91,30 @@ def save_settings(sess: Session, course_id: int, **fields) -> Dict:
     return data
 
 
-def save_snapshot(sess: Session, course_id: int, snapshot: Dict) -> None:
-    row = _row(sess, course_id)
+def save_snapshot(sess: Session, course_id: int, snapshot: Dict, *, commit: bool = True,
+                  update_read_at: bool = True) -> None:
+    row = _row(sess, course_id, commit=commit)
+    previous = json.loads(row.snapshot_json or "{}")
+    if previous.get("moodle_host") and previous.get("moodle_host") == snapshot.get("moodle_host"):
+        grading = {(str(item.get("cmid")), item.get("modname")): item["grading_method"]
+                   for section in previous.get("sections", []) for item in section.get("activities", [])
+                   if item.get("cmid") and item.get("grading_method")}
+        for section in snapshot.get("sections", []):
+            for item in section.get("activities", []):
+                method = grading.get((str(item.get("cmid")), item.get("modname")))
+                if method:
+                    item.setdefault("grading_method", method)
     row.snapshot_json = json.dumps(snapshot, ensure_ascii=False)
-    row.read_at = datetime.utcnow()
+    if update_read_at:
+        row.read_at = datetime.utcnow()
     sess.add(row)
-    sess.commit()
+    if commit:
+        sess.commit()
 
 
 def snapshot(sess: Session, course_id: int) -> Optional[Dict]:
-    row = _row(sess, course_id)
-    snap = json.loads(row.snapshot_json or "{}")
+    row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course_id)).first()
+    snap = json.loads(row.snapshot_json or "{}") if row else {}
     return snap if snap.get("sections") else None
 
 
@@ -159,4 +174,16 @@ def compose(sess: Session, course: Course, semester: Optional[Semester] = None):
     plan: CoursePlan = build_plan(
         course.moodle_course_id or "", snap["sections"], tmap, cal,
         include_optional=("cutoffdate",) if data.get("cutoff") else ())
+    # A normal calendar refresh must not close a separately opened recovery window or
+    # rewrite the preserved assignment due date. Recovery owns these targets until reviewed.
+    from musai.models import RecoveryWindow
+    for recovery in sess.exec(select(RecoveryWindow).where(
+            RecoveryWindow.course_id == course.id)).all():
+        protected = {str(a["moodle_cmid"]) for a in json.loads(recovery.baseline_json)["activities"]}
+        for activity in plan.activities:
+            if str(activity.cmid) in protected:
+                activity.status = "skipped"
+                activity.changes = []
+                activity.note = "Managed by the preserved recovery window."
+        plan.notes.append("Recovery activities keep their separately managed deadlines.")
     return data, cal, tmap, plan

@@ -41,6 +41,7 @@ from musai.automation.backup import inspect_mbz
 from musai.automation.credentials import CredentialsMissing, resolve as resolve_identity
 from musai.automation.moodle_export import _find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host
 from musai.config import settings
+from musai.audit import current_actor
 
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 
@@ -516,7 +517,8 @@ def _upload_backup(page, path: Path, step) -> None:
         step("File picker opened")
 
     upload_tab = page.locator(
-        '.fp-repo-name:has-text("Subir un archivo"), span:has-text("Subir un archivo")').first
+        '.fp-repo-name:has-text("Subir un archivo"), .fp-repo-name:has-text("Upload a file"), '
+        'span:has-text("Subir un archivo")').first
     if upload_tab.count():
         upload_tab.click()
         page.wait_for_timeout(1500)
@@ -724,7 +726,7 @@ def audit_restore(result: dict, *, env: str = "prod", extra: dict | None = None)
     if result.get("acting_for_another"):
         detail["on_behalf_of"] = result.get("as_user")
     with Session(engine) as sess:
-        audit_log(sess, "course_restore", actor="carlos",
+        audit_log(sess, "course_restore", actor=current_actor(),
                   target=f"idc:{result.get('idc')} {result.get('target_name') or ''}".strip(),
                   env=env, dry_run=bool(result.get("dry_run", True)), detail=detail)
         sess.commit()
@@ -771,7 +773,7 @@ def restore_for_course(course, backup_path: str | Path, *, dry_run: bool = True,
     if result.get("acting_for_another"):
         detail["on_behalf_of"] = result.get("as_user")
     with Session(engine) as sess:
-        audit_log(sess, "course_restore", actor="carlos",
+        audit_log(sess, "course_restore", actor=current_actor(),
                   target=f"course:{course.id} idc:{course.moodle_course_id}",
                   env=course.moodle_env, dry_run=dry_run, detail=detail)
         sess.commit()
@@ -851,8 +853,6 @@ def main() -> None:
         return
 
     dry_run = not args.apply
-    if not dry_run and settings.dry_run:
-        log.warning("Global DRY_RUN=true in .env, but --apply was passed for this one action.")
 
     try:
         if args.group:

@@ -6,22 +6,22 @@ to** — change the WhatsApp group in August, fix a weight in October. No AI is 
 nothing here costs money.
 
 The publish path is shared with the builder (`coursebuild.jobs`), so the hub inherits the
-dry-run rail, the progress poller and — because the block marker is constant — the
+progress poller and — because the block marker is constant — the
 edit-in-place behaviour: republishing updates the same Moodle label instead of stacking a
 second copy of the page.
 """
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
-from musai.config import settings
 from musai.coursebuild import hub, hub_store, jobs
 from musai.coursebuild.render import lint
 from musai.db import engine
 from musai.models import Course
 from musai.web.app import templates
 from musai.web.deps import current_professor, my_course
+from musai.web.language import current
 
 router = APIRouter()
 
@@ -31,11 +31,11 @@ HUB_SECTION = 0
 
 def _context(request: Request, course: Course, data: dict, **extra) -> dict:
     return {
-        "request": request, "course": course, "dry_run": settings.dry_run,
+        "request": request, "course": course,
         "data": data, "fields": hub.FIELDS,
         "profile_fields": [f for f in hub.FIELDS if f.scope == "profile"],
         "course_fields": [f for f in hub.FIELDS if f.scope == "course"],
-        "warnings": hub.validate(data), "html": hub.render_hub(data),
+        "warnings": hub.validate(data, current(request)), "html": hub.render_hub(data),
         "choice_labels": hub.CHOICE_LABELS, "section": HUB_SECTION, **extra,
     }
 
@@ -75,7 +75,7 @@ async def hub_save(request: Request, course_id: int):
 
 
 @router.post("/courses/{course_id}/hub/publish", response_class=HTMLResponse)
-def hub_publish(request: Request, course_id: int, live: str = Form(""),
+def hub_publish(request: Request, course_id: int, action: str = Form(""),
                 overwrite: str = Form("")):
     """Publish what is SAVED — never what is merely typed into the form.
 
@@ -85,13 +85,16 @@ def hub_publish(request: Request, course_id: int, live: str = Form(""),
     Target is the **section summary**, not a label: a course's home page IS section 0's
     summary. Publishing the hub as an activity put it *underneath* the professor's existing
     hand-written page instead of replacing it (found live 2026-08-07). `overwrite` is the
-    second key for that door — without it a live run refuses to destroy a summary MUSAI did
-    not write, and hands back the backup path instead.
+    explicit approval to replace a summary written outside MUSAI. The job refuses unapproved
+    replacements and returns the backup path.
     """
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         owner = current_professor(request, sess).email
         data = hub_store.load_merged(sess, course, hub_store.profile_owner_for(course))
+
+    if action != "publish":
+        raise HTTPException(409, "Vuelve a cargar la portada antes de publicar.")
 
     html = hub.render_hub(data)
     problems = lint(html)
@@ -102,10 +105,9 @@ def hub_publish(request: Request, course_id: int, live: str = Form(""),
                 "ok": False, "error": "Refused — not Moodle-safe: " + "; ".join(problems),
                 "steps": []}}})
 
-    dry_run = settings.dry_run and not live
-    job_id = jobs.start_publish(course.id, html, HUB_SECTION, dry_run,
+    job_id = jobs.start_publish(course.id, html, HUB_SECTION, dry_run=False,
                                 target=jobs.SECTION_SUMMARY,
-                                overwrite_foreign=bool(overwrite), owner=owner)
+                                overwrite_foreign=overwrite == "1", owner=owner)
     return templates.TemplateResponse("job_progress.html", {
         "request": request, "course": course, "job": jobs.get_job(job_id), "job_id": job_id,
     })

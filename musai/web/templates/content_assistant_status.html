@@ -1,0 +1,340 @@
+{% from "content_questions.html" import review_questions with context %}
+{% set result = content_job.result %}
+{% set moodle_origin = 'https://' ~ result.moodle_host if result.moodle_host else content_origin %}
+{% set proposal = result.proposal %}
+{% set actions = proposal.actions if proposal else [] %}
+{% if actions and actions[0].kind == 'restore_activity' %}
+{% include 'activity_restore_status.html' %}
+{% else %}
+{% set completed = result.completed | default([]) %}
+{% set active = result.active_action | default(none) %}
+{% set labels = {'format': t('Change course format'), 'section': t('Create tab'), 'quiz': t('Create quiz'),
+    'move_quiz': t('Move quiz'), 'edit_quiz': t('Edit quiz'), 'rename_tab': t('Rename tab'), 'remove_quiz': t('Remove quiz'),
+    'move_tab': t('Move tab'), 'label': t('Create label'), 'forum': t('Create forum'), 'book': t('Create book'),
+    'assignment': t('Create homework'), 'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'),
+    'page': t('Create page'), 'hide': t('Hide from students'), 'show': t('Show to students'),
+    'remove': t('Remove')} %}
+{% set tones = content_tones | default({}) %}
+{% macro tone(kind) -%}{{ tones.get(kind, 'create') }}{%- endmacro %}
+{% set resource_links = {'forum': 'forum', 'book': 'book', 'assignment': 'assign', 'choice': 'choice', 'page': 'page'} %}
+{% set catalog = content_activity_catalog | default({}) %}
+{% macro action_label(kind) -%}
+  {{- labels.get(kind) or (catalog[kind].title if kind in catalog else kind) -}}
+{%- endmacro %}
+{% set removal = proposal and proposal.actions and proposal.actions[0].kind in ('remove_quiz', 'remove') %}
+{% set changing = proposal and proposal.actions and proposal.actions | map(attribute='kind') | map('string') | select('in', tones) | list | length == proposal.actions | length %}
+{% set backup = proposal and proposal.actions and proposal.actions[0].kind == 'backup_activity' %}
+{% set formats = {'topics': t('Custom sections (Topics)'), 'weeks': t('Weekly sections'),
+    'onetopic': t('One topic per tab'), 'tiles': t('Tiles')} %}
+{% set state = 'paused' if result.paused and not content_job.running else 'error' if content_job.stale or (not content_job.running and not result.ok)
+              else 'working' if content_job.running else 'success' if result.completed else 'review' %}
+{% set reviewing = actions and not result.decision and state == 'review' %}
+{% macro step_name(action) -%}
+  {%- if action.kind == 'format' -%}
+    {{ formats[action.format] }}
+  {%- elif action.name -%}
+    {{ action.name }}
+  {%- elif action.affected -%}
+    {{ action.affected | map(attribute='name') | join(', ') }}
+  {%- endif -%}
+{%- endmacro %}
+{% macro quiz_settings(action) %}
+  {% if action.opens or action.closes or action.limit_minutes or (action.attempts is defined and action.attempts is not none) %}
+  <ul class="mt-2 grid gap-1 text-sm text-muted">
+    {% if action.opens %}<li>{{ t('Opens') }} {{ action.opens | replace('T', ' ') | truncate(16, True, '') }} ({{ content_timezone }})</li>{% endif %}
+    {% if action.closes %}<li>{{ t('Closes') }} {{ action.closes | replace('T', ' ') | truncate(16, True, '') }} ({{ content_timezone }})</li>{% endif %}
+    {% if action.limit_minutes %}<li>{{ t('Time limit') }} {{ action.limit_minutes }} {{ t('minutes') }}</li>{% endif %}
+    {% if action.attempts is defined and action.attempts is not none %}
+    <li>{{ t('Attempts allowed') }} {{ action.attempts if action.attempts else t('Unlimited') }}</li>
+    {% endif %}
+  </ul>
+  {% endif %}
+{% endmacro %}
+<section class="card content-status-card p-5 sm:p-6" id="content-proposal" aria-labelledby="content-proposal-title"
+    data-state="{{ state }}" data-job-id="{{ content_job.id }}"
+    {% if content_job.running and not content_job.stale %}
+    data-status-url="{{ assistant_url }}/{{ content_job.id }}" aria-busy="true"
+    {% endif %}>
+  {% if result.syllabus_plan_id %}
+  <a class="mb-3 inline-block text-sm underline" href="/courses/{{ course.id }}/workspace/content?plan={{ result.syllabus_plan_id }}#syllabus-workflow">
+    {{ t('Back to syllabus checklist') }}
+  </a>
+  {% endif %}
+  {% if content_job.stale %}
+  <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('MUS+AI lost track of this request') }}</h3>
+  <p class="mt-2 text-sm text-ink">{{ t('Check the course in Moodle before trying again.') }}</p>
+  {% elif content_job.running %}
+  {% if backup and result.decision %}
+  <h3 id="content-proposal-title" class="sr-only">{{ t('Preparing activity backup…') }}</h3>
+  <button class="btn btn-ghost min-h-11" type="button" disabled>
+    <span class="spin content-status-icon" aria-hidden="true"></span>{{ t('Preparing activity backup…') }}
+  </button>
+  {% else %}
+  <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink" role="status">
+    <span class="spin content-status-icon" aria-hidden="true"></span>
+    {{ t('Applying to Moodle…') if result.decision else t('Preparing your proposal…') }}
+  </h3>
+  {% endif %}
+  {% if content_job.pausing %}
+  <p class="mt-2 text-sm text-muted">{{ t('Pausing after the current step…') }}</p>
+  {% elif result.steps %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+  <p class="mt-2 text-sm text-muted" data-content-connection hidden>{{ t('Reconnecting to check progress…') }}</p>
+  {% if content_job.can_pause %}
+  <form class="mt-3" method="post" action="{{ assistant_url }}/{{ content_job.id }}/pause">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-ghost min-h-11">{{ t('Pause after this step') }}</button>
+  </form>
+  {% endif %}
+  {% elif result.paused %}
+  <h3 id="content-proposal-title" class="font-semibold text-ink" role="status">{{ t('Paused') }}</h3>
+  <p class="mt-2 text-sm text-ink">{{ t('{done} of {total} steps verified in Moodle. Continue when you are ready.',
+      done=result.completed | length, total=actions | length) }}</p>
+  {% elif content_job.interrupted %}
+  <div role="alert">
+    <h3 id="content-proposal-title" class="font-semibold">{{ t('MUS+AI restarted during this request') }}</h3>
+    <p class="mt-2 text-sm">{{ t('{done} of {total} steps were verified before it stopped. Continue checks Moodle first.',
+        done=result.completed | length, total=actions | length) }}</p>
+  </div>
+  {% elif not result.ok %}
+  <div role="alert">
+    <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold">
+      <span class="content-status-icon" aria-hidden="true">!</span>{{ t('This request stopped') }}
+    </h3>
+    <p class="mt-2 text-sm">{{ msg(result.error) }}</p>
+    {% if result.partial_quiz %}
+    <p class="mt-2 text-sm">{{ t('Questions verified and attached') }} {{ result.partial_quiz_progress | default(result.partial_quiz.attached) }}/{{ result.partial_quiz.total }}.</p>
+    <a class="mt-2 inline-block text-sm font-semibold underline" href="{{ moodle_origin }}/mod/quiz/edit.php?cmid={{ result.partial_quiz.id }}"
+       target="_blank" rel="noopener">{{ t('Open the quiz in Moodle') }}</a>
+    {% elif result.partial_activity %}
+    <a class="mt-2 inline-block text-sm font-semibold underline" href="{{ moodle_origin }}/course/modedit.php?update={{ result.partial_activity.id }}"
+       target="_blank" rel="noopener">{{ t('Check the course in Moodle before trying again.') }}</a>
+    {% elif result.check_moodle %}<p class="mt-2 text-sm">{{ t('Check the course in Moodle before trying again.') }}</p>{% endif %}
+    {% if not result.steps %}<p class="mt-2 text-xs">{{ t('Request') }} #{{ content_job.id }}</p>{% endif %}
+  </div>
+  {% elif result.decision == 'decline' %}
+  <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('Proposal declined') }}</h3>
+  {% elif result.completed %}
+  <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold" role="status">
+    <span class="content-status-icon" aria-hidden="true">✓</span>{{ t('Activity backup ready') if backup else t('Changes verified in Moodle') }}
+  </h3>
+  {% if result.decision == 'auto' %}<p class="mt-2 text-sm text-muted">{{ t('Applied using auto-approval for hidden drafts.') }}</p>{% endif %}
+  {% elif proposal and proposal.actions %}
+  <h3 id="content-proposal-title" class="font-serif text-xl font-semibold text-ink">{{ t('Review proposal') }}</h3>
+  {% elif proposal %}
+  <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('Update your request') }}</h3>
+  <p class="mt-2 text-sm text-ink">{{ proposal.message }}</p>
+  {% endif %}
+
+  {% if actions | length > 1 %}
+    <div class="mt-2 flex flex-wrap gap-1.5 text-sm text-muted">
+      {% set tabs = actions | selectattr('kind', 'equalto', 'section') | list | length %}
+      {% set activities = actions | selectattr('kind', 'in', catalog.keys() if catalog else ('quiz', 'label', 'forum', 'book', 'assignment', 'choice', 'page')) | list | length %}
+      {% if tabs %}<span class="chip chip-quiet">{{ t('Tabs') }} {{ tabs }}</span>{% endif %}
+      {% if activities %}<span class="chip chip-quiet">{{ t('Activities') }} {{ activities }}</span>{% endif %}
+      <span class="chip chip-quiet">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>
+    </div>
+  {% elif reviewing %}
+    <p class="mt-2 text-sm text-ink">{{ action_label(actions[0].kind) }} · <strong>{{ step_name(actions[0]) }}</strong></p>
+    {% if actions[0].section %}<p class="mt-1 text-sm text-muted">{{ t('Tab') }} “{{ actions[0].section }}”</p>{% endif %}
+    {% if actions[0].kind == 'edit_quiz' %}{{ quiz_settings(actions[0]) }}{% endif %}
+    {% if actions[0].kind in catalog or actions[0].kind == 'section' %}
+    <p class="mt-1 text-sm text-muted">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</p>
+    {% endif %}
+  {% endif %}
+  {% if actions and result.decision and result.decision != 'decline' and (actions | length > 1 or state != 'success') %}
+    <p class="mt-2 text-sm font-medium text-ink">{{ t('{done} of {total} steps verified', done=completed|length, total=actions|length) }}</p>
+    {% if active is not none and actions[active] is defined %}
+    <p class="mt-1 text-sm text-muted">{{ action_label(actions[active].kind) }} · {{ step_name(actions[active]) }}</p>
+    {% endif %}
+  {% endif %}
+
+  {% macro verified_items(items, show_labels=true) %}
+  <ul class="mt-3 grid gap-2 text-sm text-ink">
+    {% for action in items %}
+    <li>{% if show_labels %}<span class="chip chip-{{ tone(action.kind) }}">{{ action_label(action.kind) }}</span>{% endif %}
+      {% if action.kind == 'format' %}
+      {{ formats[action.format] }}
+      {% elif action.kind == 'quiz' %}
+      <a class="underline" href="{{ moodle_origin }}/mod/quiz/view.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      · {{ t('Hidden') if action.hidden else t('Visible') }}
+      {% elif action.kind in ('section', 'rename_tab', 'move_tab') %}
+      <a class="underline" href="{{ moodle_origin }}/course/section.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      {% if action.kind == 'section' %}· {{ t('Hidden') if action.hidden else t('Visible') }}{% endif %}
+      {% if action.first %}· {{ t('First tab') }}{% endif %}
+      {% elif action.kind in ('move_quiz', 'edit_quiz') and action.id %}
+      <a class="underline" href="{{ moodle_origin }}/mod/quiz/view.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      {% elif action.kind in resource_links %}
+      <a class="underline" href="{{ moodle_origin }}/mod/{{ resource_links[action.kind] }}/view.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      {% elif action.kind == 'label' %}
+      <a class="underline" href="{{ moodle_origin }}/course/section.php?id={{ action.section_id }}#module-{{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      {% elif action.kind in catalog %}
+      <a class="underline" href="{{ moodle_origin }}/mod/{{ catalog[action.kind].module }}/view.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      · {{ t('Hidden') if action.hidden else t('Visible') }}
+      {% elif action.kind == 'backup_activity' %}
+      <strong>{{ action.name }}</strong>
+      {% if action.questions is not none %}· {{ action.questions }} {{ t('quiz questions included') }}{% endif %}
+      <div class="mt-3">
+        <a class="btn btn-accent min-h-11" href="{{ assistant_url }}/{{ content_job.id }}/activity-backup">{{ t('Download backup (.mbz)') }}</a>
+      </div>
+      {% else %}
+      {{ action.name }}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endmacro %}
+  {% if completed and actions | length <= 1 %}
+    {{ verified_items(completed) }}
+  {% endif %}
+
+  {% if content_job.can_continue %}
+  <form class="mt-4 flex flex-wrap items-center gap-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/review">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-accent min-h-11" name="decision" value="continue">{{ t('Check Moodle and continue') }}</button>
+    <span role="status" class="text-sm text-muted" data-content-submitting hidden>{{ t('Checking the Moodle course…') }}</span>
+  </form>
+  {% endif %}
+
+  {% if reviewing %}
+  {% if removal and result.removal_reviewed %}
+  <p class="mt-3 text-sm font-semibold" style="color:var(--danger-deep)">{{ t('Confirm again to remove this quiz from Moodle.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle. This cannot be undone from MUS+AI.') }}</p>
+  {% endif %}
+  <form class="mt-4 flex flex-wrap gap-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/review">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if removal and result.removal_reviewed %}
+    <button class="btn btn-danger min-h-11" name="decision" value="confirm_remove">{{ t('Confirm removal') }}</button>
+    {% elif removal %}
+    <button class="btn btn-danger min-h-11" name="decision" value="approve">{{ t('Review removal') }}</button>
+    {% elif backup %}
+    <button class="btn btn-accent min-h-11" name="decision" value="approve">{{ t('Create activity backup') }}</button>
+    {% else %}
+    <button class="btn {{ 'btn-change' if changing else 'btn-create' }} min-h-11" name="decision" value="approve">{{ t('Approve and apply to Moodle') }}</button>
+    {% endif %}
+    <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
+    {% if not removal or result.removal_reviewed %}<span role="status" class="self-center text-sm text-muted" data-content-submitting hidden>
+      <span class="spin inline-block align-middle" aria-hidden="true"></span>
+      {{ t('Preparing activity backup…') if backup else t('Applying to Moodle…') }}
+    </span>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if actions or result.steps %}
+  <details class="content-run-details" data-content-workflow>
+    <summary aria-label="{{ t('Workflow details') }}" title="{{ t('Workflow details') }}">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+        <path d="m5 8 5 5 5-5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </summary>
+    {% if actions %}
+    <ol class="content-run-timeline">
+    {% for action in actions %}
+    {% set step = 'verified' if loop.index0 < completed|length
+          else ('running' if state == 'working' else 'check') if loop.index0 == active
+          else 'skipped' if result.decision == 'decline'
+          else 'blocked' if state == 'error' else 'queued' if result.decision else 'planned' %}
+    <li class="content-run-step rounded-xl border border-line p-3 text-sm text-ink" data-step-state="{{ step }}">
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <span class="chip chip-{{ tone(action.kind) }}">{{ action_label(action.kind) }}</span>
+        <span class="content-run-state text-xs font-medium">
+          {{ {'planned': t('Planned'), 'queued': t('Queued'), 'running': t('In progress'), 'verified': t('Verified'),
+              'check': t('Needs checking'), 'blocked': t('Blocked'), 'skipped': t('Skipped')}[step] }}
+        </span>
+      </div>
+      {% if step == 'verified' and actions|length > 1 %}
+        {{ verified_items([completed[loop.index0]], show_labels=false) }}
+      {% elif not reviewing %}
+        <p class="mt-2 font-semibold">{{ step_name(action) }}</p>
+        {% if action.section %}<p class="mt-1 text-xs text-muted">{{ t('Tab') }} “{{ action.section }}”</p>{% endif %}
+        {% if step == 'running' and action.kind == 'quiz' and result.partial_quiz %}
+        <p class="mt-1 text-xs text-muted">{{ t('Questions verified and attached') }} {{ result.partial_quiz_progress|default(0) }}/{{ result.partial_quiz.total }}</p>
+        {% endif %}
+      {% else %}
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        {% if action.kind == 'format' %}
+        <strong>{{ formats.get(result.current_format, result.current_format) }} → {{ formats[action.format] }}</strong>
+        {% elif action.kind in catalog or action.kind in ('section', 'quiz', 'label', 'forum', 'book', 'assignment', 'choice', 'page') %}
+        <strong class="break-words">{{ action.name }}</strong>
+        <span class="text-muted">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>
+        {% elif action.kind == 'move_quiz' %}
+        <strong>{{ action.affected[0].name }}</strong> {{ t('immediately above') }} <strong>{{ action.affected[1].name }}</strong>
+        {% elif action.kind == 'rename_tab' or (action.kind == 'edit_quiz' and action.name) %}
+        <strong>{{ action.affected[0].name }} → {{ action.name }}</strong>
+        {% else %}
+        <strong>{{ action.affected | map(attribute='name') | join(', ') }}</strong>
+        {% endif %}
+        {% if action.first %}<span class="chip chip-quiet">{{ t('First tab') }}</span>{% endif %}
+      </div>
+      {% if action.first and not result.section_zero_above_tabs %}
+      <p class="mt-2 text-muted">{{ t('The existing course start section will appear above the tabs.') }}</p>
+      {% endif %}
+      {% if action.kind == 'backup_activity' %}
+      <p class="mt-2 text-muted">{{ t('Creates a reusable Moodle file for this activity. Student data and attempts are excluded.') }}</p>
+      {% endif %}
+      {% if (action.kind in catalog and action.kind != 'quiz') or action.kind in ('label', 'forum', 'book', 'assignment', 'choice', 'page') %}
+      <p class="mt-2 text-muted">
+        {{ t('Tab') }} “{{ action.section }}”
+        {% if action.portrait %}· {{ t('Mock professor portrait and contact card') }}{% endif %}
+        {% if action.chapters %}· {{ t('Chapters') }} {{ action.chapters|length }}{% endif %}
+        {% if action.criteria %}· {{ t('Graded out of 100') }}{% endif %}
+      </p>
+      {% if action.opens or action.closes %}
+      <ul class="mt-1 text-muted">
+        {% if action.opens %}<li>{{ t('Opens') }} {{ action.opens | replace('T', ' ') | truncate(16, True, '') }} ({{ content_timezone }})</li>{% endif %}
+        {% if action.closes %}<li>{{ t('Due') }} {{ action.closes | replace('T', ' ') | truncate(16, True, '') }} ({{ content_timezone }})</li>{% endif %}
+      </ul>
+      {% endif %}
+      <details class="mt-2">
+        <summary class="cursor-pointer font-medium text-ink">{{ t('Review content') }}</summary>
+        <p class="mt-2 whitespace-pre-line">{{ action.description }}</p>
+        {% if action.criteria %}
+        <ul class="mt-2 list-disc pl-5">
+          {% for item in action.criteria %}<li>{{ item.points }} {{ t('points') }} · {{ item.criterion }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if action.chapters %}
+        <ol class="mt-2 list-decimal space-y-2 pl-5">
+          {% for chapter in action.chapters %}<li><strong>{{ chapter.title }}</strong><p class="whitespace-pre-line">{{ chapter.body }}</p></li>{% endfor %}
+        </ol>
+        {% endif %}
+        {% if action.options %}<ul class="mt-2 list-disc pl-5">{% for option in action.options %}<li>{{ option }}</li>{% endfor %}</ul>{% endif %}
+        {% if action.get('items') %}
+        <ol class="mt-2 list-decimal space-y-2 pl-5">
+          {% for item in action['items'] %}<li><strong>{{ item.title }}</strong><p class="whitespace-pre-line">{{ item.body }}</p></li>{% endfor %}
+        </ol>
+        {% endif %}
+        {% if action.external_url %}<p class="mt-2 break-all">{{ action.external_url }}</p>{% endif %}
+      </details>
+      {% endif %}
+      {% if action.kind in ('quiz', 'edit_quiz') %}
+      <p class="mt-2 text-muted">
+        {{ t('Tab') }} “{{ action.section }}”
+        {% if action.questions %}· {{ t('New questions') }} {{ action.questions|length }}{% endif %}
+        {% if action.kind == 'quiz' %}· {{ t('Shuffle answers') if action.shuffle else t('Keep answer order') }}{% endif %}
+      </p>
+      {% if action.kind == 'quiz' %}{{ quiz_settings(action) }}{% endif %}
+      {% if action.questions %}<details class="mt-2">
+        <summary class="cursor-pointer font-medium text-ink">{{ t('Review questions and answers') }}</summary>
+        {{ review_questions(action.questions) }}
+      </details>{% endif %}
+      {% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+    </ol>
+    {% endif %}
+    {% if result.steps %}
+    <details class="mt-3 text-xs text-muted" data-content-log>
+      <summary class="cursor-pointer font-medium">{{ t('Activity log') }} · {{ t('Request') }} #{{ content_job.id }}</summary>
+      <ol class="mt-2 grid gap-1">
+        {% for step in result.steps %}<li><time class="mr-2 tabular-nums" datetime="{{ step.t }}">{{ step.t }}</time>{{ msg(step.msg) }}</li>{% endfor %}
+      </ol>
+    </details>
+    {% endif %}
+  </details>
+  {% endif %}
+
+  {% if result.activity_sync and (not content_job.running or content_job.stale) %}
+    {% with sync=result.activity_sync %}{% include 'activity_sync_status.html' %}{% endwith %}
+  {% endif %}
+</section>
+{% endif %}

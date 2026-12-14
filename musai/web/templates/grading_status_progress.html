@@ -1,0 +1,46 @@
+{% set running = status_job and status_job.running and not status_job.stale %}
+<div id="grading-status-progress"
+     {% if running %}data-running hx-get="/courses/{{ course.id }}/grader/runs/{{ status_job.id }}"
+     hx-trigger="load delay:1s" hx-swap="outerHTML"{% endif %}>
+  {% if running %}
+  <p class="flex items-center gap-2">
+    <span class="spin" aria-hidden="true"></span>
+    {% if status_job.result.stage == 'checking' %}
+      {{ t('Checking activity {current} of {total} in Moodle…',
+           current=status_job.result.activity, total=status_job.result.total) }}
+    {% elif status_job.result.stage == 'saving' %}
+      {{ t('Updating the activity statuses…') }}
+    {% elif status_job.result.stage == 'opening' %}
+      {{ t('Opening the course in Moodle…') }}
+    {% else %}
+      {{ t('Starting the status check…') }}
+    {% endif %}
+  </p>
+  {% elif status_job %}
+    {% if status_job.stale %}
+    <p class="text-danger">{{ t('The status check was interrupted. Try again.') }}</p>
+    {% elif status_job.status == 'failed' %}
+    <p class="text-danger">
+      {% if status_job.result.status_error == 'credentials' %}
+      {{ t('Save your Moodle login in Settings and try again.') }}
+      {% elif status_job.result.status_error == 'mapping' %}
+      {{ t('The selected activity mappings changed. Check them again.') }}
+      {% else %}
+      {{ t('Could not refresh Moodle status. Try again.') }}
+      {% endif %}
+    </p>
+    {% else %}
+    {% set checked = status_job.result.get('activities', {}).values()
+      | rejectattr('state', 'in', ['changed', 'unavailable']) | list | length %}
+    {% set total = status_job.params.activities | length %}
+    <p>{{ t('Updated {checked} of {total} activity statuses.', checked=checked, total=total) }}</p>
+    {% endif %}
+  {% elif notice == 'empty' %}
+  <p>{{ t('No visible activities can be checked in Moodle.') }}</p>
+  {% elif notice == 'busy' %}
+  <p>{{ t('A grading check is already running for this course.') }}</p>
+  {% endif %}
+</div>
+{% for row in status_cells|default([]) %}
+  {% with status_swap=true %}{% include "grading_status_cell.html" %}{% endwith %}
+{% endfor %}

@@ -1,0 +1,57 @@
+import json
+from io import BytesIO
+from zipfile import ZipFile
+
+import pytest
+
+from musai.coursebuild import activity_catalog, content_activities, content_agent
+
+
+SNAPSHOT = {
+    "format": "onetopic", "formats": ["onetopic"], "introduction_authoring": True,
+    "sections": [{"id": "22", "name": "Practice", "visible": False}], "quizzes": [],
+}
+
+
+def proposal(kind, **kwargs):
+    return json.dumps({"message": "Ready for review", "actions": [
+        {"kind": kind, "name": "Campus practice", "section": "section:22",
+         "description": "Read the example.", **kwargs},
+    ]})
+
+
+def test_selected_branch_exposes_only_needed_fields():
+    assert len(activity_catalog.index()) == 20
+    branches = activity_catalog.authoring_branches("Create a Glossary of campus words.")
+    assert branches == ("glossary",)
+    system, schema = content_agent.activity_prompt(branches)
+    fields = schema["properties"]["actions"]["items"]["properties"]
+    assert fields["kind"]["enum"] == ["section", "glossary"]
+    assert set(fields) == {"kind", "name", "section", "description", "items"}
+    assert "SCORM" not in system and "auto-linking" in system
+
+
+def test_additional_types_require_a_selected_hidden_pilot_branch():
+    raw = proposal("glossary", items=[{"title": "Library", "body": "A place to read."}])
+    for snapshot, options in [
+        (SNAPSHOT, {"hidden": True}),
+        (SNAPSHOT, {"hidden": False, "activity_branches": ("glossary",)}),
+        ({**SNAPSHOT, "introduction_authoring": False}, {"hidden": True, "activity_branches": ("glossary",)}),
+        (SNAPSHOT, {"hidden": True, "activity_branches": ("wiki",)}),
+    ]:
+        with pytest.raises(content_agent.ReviewError):
+            content_agent.validated(raw, snapshot, **options)
+    action, = content_agent.validated(raw, SNAPSHOT, hidden=True, activity_branches=("glossary",)).actions
+    assert action.section_id == "22" and action.items[0].title == "Library"
+
+
+@pytest.mark.parametrize("kind", ["imscp", "scorm"])
+def test_package_contains_a_manifest_and_escapes_authored_text(kind):
+    raw = proposal(kind, items=[{"title": "Campus & class", "body": "<script>alert(1)</script>"}])
+    action, = content_agent.validated(raw, SNAPSHOT, hidden=True, activity_branches=(kind,)).actions
+    with ZipFile(BytesIO(content_activities._package(action))) as package:
+        assert set(package.namelist()) == {"imsmanifest.xml", "index.html"}
+        manifest = package.read("imsmanifest.xml")
+        assert b"Campus &amp; class" in manifest and b'identifierref="page"' in manifest
+        assert (b"adlcp:scormtype" in manifest) == (kind == "scorm")
+        assert b"<script>alert(1)" not in package.read("index.html")

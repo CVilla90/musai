@@ -1,10 +1,30 @@
 {% extends "course_base.html" %}
 {% set active_tab = 'overview' %}
-{% set tab_title = 'Overview' %}
+{% set tab_title = t('Overview') %}
 {% block feature %}courses{% endblock %}
 
 {% block course_content %}
 
+{% if course.catalog_only %}
+<section class="card p-5 mb-5 course-area-intro" data-feature="content">
+  <h2 class="font-serif text-xl font-semibold text-ink">{{ t("Plan or create course content") }}</h2>
+  <a href="/courses/{{ course.id }}" class="btn btn-accent mt-3">{{ t("Open Course Assistant") }}</a>
+</section>
+{% endif %}
+<details class="card p-4 mb-5">
+  <summary class="cursor-pointer text-sm font-medium text-ink">
+    {{ t("Faculty or school") }}{% if faculty_name %} · {{ faculty_name }}{% endif %}
+  </summary>
+  <form method="post" action="/courses/{{ course.id }}/faculty" class="mt-3 flex flex-wrap items-end gap-3">
+    <label class="block text-sm">
+      <span class="block mb-1">{{ t("Faculty or school") }}</span>
+      <input type="text" name="faculty" maxlength="150" value="{{ faculty_name }}"
+             class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+    </label>
+    <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
+  </form>
+</details>
+{% if not course.catalog_only %}
 {#
   What MUSAI holds about this course, and what it is missing.
 
@@ -20,15 +40,17 @@
   never from the participants page. It now carries its own age and links to where it is refreshed.
 #}
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-7">
-  {% for label, value, note, href in [
-      ('Activities', n_activities, (n_unmapped ~ ' unassigned') if n_unmapped else 'all assigned',
-       '/courses/' ~ course.id ~ '/activities'),
-      ('Partials', n_partials, 'grading scheme', '/courses/' ~ course.id ~ '/grades'),
-      ('Students', students,
-       ('as of ' ~ gradebook_ingested_label) if gradebook_state == 'dated'
-         else ('date unknown' if gradebook_state == 'undated' else 'never imported'),
-       '/courses/' ~ course.id ~ '/grades'),
-      ('Grades computed', n_graded, 'partial grades stored', '/courses/' ~ course.id ~ '/grades'),
+  {% for label, value, note, href, stale in [
+      (t('Activities'), n_activities,
+       t('{count} unassigned', count=n_unmapped) if n_unmapped else t('all assigned'),
+       '/courses/' ~ course.id ~ '/activities', false),
+      (t('Partials'), n_partials, t('grading scheme'), '/courses/' ~ course.id ~ '/grades', false),
+      (t('Students'), students,
+       t('as of {date}', date=gradebook_ingested_label) if gradebook_state == 'dated'
+         else (t('date unknown') if gradebook_state == 'undated' else t('never imported')),
+       '/courses/' ~ course.id ~ '/grades', gradebook_stale),
+      (t('Grades computed'), n_graded, t('partial grades stored'),
+       '/courses/' ~ course.id ~ '/grades', false),
   ] %}
   {% if href %}<a href="{{ href }}" class="card p-4 block hover:border-line transition">
   {% else %}<div class="card p-4">{% endif %}
@@ -38,8 +60,8 @@
       {{ note }}
       {# The one warning on this row. A stale student count is the number most likely to be
          acted on while wrong — it decides who a message reaches. #}
-      {% if label == 'Students' and gradebook_stale %}
-      <span class="ml-0.5" style="color:var(--danger)" title="{{ gradebook_age_days }} days old">⚠</span>
+      {% if stale %}
+      <span class="ml-0.5" style="color:var(--danger)" title="{{ t('{count} days old', count=gradebook_age_days) }}">⚠</span>
       {% endif %}
     </p>
   {% if href %}</a>{% else %}</div>{% endif %}
@@ -51,35 +73,34 @@
    screen nobody acts on, and the steps genuinely depend on each other in order. #}
 {% if next_step %}
 <div class="card p-5 mb-7 border-l-4" style="border-left-color:var(--accent)">
-  <p class="eyebrow">Next</p>
+  <p class="eyebrow">{{ t('Next') }}</p>
   <h2 class="font-serif text-xl font-semibold text-ink mt-1">{{ next_step.title }}</h2>
   <p class="text-sm text-muted mt-1.5 leading-relaxed max-w-2xl">{{ next_step.body }}</p>
   <a href="{{ next_step.href }}" class="btn btn-accent mt-4">{{ next_step.label }}</a>
 </div>
 {% else %}
 <div class="card p-5 mb-7 border-l-4" style="border-left-color:var(--accent)">
-  <p class="eyebrow">Ready</p>
+  <p class="eyebrow">{{ t('Ready') }}</p>
   <h2 class="font-serif text-xl font-semibold text-ink mt-1">
-    Everything MUSAI needs for {{ course.group_code }} is in place
+    {{ t('Everything MUS+AI needs for {course} is in place', course=course.group_code) }}
   </h2>
   <p class="text-sm text-muted mt-1.5 leading-relaxed max-w-2xl">
-    {{ n_activities }} activities across {{ n_partials }} partials, all assigned. The other tabs
-    read from this.
+    {{ t('All {activities} activities are assigned across {periods} grading periods. The other tabs use these assignments.', activities=n_activities, periods=n_partials) }}
   </p>
 </div>
 {% endif %}
 
 {# ── The partials, as a compact table rather than a row of cards. ──────────── #}
 {% if partials %}
-<h2 class="eyebrow mb-3">Grading scheme</h2>
+<h2 class="eyebrow mb-3">{{ t('Grading scheme') }}</h2>
 <div class="card overflow-hidden mb-7">
   <table class="w-full text-sm">
     <thead class="border-b border-line text-muted text-left">
       <tr>
-        <th class="px-5 py-2.5 font-semibold">Partial</th>
+        <th class="px-5 py-2.5 font-semibold">{{ t('Partial') }}</th>
         <th class="px-5 py-2.5 font-semibold">SEGA</th>
-        <th class="px-5 py-2.5 font-semibold text-right">Weights (gen / esp / ex)</th>
-        <th class="px-5 py-2.5 font-semibold text-right">Activities</th>
+        <th class="px-5 py-2.5 font-semibold text-right">{{ t('Weights') }}</th>
+        <th class="px-5 py-2.5 font-semibold text-right">{{ t('Activities') }}</th>
       </tr>
     </thead>
     <tbody class="divide-y divide-line">
@@ -91,9 +112,7 @@
         </td>
         <td class="px-5 py-2.5 val text-muted">{{ p.sega_evaluacion }}</td>
         <td class="px-5 py-2.5 text-right val text-muted">
-          {{ (p.weight_general * 100) | round | int }} /
-          {{ (p.weight_special * 100) | round | int }} /
-          {{ (p.weight_exam * 100) | round | int }}
+          <a href="/courses/{{ course.id }}/weights?period={{ p.id }}" class="underline">{{ t('Edit weights') }}</a>
         </td>
         <td class="px-5 py-2.5 text-right text-muted">
           {{ activities | selectattr('partial_id', 'equalto', p.id) | list | length }}
@@ -105,11 +124,12 @@
 </div>
 {% endif %}
 
-<h2 class="eyebrow mb-3">Also here</h2>
+<h2 class="eyebrow mb-3">{{ t('Also here') }}</h2>
 <div class="flex flex-wrap gap-2">
   <a href="/courses/{{ course.id }}/export.xlsx" class="btn btn-ghost">
-    Evidence sheet (.xlsx)
+    {{ t('Evidence sheet (.xlsx)') }}
   </a>
-  <a href="/courses/{{ course.id }}/build" class="btn btn-ghost">Course Builder</a>
+  <a href="/courses/{{ course.id }}/build" class="btn btn-ghost">{{ t('Course Builder') }}</a>
 </div>
+{% endif %}
 {% endblock %}

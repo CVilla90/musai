@@ -65,7 +65,7 @@ def _snapshot(*sections) -> dict:
     for i, (name, acts) in enumerate(sections):
         out.append({
             "section": i, "name": name, "hidden": False,
-            "activities": [{"cmid": f"{i}{j}", "name": n, "modname": m, "hidden": False}
+            "activities": [{"cmid": f"{i + 1}{j + 1}", "name": n, "modname": m, "hidden": False}
                            for j, (n, m) in enumerate(acts)],
         })
     return {"idc": "9023", "tabs": [], "sections": out}
@@ -112,7 +112,23 @@ def test_import_creates_the_activities_it_finds(db):
     result = import_activities(db, course, _snapshot(
         ("First Term", [("Workbook 1", "quiz"), ("Essay", "assign")])))
     assert result["created"] == 2
-    assert db.exec(select(Activity).where(Activity.course_id == course.id)).all()
+    rows = db.exec(select(Activity).where(Activity.course_id == course.id)).all()
+    assert rows
+    assert {row.moodle_cmid for row in rows} == {11, 12}
+    assert {row.moodle_modname for row in rows} == {"quiz", "assign"}
+
+
+def test_re_import_backfills_a_missing_unique_cmid_without_touching_the_mapping(db):
+    course = _course(db, _prof(db), _semester(db))
+    row = Activity(course_id=course.id, name="Essay", moodle_item_name="Essay",
+                   category="special")
+    db.add(row)
+    db.commit()
+    result = import_activities(db, course, _snapshot(("Term", [("Essay", "assign")])))
+    db.refresh(row)
+    assert result["cmids_added"] == 1
+    assert row.moodle_cmid == 11 and row.moodle_modname == "assign"
+    assert row.category == "special"
 
 
 def test_re_importing_changes_nothing_and_never_undoes_a_mapping(db):
@@ -140,10 +156,31 @@ def test_an_activity_that_vanished_from_moodle_is_reported_not_deleted(db):
     """Deleting the row deletes its grades. Same doctrine as `mapping.apply_mapping`."""
     course = _course(db, _prof(db), _semester(db))
     import_activities(db, course, _snapshot(("T", [("Gone soon", "quiz")])))
-    result = import_activities(db, course, _snapshot(("T", [("Still here", "quiz")])))
+    after = _snapshot(("T", [("Still here", "quiz")]))
+    after["sections"][0]["activities"][0]["cmid"] = "12"
+    result = import_activities(db, course, after)
 
     assert result["vanished"] == ["Gone soon"]
     assert len(db.exec(select(Activity).where(Activity.course_id == course.id)).all()) == 2
+
+
+def test_stable_id_wins_on_rename_and_restore_copy_preserves_existing_mapping(db):
+    course = _course(db, _prof(db), _semester(db))
+    import_activities(db, course, _snapshot(("T", [("Old name", "quiz")])))
+    row = db.exec(select(Activity).where(Activity.course_id == course.id)).one()
+    row.partial_id = db.exec(select(Partial).where(Partial.course_id == course.id)).first().id
+    db.add(row)
+    db.commit()
+    partial_id = row.partial_id
+    renamed = _snapshot(("T", [("New name", "quiz")]))
+    assert import_activities(db, course, renamed)["created"] == 0
+    assert row.moodle_item_name == "New name" and row.partial_id == partial_id
+
+    renamed["sections"][0]["activities"][0]["cmid"] = "22"
+    result = import_activities(db, course, renamed)
+    assert result["identity_conflicts"] == ["new name"]
+    assert result["vanished"] == ["New name"]
+    assert row.moodle_cmid == 11 and row.partial_id == partial_id
 
 
 def test_the_same_name_in_two_tabs_creates_one_activity(db):
@@ -157,6 +194,7 @@ def test_the_same_name_in_two_tabs_creates_one_activity(db):
     rows = db.exec(select(Activity).where(Activity.course_id == course.id)).all()
     assert len(rows) == 1, f"imported {len(rows)} rows for one activity name"
     assert result["repeated"] == ["workbook 1"]
+    assert rows[0].moodle_cmid is None, "a duplicate name cannot choose one Moodle activity id"
 
 
 def test_names_differing_only_in_case_or_accent_are_one_activity(db):
@@ -218,12 +256,38 @@ def test_a_forum_is_proposed_as_the_special_and_an_exam_as_the_exam(db):
     course = _course(db, _prof(db), _semester(db))
     snap = _snapshot(("First Term", [
         ("Watch and Write", "forum"), ("Exam 1", "quiz"), ("Workbook 1", "quiz")]))
+    snap["sections"][0]["activities"][0]["grading_method"] = "assistant"
     import_activities(db, course, snap)
     by_name = {p.name: p for p in propose(db, course, snap)}
 
     assert by_name["Watch and Write"].category == "special"
     assert by_name["Exam 1"].category == "exam"
     assert by_name["Workbook 1"].category == "general"
+
+
+@pytest.mark.parametrize("method", [None, "ungraded", "review"])
+def test_an_ungraded_forum_is_unassigned_and_never_counts_as_zero(db, method):
+    """December 13, 2026: "Avisos" was proposed as the special and halved 20 students' score."""
+    course = _course(db, _prof(db), _semester(db))
+    snap = _snapshot(("First Term", [("Avisos", "forum"), ("Workbook 1", "quiz")]))
+    snap["sections"][0]["activities"][0]["grading_method"] = method
+    import_activities(db, course, snap)
+    assert {p.name: p for p in propose(db, course, snap)}["Avisos"].category == "unassigned"
+
+
+def test_an_assignment_named_parcial_is_still_the_special_activity(db):
+    """The workbook's title says Parcial 1, but its module type carries the grade bucket."""
+    course = _course(db, _prof(db), _semester(db))
+    snap = _snapshot(
+        ("First Term", [("Warm-up", "quiz")]),
+        ("Workbook Activity #1", [("Workbook Activity: Parcial 1", "assign")]),
+        ("Exam 1", [("First term exam", "quiz")]),
+    )
+    import_activities(db, course, snap)
+    by_name = {p.name: p for p in propose(db, course, snap)}
+
+    assert by_name["Workbook Activity: Parcial 1"].category == "special"
+    assert by_name["First term exam"].category == "exam"
 
 
 def test_without_a_snapshot_every_proposal_says_so_rather_than_guessing(db):

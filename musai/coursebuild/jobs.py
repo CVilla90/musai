@@ -21,9 +21,10 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
+from musai import jobs
 from musai.automation._log import describe_exception, logger as log
 from musai.db import engine
-from musai.models import Course, JobRequest
+from musai.models import Course, JobRequest, Professor
 
 KIND = "coursebuild_publish"
 
@@ -35,22 +36,7 @@ LABEL, SECTION_SUMMARY = "label", "section_summary"
 
 
 def _update(job_id: int, **fields) -> None:
-    with Session(engine) as sess:
-        job = sess.get(JobRequest, job_id)
-        if not job:
-            return
-        result = json.loads(job.result_json or "{}")
-        steps = result.get("steps", [])
-        if "step" in fields:
-            steps.append({"t": datetime.utcnow().strftime("%H:%M:%S"),
-                          "msg": fields.pop("step")})
-        result["steps"] = steps
-        result.update(fields.pop("result", {}))
-        job.result_json = json.dumps(result, default=str)
-        for k, v in fields.items():
-            setattr(job, k, v)
-        sess.add(job)
-        sess.commit()
+    jobs.update(job_id, bind=engine, **fields)
 
 
 def create_job(course_id: int, html: str, section: int, dry_run: bool,
@@ -96,7 +82,7 @@ def _run(job_id: int, course_id: int, html: str, section: int, dry_run: bool,
          target: str = LABEL, overwrite_foreign: bool = False, owner: str = "") -> None:
     import time
 
-    from musai import metering
+    from musai import activitysync, metering
     from musai.coursebuild.publish import publish_for_course
     from musai.coursebuild.publish_section import publish_summary_for_course
 
@@ -105,6 +91,7 @@ def _run(job_id: int, course_id: int, html: str, section: int, dry_run: bool,
     try:
         with Session(engine, expire_on_commit=False) as sess:
             course = sess.get(Course, course_id)
+            professor = sess.get(Professor, course.professor_id) if course and course.professor_id else None
         if course is None:
             raise RuntimeError(f"Course {course_id} not found.")
 
@@ -119,6 +106,13 @@ def _run(job_id: int, course_id: int, html: str, section: int, dry_run: bool,
                 course, html, section=section, dry_run=dry_run, headless=True,
                 on_step=lambda m: _update(job_id, step=m),
             )
+            if (professor and professor.email == owner and not dry_run and result.get("ok")
+                    and result.get("mode") == "create" and result.get("cmid")):
+                result["activity_sync"] = activitysync.after_write(
+                    engine, job_id, professor.id, course,
+                    lambda: activitysync.read(course, professor, on_step=lambda m: _update(job_id, step=m)),
+                    required_ids=[result["cmid"]],
+                )
         _update(
             job_id,
             status="done" if result.get("ok") else "failed",

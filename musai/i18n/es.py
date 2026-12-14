@@ -5,18 +5,15 @@ explaining something, not a system emitting a notice. Mexican Spanish, `tú` thr
 is a tool a professor uses on their own courses, and `usted` would put a counter between them
 and it.
 
-🔴 **Four kinds of sentence are load-bearing and were translated word by word, not by feel.**
+🔴 **Three kinds of sentence are load-bearing and were translated word by word, not by feel.**
 A translation that softens one of these is a safety regression with a green tick on it:
 
 1. **"MUSAI can read these passwords."** The Settings page exists to say the uncomfortable
    thing out loud. *"MUSAI puede leer estas contraseñas"* — not *"tiene acceso a"*, which is
    the sentence someone writes when they want it to sound better than it is.
-2. **The dry-run badge.** *Simulacro* is the word the owner's own dry-run buttons already use in
-   the course pages, so the badge and the button agree. **LIVE** is *EN VIVO · escrituras
-   activas* — never *activo*, which reads as "working" rather than "armed".
-3. **Every refusal.** A refusal must still name the thing refused and must not apologise its
+2. **Every refusal.** A refusal must still name the thing refused and must not apologise its
    way into sounding like a temporary glitch.
-4. **Anything about a restore deleting.** *"se eliminan primero"* — the passive is kept because
+3. **Anything about a restore deleting.** *"se eliminan primero"* — the passive is kept because
    the English is passive and the point is the deletion, not who does it.
 
 ⭐ Terminology follows **Moodle's own Spanish UI and SEGA's**, not a dictionary: a professor
@@ -33,7 +30,6 @@ door is worse than an English word they already know.
 | grade | calificación | SEGA |
 | partial | parcial | SEGA |
 | gradebook | libro de calificaciones | Moodle |
-| dry run | simulacro | already on the buttons |
 | job | tarea | |
 | settings | ajustes | |
 
@@ -41,31 +37,318 @@ Keys are the English source sentence, whitespace-normalised — see `musai/i18n/
 """
 
 CATALOGUE: dict[str, str] = {
+    "All grades": "Todas las calificaciones",
+    "Below passing": "Por debajo de la mínima",
+    "Calculated from imported activity grades.": "Calculada a partir de las calificaciones importadas.",
+    "Course final grade": "Calificación final del curso",
+    "Detailed": "Detalle",
+    "Filter gradebook": "Filtrar libro de calificaciones",
+    "Grade column": "Columna de calificación",
+    "Grade status": "Estado de la calificación",
+    "Gradebook sheet": "Hoja de calificaciones",
+    "Gradebook tools": "Herramientas de calificaciones",
+    "Gradebook views": "Vistas de calificaciones",
+    "Manage grade periods": "Administrar periodos",
+    "Moodle import date unknown": "Fecha de importación de Moodle desconocida",
+    "Moodle import {date}": "Importación de Moodle · {date}",
+    "Name or student ID": "Nombre o matrícula",
+    "No grade": "Sin calificación",
+    "No students match these filters.": "No hay estudiantes que coincidan con estos filtros.",
+    "Passing": "Aprobatoria",
+    "Pin {column}": "Fijar {column}",
+    "Refresh from Moodle": "Actualizar desde Moodle",
+    "Sort by {column}": "Ordenar por {column}",
+    "Summary": "Resumen",
+    "Total": "Total",
+    "Unpin {column}": "Desfijar {column}",
+    "weight": "de ponderación",
+    "{period} total": "Total de {period}",
+    "{shown} of {total} students": "{shown} de {total} estudiantes",
+    "Weights": "Ponderación",
+    "Activity dates": "Fechas de actividades",
+    "First day of classes": "Primer día de clases",
+    "Last day of classes": "Último día de clases",
+    "Term length": "Duración del ciclo",
+    "Four-month term": "Cuatrimestre",
+    "Trimester": "Trimestre",
+    "Suggest exam windows": "Sugerir ventanas de examen",
+    "Exam window (days)": "Ventana de examen (días)",
+    "Deadline": "Fecha límite",
+    "Duration unit": "Unidad de tiempo",
+    "Days": "Días",
+    "Hours": "Horas",
+    "Suggest dates": "Sugerir fechas",
+    "Clear the last day to suggest it from the term length. You can set exam times in any period below.":
+        "Borra el último día para sugerirlo según la duración del ciclo. Puedes fijar las horas de examen en cada periodo.",
+    "Extend late submissions automatically": "Ampliar automáticamente las entregas tardías",
+    "Extension length": "Duración de la prórroga",
+    "Late grading base (%)": "Base de calificación tardía (%)",
+    "Leave the extension length blank to accept late work until the last day of classes. The window opens after the deadline and once on-time grades are captured.":
+        "Deja la duración en blanco para recibir entregas hasta el último día de clases. La prórroga abre después de la fecha límite, cuando las entregas a tiempo ya están calificadas.",
+    "Extend late submissions for this period": "Ampliar las entregas tardías de este periodo",
+    "Custom late start": "Inicio personalizado de la prórroga",
+    "Custom late end": "Fin personalizado de la prórroga",
+    "Edit either date to set a custom time. Clear it to use the suggested time.":
+        "Edita cualquiera de las fechas para fijar una hora personalizada. Bórrala para usar la hora sugerida.",
+    "Scheduled grading": "Calificación programada",
+    "Grade at period deadlines": "Calificar al cierre de cada periodo",
+    "Auto upload to SEGA": "Subir a SEGA automáticamente",
+    "Run grading at each original deadline and again when its late window closes.":
+        "Califica al cierre original y nuevamente al terminar la prórroga de cada periodo.",
+    "Save grades in SEGA after Gradebook capture succeeds. Both runs use the original deadline as FECHA.":
+        "Guarda en SEGA después de capturar las calificaciones en el Calificador. Ambas ejecuciones usan la fecha límite original como FECHA.",
+    "Upcoming grading runs will be scheduled when the dates are verified.":
+        "Las próximas calificaciones se programarán al verificar las fechas.",
+    "Successful runs will also save grades in SEGA.": "Las ejecuciones exitosas también guardarán las calificaciones en SEGA.",
+    "Late window close": "Cierre de prórroga",
+    "Scheduled": "Programado",
+    "Grading in progress": "Calificación en curso",
+    "Finished": "Finalizado",
+    "SEGA grades saved and verified for {date}.": "Calificaciones guardadas y verificadas en SEGA con fecha {date}.",
+    "Grading periods": "Periodos de evaluación",
+    "Exam opens": "Apertura de examen",
+    "Exam closes": "Cierre de examen",
+    "Preview": "Vista previa",
+    "Activity preview": "Vista previa de actividades",
+    "Read the activities from Moodle to preview their dates.": "Lee las actividades de Moodle para ver sus fechas propuestas.",
+    "Assign Moodle activities to grading periods to include them in the date plan.":
+        "Asigna las actividades de Moodle a un periodo de evaluación para incluirlas en el plan de fechas.",
+    "Save and apply dates": "Guardar y aplicar fechas",
+    "Confirm date changes": "Confirmar cambios de fechas",
+    "Confirm and apply": "Confirmar y aplicar",
+    "Moodle will check the dates for {count} activities and save the changes.":
+        "Se revisarán las fechas de {count} actividades en Moodle y se guardarán los cambios.",
+    "{count} assignments will be checked for automatic late extensions.":
+        "Se revisarán {count} tareas para aplicar prórrogas automáticamente.",
+    "Preparing activity dates…": "Preparando las fechas de actividades…",
+    "Applying activity dates…": "Aplicando fechas de actividades…",
+    "Checking and saving activity dates…": "Revisando y guardando fechas de actividades…",
+    "Verifying dates in Moodle…": "Verificando las fechas en Moodle…",
+    "Opening Moodle…": "Abriendo Moodle…",
+    "Activity dates applied": "Fechas de actividades aplicadas",
+    "Some dates could not be applied": "No se pudieron aplicar algunas fechas",
+    "The date update was interrupted.": "La actualización de fechas se interrumpió.",
+    "Date update progress": "Progreso de actualización de fechas",
+    "{current} of {total} activities checked": "{current} de {total} actividades revisadas",
+    "Activities that need attention": "Actividades que requieren atención",
+    "No grading notes have been recorded yet.": "Todavía no hay notas de calificación.",
+    "Grading setup": "Configuración de calificación",
+    "Edit grading setup": "Editar configuración de calificación",
+    "Grading setup saved.": "Configuración de calificación guardada.",
+    "Saving grading setup…": "Guardando la configuración de calificación…",
+    "Grading method needs review. The Course Assistant can still grade using Moodle instructions and default criteria.":
+        "El método de calificación requiere revisión. El Asistente del curso puede calificar con las instrucciones de Moodle y los criterios predeterminados.",
+    "Grade with Course Assistant": "Calificar con el Asistente del curso",
+    "Automatic · Needs review": "Automático · Requiere revisión",
+    "Grading guide": "Guía de calificación",
+    "Graded out of {points}": "Calificación sobre {points} puntos",
+    "Moodle assignment link": "Enlace de la tarea en Moodle",
+    "Open activity in Moodle": "Abrir actividad en Moodle",
+    "Back": "Volver",
+    "The Course Assistant reads the activity instructions in Moodle and uses default criteria when needed.":
+        "El Asistente del curso lee las instrucciones de la actividad en Moodle y usa los criterios predeterminados cuando hace falta.",
+    "Add any extra grading instructions here (optional).": "Agrega instrucciones de calificación adicionales (opcional).",
+    "Starting the status check…": "Iniciando la consulta de estado…",
+    "Opening the course in Moodle…": "Abriendo el curso en Moodle…",
+    "Checking activity {current} of {total} in Moodle…": "Consultando la actividad {current} de {total} en Moodle…",
+    "Updating the activity statuses…": "Actualizando el estado de las actividades…",
+    "The status check was interrupted. Try again.": "La consulta de estado se interrumpió. Inténtalo de nuevo.",
+    "Could not refresh Moodle status. Try again.": "No se pudo actualizar el estado de Moodle. Inténtalo de nuevo.",
+    "Could not load the status check. Try again.": "No se pudo cargar la consulta de estado. Inténtalo de nuevo.",
+    "No visible activities can be checked in Moodle.": "No hay actividades visibles que se puedan consultar en Moodle.",
+    "Updated {checked} of {total} activity statuses.": "Estados actualizados en {checked} de {total} actividades.",
+    "A grading check is already running for this course.": "Ya hay una consulta de calificación en curso.",
+    "Save your Moodle login in Settings and try again.": "Guarda tu acceso a Moodle en Ajustes e inténtalo de nuevo.",
+    "The selected activity mappings changed. Check them again.": "Cambió la asignación de las actividades seleccionadas. Vuelve a consultarlas.",
+    "Manage weights": "Administrar ponderación",
+    "Edit weights": "Editar ponderación",
+    "Recompute grades": "Recalcular calificaciones",
+    "Recompute grades to use the current weights and activity mappings.":
+        "Recalcula las calificaciones para usar la ponderación y la asignación de actividades actuales.",
+    "Assign Moodle activities to every category that counts toward this period.":
+        "Asigna actividades de Moodle a cada categoría que cuenta para este periodo.",
+    "Assign activities to a grading period to see it here.":
+        "Asigna actividades a un periodo para verlo aquí.",
+    "Weighted grade (%)": "Calificación ponderada (%)",
+    "Default": "Predeterminada",
+    "Add activity outside Moodle": "Agregar actividad fuera de Moodle",
+    "Edit activity outside Moodle": "Editar actividad fuera de Moodle",
+    "Activities outside Moodle": "Actividades fuera de Moodle",
+    "Outside Moodle": "Fuera de Moodle",
+    "Edit": "Editar",
+    "Close": "Cerrar",
+    "Cancel": "Cancelar",
+    "Save activity": "Guardar actividad",
+    "Activity saved. Enter marks in the Gradebook.": "Actividad guardada. Captura las calificaciones en el Calificador.",
+    "Activity weight (%)": "Ponderación de la actividad (%)",
+    "Bonus points (maximum)": "Puntos extra (máximo)",
+    "Leave weight blank to share the category weight. Use bonus points for extra credit.":
+        "Deja la ponderación en blanco para compartir la de la categoría. Usa puntos extra para dar crédito adicional.",
+    "bonus points": "puntos extra",
+    "Enter marks in Gradebook": "Capturar en el Calificador",
+    "Edit mark": "Editar calificación",
+    "Mark history": "Historial de la calificación",
+    "Restore this mark": "Restaurar esta calificación",
+    "No saved edits for this mark.": "Esta calificación aún no tiene cambios guardados.",
+    "Save changes": "Guardar cambios",
+    "Save changes ({count})": "Guardar cambios ({count})",
+    "Discard": "Descartar",
+    "Could not save the marks. Try again.": "No se pudieron guardar las calificaciones. Inténtalo de nuevo.",
+    "Gradebook changes saved.": "Se guardaron los cambios en el Calificador.",
+    "Download Excel": "Descargar Excel",
+    "Review Gradebook changes": "Revisar cambios del Calificador",
+    "Confirm Gradebook changes": "Confirmar cambios del Calificador",
+    "There are no Gradebook changes to save.": "No hay cambios que guardar en el Calificador.",
+    "Back to Course Assistant": "Volver al Asistente del curso",
+    "Students to add to this Gradebook": "Estudiantes que se agregarán al Calificador",
+    "Proposed marks": "Calificaciones propuestas",
+    "Current mark": "Calificación actual",
+    "Proposed mark": "Calificación propuesta",
+    "Activity": "Actividad",
+    "Update the Gradebook": "Actualizar el Calificador",
+    "Upload a workbook or ask to add an activity and record marks for this group.":
+        "Sube un archivo de Excel o pide agregar una actividad y capturar calificaciones de este grupo.",
+    "Gradebook Excel workbook": "Archivo de Excel del Calificador",
+    "Upload Gradebook workbook": "Subir archivo del Calificador",
+    "Review workbook changes": "Revisar cambios de Excel",
+    "Example Gradebook request": "Ejemplo de solicitud para el Calificador",
+    "Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100":
+        "Calificador: actividad: Evento cultural; periodo: Parcial 1; categoría: Predeterminada; puntos extra: 1; 123456=100",
+    "MUS+AI Gradebook": "Calificador de MUS+AI",
+    "Workspace": "Espacio de trabajo",
+    "Subject": "Materia",
+    "Course dates": "Fechas del curso",
+    "Downloaded (UTC)": "Descargado (UTC)",
+    "View": "Vista",
+    "Weight category": "Categoría de ponderación",
+    "Category weight (%)": "Ponderación de la categoría (%)",
+    "Effective weight (%)": "Ponderación efectiva (%)",
+    "Edit grades on the Marks sheet. Upload this workbook in Course Assistant to review your changes.":
+        "Edita las calificaciones en la hoja Marks. Sube este archivo al Asistente del curso para revisar los cambios.",
+    "Use the blank columns for new activities and the blank rows for new students.":
+        "Usa las columnas vacías para nuevas actividades y las filas vacías para nuevos estudiantes.",
+    "Enter marks from 0 to 100. Use period and category names from Weights.":
+        "Captura calificaciones de 0 a 100. Usa los nombres de periodos y categorías de la hoja Weights.",
+    "Choose a Gradebook Excel workbook downloaded from MUS+AI.": "Elige un archivo de Excel descargado del Calificador de MUS+AI.",
+    "This workbook belongs to a different course.": "Este archivo pertenece a otro curso.",
+    "A mark changed since you opened the Gradebook. Reload it and try again.":
+        "Una calificación cambió desde que abriste el Calificador. Actualízalo e inténtalo de nuevo.",
+    "An activity changed since you opened the Gradebook. Reload it and try again.":
+        "Una actividad cambió desde que abriste el Calificador. Actualízalo e inténtalo de nuevo.",
+    "Enter a number between 0 and {limit}.": "Escribe un número entre 0 y {limit}.",
+    "Use an activity name and separate the Gradebook details with semicolons.":
+        "Escribe el nombre de la actividad y separa los datos con punto y coma.",
+    "A mark appears more than once.": "Una calificación aparece más de una vez.",
+    "A student ID appears more than once.": "Una matrícula aparece más de una vez.",
+    "Activity weights exceed the available percentage in a category.":
+        "Las actividades superan el porcentaje disponible en una categoría.",
+    "An activity column has an invalid or duplicate ID.": "Una columna tiene un identificador inválido o duplicado.",
+    "An activity outside Moodle already uses that name.": "Ya existe una actividad fuera de Moodle con ese nombre.",
+    "An activity with marks cannot be moved into a special exam.":
+        "Una actividad con calificaciones no se puede mover a un examen especial.",
+    "Choose a category in this course.": "Elige una categoría de este curso.",
+    "Choose a grading period in this course.": "Elige un periodo de evaluación de este curso.",
+    "Choose a student name or ID in this group.": "Elige un nombre o una matrícula de este grupo.",
+    "Choose a weight or bonus for a graded category.": "Elige una ponderación o puntos extra para la categoría.",
+    "Choose an activity and student in this course.": "Elige una actividad y un estudiante de este curso.",
+    "Enter a student name and a numeric student ID.": "Escribe el nombre del estudiante y su matrícula numérica.",
+    "Enter a unique activity with a name of up to 180 characters.":
+        "Escribe un nombre único para la actividad de hasta 180 caracteres.",
+    "Enter an activity name, grading period and category from Weights.":
+        "Escribe el nombre de la actividad, el periodo y la categoría según la hoja Weights.",
+    "Enter one student ID per row.": "Escribe una matrícula por fila.",
+    "Include the activity name in your Gradebook request.": "Incluye el nombre de la actividad en tu solicitud.",
+    "Include the marks or activity settings you want to change.":
+        "Incluye las calificaciones o los datos de la actividad que quieres cambiar.",
+    "More than one activity uses that name.": "Más de una actividad tiene ese nombre.",
+    "Only activities outside Moodle can be reconfigured here.": "Aquí puedes editar las actividades fuera de Moodle.",
+    "Open the Gradebook for the requested group and try again.":
+        "Abre el Calificador del grupo solicitado e inténtalo de nuevo.",
+    "Refresh the special exam roster and use a registered student.":
+        "Actualiza la lista del examen especial y elige un estudiante inscrito.",
+    "This workbook is missing its original Gradebook information.": "El archivo perdió los datos originales del Calificador.",
+    "This workbook is too large.": "El archivo es demasiado grande.",
+    "Use a smaller student filter before downloading this workbook.":
+        "Filtra a menos estudiantes antes de descargar el archivo.",
+    "Use plain values for activity details and marks on the Marks sheet.":
+        "Escribe los datos de las actividades y las calificaciones como valores en la hoja Marks.",
+    "Set how much each category counts for this grading period.": "Define cuánto cuenta cada categoría en este periodo.",
+    "Category added. You can now select it in Activities.": "Categoría agregada. Ya puedes seleccionarla en Actividades.",
+    "Weights saved.": "Ponderación guardada.",
+    "Open period": "Abrir periodo",
+    "Weight (%)": "Ponderación (%)",
+    "Weight for {name}": "Ponderación de {name}",
+    "{name} has a weight and no activities yet.": "{name} tiene ponderación y aún no tiene actividades.",
+    "Default averages the activities without a category weight and uses the remaining percentage.":
+        "La categoría predeterminada promedia las actividades sin ponderación propia y usa el porcentaje restante.",
+    "Activities in Forum share the Exam weight.": "Las actividades de Foro comparten la ponderación de Examen.",
+    "Activities in Default count for 0% of this period.": "Las actividades de la categoría predeterminada cuentan para el 0% de este periodo.",
+    "Assign activities to this period to use the Default weight.":
+        "Asigna actividades a este periodo para usar el porcentaje de la categoría predeterminada.",
+    "Save weights": "Guardar ponderación",
+    "Assign activities": "Asignar actividades",
+    "assigned": "asignado",
+    "New category name": "Nombre de la categoría nueva",
+    "Add category": "Agregar categoría",
+    "Category percentages cannot add up to more than 100%.": "La suma de los porcentajes no puede superar el 100%.",
+    "Use a category name with 1 to 70 characters.": "Usa un nombre de entre 1 y 70 caracteres.",
+    "Choose a different category name.": "Elige otro nombre para la categoría.",
+    "Choose categories from this course.": "Elige categorías de este curso.",
+    "Enter a percentage from 0 to 100 with up to two decimal places.":
+        "Escribe un porcentaje entre 0 y 100 con hasta dos decimales.",
+    "Campus time (UTC−06:00)": "Hora del campus (UTC−06:00)",
+    "← Grades": "← Calificaciones",
+    "Recovery window": "Recuperación",
+    "A second chance, in the same partial": "Una segunda oportunidad, en el mismo parcial",
+    "Original grades stay recorded. Late work earns 80% of its rubric score. Grading and SEGA updates start only when you request them.": "Se conservan las calificaciones originales. El trabajo tardío recibe el 80% de su puntuación según la rúbrica. La calificación y los cambios en SEGA se inician sólo cuando los solicites.",
+    "Preparing recovery": "Preparando recuperación",
+    "Ready to open": "Lista para abrir",
+    "Recovery open": "Recuperación abierta",
+    "Opening needs verification": "Apertura pendiente de verificación",
+    "Closed · awaiting manual grading": "Cerrada · pendiente de calificación manual",
+    "Recorded grades": "Calificaciones registradas",
+    "preserved": "conservadas",
+    "Late work maximum": "Máximo para trabajo tardío",
+    "Recovery closes": "Cierre de recuperación",
+    "Awaiting live date check": "Pendiente de verificar fechas en Moodle",
+    "First Term activities, Workbook Activity #1 and Exam 1 remain in Partial 1. On-time work keeps its original grade.": "Las actividades de First Term, Workbook Activity #1 y Exam 1 siguen en el Parcial 1. El trabajo entregado a tiempo conserva su calificación original.",
+    "No recovery grading has been requested. New submissions may arrive during the window; this is not a live submission count.": "No se ha solicitado calificar la recuperación. Pueden llegar nuevas entregas durante la ventana; esto no es un conteo de entregas en vivo.",
+    "Activities and original deadlines": "Actividades y fechas límite originales",
+    "Original deadline": "Fecha límite original",
+    "Recorded · /10": "Registrada · /10",
+    "Recovery proposal · /10": "Propuesta de recuperación · /10",
+    "Review existing adjustment": "Revisar ajuste existente",
+    "No recovery window prepared": "No hay una ventana de recuperación preparada",
+    "Prepare recovery with the local runner to preserve grades and check live deadlines first.": "Prepara la recuperación con el ejecutor local para conservar las calificaciones y verificar primero las fechas en Moodle.",
+    "Scrollable table": "Tabla con desplazamiento",
+    "Ask about students, grades, or MUS+AI. Pick a starter and make it yours.": "Pregunta sobre estudiantes, calificaciones o MUS+AI. Elige una idea y adáptala.",
+    "Student grades": "Calificaciones de un estudiante",
+    "Group overview": "Resumen de un grupo",
+    "Who's at risk?": "¿Quién está en riesgo?",
+    "Compare partials": "Comparar parciales",
+    "How do I…?": "¿Cómo puedo…?",
+    "Show activity grades for [student name or ID] in Parcial 1.": "Muéstrame las calificaciones por actividad de [nombre o matrícula] en Parcial 1.",
+    "How is [group] doing?": "¿Cómo va [grupo]?",
+    "Who is at risk in [group]?": "¿Quién está en riesgo en [grupo]?",
+    "Compare partials for [group].": "Compara los parciales de [grupo].",
+    "How do I [task] in MUS+AI?": "¿Cómo puedo [tarea] en MUS+AI?",
+    "Conversation expired. Refresh the page to start again.": "La conversación expiró. Recarga la página para empezar de nuevo.",
+    "Remembers up to 6 recent exchanges. Refresh to start fresh.": "Recuerda hasta 6 intercambios recientes. Recarga para empezar de nuevo.",
+    "Queued": "En espera",
+    "Response unavailable. Copy your message to try again; queued messages were not sent.": "No se pudo completar la respuesta. Copia tu mensaje para intentarlo de nuevo; los mensajes en espera no se enviaron.",
+    "Queue is full. Wait for a response before sending more.": "La cola está llena. Espera una respuesta antes de enviar más mensajes.",
+    "Older context was dropped to keep this conversation lightweight.": "Se omitió el contexto más antiguo para mantener ligera esta conversación.",
     # ── the shell: nav, badges, the meter, the loader ────────────────────────────────────
     "Courses": "Cursos",
     "Assistant": "Asistente",
     "Settings": "Ajustes",
     "Sign out": "Cerrar sesión",
-    # 🔴 The badge. Same word as the Simulacro buttons inside the course pages, on purpose.
-    "DRY-RUN · no writes": "SIMULACRO · sin escrituras",
-    "LIVE · writes enabled": "EN VIVO · escrituras activas",
-    "No write reaches Moodle or SEGA while this is on.":
-        "Con esto encendido, ninguna escritura llega a Moodle ni a SEGA.",
-    "{pct}% of free usage": "{pct}% del uso gratuito",
-    "${usd} · no limit": "${usd} · sin límite",
-    "No monthly limit on this account — still measured, because an untracked account is the "
-    "one nobody notices.":
-        "Esta cuenta no tiene límite mensual — se mide de todos modos, porque la cuenta que "
-        "nadie mide es la que nadie nota.",
-    "About {n} more assistant questions left this month.":
-        "Te quedan unas {n} preguntas al asistente este mes.",
-    "Resets on the 1st.": "Se reinicia el día 1.",
     "Working…": "Trabajando…",
     "— browser jobs can take a minute": "— las tareas con navegador pueden tardar un minuto",
     "Language": "Idioma",
-    "MUSAI in English or Spanish. Your choice is saved to your account, so it follows you to "
+    "MUS+AI in English or Spanish. Your choice is saved to your account, so it follows you to "
     "any computer you sign in from.":
-        "MUSAI en inglés o español. Tu elección se guarda en tu cuenta, así que te sigue a "
+        "MUS+AI en inglés o español. Tu elección se guarda en tu cuenta, así que te sigue a "
         "cualquier computadora donde inicies sesión.",
 
     # ── the cockpit ──────────────────────────────────────────────────────────────────────
@@ -75,45 +358,38 @@ CATALOGUE: dict[str, str] = {
     "Cockpit": "Panel",
     "Your course in {sem}.": "Tu curso en {sem}.",
     "Your {n} courses in {sem}.": "Tus {n} cursos en {sem}.",
-    "Semester": "Semestre",
-    "past": "pasado",
-    "now": "ahora",
-    "Update from Moodle": "Actualizar desde Moodle",
-    "Group": "Grupo",
-    "Subject": "Materia",
-    "Backup &amp; restore": "Respaldo y restauración",
-    "Open →": "Abrir →",
+    "Academic period": "Periodo académico",
+    "Add a UACH Moodle host": "Agregar un sitio Moodle de la UACH",
+    "Activity import is available. Refresh from Campus Virtual to enable the other course tools.":
+        "Puedes importar actividades. Actualiza desde Campus Virtual para habilitar las demás herramientas del curso.",
+    "All faculties": "Todas las facultades",
+    "All levels": "Todos los niveles",
+    "All spaces": "Todos los espacios",
+    "Apply filters": "Aplicar filtros",
+    "Capacitación · Development": "Capacitación · Desarrollo",
+    "Choose a Moodle space": "Elige un espacio de Moodle",
+    "All Moodle spaces use the login saved under Passwords.": "Todos los espacios de Moodle usan el acceso guardado en Contraseñas.",
+    "Campus Virtual · all indexed spaces": "Campus Virtual · todos los espacios del portal",
+    "Individual Moodle spaces": "Espacios de Moodle individuales",
+    "Clear filters": "Limpiar filtros",
+    "Filters": "Filtros",
+    "Course level": "Nivel del curso",
+    "Development": "Desarrollo",
+    "Development space": "Espacio de desarrollo",
+    "Faculty or school": "Facultad o escuela",
+    "Level {n}": "Nivel {n}",
+    "Manage Moodle spaces": "Administrar espacios de Moodle",
+    "Moodle space": "Espacio de Moodle",
+    "Moodle spaces": "Espacios de Moodle",
+    "No courses match these filters.": "No hay cursos que coincidan con estos filtros.",
+    "See my courses": "Ver mis cursos",
+    "Set up password storage before refreshing courses.": "Configura el almacenamiento de contraseñas antes de actualizar los cursos.",
+    "Save and refresh courses": "Guardar y actualizar cursos",
+    "{added} added · {updated} updated · {unchanged} unchanged":
+        "{added} agregados · {updated} actualizados · {unchanged} sin cambios",
+    "Spaces to refresh from": "Espacios desde los que puedes actualizar",
     "No courses in {sem}.": "No hay cursos en {sem}.",
-    "MUSAI can only read the courses on your Moodle dashboard today, which is this semester's.":
-        "MUSAI sólo puede leer los cursos que hoy aparecen en tu tablero de Moodle, que son "
-        "los de este semestre.",
-    "Back to {sem}": "Volver a {sem}",
-    "No courses loaded for {sem} yet": "Todavía no hay cursos cargados para {sem}",
-    "MUSAI can read your courses straight from Moodle, but password storage is not set up on "
-    "this server yet, so it cannot sign in as you. That is a one-line fix in <code>.env</code> "
-    "— <a href='/settings'>Settings</a> explains it.":
-        "MUSAI puede leer tus cursos directamente de Moodle, pero en este servidor todavía no "
-        "está configurado el guardado de contraseñas, así que no puede iniciar sesión como tú. "
-        "Se arregla con una línea en <code>.env</code> — en "
-        "<a href='/settings'>Ajustes</a> se explica cómo.",
-    "MUSAI reads your course list from <code>campusvirtual.uach.mx</code> — the same dashboard "
-    "you see when you sign in to Moodle. To do that it needs your Moodle password, because "
-    "Moodle has no other way to let an app act for you.":
-        "MUSAI lee tu lista de cursos de <code>campusvirtual.uach.mx</code> — el mismo tablero "
-        "que ves al entrar a Moodle. Para eso necesita tu contraseña de Moodle, porque Moodle "
-        "no tiene ninguna otra forma de permitir que una aplicación actúe por ti.",
     "Add my Moodle password": "Guardar mi contraseña de Moodle",
-    "You choose whether it is stored. Nothing is written to any of your courses by reading "
-    "them.":
-        "Tú decides si se guarda. Leer tus cursos no escribe nada en ninguno de ellos.",
-    "Load them from your Moodle dashboard. MUSAI signs in as <code>{user}</code>, reads the "
-    "courses listed there, and creates them here. It reads only — nothing is written to any "
-    "course.":
-        "Cárgalos desde tu tablero de Moodle. MUSAI inicia sesión como <code>{user}</code>, "
-        "lee los cursos que aparecen ahí y los crea aquí. Sólo lee — no escribe nada en "
-        "ningún curso.",
-    "Load my courses from Moodle": "Cargar mis cursos desde Moodle",
-    "Takes about half a minute.": "Tarda alrededor de medio minuto.",
 
     # ── the course workspace shell ───────────────────────────────────────────────────────
     "← All courses": "← Todos los cursos",
@@ -122,13 +398,162 @@ CATALOGUE: dict[str, str] = {
     "No Moodle id — re-map from the cockpit": "Sin id de Moodle — vuelve a mapear desde el panel",
     "Moodle calls it {name}": "Moodle lo llama {name}",
     "Course sections": "Secciones del curso",
+    "Course section content": "Contenido de la sección del curso",
+    "Group": "Grupo",
     "Overview": "Resumen",
     "Activities": "Actividades",
     "Dates": "Fechas",
     "Grades": "Calificaciones",
-    "Content": "Contenido",
-    "Transfer": "Traslado",
+    "Course Assistant": "Asistente del curso",
+    "MUS+AI Course Assistant": "Asistente del curso de MUS+AI",
+    "Hidden": "Oculto",
+    "Visible": "Visible",
+    "Grading": "Calificación",
+    "Management": "Gestión",
+    "Open Course Assistant": "Abrir el Asistente del curso",
+    "Plan or create course content": "Planea o crea contenido para tu curso",
+    "Plan a course, build a lesson, or create one Moodle activity.":
+        "Planea un curso, diseña una lección o crea una actividad de Moodle.",
+    "Plan when coursework opens, closes, and reopens for recovery.":
+        "Planea cuándo se abre, cierra y vuelve a abrir el trabajo para recuperación.",
+    "Review and grade coursework at the scope you choose.":
+        "Revisa y califica el trabajo que elijas.",
+    "Manage course backups and restores.": "Administra los respaldos y las restauraciones del curso.",
+    "Planned for this workspace": "Función en desarrollo para este espacio",
+    "Imported course sections": "Secciones importadas del curso",
+    "Import the course outline": "Importar la estructura del curso",
+    "Course Hub": "Página de inicio del curso",
+    "Course Builder": "Creador de contenido",
+    "Set the original dates": "Fijar las fechas originales",
+    "Choose when activities open and when on-time work is due.":
+        "Elige cuándo se abren las actividades y cuál es la fecha límite de entrega.",
+    "Complete on-time grading": "Completar la calificación de las entregas a tiempo",
+    "Confirm the original coursework has been graded before reopening it.":
+        "Confirma que se calificó el trabajo original antes de volver a abrirlo.",
+    "Set a recovery window": "Definir un periodo de recuperación",
+    "Optionally reopen work with an editable end date and grading scale.":
+        "Puedes reabrir el trabajo con una fecha de cierre y una escala de calificación editables.",
+    "Choose what to grade": "Elegir qué calificar",
+    "Select a student or the whole group, then an activity, a partial, or the entire course.":
+        "Selecciona un estudiante o todo el grupo y luego una actividad, un parcial o el curso completo.",
+    "Grade now or schedule it": "Calificar ahora o programarlo",
+    "Review results and resolve exceptions before grading is marked complete.":
+        "Revisa los resultados y resuelve las excepciones antes de dar por terminada la calificación.",
+    "Create and download a backup": "Crear y descargar un respaldo",
+    "Use course structure and materials as the default backup contents.":
+        "Incluye por defecto la estructura y los materiales del curso en el respaldo.",
+    "Load a course backup": "Cargar un respaldo del curso",
+    "Keep current participants and review which existing course items the restore will replace.":
+        "Conserva a los participantes actuales y revisa qué elementos del curso reemplazará la restauración.",
     "Messages": "Mensajes",
+    "Admin": "Administración",
+    "Admin panel": "Panel de administración",
+    "Admin password": "Contraseña de administración",
+    "Diagnostics": "Diagnóstico",
+    "Back to admin": "Volver al panel de administración",
+    "Download diagnostics ZIP": "Descargar ZIP de diagnóstico",
+    "This period exceeds the report size limit. Select a shorter date range for more detail.": "Este periodo supera el tamaño máximo del informe. Selecciona un intervalo más corto para ver más detalles.",
+    "Issues to review": "Incidencias por revisar",
+    "Failed jobs": "Trabajos fallidos",
+    "Possibly stalled": "Posiblemente detenidos",
+    "Writes to verify": "Cambios por verificar",
+    "HTTP errors": "Errores HTTP",
+    "HTTP {status}": "HTTP {status}",
+    "AI failures": "Fallos de IA",
+    "Verify in Moodle": "Verificar en Moodle",
+    "Job #{id}": "Trabajo n.º {id}",
+    "No issues recorded in this period.": "No se registraron incidencias en este periodo.",
+    "Workflow trends": "Tendencias por flujo de trabajo",
+    "Provider attempts": "Intentos con el proveedor",
+    "Slow jobs (p95)": "Trabajos lentos (p95)",
+    "All professors": "Todos los profesores",
+    "Completed": "Completados",
+    "Failed": "Fallidos",
+    "From date": "Desde",
+    "Jobs": "Trabajos",
+    "Lock admin panel": "Bloquear el panel",
+    "No jobs recorded in this period.": "No hay trabajos registrados en este periodo.",
+    "Set the admin password hash in the deployment environment to unlock this panel.": "Configura el hash de la contraseña en el entorno para desbloquear este panel.",
+    "That password did not unlock the admin panel.": "Esa contraseña no desbloqueó el panel.",
+    "To date": "Hasta",
+    "Too many attempts. Wait ten minutes and try again.": "Demasiados intentos. Espera diez minutos y vuelve a intentarlo.",
+    "Unlock admin panel": "Desbloquear el panel",
+    "Workflow outcomes": "Resultados por flujo de trabajo",
+    "Assignment": "Tarea",
+    "Book": "Libro",
+    "Choice": "Consulta",
+    "Draft course plan": "Crear borrador del plan",
+    "File": "Archivo",
+    "Link": "Enlace",
+    "Page": "Página",
+    "Paste a syllabus here or ask to attach a file.": "Pega aquí tu programa o pide adjuntar un archivo.",
+    "Characters used / limit": "Caracteres usados / límite",
+    "Attach your syllabus": "Adjunta tu programa",
+    "Edit activity draft": "Editar borrador de la actividad",
+    "Activity title": "Título de la actividad",
+    "Activity instructions": "Instrucciones de la actividad",
+    "Edit question": "Editar pregunta",
+    "Question text": "Texto de la pregunta",
+    "Select the correct answer": "Selecciona la respuesta correcta",
+    "Mark choice {n} as correct": "Marcar la opción {n} como correcta",
+    "Answer {n}": "Respuesta {n}",
+    "Prompt for pair {n}": "Enunciado del par {n}",
+    "Answer for pair {n}": "Respuesta del par {n}",
+    "Save draft edit": "Guardar cambio en el borrador",
+    "Cancel edit": "Cancelar edición",
+    "The draft changed. Reload it and try again.": "El borrador cambió. Recarga la página e inténtalo de nuevo.",
+    "Check the draft fields and choose valid, distinct answers.": "Revisa los campos del borrador y elige respuestas válidas y distintas.",
+    "The draft edit could not be saved.": "No se pudo guardar el cambio en el borrador.",
+    "Approve and build": "Aprobar y crear",
+    "Creates hidden activities in Capacitación.": "Crea actividades ocultas en Capacitación.",
+    "Building from a syllabus is available in Capacitación.": "La creación a partir de un programa está disponible en Capacitación.",
+    "View build progress": "Ver el progreso de la creación",
+    "Back to syllabus checklist": "Volver a la lista del programa",
+    "Create page": "Crear página",
+    "Upload a PDF, DOCX, or Markdown file, or paste the syllabus text.": "Sube un archivo PDF, DOCX o Markdown, o pega el texto del programa.",
+    "Syllabus source": "Origen del programa",
+    "Upload file": "Subir archivo",
+    "Paste text": "Pegar texto",
+    "Syllabus text": "Texto del programa",
+    "Course build checklist": "Lista de pasos para crear el curso",
+    "Quiz questions still need to be drafted.": "Falta redactar las preguntas del cuestionario.",
+    "{n} activities": "{n} actividades",
+    "Questions to review": "Preguntas por revisar",
+    "Quiz": "Cuestionario",
+    "Review": "Revisión",
+    "Syllabus file": "Archivo del programa",
+    "Drop your syllabus here or choose a file.": "Arrastra tu programa aquí o elige un archivo.",
+    "Drop one syllabus file at a time.": "Arrastra un solo archivo del programa a la vez.",
+    "Recent requests": "Solicitudes recientes",
+    "Reuse prompt": "Reutilizar solicitud",
+    "Send the syllabus text and your request to Gemini to draft activity content.": "Envía a Gemini el texto del programa y tu solicitud para redactar las actividades.",
+    "Drafting the course plan…": "Preparando el plan del curso…",
+    "The daily AI budget has been reached.": "Se alcanzó el presupuesto diario de IA.",
+    "The plan could not be prepared. Try uploading the syllabus again.": "No se pudo preparar el plan. Vuelve a subir el programa.",
+    "{sections} sections · {tasks} planned tasks": "{sections} secciones · {tasks} tareas planeadas",
+    "Recipients": "Destinatarios",
+    "Search by name or student ID": "Buscar por nombre o matrícula",
+    "Select all students": "Seleccionar a todos",
+    "Select all matches": "Seleccionar todos los resultados",
+    "No students match your search.": "No hay estudiantes que coincidan con tu búsqueda.",
+    "{selected} of {total} selected": "{selected} de {total} seleccionados",
+    "Message": "Mensaje",
+    "I confirm these recipients and this message.": "Confirmo estos destinatarios y este mensaje.",
+    "Send message": "Enviar mensaje",
+    "Import the Moodle gradebook to load the student list.": "Importa el libro de calificaciones de Moodle para cargar la lista de estudiantes.",
+    "Message history": "Historial de mensajes",
+    "No messages yet.": "Aún no hay mensajes.",
+    "Sending to Moodle…": "Enviando a Moodle…",
+    "Checking recipients…": "Verificando destinatarios…",
+    "Delivery unconfirmed": "Envío sin confirmar",
+    "Sent": "Enviado",
+    "Partially sent": "Envío parcial",
+    "Not sent": "No enviado",
+    "Unconfirmed": "Sin confirmar",
+    "{n} selected": "{n} seleccionados",
+    "{sent} of {total} confirmed by Moodle": "{sent} de {total} confirmados por Moodle",
+    "Check Moodle’s sent messages before trying again.": "Revisa los mensajes enviados en Moodle antes de volver a intentarlo.",
+    "Message and recipients": "Mensaje y destinatarios",
 
     # ── the assistant ────────────────────────────────────────────────────────────────────
     "← Cockpit": "← Panel",
@@ -136,26 +561,17 @@ CATALOGUE: dict[str, str] = {
     "No <code>GEMINI_API_KEY</code> set in <code>MUSAI/.env</code> — the assistant is offline.":
         "No hay <code>GEMINI_API_KEY</code> en <code>MUSAI/.env</code> — el asistente está "
         "fuera de servicio.",
-    "Ask about your groups — status, individual students, trends across partials, who's at "
-    "risk — or about MUSAI itself: what it can do, and how.":
-        "Pregunta por tus grupos — cómo van, un alumno en particular, la tendencia entre "
-        "parciales, quién está en riesgo — o por MUSAI mismo: qué puede hacer, y cómo.",
     # ⚠️ The group code and the partial's name stay exactly as they are: they are what the
     # course is called in Moodle and in SEGA, and a translated example would not match anything.
-    "How is 1-LED-A doing in Parcial 1?": "¿Cómo va 1-LED-A en el Parcial 1?",
-    "Who is at risk in 1-LED-A?": "¿Quién está en riesgo en 1-LED-A?",
-    "Trend of 1-LED-A across partials": "Tendencia de 1-LED-A entre parciales",
-    "How do I set dates on every activity?": "¿Cómo pongo fechas en todas las actividades?",
-    "What happens when I restore a course?": "¿Qué pasa cuando restauro un curso?",
     "Ask the assistant…": "Pregúntale al asistente…",
     "Ask": "Preguntar",
     "looking it up…": "buscándolo…",
-    "The assistant reads through read-only tools only — your own groups' grades, and MUSAI's "
+    "The assistant reads through read-only tools only — your own groups' grades, and MUS+AI's "
     "help topics. It can never change anything, and it sees no course but yours. For a "
     "question about the app it answers from a help topic and cites it; if none covers your "
     "question it says so rather than guessing.":
         "El asistente lee únicamente con herramientas de sólo lectura — las calificaciones de "
-        "tus propios grupos y los temas de ayuda de MUSAI. Nunca puede cambiar nada, y no ve "
+        "tus propios grupos y los temas de ayuda de MUS+AI. Nunca puede cambiar nada, y no ve "
         "ningún curso más que los tuyos. Si le preguntas por la aplicación, responde a partir "
         "de un tema de ayuda y lo cita; si ninguno cubre tu pregunta, lo dice en lugar de "
         "inventar.",
@@ -173,13 +589,13 @@ CATALOGUE: dict[str, str] = {
     "Usage": "Uso",
     "Selected": "Elegido",
     "Currently showing": "Lo que se está mostrando",
-    "You have not chosen yet, so MUSAI is showing you its default. Pick one and it stays "
+    "You have not chosen yet, so MUS+AI is showing you its default. Pick one and it stays "
     "picked — including if the default ever changes.":
-        "Todavía no has elegido, así que MUSAI te muestra su idioma predeterminado. Elige uno "
+        "Todavía no has elegido, así que MUS+AI te muestra su idioma predeterminado. Elige uno "
         "y se queda elegido — incluso si algún día cambia el predeterminado.",
-    "Only what MUSAI itself says changes. Your courses, activity names, grades and anything "
+    "Only what MUS+AI itself says changes. Your courses, activity names, grades and anything "
     "Moodle or SEGA sends back stay exactly as they are written there.":
-        "Sólo cambia lo que dice MUSAI. Tus cursos, los nombres de las actividades, las "
+        "Sólo cambia lo que dice MUS+AI. Tus cursos, los nombres de las actividades, las "
         "calificaciones y todo lo que devuelven Moodle o SEGA se quedan tal como están "
         "escritos ahí.",
 
@@ -187,40 +603,13 @@ CATALOGUE: dict[str, str] = {
     # 🔴 The uncomfortable paragraph, and the reason this page exists. Translated literally on
     # purpose: "MUSAI puede leer estas contraseñas" — not "tiene acceso a", which is the phrase
     # you reach for when you want the sentence to sound better than the fact.
-    "What MUSAI does with these": "Qué hace MUSAI con ellas",
-    "Moodle has no way to grant an app access on your behalf — no API key, no app password. So "
-    "to read your course list, make a backup or run a restore <em>as you</em>, MUSAI signs in "
-    "with your password the same way you do.":
-        "Moodle no tiene forma de darle acceso a una aplicación en tu nombre — no hay llave de "
-        "API ni contraseña de aplicación. Así que para leer tu lista de cursos, hacer un "
-        "respaldo o correr una restauración <em>como tú</em>, MUSAI inicia sesión con tu "
-        "contraseña igual que lo haces tú.",
-    "That means <strong>MUSAI can read these passwords</strong>, and it is worth knowing that "
-    "before you store one. They are encrypted with a key that lives outside the database, they "
-    "are never shown back to you or written to any log, and <strong>Delete removes them for "
-    "good</strong>. Storing them is optional — you can type one in each time instead, and "
-    "nothing is kept.":
-        "Eso significa que <strong>MUSAI puede leer estas contraseñas</strong>, y vale la pena "
-        "saberlo antes de guardar una. Se cifran con una llave que vive fuera de la base de "
-        "datos, nunca se te muestran de vuelta ni se escriben en ninguna bitácora, y "
-        "<strong>Eliminar las borra para siempre</strong>. Guardarlas es opcional — puedes "
-        "escribirla cada vez y no se conserva nada.",
-    "Password storage is not set up on this server":
-        "En este servidor no está configurado el guardado de contraseñas",
-    "<code>CREDENTIAL_KEY</code> is missing from <code>.env</code>, so nothing can be encrypted "
-    "— and MUSAI will not store a password in the clear instead. Generate one:":
-        "Falta <code>CREDENTIAL_KEY</code> en <code>.env</code>, así que no hay con qué cifrar "
-        "— y MUSAI no va a guardar una contraseña en claro a cambio. Genera una:",
-    "Put it in <code>.env</code> and restart fully — <code>--reload</code> does not reread it.":
-        "Ponla en <code>.env</code> y reinicia por completo — <code>--reload</code> no la "
-        "vuelve a leer.",
     # `SYSTEM_INFO[…]["why"]`, from `musai/professors.py`. 🔴 *Guardar* and *Confirmar* are the
     # SEGA buttons and keep their exact names: this sentence is a promise about which button is
     # clicked, and a promise about a button nobody can find is not a promise.
     "Reads your course list, creates backups and runs restores as you.":
         "Lee tu lista de cursos, crea respaldos y corre restauraciones como tú.",
-    "Uploads partial grades. MUSAI only ever clicks Guardar, never Confirmar.":
-        "Sube calificaciones parciales. MUSAI sólo hace clic en Guardar, nunca en Confirmar.",
+    "Uploads partial grades. MUS+AI only ever clicks Guardar, never Confirmar.":
+        "Sube calificaciones parciales. MUS+AI sólo hace clic en Guardar, nunca en Confirmar.",
     "Stored · works": "Guardada · funciona",
     "Stored · not tested yet": "Guardada · sin probar",
     "Not stored": "No guardada",
@@ -237,78 +626,19 @@ CATALOGUE: dict[str, str] = {
     "<code>{guess}</code> for you. Change it if yours differs.":
         "Tu usuario de Moodle suele ser la parte de tu correo UACH antes de la @ — en tu caso "
         "<code>{guess}</code>. Cámbialo si el tuyo es distinto.",
-    "Test this password": "Probar esta contraseña",
     "Delete": "Eliminar",
     # 🔴 A confirmation that names what stops working, not one that asks "¿estás seguro?".
-    "Delete the stored {label} password? MUSAI will not be able to act on your behalf until "
+    "Delete the stored {label} password? MUS+AI will not be able to act on your behalf until "
     "you enter it again.":
-        "¿Eliminar la contraseña guardada de {label}? MUSAI no podrá actuar en tu nombre hasta "
+        "¿Eliminar la contraseña guardada de {label}? MUS+AI no podrá actuar en tu nombre hasta "
         "que la vuelvas a escribir.",
-    "MUSAI signs in to Moodle only as you, and only for your own courses. Every backup and "
+    "MUS+AI signs in to Moodle only as you, and only for your own courses. Every backup and "
     "restore is recorded against <code>{email}</code>.":
-        "MUSAI entra a Moodle únicamente como tú, y sólo para tus propios cursos. Cada "
+        "MUS+AI entra a Moodle únicamente como tú, y sólo para tus propios cursos. Cada "
         "respaldo y cada restauración quedan registrados a nombre de <code>{email}</code>.",
 
     # ── Settings ▸ Usage ─────────────────────────────────────────────────────────────────
-    "used this month": "usados este mes",
-    "No monthly limit on this account — measured anyway, because an untracked account is the "
-    "one whose spend nobody notices.":
-        "Esta cuenta no tiene límite mensual — se mide de todos modos, porque la cuenta que "
-        "nadie mide es aquella cuyo gasto nadie nota.",
-    "That is <strong>{pct}%</strong> of your free {cap} — about <strong>{n}</strong> more "
-    "assistant questions.":
-        "Es el <strong>{pct}%</strong> de tus {cap} gratuitos — unas <strong>{n}</strong> "
-        "preguntas más al asistente.",
-    "Since {day} · resets on the 1st": "Desde el {day} · se reinicia el día 1",
-    "Nothing is blocked at the limit yet — this is measuring, not enforcing. The daily AI "
-    "budget is the one that actually stops a runaway.":
-        "Todavía no se bloquea nada al llegar al límite — esto mide, no restringe. El "
-        "presupuesto diario de IA es el que de verdad detiene un descontrol.",
-    "Where it went": "En qué se fue",
-    "Last 30 days, dearest first.": "Últimos 30 días, de lo más caro a lo más barato.",
-    "Action": "Acción",
-    "Times": "Veces",
-    "Tokens": "Tokens",
     "Minutes": "Minutos",
-    "Cost": "Costo",
-    "Nothing metered yet. Ask the assistant a question or run a backup and it will show up "
-    "here.":
-        "Todavía no se ha medido nada. Hazle una pregunta al asistente o corre un respaldo y "
-        "aparecerá aquí.",
-    "What things cost": "Cuánto cuesta cada cosa",
-    "Typical, not a promise — a restore takes what Moodle's queue takes.":
-        "Lo típico, no una promesa — una restauración tarda lo que tarde la cola de Moodle.",
-    "effectively free": "prácticamente gratis",
-    "{n} per free month": "{n} por mes gratuito",
-    "<strong>Opening pages is not counted.</strong> One page view costs about $0.0000008 — a "
-    "millionth of a dollar, and one twelve-hundredth of a single assistant question. Recording "
-    "it would cost more than the page view itself, so MUSAI meters only the two things that "
-    "actually cost money: <strong>AI answers</strong> and <strong>browser jobs</strong>.":
-        "<strong>Abrir páginas no cuenta.</strong> Ver una página cuesta unos $0.0000008 — una "
-        "millonésima de dólar, y un mil doscientosavo de una sola pregunta al asistente. "
-        "Registrarlo costaría más que la propia visita, así que MUSAI mide sólo las dos cosas "
-        "que de verdad cuestan dinero: <strong>las respuestas de IA</strong> y <strong>las "
-        "tareas con navegador</strong>.",
-    "How this is calculated": "Cómo se calcula esto",
-    "MUSAI usage is our own number, covering both vendors, so you never have to think about "
-    "which one a click reached. Rate card <code>{version}</code>:":
-        "El uso de MUSAI es un número nuestro que cubre a los dos proveedores, para que nunca "
-        "tengas que pensar a cuál llegó un clic. Tarifario <code>{version}</code>:",
-    "<strong>{model}</strong> — ${in_} per million tokens in, ${out} out.":
-        "<strong>{model}</strong> — ${in_} por millón de tokens de entrada, ${out} de salida.",
-    "<strong>Server time</strong> — ${per_mcu} per million compute units; a {vcpu} vCPU / {gib} "
-    "GiB machine burns {cu} per second, so ${per_s} a second.":
-        "<strong>Tiempo de servidor</strong> — ${per_mcu} por millón de unidades de cómputo; "
-        "una máquina de {vcpu} vCPU / {gib} GiB consume {cu} por segundo, o sea ${per_s} por "
-        "segundo.",
-    "<strong>Requests</strong> — ${per_m} per million.":
-        "<strong>Peticiones</strong> — ${per_m} por millón.",
-    "Each line above is priced when it happens and never re-priced afterwards, so a rate "
-    "change tomorrow cannot make last month look more expensive than it was.":
-        "Cada línea de arriba se cotiza en el momento en que ocurre y nunca se vuelve a "
-        "cotizar, así que un cambio de tarifa mañana no puede hacer que el mes pasado parezca "
-        "más caro de lo que fue.",
-    "Recent activity": "Actividad reciente",
 
     # ── metered kinds (`musai/metering.py::KINDS`, rendered by settings.html ▸ Usage) ─────
     "Assistant question": "Pregunta al asistente",
@@ -336,6 +666,144 @@ CATALOGUE: dict[str, str] = {
     "Signing in once to check a stored password.":
         "Iniciar sesión una vez para comprobar una contraseña guardada.",
     "Messages sent": "Mensajes enviados",
+    "To compare these grades with the current SEGA roster, run":
+        "Para comparar estas calificaciones con la lista actual de SEGA, ejecuta",
+    "About": "Acerca de",
+    'Created by ~ <a href="/about">{name}</a>, 2026': 'Creado por ~ <a href="/about">{name}</a>, 2026',
+    "About MUS+AI": "Acerca de MUS+AI",
+    '{pct}% usage available':
+        '{pct}% de uso disponible',
+    'No usage available':
+        'Sin uso disponible',
+    'Your MUS+AI usage':
+        'Tu uso de MUS+AI',
+    'You have {pct}% of your MUS+AI usage available. Finish and save your work; AI features will pause when it runs out.':
+        'Tienes {pct}% de tu uso de MUS+AI disponible. Termina y guarda tu trabajo; las funciones de IA se pausarán cuando se agote.',
+    'You have no MUS+AI usage available. AI features are paused; everything else keeps working.':
+        'Ya no tienes uso disponible en MUS+AI. Las funciones de IA están en pausa; todo lo demás sigue funcionando.',
+    'You have no MUS+AI usage available, so AI features are paused. Everything else keeps working.':
+        'Ya no tienes uso disponible en MUS+AI, así que las funciones de IA están en pausa. Todo lo demás sigue funcionando.',
+    '{pct}% of your usage available':
+        'Tienes {pct}% de tu uso disponible',
+    'Your pilot usage is a one-time allowance to try MUS+AI.':
+        'Tu uso del piloto es una asignación única para probar MUS+AI.',
+    'AI features are paused':
+        'Las funciones de IA están en pausa',
+    'Save your work':
+        'Guarda tu trabajo',
+    'Got it':
+        'Entendido',
+    'Request sent':
+        'Solicitud enviada',
+    'Thanks for helping test MUS+AI!':
+        '¡Gracias por ayudar a probar MUS+AI!',
+    'Your request to join the pilot has been sent and is already in review.':
+        'Tu solicitud para unirte al piloto ya se envió y está en revisión.',
+    'Once it’s approved, sign in again and you’ll go straight to your courses.':
+        'Cuando se apruebe, vuelve a iniciar sesión y entrarás directo a tus cursos.',
+    'In review':
+        'En revisión',
+    'Ready to use':
+        'Listo para usar',
+    'Requests':
+        'Solicitudes',
+    'People':
+        'Personas',
+    'Request accepted.':
+        'Solicitud aceptada.',
+    'Request declined.':
+        'Solicitud rechazada.',
+    'Access removed.':
+        'Acceso retirado.',
+    'Access restored.':
+        'Acceso restablecido.',
+    'Usage added.':
+        'Uso agregado.',
+    'Professors who signed in and are waiting to join the pilot.':
+        'Docentes que iniciaron sesión y esperan unirse al piloto.',
+    'Name':
+        'Nombre',
+    'Requested':
+        'Solicitado',
+    'Accept':
+        'Aceptar',
+    'No requests are waiting.':
+        'No hay solicitudes pendientes.',
+    'Approved':
+        'Aprobado',
+    'Banned':
+        'Bloqueado',
+    'Search by name or email':
+        'Buscar por nombre o correo',
+    'Status':
+        'Estado',
+    'Everyone':
+        'Todos',
+    'Usage includes the 15% safety cushion. Every change is recorded with your name and the date.':
+        'El uso incluye el colchón de seguridad del 15%. Cada cambio queda registrado con tu nombre y la fecha.',
+    'Given':
+        'Otorgado',
+    'Used':
+        'Usado',
+    'Available':
+        'Disponible',
+    'Add usage':
+        'Agregar uso',
+    'Add usage for {name}?':
+        '¿Agregar uso para {name}?',
+    'They have {pct}% available now. The amount is added once and recorded.':
+        'Ahora tiene {pct}% disponible. La cantidad se agrega una sola vez y queda registrada.',
+    'Amount':
+        'Cantidad',
+    'Confirm':
+        'Confirmar',
+    'Ban':
+        'Bloquear',
+    'Remove access for {name}?':
+        '¿Retirar el acceso a {name}?',
+    'They will see the “request sent” page again. Their courses and data stay, and you can unban them at any time.':
+        'Volverá a ver la página de “solicitud enviada”. Sus cursos y datos se conservan, y puedes restablecer su acceso cuando quieras.',
+    'Unban':
+        'Desbloquear',
+    'Review request':
+        'Revisar solicitud',
+    'No one matches these filters.':
+        'Nadie coincide con estos filtros.',
+    'Your usage':
+        'Tu uso',
+    'MUS+AI is free for you. Running it has real costs (hosting, database and AI), and the project covers them.':
+        'MUS+AI es gratuito para ti. Operarlo tiene costos reales (servidor, base de datos e IA), y el proyecto los cubre.',
+    'When it runs out, AI features pause; your courses and grades are never blocked.':
+        'Cuando se agote, las funciones de IA se pausan; tus cursos y calificaciones nunca se bloquean.',
+    'I’m {name}, the creator of MUS+AI. I’ve been part of the Universidad Autónoma de Chihuahua since 2015, where I teach English, and since 2024 I’ve also worked as an AI engineer. I built MUS+AI to take the repetitive, error-prone work out of running a course (grades, dates and content) so professors can spend more time teaching.':
+        'Soy {name}, creador de MUS+AI. Formo parte de la Universidad Autónoma de Chihuahua desde 2015, donde imparto inglés, y desde 2024 también me dedico a la ingeniería en inteligencia artificial. Creé MUS+AI para quitarle a la gestión de un curso el trabajo repetitivo y propenso a errores (calificaciones, fechas y contenido), para que el profesorado dedique más tiempo a enseñar.',
+    'MUS+AI is a non-profit project, free for UACH professors. I build and maintain it with care: every change to a course or a grade is previewed, confirmed by you and checked afterwards, and your passwords are stored encrypted.':
+        'MUS+AI es un proyecto sin fines de lucro, gratuito para el profesorado de la UACH. Lo desarrollo y mantengo con cuidado: cada cambio en un curso o en una calificación se revisa, lo confirmas tú y se verifica después; tus contraseñas se guardan cifradas.',
+    'I’m grateful to the university, to the Faculty of Physical Culture Sciences (FCCF) and to my colleagues in the English Academy for their trust and support. This project is my way of giving back some of what I’ve received.':
+        'Agradezco a la Universidad, a la Facultad de Ciencias de la Cultura Física (FCCF) y a mis compañeras y compañeros de la Academia de Inglés por su confianza y apoyo. Este proyecto es mi manera de devolver un poco de lo mucho que he recibido.',
+    'Let’s connect on LinkedIn':
+        'Conectemos en LinkedIn',
+    "{name} reviewing a document at his desk": "{name} revisa un documento en su escritorio",
+    "Pilot usage": "Uso del piloto",
+    "{n} professors with recorded usage": "{n} docentes con uso registrado",
+    "Last 30 days": "Últimos 30 días",
+    "Lifetime": "Todo el historial",
+    "Recorded subtotal {subtotal} · planning estimate {estimate} with a {pct}% buffer":
+        "Subtotal registrado {subtotal} · estimación presupuestaria {estimate} con un margen del {pct}%",
+    "Provider costs are estimated from recorded activity. Check Gemini and Replit billing for actual charges and shared fees.":
+        "Los costos se estiman a partir de la actividad registrada. Consulta la facturación de Gemini y Replit para conocer los cargos reales y los costos compartidos.",
+    "Professor": "Docente",
+    "Workflow": "Flujo de trabajo",
+    "Actions": "Acciones",
+    "Input tokens": "Tokens de entrada",
+    "Output tokens": "Tokens de salida",
+    "Job minutes": "Minutos de procesamiento",
+    "Replit estimate": "Estimación de Replit",
+    "Gemini estimate": "Estimación de Gemini",
+    "With buffer": "Con margen",
+    "Other metered usage": "Otro uso registrado",
+    "Pilot total": "Total del piloto",
+    "No usage recorded in this period.": "No hay uso registrado en este periodo.",
     "Sending a message to a group's students.":
         "Enviar un mensaje a los alumnos de un grupo.",
     "Opening any page": "Abrir cualquier página",
@@ -351,17 +819,17 @@ CATALOGUE: dict[str, str] = {
         "No hay llave de API de Gemini (GEMINI_API_KEY en MUSAI/.env). El asistente está "
         "fuera de servicio.",
     "Gemini says the API quota is exhausted. Check billing/limits in the Google AI console — "
-    "MUSAI will not retry automatically.":
+    "MUS+AI will not retry automatically.":
         "Gemini dice que la cuota de la API está agotada. Revisa la facturación y los límites "
-        "en la consola de Google AI — MUSAI no va a reintentar por su cuenta.",
+        "en la consola de Google AI — MUS+AI no va a reintentar por su cuenta.",
     "Gemini rejected the API key. Check GEMINI_API_KEY in MUSAI/.env.":
         "Gemini rechazó la llave de API. Revisa GEMINI_API_KEY en MUSAI/.env.",
     "The configured model was not found. Check GEMINI_MODEL in .env (currently '{model}').":
         "No se encontró el modelo configurado. Revisa GEMINI_MODEL en .env (ahora mismo "
         "'{model}').",
-    "Gemini rejected the request as malformed — this is a MUSAI bug, not a usage problem. "
+    "Gemini rejected the request as malformed — this is a MUS+AI bug, not a usage problem. "
     "Check the logs.":
-        "Gemini rechazó la petición por estar mal formada — esto es un error de MUSAI, no un "
+        "Gemini rechazó la petición por estar mal formada — esto es un error de MUS+AI, no un "
         "problema de uso. Revisa las bitácoras.",
     "Gemini had a server-side error and the single retry also failed. Try again in a moment.":
         "Gemini tuvo un error de su lado y el único reintento también falló. Inténtalo de "
@@ -378,37 +846,23 @@ CATALOGUE: dict[str, str] = {
     "Today's AI request budget for this account is used up. It resets tomorrow.":
         "El presupuesto de peticiones de IA de hoy para esta cuenta se acabó. Se reinicia "
         "mañana.",
-    "This month's free MUSAI usage is used up. It resets on the 1st — see Settings ▸ Usage for "
-    "where it went.":
-        "El uso gratuito de MUSAI de este mes se acabó. Se reinicia el día 1 — en "
-        "Ajustes ▸ Uso puedes ver en qué se fue.",
     "Assistant error: {reason}": "Error del asistente: {reason}",
 
     # ── the landing page ─────────────────────────────────────────────────────────────────
     # The first thing a colleague sees, and the only screen where the language can be chosen
     # before signing in. It is translated in full for that reason.
-    "MUSAI — the console behind your courses": "MUSAI — la consola detrás de tus cursos",
-    "MUSAI reads your Moodle gradebook, computes each partial and saves it into SEGA. "
+    "MUS+AI — the console behind your courses": "MUS+AI — la consola detrás de tus cursos",
+    "MUS+AI reads your Moodle gradebook, computes each partial and saves it into SEGA. "
     "Professor sign-in, @uach.mx only.":
-        "MUSAI lee tu libro de calificaciones de Moodle, calcula cada parcial y lo guarda en "
+        "MUS+AI lee tu libro de calificaciones de Moodle, calcula cada parcial y lo guarda en "
         "SEGA. Acceso para profesores, sólo @uach.mx.",
     "Professor console": "Consola del profesor",
     "Every course you teach, on <em>one console</em>.":
         "Todos los cursos que das, en <em>una sola consola</em>.",
-    "MUSAI reads your Moodle gradebook, computes each partial and saves it into SEGA. It "
-    "builds the course, dates every activity, and writes to your groups — <strong>then stops, "
-    "and waits for you to confirm.</strong>":
-        "MUSAI lee tu libro de calificaciones de Moodle, calcula cada parcial y lo guarda en "
-        "SEGA. Arma el curso, le pone fechas a cada actividad y escribe a tus grupos — "
-        "<strong>y ahí se detiene, a esperar a que tú confirmes.</strong>",
-    # 🔴 Same badge as the cockpit's, same word: *Simulacro*. The landing page and the app must
-    # not name the same state two different ways.
-    "Dry-run · no writes": "Simulacro · sin escrituras",
-    "Live · writes enabled": "En vivo · escrituras activas",
-    "Every write to Moodle and SEGA is simulated until you say otherwise.":
-        "Toda escritura a Moodle y a SEGA se simula mientras no digas lo contrario.",
-    "Writes to Moodle and SEGA are enabled.":
-        "Las escrituras a Moodle y a SEGA están activas.",
+    "Manage your Moodle courses and prepare grades for SEGA. "
+    "<strong>Review changes before you send them.</strong>":
+        "Administra tus cursos de Moodle y prepara calificaciones para SEGA. "
+        "<strong>Revisa los cambios antes de enviarlos.</strong>",
     "Switch between the light and the dark treatment":
         "Cambiar entre el tratamiento claro y el oscuro",
     "Dark": "Oscuro",
@@ -416,47 +870,47 @@ CATALOGUE: dict[str, str] = {
 
     # ── the landing page ▸ refusals ──────────────────────────────────────────────────────
     "Configuration incomplete": "Configuración incompleta",
-    "is not set in <code>.env</code>. Until then every cockpit route answers 503 — MUSAI seals "
+    "is not set in <code>.env</code>. Until then every cockpit route answers 503 — MUS+AI seals "
     "itself rather than serving the gradebook without a gate. Set the value and restart "
     "uvicorn fully; <code>--reload</code> does not reread <code>.env</code>.":
         "no está definido en <code>.env</code>. Hasta entonces toda ruta del panel responde "
-        "503 — MUSAI se sella a sí mismo antes que servir el libro de calificaciones sin "
+        "503 — MUS+AI se sella a sí mismo antes que servir el libro de calificaciones sin "
         "puerta. Define el valor y reinicia uvicorn por completo; <code>--reload</code> no "
         "vuelve a leer <code>.env</code>.",
-    "are not set in <code>.env</code>. Until then every cockpit route answers 503 — MUSAI "
+    "are not set in <code>.env</code>. Until then every cockpit route answers 503 — MUS+AI "
     "seals itself rather than serving the gradebook without a gate. Set the values and restart "
     "uvicorn fully; <code>--reload</code> does not reread <code>.env</code>.":
         "no están definidos en <code>.env</code>. Hasta entonces toda ruta del panel responde "
-        "503 — MUSAI se sella a sí mismo antes que servir el libro de calificaciones sin "
+        "503 — MUS+AI se sella a sí mismo antes que servir el libro de calificaciones sin "
         "puerta. Define los valores y reinicia uvicorn por completo; <code>--reload</code> no "
         "vuelve a leer <code>.env</code>.",
     "Wrong account": "Cuenta equivocada",
-    "<code>{email}</code> is not an <b>@{domain}</b> address. MUSAI accepts university accounts "
+    "<code>{email}</code> is not an <b>@{domain}</b> address. MUS+AI accepts university accounts "
     "only. Sign in again and pick your <b>@{domain}</b> account — or switch accounts in Google "
     "first.":
-        "<code>{email}</code> no es una dirección <b>@{domain}</b>. MUSAI acepta únicamente "
+        "<code>{email}</code> no es una dirección <b>@{domain}</b>. MUS+AI acepta únicamente "
         "cuentas universitarias. Vuelve a entrar y elige tu cuenta <b>@{domain}</b> — o cambia "
         "de cuenta en Google primero.",
-    "That account is not an <b>@{domain}</b> address. MUSAI accepts university accounts only. "
+    "That account is not an <b>@{domain}</b> address. MUS+AI accepts university accounts only. "
     "Sign in again and pick your <b>@{domain}</b> account — or switch accounts in Google "
     "first.":
-        "Esa cuenta no es una dirección <b>@{domain}</b>. MUSAI acepta únicamente cuentas "
+        "Esa cuenta no es una dirección <b>@{domain}</b>. MUS+AI acepta únicamente cuentas "
         "universitarias. Vuelve a entrar y elige tu cuenta <b>@{domain}</b> — o cambia de "
         "cuenta en Google primero.",
     "Student account": "Cuenta de alumno",
     "<code>{email}</code> is a student address.":
         "<code>{email}</code> es una dirección de alumno.",
     "That is a student address.": "Esa es una dirección de alumno.",
-    "MUSAI is the professor's console — your courses, grades and deadlines live in Moodle, and "
+    "MUS+AI is the professor's console — your courses, grades and deadlines live in Moodle, and "
     "SUSAI answers on WhatsApp. If you are a professor, sign in with your staff "
     "<b>@{domain}</b> account instead.":
-        "MUSAI es la consola del profesor — tus cursos, calificaciones y fechas de entrega "
+        "MUS+AI es la consola del profesor — tus cursos, calificaciones y fechas de entrega "
         "están en Moodle, y SUSAI responde por WhatsApp. Si eres profesor, entra con tu cuenta "
         "de personal <b>@{domain}</b>.",
     "Address not verified": "Dirección sin verificar",
-    "Google has not verified the email on that account, so MUSAI cannot treat it as proof of "
+    "Google has not verified the email on that account, so MUS+AI cannot treat it as proof of "
     "who you are. Verify it with Google, then sign in again.":
-        "Google no ha verificado el correo de esa cuenta, así que MUSAI no puede tomarlo como "
+        "Google no ha verificado el correo de esa cuenta, así que MUS+AI no puede tomarlo como "
         "prueba de quién eres. Verifícalo con Google y vuelve a entrar.",
     "Session ended": "Sesión terminada",
     "You were signed out after a week of inactivity. Sign in to pick up where you left off.":
@@ -478,111 +932,1160 @@ CATALOGUE: dict[str, str] = {
     "The console is sealed until it is configured.":
         "La consola queda sellada hasta que se configure.",
 
-    # ── the landing page ▸ what it does ──────────────────────────────────────────────────
-    "What it does": "Qué hace",
-    "Four jobs, each one a full afternoon by hand.":
-        "Cuatro trabajos, cada uno una tarde entera a mano.",
-    "Build": "Armar",
-    "Copy a course that works": "Copiar un curso que ya funciona",
-    "Restore a finished course into another group — sections, dates, filters and tab "
-    "visibility intact — then count it back from a fresh login, because a restore's own report "
-    "has been wrong more often than it has been right.":
-        "Restaura un curso terminado dentro de otro grupo — secciones, fechas, filtros y "
-        "visibilidad de pestañas intactos — y luego lo vuelve a contar desde una sesión nueva, "
-        "porque el reporte de la propia restauración se ha equivocado más veces de las que ha "
-        "acertado.",
-    "Schedule": "Calendarizar",
-    "Date every activity": "Ponerle fecha a cada actividad",
-    "Cut the semester into partials and write open and close dates across every quiz, "
-    "assignment and forum. Each one is read back from its own settings form, which is the only "
-    "reading that tells the truth.":
-        "Parte el semestre en parciales y escribe fechas de apertura y cierre en cada examen, "
-        "tarea y foro. Cada una se vuelve a leer desde su propio formulario de configuración, "
-        "que es la única lectura que dice la verdad.",
-    "Grade": "Calificar",
-    "Compute the partial, exactly": "Calcular el parcial, exacto",
-    "General 60, Special 20, Exam 20. The exact machine grade is kept untouched; curves and "
-    "extra credit are separate, visible layers on top of it, never edits to the original.":
-        "General 60, Especial 20, Examen 20. La calificación exacta que calcula la máquina "
-        "queda intacta; las curvas y los puntos extra son capas aparte y visibles encima de "
-        "ella, nunca ediciones al original.",
-    "Reach": "Alcanzar",
-    "Write to a whole group": "Escribirle a un grupo entero",
-    "One message to every student in a course, recorded before it is sent so that a retry can "
-    "never deliver it twice. Who was skipped is stored too, with the reason.":
-        "Un mensaje a cada alumno de un curso, registrado antes de enviarse para que un "
-        "reintento nunca pueda entregarlo dos veces. También se guarda a quién se omitió, y "
-        "por qué.",
 
-    # ── the landing page ▸ the three rails ───────────────────────────────────────────────
-    "The three rails": "Los tres rieles",
-    "A cut track is a position the code cannot reach. An unbroken one is a switch you can "
-    "throw.":
-        "Una vía cortada es una posición a la que el código no puede llegar. Una vía entera es "
-        "un interruptor que sí puedes mover.",
-    "Rail 1": "Riel 1",
-    "Rail 2": "Riel 2",
-    "Rail 3": "Riel 3",
-    "Save, never confirm": "Guardar, nunca confirmar",
-    "The SEGA adapter can click <i>Guardar</i>. It has no code path to <i>Confirmar</i> — not a "
-    "disabled button, not a warning dialog, simply no route there at all.":
-        "El adaptador de SEGA puede hacer clic en <i>Guardar</i>. No tiene ninguna ruta de "
-        "código hacia <i>Confirmar</i> — no es un botón deshabilitado ni un cuadro de "
-        "advertencia: simplemente no hay camino hasta ahí.",
-    "Track: locked at Save. Confirm is unreachable — the track is cut.":
-        "Vía: fija en Guardar. Confirmar es inalcanzable — la vía está cortada.",
-    "Save": "Guardar",
-    "Confirm": "Confirmar",
-    "Confirming a grade is <b>yours</b>, and stays a human act.":
-        "Confirmar una calificación es <b>tuyo</b>, y sigue siendo un acto humano.",
-    "Dry-run by default": "Simulacro por omisión",
-    "Every write to a live system is simulated first and prints what it would have done. This "
-    "is the one rail with a far end you can actually reach — deliberately, because a real "
-    "write has to be a decision somebody made out loud.":
-        "Toda escritura a un sistema en vivo se simula primero e imprime lo que habría hecho. "
-        "Éste es el único riel cuyo extremo sí puedes alcanzar — a propósito, porque una "
-        "escritura de verdad tiene que ser una decisión que alguien tomó en voz alta.",
-    "Track: currently at Dry-run. Live is reachable but not selected.":
-        "Vía: ahora en Simulacro. En vivo es alcanzable pero no está seleccionado.",
-    "Track: currently at Live. Writes are enabled.":
-        "Vía: ahora en En vivo. Las escrituras están activas.",
-    "Dry-run": "Simulacro",
-    "Live": "En vivo",
-    "Right now: <b>simulating. Nothing reaches Moodle or SEGA.</b>":
-        "Ahora mismo: <b>simulando. Nada llega a Moodle ni a SEGA.</b>",
-    "Right now: <b>writes are enabled.</b> Someone set this on purpose.":
-        "Ahora mismo: <b>las escrituras están activas.</b> Alguien lo dejó así a propósito.",
-    "SUSAI is read-only": "SUSAI es de sólo lectura",
-    "The student assistant runs in its own process, as its own database role. It can append to "
-    "a conversation and nothing else. It cannot see the grading code, let alone run it.":
-        "El asistente de los alumnos corre en su propio proceso, con su propio rol de base de "
-        "datos. Puede agregar a una conversación y nada más. No alcanza a ver el código de "
-        "calificación, mucho menos a ejecutarlo.",
-    "Track: locked at Read. Write is unreachable — the track is cut.":
-        "Vía: fija en Leer. Escribir es inalcanzable — la vía está cortada.",
-    "Read": "Leer",
-    "Write": "Escribir",
-    "Enforced by the <b>database</b>, not by the prompt.":
-        "Lo impone la <b>base de datos</b>, no el prompt.",
+    # ── experimental whole-course grade matrix ──────────────────────────────────────────
+    "Try the grade matrix": "Probar la matriz de calificaciones",
+    "Experiment": "Experimento",
+    "Grade matrix": "Matriz de calificaciones",
+    "One workspace for the whole course: inspect every contributing activity, compare "
+    "partials, and preview corrections without leaving the sheet.":
+        "Un solo espacio para todo el curso: revisa cada actividad que cuenta, compara los "
+        "parciales y prueba correcciones sin salir de la hoja.",
+    "Safe experiment: nothing here is saved":
+        "Experimento seguro: nada de lo que hagas aquí se guarda",
+    "Editing a grade recalculates this browser preview only. Reset draft restores the "
+    "imported values. There is intentionally no Save button until the interaction and audit "
+    "trail are agreed.":
+        "Editar una calificación sólo recalcula esta vista previa en tu navegador. Restablecer "
+        "borrador recupera los valores importados. A propósito no hay botón Guardar hasta que "
+        "acordemos la interacción y el rastro de auditoría.",
+    "{n} activities are excluded because they are not assigned to a partial.":
+        "Hay {n} actividades excluidas porque no están asignadas a un parcial.",
+    "Map activities": "Asignar actividades",
+    "Create the grading scheme first; the matrix will use it without assuming one.":
+        "Primero crea el esquema de evaluación; la matriz lo usará sin suponer uno.",
+    "No students are in the imported gradebook":
+        "No hay alumnos en el libro de calificaciones importado",
+    "This course has no partials": "Este curso no tiene parciales",
+    "Return to Grades and refresh the gradebook from Moodle.":
+        "Regresa a Calificaciones y actualiza el libro desde Moodle.",
+    "Columns": "Columnas",
+    "Totals": "Totales",
+    "Components": "Componentes",
+    "All activities": "Todas las actividades",
+    "Find a student": "Buscar un alumno",
+    "Find a student…": "Buscar un alumno…",
+    "Reset draft": "Restablecer borrador",
+    "unsaved edits": "cambios sin guardar",
+    "Experimental whole-course grade matrix":
+        "Matriz experimental de calificaciones de todo el curso",
+    "Student": "Alumno",
+    "Student ID": "Matrícula",
+    "Email": "Correo",
+    "Partial 3": "Parcial 3",
+    "of final": "del final",
+    "Open current partial sheet": "Abrir la hoja actual del parcial",
+    "Review SEGA grades": "Revisar calificaciones de SEGA",
+    "Edit activity mapping": "Editar la asignación de actividades",
+    "Set activity dates": "Configurar fechas de actividades",
+    "General": "General",
+    "Special": "Especial",
+    "Exam": "Examen",
+    "Forum": "Foro",
+    "Recorded {date}": "Registrado el {date}",
+    "No grade recorded": "Sin calificación registrada",
+    "Activity grading is the next experiment.":
+        "La calificación por actividad será el siguiente experimento.",
+    "Activity grader": "Calificador de actividades",
+    "Grade this activity": "Calificar esta actividad",
+    "coming next": "próximamente",
+    "Edit mapping and category": "Editar parcial y categoría",
+    "Set availability and deadline": "Configurar disponibilidad y fecha límite",
+    "Partial total": "Total del parcial",
+    "adjusted": "ajustada",
+    "Final": "Final",
+    "The current import does not contain assignment deadlines or an authoritative Moodle "
+    "last-graded timestamp. “Recorded” is when MUS+AI stored the grade; deadline and 72-hour "
+    "status will come from the assignment audit, never from a guessed date.":
+        "La importación actual no contiene fechas límite ni la hora oficial de la última "
+        "calificación en Moodle. «Registrado» indica cuándo MUS+AI guardó la calificación; la "
+        "fecha límite y el estado de 72 horas vendrán de la auditoría de actividades, nunca de "
+        "una fecha inventada.",
+    "Student email is derived from the documented UACH account convention: a + matrícula + "
+    "@uach.mx.":
+        "El correo del alumno se deriva de la convención documentada de cuentas UACH: a + "
+        "matrícula + @uach.mx.",
+    "What would you like to do in this course?": "¿Qué quieres hacer en este curso?",
+    "Describe what you want to create or change…": "Describe lo que quieres crear o cambiar…",
+    "Ask to change a quiz’s dates, time limit, or number of attempts.":
+        "Pide cambiar las fechas, el límite de tiempo o el número de intentos de un cuestionario.",
+    "Attempts allowed": "Intentos permitidos",
+    "Unlimited": "Sin límite",
+    "Upload a quiz backup": "Subir un respaldo de cuestionario",
+    "Review quiz restore": "Revisar la restauración del cuestionario",
+    "New tab": "Pestaña nueva",
+    "Quiz title": "Título del cuestionario",
+    "Backup file": "Archivo de respaldo",
+    "Quiz slots": "Elementos del cuestionario",
+    "Visibility": "Visibilidad",
+    "Restore quiz": "Restaurar cuestionario",
+    "Restoring quiz…": "Restaurando el cuestionario…",
+    "Quiz restored and verified in Moodle": "Cuestionario restaurado y verificado en Moodle",
+    "Choose a different backup": "Elegir otro respaldo",
+    "Choose or drop a Moodle backup (.mbz)": "Elige o arrastra un respaldo de Moodle (.mbz)",
+    "Preview backup": "Revisar respaldo",
+    "Activities synced": "Actividades sincronizadas",
+    "{n} added to Activities": "{n} nuevas en Actividades",
+    "Open Activities": "Abrir Actividades",
+    "Some activity names need review in Activities.": "Revisa algunos nombres de actividades en la pestaña Actividades.",
+    "Saved in Moodle · Activity sync pending": "Guardado en Moodle · Sincronización de actividades pendiente",
+    "Retry sync": "Reintentar sincronización",
+    "Activity names to review": "Nombres de actividades por revisar",
+    "{n} Moodle items verified in the destination course": "{n} elementos de Moodle verificados en el curso de destino",
+    "Checking the backup…": "Revisando el respaldo…",
+    "Choose a Moodle backup (.mbz).": "Elige un respaldo de Moodle (.mbz).",
+    "Choose an .mbz file up to 64 MB.": "Elige un archivo .mbz de hasta 64 MB.",
+    "Choose a readable Moodle quiz backup (.mbz).": "Elige un respaldo de cuestionario de Moodle (.mbz) que se pueda leer.",
+    "Choose a backup of one quiz, made from that activity's Backup menu.":
+        "Elige un respaldo de un solo cuestionario, creado desde el menú Respaldo de esa actividad.",
+    "Choose a backup containing a single quiz.": "Elige un respaldo que contenga un solo cuestionario.",
+    "Choose a backup exported without participant data.": "Elige un respaldo exportado sin datos de participantes.",
+    "The upload expired. Choose the backup again.": "La carga caducó. Vuelve a elegir el respaldo.",
+    "Hide new content from students": "Ocultar el contenido nuevo a estudiantes",
+    "Auto-approve hidden drafts": "Aprobar automáticamente los borradores ocultos",
+    "Changes to existing content, course format, visible drafts, and scheduled quizzes need your approval.":
+        "Los cambios al contenido existente, al formato del curso, los borradores visibles y los cuestionarios con fechas requieren tu aprobación.",
+    "Could not save your preferences. You can try again by requesting a proposal.":
+        "No se pudieron guardar tus preferencias. Puedes volver a intentarlo al pedir una propuesta.",
+    "Show proposal": "Ver propuesta",
+    "Send request": "Enviar solicitud",
+    "Your request": "Tu solicitud",
+    "Draft settings": "Opciones del borrador",
+    "Auto-approval on": "Aprobación automática activada",
+    "Submit with Ctrl or ⌘ + Enter": "Envía con Ctrl o ⌘ + Intro",
+    "Change course format": "Cambiar formato del curso",
+    "Create tab": "Crear pestaña",
+    "Create quiz": "Crear cuestionario",
+    "Move tab": "Mover pestaña",
+    "Create label": "Crear etiqueta",
+    "Create forum": "Crear foro",
+    "Create book": "Crear libro",
+    "Create homework": "Crear tarea",
+    "Create check-in poll": "Crear encuesta de seguimiento",
+    "Back up activity": "Respaldar actividad",
+    "Create activity backup": "Crear respaldo de la actividad",
+    "Preparing activity backup…": "Preparando el respaldo de la actividad…",
+    "Activity backup ready": "Respaldo de la actividad listo",
+    "Download backup (.mbz)": "Descargar respaldo (.mbz)",
+    "Activity backups": "Respaldos de actividades",
+    "quiz questions included": "preguntas del cuestionario incluidas",
+    "Creates a reusable Moodle file for this activity. Student data and attempts are excluded.":
+        "Crea un archivo de Moodle para reutilizar esta actividad. Excluye los datos y los intentos de estudiantes.",
+    "First tab": "Primera pestaña",
+    "The existing course start section will appear above the tabs.":
+        "La sección de inicio que ya existe aparecerá encima de las pestañas.",
+    "Mock professor portrait and contact card": "Retrato y contacto del profesor ficticio",
+    "Chapters": "Capítulos",
+    "Graded out of 100": "Se califica sobre 100",
+    "Due": "Fecha límite",
+    "Review content": "Revisar contenido",
+    "points": "puntos",
+    "Move quiz": "Mover cuestionario",
+    "Edit quiz": "Editar cuestionario",
+    "Rename tab": "Renombrar pestaña",
+    "Remove quiz": "Eliminar cuestionario",
+    "Multiple choice": "Opción múltiple",
+    "True or false": "Verdadero o falso",
+    "Matching": "Relacionar columnas",
+    "Short answer": "Respuesta corta",
+    "Written response": "Respuesta escrita",
+    "immediately above": "justo encima de",
+    "True": "Verdadero",
+    "False": "Falso",
+    "Accepted answers": "Respuestas aceptadas",
+    "Manual grading": "Calificación manual",
+    "Review removal": "Revisar eliminación",
+    "Confirm removal": "Confirmar eliminación",
+    "Confirm again to remove this quiz from Moodle.": "Confirma otra vez para eliminar este cuestionario de Moodle.",
+    "Recovery simulation": "Simulación de recuperación",
+    "Try the full grading and recovery flow with simulated learners.":
+        "Prueba el flujo completo de calificación y recuperación con estudiantes simulados.",
+    "Open recovery simulation": "Abrir simulación de recuperación",
+    "Fictional learners, a simulated clock, and a practice gradebook for Partial 1.":
+        "Estudiantes ficticios, un reloj simulado y calificaciones de prueba para el primer parcial.",
+    "Run again": "Volver a ejecutar",
+    "Run simulation": "Ejecutar simulación",
+    "Simulation passed": "Simulación completada",
+    "Simulation running": "Simulación en curso",
+    "Simulation started": "Inició la simulación",
+    "Simulation stopped": "Se detuvo la simulación",
+    "Recovery opened": "Se abrió la recuperación",
+    "Recovery closes at course end": "La recuperación cierra al terminar el curso",
+    "Recovery closed at course end": "La recuperación cerró al terminar el curso",
+    "Recovery score example": "Ejemplo de calificación de recuperación",
+    "Regrades": "Recalificaciones",
+    "Run": "Ejecución",
+    "Evaluated": "Evaluadas",
+    "Reused": "Reutilizadas",
+    "Flagged": "Marcadas para revisión",
+    "One learner": "Un estudiante",
+    "Whole group": "Todo el grupo",
+    "After a revision": "Después de una revisión",
+    "Repeat with no changes": "Repetición sin cambios",
+    "Gemini tokens used": "Tokens de Gemini utilizados",
+    "Simulated learners": "Estudiantes simulados",
+    "Roster status": "Estado de inscripción",
+    "Original grade /10": "Calificación original /10",
+    "After recovery /10": "Después de recuperación /10",
+    "Included in the partial": "Incluido en el parcial",
+    "Dropped · history kept": "Baja · historial conservado",
+    "Late enrollee · separate review": "Inscripción tardía · revisión por separado",
+    "Learner joined before the deadline": "Estudiante inscrito antes de la fecha límite",
+    "Late enrollment sent to separate review": "Inscripción tardía enviada a revisión por separado",
+    "Waiting for original grades": "En espera de las calificaciones originales",
+    "Learner dropped from the active roster": "Estudiante dado de baja de la lista activa",
+    "Submission flagged and grading continued": "Entrega marcada para revisión · continuó la calificación",
+    "Regrade completed": "Recalificación completada",
+    "learners pending": "estudiantes pendientes",
+    "MUS+AI lost track of this request": "Se perdió el seguimiento de esta solicitud",
+    "Check the course in Moodle before trying again.": "Revisa el curso en Moodle antes de intentarlo de nuevo.",
+    "Applying to Moodle…": "Aplicando cambios en Moodle…",
+    "Preparing your proposal…": "Preparando tu propuesta…",
+    "Reconnecting to check progress…": "Reconectando para consultar el progreso…",
+    "Questions verified and attached": "Preguntas verificadas y añadidas",
+    "Open the quiz in Moodle": "Abrir el cuestionario en Moodle",
+    "Request": "Solicitud",
+    "Activity log": "Registro de actividad",
+    "This request stopped": "Se detuvo esta solicitud",
+    "Proposal declined": "Propuesta rechazada",
+    "Changes verified in Moodle": "Cambios verificados en Moodle",
+    "Applied using auto-approval for hidden drafts.": "Cambios aplicados con la aprobación automática de borradores ocultos.",
+    "Review proposal": "Revisar propuesta",
+    "Workflow details": "Detalles del flujo de trabajo",
+    "Tabs": "Pestañas",
+    "Planned": "Planificado",
+    "In progress": "En curso",
+    "Verified": "Verificado",
+    "Needs checking": "Requiere revisión",
+    "Blocked": "Bloqueado",
+    "Skipped": "Omitido",
+    "{done} of {total} steps verified": "{done} de {total} pasos verificados",
+    "Check Moodle and continue": "Verificar Moodle y continuar",
+    "Checking the Moodle course…": "Verificando el curso en Moodle…",
+    "Request and result": "Solicitud y resultado",
+    "Update your request": "Ajusta tu solicitud",
+    "Hidden from students": "Oculto para estudiantes",
+    "Visible to students": "Visible para estudiantes",
+    "Tab": "Pestaña",
+    "New questions": "Preguntas nuevas",
+    "Shuffle answers": "Mezclar opciones de respuesta",
+    "Keep answer order": "Conservar el orden de las opciones",
+    "Opens": "Abre",
+    "Closes": "Cierra",
+    "Time limit": "Límite de tiempo",
+    "minutes": "minutos",
+    "Review questions and answers": "Revisar preguntas y respuestas",
+    "Correct answer": "Respuesta correcta",
+    "Approve and apply to Moodle": "Aprobar y aplicar en Moodle",
+    "Decline": "Rechazar",
+    "Custom sections (Topics)": "Secciones personalizadas (temas)",
+    "Weekly sections": "Secciones semanales",
+    "One topic per tab": "Un tema por pestaña",
+    "Tiles": "Mosaicos",
+    "Special Exams": "Exámenes especiales",
+    "Grading period": "Periodo de evaluación",
+    "Activities & mapping": "Actividades y asignación",
+    "Activity name": "Nombre de actividad",
+    "Import from Moodle": "Importar de Moodle",
+    "Re-read from Moodle": "Volver a leer desde Moodle",
+    "No activities match this view.": "Ninguna actividad coincide con esta vista.",
+    "All methods": "Todos los métodos",
+    "All periods": "Todos los periodos",
+    "All categories": "Todas las categorías",
+    "Category": "Categoría",
+    "Check Moodle grades": "Consultar calificaciones en Moodle",
+    "Checking selected activities…": "Revisando las actividades seleccionadas…",
+    "Criteria inferred from the activity instructions. You can add an instructor guide for future drafts.": "Criterios inferidos de las instrucciones. Puedes añadir una guía de evaluación para futuros borradores.",
+    "Drafts ready for review": "Borradores listos para revisar",
+    "Sends submitted work and criteria to Gemini.": "Envía a Gemini las entregas y los criterios de evaluación.",
+    "Filter activities": "Filtrar actividades",
+    "Gradebook": "Libro de calificaciones",
+    "Graded by": "Quién califica",
+    "Grading results": "Resultados de la revisión",
+    "Instructor": "Docente",
+    "Mixed": "Mixto",
+    "Make-up exam section": "Sección de extraordinario",
+    "Mapping changed. Run the activity again.": "La asignación cambió. Vuelve a procesar la actividad.",
+    "Moodle gradebook checked": "Libro de calificaciones de Moodle consultado",
+    "Moodle could not verify this activity": "Moodle no pudo verificar esta actividad",
+    "Needs review": "Por revisar",
+    "No activities match this view. Import or update them in Activities.": "No hay actividades en esta vista. Puedes importarlas o actualizarlas en Actividades.",
+    "No pending quiz responses matched that student.": "No hay respuestas pendientes para ese estudiante.",
+    "No ungraded submitted work": "No hay entregas pendientes de calificar",
+    "Notes": "Notas",
+    "Review in Moodle": "Revisar en Moodle",
+    "Review mapping": "Revisar asignación",
+    "Grade selected activities": "Calificar actividades seleccionadas",
+    "Grading selected activities…": "Calificando las actividades seleccionadas…",
+    "Generate preview": "Generar vista previa",
+    "Generate and publish to Moodle": "Generar y publicar en Moodle",
+    "Review proposed zero grades": "Revisar calificaciones de cero propuestas",
+    "Saves marks in Moodle and refreshes Gradebook.": "Guarda los puntos en Moodle y actualiza el libro de calificaciones.",
+    "Grade {count} selected activities?": "¿Calificar {count} actividades seleccionadas?",
+    "Grade {activity}?": "¿Calificar {activity}?",
+    "Confirm and grade": "Confirmar y calificar",
+    "Review and confirm grading before saving marks.": "Revisa y confirma la calificación antes de guardar las notas.",
+    "Saved in Moodle and captured in Gradebook": "Guardado en Moodle e importado al libro de calificaciones",
+    "Marks saved in Moodle · gradebook capture incomplete": "Puntos guardados en Moodle · importación incompleta",
+    "Moodle save needs verification": "La escritura en Moodle requiere verificación",
+    "Private grading notes": "Notas privadas de calificación",
+    "{count} marks verified": "{count} puntuaciones verificadas",
+    "{count} marks need attention": "{count} puntuaciones requieren atención",
+    "{count} official grades captured": "{count} calificaciones oficiales importadas",
+    "After saving the reviewed marks in Moodle, refresh the Gradebook to capture the official grades.": "Tras guardar las notas revisadas en Moodle, actualiza el libro de calificaciones para incorporar las notas oficiales.",
+    "All statuses": "Todos los estados",
+    "Back to Gradebook": "Volver al libro de calificaciones",
+    "Update status": "Actualizar estado",
+    "Reads Moodle": "Consulta Moodle",
+    "Checked {time}": "Consultado el {time}",
+    "Fully graded": "Calificación completa",
+    "Grades in MUS+AI": "Notas en MUS+AI",
+    "Grading status": "Estado de calificación",
+    "Matrícula": "Matrícula",
+    "Moodle grade (%)": "Nota de Moodle (%)",
+    "Needs grading": "Pendiente de calificar",
+    "No computed grades for the current course roster.": "Aún no hay notas calculadas para los estudiantes inscritos en el curso.",
+    "No submissions": "Sin entregas",
+    "Open Gradebook": "Abrir el libro de calificaciones",
+    "Preview SEGA grades": "Previsualizar notas para SEGA",
+    "Preview all periods": "Previsualizar todos los periodos",
+    "Preview selected periods": "Previsualizar periodos seleccionados",
+    "Previously saved": "Guardado anteriormente",
+    "Proposed SEGA grade (/10)": "Nota propuesta para SEGA (/10)",
+    "Refresh the matching exam roster before reviewing these grades for SEGA.": "Actualiza la lista de inscritos del examen antes de revisar estas notas para SEGA.",
+    "Registrations checked {time}": "Inscripciones consultadas el {time}",
+    "Review grades captured in MUS+AI before preparing a SEGA upload.": "Revisa las notas registradas en MUS+AI antes de preparar una carga a SEGA.",
+    "Review saved drafts": "Revisar borradores guardados",
+    "SEGA grade preview": "Vista previa de notas para SEGA",
+    "SEGA status": "Estado en SEGA",
+    "Select at least one grading period in Gradebook.": "Selecciona al menos un periodo de evaluación en el libro de calificaciones.",
+    "Select grading periods": "Seleccionar periodos de evaluación",
+    "Select {name}": "Seleccionar {name}",
+    "Status unavailable": "Estado sin verificar",
+    "These values come from the MUS+AI gradebook. This preview is read-only.": "Estas notas provienen del libro de calificaciones de MUS+AI. La vista previa es de solo lectura.",
+    "This preview needs a single Moodle quiz mapped at 100% of the special exam period.": "La vista previa requiere un solo cuestionario de Moodle asignado al 100 % del periodo de examen especial.",
+    "{activity} counts for 100% of this period.": "{activity} vale el 100 % de este periodo.",
+    "{graded} of {submitted} graded": "Calificados: {graded} de {submitted}",
+    "Selected student": "Estudiante seleccionado",
+    "Submitted work only": "Solo trabajos entregados",
+    "The grading run could not finish.": "La revisión de calificaciones no pudo terminar.",
+    "This grading run was interrupted.": "La revisión de calificaciones se interrumpió.",
+    "Unassigned": "Sin asignar",
+    "Ungraded": "Sin calificación",
+    "Use the exact names of activities from this course.": "Usa los nombres exactos de las actividades de este curso.",
+    "{method} (detected)": "{method} (detectado)",
+    "general": "general",
+    "special": "especial",
+    "exam": "examen",
+    "forum": "foro",
+    "Choose the grading period and category for each activity.": "Elige el periodo de evaluación y la categoría de cada actividad.",
+    "Partial 1": "Parcial 1",
+    "Partial 2": "Parcial 2",
+    "Ordinary Final Exam": "Examen final ordinario",
+    "Make-up Exam": "Extraordinario",
+    "Proficiency Exam": "Título de suficiencia",
+    "SEGA registrations across all your groups": "Inscripciones de SEGA de todos tus grupos",
+    "Refresh from SEGA": "Actualizar desde SEGA",
+    "SEGA refresh complete": "Actualización de SEGA completada",
+    "SEGA refresh unsuccessful": "No se pudo completar la actualización de SEGA",
+    "Set up my SEGA login": "Configurar mi acceso a SEGA",
+    "Current semester": "Semestre actual",
+    "Semester": "Semestre",
+    "Last schedule check {time}": "Última consulta de horarios {time}",
+    "Checking the schedule and registrations in SEGA…": "Consultando horarios e inscripciones en SEGA…",
+    "The refresh did not finish. Try again to check the latest registrations.": "La actualización no terminó. Intenta de nuevo para consultar las inscripciones más recientes.",
+    "There is no saved SEGA schedule for this semester.": "No hay horarios de SEGA guardados para este semestre.",
+    "Refresh from SEGA to see exams and registrations for all your groups.": "Actualiza desde SEGA para ver los exámenes y las inscripciones de todos tus grupos.",
+    "Save your SEGA login in Settings to check registrations.": "Guarda tu acceso a SEGA en Configuración para consultar las inscripciones.",
+    "Some registration lists could not be checked. Those exams are marked below.": "Algunas listas de inscritos no se pudieron consultar. Sus exámenes están señalados abajo.",
+    "SEGA listed no special exams for this semester.": "SEGA no mostró exámenes especiales para este semestre.",
+    "Open course {course}": "Abrir curso {course}",
+    "Open course": "Abrir curso",
+    "Roster could not be checked": "No se pudo consultar la lista",
+    "Last verified roster {time}": "Última lista verificada {time}",
+    "Previous roster": "Lista anterior",
+    "1 registered student": "1 estudiante inscrito",
+    "{count} registered students": "{count} estudiantes inscritos",
+    "{count} new": "{count} nuevas",
+    "New registration": "Inscripción nueva",
+    "No registrations": "Sin inscripciones",
+    "{count} fewer from the previous roster": "{count} menos que en la lista anterior",
+    "SEGA grading periods": "Periodos de evaluación en SEGA",
+    "Grade sheet configured": "Hoja de calificaciones configurada",
+    "View exam registrations": "Ver inscritos al examen",
+    "No grade sheet configured": "Sin hoja de calificaciones configurada",
+    "1 verified registration": "1 inscripción verificada",
+    "All exam types": "Todos los tipos de examen",
+    "All groups": "Todos los grupos",
+    "All programs": "Todas las carreras",
+    "All registrations": "Todos los estados",
+    "All subjects": "Todas las materias",
+    "Degree program": "Carrera",
+    "Exam type": "Tipo de examen",
+    "Filter exams": "Filtrar exámenes",
+    "Human Movement": "Motricidad Humana",
+    "More filters": "Más filtros",
+    "Most new registrations": "Más inscripciones nuevas",
+    "Most registered": "Más estudiantes inscritos",
+    "New registrations": "Inscripciones nuevas",
+    "No exams match these filters.": "No hay exámenes que coincidan con estos filtros.",
+    "Physical Education": "Educación Física",
+    "Registrations": "Inscripciones",
+    "Sort by": "Ordenar por",
+    "Space unavailable": "Espacio sin identificar",
+    "Sports Management": "Administración del Deporte",
+    "Sports Training": "Entrenamiento Deportivo",
+    "Upcoming first": "Próximos primero",
+    "With registrations": "Con inscripciones",
+    "{count} verified registrations": "{count} inscripciones verificadas",
+    "{shown} of {total} exams": "{shown} de {total} exámenes",
+    "Checking sign-in…": "Comprobando el inicio de sesión…",
+    "SEGA sign-in works": "Inicio de sesión en SEGA verificado",
+    "Moodle sign-in works · {count} courses visible": "Inicio de sesión en Moodle verificado · {count} cursos visibles",
+    "Test sign-in": "Probar inicio de sesión",
+    "Signing in to SEGA…": "Iniciando sesión en SEGA…",
+    "Save your SEGA password first.": "Guarda primero tu contraseña de SEGA.",
+    "Could not sign in to SEGA with the saved password.": "No se pudo iniciar sesión en SEGA con la contraseña guardada.",
+    "The saved password changed during the check. Try again.": "La contraseña guardada cambió durante la prueba. Inténtalo de nuevo.",
+    "MUS+AI can read these passwords to sign in to Moodle and SEGA for you. Your passwords are encrypted in storage and you can remove them at any time.": "MUS+AI puede leer estas contraseñas para iniciar sesión en Moodle y SEGA por ti. Se guardan cifradas y puedes eliminarlas cuando quieras.",
+    "Password storage is unavailable. Contact your administrator.": "No se pueden guardar contraseñas en este momento. Contacta a tu administrador.",
+    "Compute hours": "Horas de cómputo",
+    "Database data (GiB)": "Datos de la base (GiB)",
+    "Recovery history (GiB)": "Historial de recuperación (GiB)",
+    "Scheduled backups (GiB)": "Respaldos programados (GiB)",
+    "Production database estimate": "Estimación de la base de datos en producción",
+    "Enter the monthly quantities from Replit Usage. These are shared costs in USD.": "Ingresa las cantidades mensuales de la sección de uso de Replit. Son costos compartidos en USD.",
+    "Monthly database estimate": "Estimación mensual de la base de datos",
+    "Calculate": "Calcular",
+    "Course inbox": "Bandeja del curso",
+    "Refresh inbox": "Actualizar bandeja",
+    "Reading Moodle messages…": "Leyendo mensajes de Moodle…",
+    "Messages from students enrolled in this course.": "Mensajes de estudiantes inscritos en este curso.",
+    "No recent messages from students in this course.": "No hay mensajes recientes de estudiantes de este curso.",
+    "We checked the latest {count} incoming Moodle messages.": "Revisamos los últimos {count} mensajes recibidos en Moodle.",
+    "Could not load the Moodle inbox. Check your Moodle sign-in and try again.": "No se pudo cargar la bandeja. Comprueba tu inicio de sesión en Moodle e inténtalo de nuevo.",
+    "Install MUS+AI": "Instalar MUS+AI",
+    "Install app": "Instalar aplicación",
+    "Open your browser menu and choose Install app or Add to Home Screen.": "Abre el menú del navegador y elige Instalar aplicación o Agregar a la pantalla de inicio.",
+    "On iPhone or iPad, open this page in Safari and choose Share, then Add to Home Screen.": "En iPhone o iPad, abre esta página en Safari, toca Compartir y elige Agregar a la pantalla de inicio.",
+    "Open MUS+AI from your home screen or desktop.": "Abre MUS+AI desde tu pantalla de inicio o escritorio.",
+    # Older course pages and their workflow status panels.
+    "MUS+AI has not read this course's tabs yet": "MUS+AI aún no lee las pestañas de este curso",
+    "Moodle tab": "Pestaña de Moodle",
+    "Saved mapping": "Asignación guardada",
+    "a graded forum is usually the partial's special activity": "un foro calificado suele ser la actividad especial del parcial",
+    "an assignment is usually the partial's special activity": "una tarea suele ser la actividad especial del parcial",
+    "in “{tab}” → {period} · {reason}": "en «{tab}» → {period} · {reason}",
+    "it sits in the tab that closes the partial": "está en la pestaña de cierre del parcial",
+    "its tab is set to “{kind}”, which belongs to no partial": "la pestaña está configurada como «{kind}» y no corresponde a ningún parcial",
+    "mapped this way in {group}": "se asignó así en {group}",
+    "not in the last course read — read the course to use its tabs": "no aparece en la última lectura. Vuelve a leer el curso para consultar sus pestañas",
+    "ordinary content in this tab": "contenido regular de esta pestaña",
+    "review the Moodle activity identity before assigning a partial": "revisa la actividad de Moodle antes de asignarle un parcial",
+    "the name says exam": "el nombre indica que es un examen",
+    "(last read: {date})": "(última lectura: {date})",
+    "(saved when you select Save and preview)": "(no se guarda hasta que presiones Guardar)",
+    "1 activity is not assigned to a partial": "1 actividad no está asignada a un parcial",
+    "1 course added": "1 curso agregado",
+    "<strong>1</strong> student from the gradebook imported on <strong>{date}</strong>": "<strong>1</strong> estudiante del libro de calificaciones importado el <strong>{date}</strong>",
+    "<strong>1</strong> student. The gradebook was imported before MUS+AI started recording the date.": "<strong>1</strong> estudiante. El libro se importó antes de que MUS+AI empezara a registrar la fecha.",
+    "<strong>MUS+AI will sign in with your Moodle account</strong> and back up <strong>{course}</strong> (idc {id}).": "<strong>MUS+AI iniciará sesión con tu cuenta de Moodle</strong> y respaldará <strong>{course}</strong> (idc {id}).",
+    "<strong>{count}</strong> students from the gradebook imported on <strong>{date}</strong>": "<strong>{count}</strong> estudiantes del libro de calificaciones importado el <strong>{date}</strong>",
+    "<strong>{count}</strong> students. The gradebook was imported before MUS+AI started recording the date.": "<strong>{count}</strong> estudiantes. El libro se importó antes de que MUS+AI empezara a registrar la fecha.",
+    "A 50 MB backup takes about fifteen minutes. You can close this tab.": "Un respaldo de 50 MB tarda unos quince minutos. Puedes cerrar esta pestaña.",
+    "A copy of the course content is downloaded here, including quiz questions and answers.": "Aquí se descarga una copia del contenido del curso, incluidas las preguntas y respuestas de los cuestionarios.",
+    "A copy of the course content is downloaded here.": "Aquí se descarga una copia del contenido del curso.",
+    "A few seconds.": "Unos segundos.",
+    "A fresh Moodle read verified <strong>{verified} of {total}</strong> intended grades as zero.": "Una nueva consulta de Moodle verificó <strong>{verified} de {total}</strong> calificaciones previstas en 0.",
+    "A second or two per activity, so a minute or three for a full course.": "Uno o dos segundos por actividad. El curso completo tarda de uno a tres minutos.",
+    "AI today: {used}/{limit} tok": "IA hoy: {used}/{limit} tok",
+    "About fifteen minutes for a 50 MB backup, longer for a big one. You can close this tab — it keeps running.": "Unos quince minutos para un respaldo de 50 MB. Si es más grande, tardará más. Puedes cerrar esta pestaña mientras continúa.",
+    "About thirty seconds. Nothing is written.": "Alrededor de treinta segundos. Esta revisión no guarda cambios.",
+    "About you": "Sobre ti",
+    "Add a grading period so you can assign activities and calculate grades.": "Agrega un periodo de evaluación para asignar actividades y calcular calificaciones.",
+    "Add the WhatsApp group link for this course. Until then the page shows “Coming soon” to students.": "Falta el enlace del grupo de WhatsApp de este grupo. Mientras tanto, la portada muestra «Próximamente».",
+    "Add your WhatsApp number to give students a way to contact you.": "Escribe tu número de WhatsApp para que tus estudiantes puedan contactarte.",
+    "Add your name so the card can identify you.": "Falta tu nombre: la tarjeta dirá solo «Tu profesor/a».",
+    "All dates": "Todo el calendario",
+    "All {activities} activities are assigned across {periods} grading periods. The other tabs use these assignments.": "Las {activities} actividades están asignadas a {periods} periodos de evaluación. Las otras pestañas usan estas asignaciones.",
+    "All {count} assigned": "{count} asignadas en total",
+    "Also here": "Otras herramientas",
+    "Always open": "Siempre abierto",
+    "Amber": "Ámbar",
+    "An archive is added to <strong>your private backup area</strong> in Moodle.": "Se agrega un archivo a <strong>tu área privada de respaldos</strong> en Moodle.",
+    "An optional closing message for your students.": "Un mensaje de cierre opcional para tu alumnado.",
+    "Apply dates in Moodle": "Aplicar fechas en Moodle",
+    "Applying {curve}…": "Aplicando {curve}…",
+    "As you want students to see it.": "Como quieres que los estudiantes te vean.",
+    "Assign them": "Asignar actividades",
+    "Back this course up": "Respaldar este curso",
+    "Back to the cockpit": "Volver a la consola",
+    "Backup": "Respaldo",
+    "Backup & restore": "Respaldo y restauración",
+    "Backup file (.mbz, up to {size} MB)": "Archivo de respaldo (.mbz, hasta {size} MB)",
+    "Backup ready": "Respaldo listo",
+    "Bilingual — English first, Spanish below": "Bilingüe — inglés primero, español debajo",
+    "Bring the file here": "Descargar el archivo a MUS+AI",
+    "Build the archive in Moodle": "Crear el respaldo en Moodle",
+    "Check what is inside it": "Verificar el contenido del archivo",
+    "Check what this would do": "Revisar qué cambiaría",
+    "Checking the live assignment…": "Revisando la tarea en Moodle…",
+    "Checking what a restore would do": "Revisando qué cambiaría la restauración",
+    "Clearing curves…": "Quitando los ajustes…",
+    "Color": "Color",
+    "Configure what comes across": "Elegir qué contenido se restaurará",
+    "Content label": "Etiqueta del contenido",
+    "Could not read the course": "No se pudo leer el curso",
+    "Could not read this assignment": "No se pudo leer esta tarea",
+    "Count what a restore would destroy": "Contar el contenido que eliminaría la restauración",
+    "Count what landed": "Contar el contenido restaurado",
+    "Course home page": "Portada del curso",
+    "Course read: {activities} activities in {tabs} tabs": "Curso leído: {activities} actividades en {tabs} pestañas",
+    "Course title": "Título del curso",
+    "Create a backup": "Crear un respaldo",
+    "Creates an .mbz backup of {course} and makes it available to download. It <strong>adds</strong> a file to your Moodle backup area and leaves the course unchanged.": "Crea un respaldo .mbz de {course} y lo deja listo para descargar. <strong>Agrega</strong> un archivo a tu área de respaldos de Moodle y deja el curso intacto.",
+    "Creating the backup": "Creando el respaldo",
+    "Curve": "Ajuste",
+    "Dates written": "Fechas guardadas",
+    "Describe the content you want. MUS+AI drafts it, shows you a preview, and can publish it to Moodle.": "Describe el contenido que quieres. MUS+AI prepara un borrador, te muestra una vista previa y puede publicarlo en Moodle.",
+    "Destructive": "Reemplaza contenido",
+    "Didn't work": "No se pudo completar",
+    "Do not retry a live save from this message; refresh Moodle first.": "Actualiza Moodle antes de volver a intentar guardar.",
+    "Done": "Listo",
+    "Download it →": "Descargar →",
+    "Download the .mbz": "Descargar el archivo .mbz",
+    "Download the gradebook": "Descargar el libro de calificaciones",
+    "Draft submitted work with AI": "Preparar borradores de calificación con IA",
+    "Dry run complete — nothing was saved": "Simulación terminada. No se guardaron cambios.",
+    "Due {date}": "Fecha límite {date}",
+    "English": "English",
+    "Enrolled students keep their enrollment. Their submissions and grades are deleted.": "El alumnado conserva su inscripción. Sus entregas y calificaciones se eliminan.",
+    "Español": "Español",
+    "Everything MUS+AI needs for {course} is in place": "MUS+AI tiene los datos necesarios para {course}",
+    "Evidence sheet (.xlsx)": "Hoja de evidencias (.xlsx)",
+    "Exact": "Exacta",
+    "Exam opens {date}": "Examen desde el {date}",
+    "Existing grade {grade}": "Calificación existente {grade}",
+    "Extend": "Extender",
+    "Extra": "Extra",
+    "Extra credit (＋)": "Puntos extra (＋)",
+    "Fecha = {date}": "Fecha = {date}",
+    "First, Moodle will <strong>delete {activities} activities</strong> across {sections} sections.": "Primero, Moodle <strong>eliminará {activities} actividades</strong> de {sections} secciones.",
+    "For example: English Professor · Faculty of Physical Culture Sciences.": "Ej.: Profesora de Inglés · Facultad de Ciencias de la Cultura Física.",
+    "For example: Everything you need in one place.": "Ej.: Todo lo importante en un solo lugar.",
+    "Fresh Moodle read · still no grade write.": "Consulta reciente de Moodle · aún no se guardan calificaciones.",
+    "Go to Activities": "Ir a Actividades",
+    "Grades computed": "Calificaciones calculadas",
+    "Grading scheme": "Esquema de evaluación",
+    "Grading weights": "Ponderación",
+    "Green": "Verde",
+    "How to ask you for help": "Cómo pedirte ayuda",
+    "I reviewed the plan for {count} activities.": "Revisé el plan para {count} actividades.",
+    "I reviewed these {count} names and approve a grade of 0 for each row currently marked <em>Sin entrega</em>.": "Revisé estos {count} nombres y autorizo una calificación de 0 para cada fila que figura como <em>Sin entrega</em>.",
+    "I understand the deadline is still open and want to publish these zeroes now.": "Entiendo que el plazo de entrega sigue abierto y quiero guardar estas calificaciones de 0 ahora.",
+    "Import the Moodle activities to set grading periods, calculate grades, and plan dates.": "Importa las actividades de Moodle para definir parciales, calcular calificaciones y planear fechas.",
+    "Import the quizzes, assignments, and forums from Moodle. The Dates tab uses the same inventory.": "Importa los cuestionarios, las tareas y los foros de Moodle. La pestaña Fechas usa la misma lista.",
+    "Include the area code in your phone number (e.g. +52 614 123 4567).": "Incluye la lada en tu teléfono (p. ej., +52 614 123 4567).",
+    "Includes user data": "Incluye datos de usuarios",
+    "Indigo": "Índigo",
+    "Institution": "Institución",
+    "Institution logo link": "Logo de la institución (enlace)",
+    "Instructions read from Moodle": "Instrucciones leídas en Moodle",
+    "Into": "Destino",
+    "Leave blank to use the group name.": "Déjalo en blanco para usar el nombre del grupo.",
+    "Leave unchanged": "Dejar sin cambios",
+    "Load an example to get started:": "Carga un ejemplo para empezar:",
+    "Lost track": "Sin seguimiento",
+    "MUS+AI could not identify enough exam tabs to divide the grading periods. Review each tab before applying dates.": "MUS+AI no encontró suficientes pestañas de examen para dividir los parciales. Revisa cada pestaña antes de aplicar las fechas.",
+    "MUS+AI could not prove what Moodle saved": "MUS+AI no pudo verificar qué guardó Moodle",
+    "MUS+AI did not record this step. The wording of the status message may have changed.": "MUS+AI no registró este paso. Es posible que haya cambiado el texto del mensaje de estado.",
+    "MUS+AI didn't do this — nothing was changed": "MUS+AI rechazó este trabajo. No se hicieron cambios.",
+    "MUS+AI does not know this course's activities yet": "MUS+AI aún no tiene las actividades de este curso",
+    "MUS+AI does not know who is enrolled in this course yet.": "MUS+AI aún no tiene la lista de estudiantes de este curso.",
+    "MUS+AI holds <strong>{count} grades</strong> for this course. I have refreshed them or accept losing them.": "MUS+AI tiene <strong>{count} calificaciones</strong> de este curso. Ya volví a consultarlas o acepto perderlas.",
+    "MUS+AI lost track of this job": "MUS+AI perdió el seguimiento de este trabajo",
+    "MUS+AI opens each tab to identify its activities and their types. It takes about a minute and leaves Moodle unchanged.": "MUS+AI abre cada pestaña para identificar sus actividades y sus tipos. Tarda alrededor de un minuto y conserva el curso de Moodle intacto.",
+    "MUS+AI saves a file with the previous dates.": "MUS+AI guarda un archivo con las fechas anteriores.",
+    "MUS+AI skipped {field} because it needs an https:// link.": "MUS+AI omitió «{field}» porque requiere un enlace https://.",
+    "MUS+AI stopped following this job about {minutes} minutes ago. This usually happens if the app restarted or the computer went to sleep while it ran. <strong>That does not tell you it failed.</strong> Moodle may have finished.": "MUS+AI perdió el seguimiento de este trabajo hace unos {minutes} minutos. Suele ocurrir si la aplicación se reinició o el equipo entró en suspensión durante el proceso. <strong>Esto no indica que haya fallado.</strong> Es posible que Moodle haya terminado.",
+    "MUS+AI suggests a mapping and saves your choices when you change it.": "MUS+AI propone una asignación y guarda tus elecciones cuando haces cambios.",
+    "MUS+AI takes about thirty seconds to read the file and show what would be replaced. The restore only starts after you confirm.": "MUS+AI tarda unos treinta segundos en leer el archivo y mostrar qué se reemplazaría. La restauración solo empieza después de que confirmes.",
+    "Mapping saved.": "Asignación guardada.",
+    "Missing activities count as 0.": "Las actividades sin entregar cuentan como 0.",
+    "Moodle deletes activities, pages and the gradebook before restoring the backup. <strong>Students keep their enrollment.</strong> Their previous submissions and grades are deleted.": "Moodle elimina las actividades, las páginas y el libro de calificaciones antes de restaurar el respaldo. <strong>El alumnado conserva su inscripción.</strong> Sus entregas y calificaciones anteriores se eliminan.",
+    "Moodle says {date}.": "Moodle indica {date}.",
+    "Moodle showed {verified} of {total} intended values. The outcome for {unverified} grades is <strong>unknown</strong>. Refresh Moodle before trying again. MUS+AI does not retry saves automatically.": "Moodle mostró {verified} de {total} valores esperados. El resultado de {unverified} calificaciones es <strong>desconocido</strong>. Actualiza Moodle antes de volver a intentarlo. MUS+AI no repite guardados de forma automática.",
+    "Moodle timed out when saving. A separate read verified the saved values.": "Moodle excedió el tiempo de espera al guardar. Una consulta independiente verificó los valores guardados.",
+    "Moodle validates the backup": "Validar el respaldo en Moodle",
+    "Most recent archive on this machine": "Respaldo más reciente en este equipo",
+    "Moves the closing date and shifts later dates by the same amount. Moodle is updated only after you apply the plan.": "Mueve la fecha de cierre y recorre las fechas posteriores por el mismo número de días. Moodle se actualiza cuando aplicas el plan.",
+    "Never imported.": "Sin importaciones.",
+    "Next": "Siguiente paso",
+    "Next slice · no AI call was made here.": "Esta revisión se hizo sin IA.",
+    "No activities imported yet": "Aún no se han importado actividades",
+    "No file attachment found": "No se encontró un archivo adjunto",
+    "No grade or comment was changed.": "Las calificaciones y los comentarios se conservaron.",
+    "No partial grades computed yet. Click \"Recompute\" first.": "Aún no hay calificaciones parciales calculadas. Selecciona «Recalcular» primero.",
+    "No students enrolled yet.": "Aún no hay estudiantes inscritos.",
+    "No submission · {count} students · proposed grade: 0": "Sin entrega · {count} estudiantes · calificación propuesta: 0",
+    "No user data": "Sin datos de usuarios",
+    "Nothing in the course is changed, hidden or deleted.": "El contenido del curso se conserva, incluida su visibilidad.",
+    "Nothing was saved": "No se guardaron cambios",
+    "Nothing yet.": "Aún no hay trabajos.",
+    "One line per category: Activities | 60 | weekly Moodle assignments": "Una línea por rubro: Actividades | 60 | tareas semanales en Moodle",
+    "One line per item: Grades | Moodle → Grades": "Una línea por punto: Calificaciones | Moodle → Calificaciones",
+    "One line per period: Period 1 | topic · topic · topic": "Una línea por parcial: Parcial 1 | tema · tema · tema",
+    "One per line, up to six.": "Una por línea, máximo seis.",
+    "One save · then every value is fetched again.": "Se guarda una sola vez y luego se verifica cada valor en Moodle.",
+    "Only activities assigned to a grading period count toward grades.": "Solo las actividades asignadas a un periodo de evaluación cuentan para la calificación.",
+    "Open sheet": "Abrir hoja",
+    "Open the course": "Abrir el curso",
+    "Open the course and check before retrying. Repeating a restore that already succeeded can delete course content.": "Abre el curso y revisa el resultado antes de volver a intentarlo. Repetir una restauración que ya se completó puede borrar contenido del curso.",
+    "Open the course in Moodle →": "Abrir el curso en Moodle →",
+    "Open the course in Moodle ↗": "Abrir el curso en Moodle ↗",
+    "Optional. Leave it blank to show your initials in a circle.": "Opcional. Si la dejas vacía se muestran tus iniciales en un círculo.",
+    "Optional. Upload it to Moodle and paste its link here.": "Opcional. Súbelo a Moodle y pega aquí su enlace.",
+    "Override grade": "Cambiar calificación",
+    "Page language": "Idioma de la página",
+    "Partial": "Parcial",
+    "Partials": "Parciales",
+    "Pass mark 7.0 · red→yellow→green by grade.": "Mínimo aprobatorio 7.0 · los colores van de rojo a amarillo y verde según la calificación.",
+    "Paste the WhatsApp group invite link (https://chat.whatsapp.com/…) for this group.": "Pega el enlace «Invitar al grupo» de WhatsApp (https://chat.whatsapp.com/…) de este grupo.",
+    "Period {count}": "Parcial {count}",
+    "Period {period} · content": "Parcial {period} · contenido",
+    "Period {period} · exam": "Parcial {period} · examen",
+    "Photo link": "Foto (enlace)",
+    "Planned changes": "Qué se va a escribir",
+    "Preview — this is what Moodle will show": "Vista previa de cómo se verá en Moodle",
+    "Publish failed": "No se pudo publicar",
+    "Publish to Moodle": "Publicar en Moodle",
+    "Published ✅": "Publicado ✅",
+    "Publishing to Moodle…": "Publicando en Moodle…",
+    "Publishing updates the <strong>section description</strong> in section 0, which serves as the course home page. Publishing again <strong>replaces</strong> that description.": "Al publicar se actualiza la <strong>descripción de la sección</strong> 0, que funciona como portada del curso. Volver a publicar <strong>reemplaza</strong> esa descripción.",
+    "Queued…": "En espera…",
+    "Quick log": "Registro breve",
+    "Re-read the course": "Volver a leer el curso",
+    "Read it into MUS+AI": "Importar el libro a MUS+AI",
+    "Read the activity inventory": "Leer la lista de actividades",
+    "Read the archive": "Leer el respaldo",
+    "Read the course": "Leer el curso",
+    "Read the course tabs so MUS+AI can suggest a grading period for each activity.": "Lee las pestañas del curso para que MUS+AI pueda sugerir un periodo de evaluación para cada actividad.",
+    "Read the dates back": "Verificar las fechas guardadas",
+    "Read this before continuing.": "Lee esto antes de continuar.",
+    "Read what the account can see": "Consultar lo que tu cuenta puede ver",
+    "Read your dashboard": "Leer tu panel de Moodle",
+    "Reading Moodle…": "Leyendo Moodle…",
+    "Reading the course…": "Leyendo el curso…",
+    "Reading your Moodle dashboard": "Leyendo tu panel de Moodle",
+    "Ready": "Listo",
+    "Ready for a draft": "Listo para un borrador",
+    "Recent jobs": "Trabajos recientes",
+    "Recomputing grades…": "Recalculando calificaciones…",
+    "Recovery": "Recuperación",
+    "Recovery (at the end)": "Recuperación (al final)",
+    "Refresh to find out whether it is current.": "Actualiza para saber si la lista está al día.",
+    "Refresh your course list from the cockpit to connect this course to Moodle.": "Actualiza la lista de cursos desde la consola para vincular este curso con Moodle.",
+    "Remove this extension": "Quitar esta extensión",
+    "Replace a page created outside MUS+AI": "Reemplazar una portada creada fuera de MUS+AI",
+    "Replace {count} activities — restore now": "Reemplazar {count} actividades y restaurar ahora",
+    "Restore": "Restaurar",
+    "Restore a backup into it": "Restaurar un respaldo en este curso",
+    "Restore check": "Revisión de restauración",
+    "Restore — Moodle is writing the course": "Restaurar el contenido en Moodle",
+    "Restored": "Restauración completada",
+    "Restoring": "Origen de la restauración",
+    "Restoring replaces everything in <strong>{course}</strong>.": "La restauración reemplaza todo el contenido de <strong>{course}</strong>.",
+    "Restoring {course}": "Restaurando {course}",
+    "Review all {count} students": "Revisar a los {count} estudiantes",
+    "Review the suggestions and select <strong>Save mapping</strong> to apply them. Your existing assignments are preserved.": "Revisa las sugerencias y selecciona <strong>Guardar asignación</strong> para aplicarlas. Se conservan las asignaciones que ya hiciste.",
+    "Review these details before publishing:": "Revisa estos datos antes de publicar:",
+    "Review {count} proposed zero grades": "Revisar {count} calificaciones de 0 propuestas",
+    "Running": "En curso",
+    "SEGA evaluation": "Evaluación en SEGA",
+    "SEGA receives <strong>Evaluación = {evaluation}</strong>": "SEGA recibe <strong>Evaluación = {evaluation}</strong>",
+    "Safe · additive": "Seguro · solo agrega el archivo",
+    "Safety check passed": "Revisión de restauración aprobada",
+    "Save and preview": "Guardar y ver",
+    "Save extra": "Guardar puntos extra",
+    "Save grade": "Guardar calificación",
+    "Save mapping": "Guardar asignación",
+    "Save the activities MUS+AI did not know": "Guardar las actividades nuevas en MUS+AI",
+    "Save your courses": "Guardar tus cursos",
+    "Save {count} zero grades to Moodle": "Guardar {count} calificaciones de 0 en Moodle",
+    "Saved in MUS+AI only — nothing is written to Moodle.": "Los cambios se guardan solo en MUS+AI.",
+    "Saved to SEGA": "Guardadas en SEGA",
+    "Saving and verifying Moodle grades…": "Guardando y verificando las calificaciones en Moodle…",
+    "Saving now makes these zeroes visible before the submission window closes.": "Si guardas ahora, estas calificaciones de 0 serán visibles antes de que cierre el plazo de entrega.",
+    "Saving the mapping…": "Guardando la asignación…",
+    "Saving your details|Building the page": "Guardando tus datos|Armando la página",
+    "Saving…": "Guardando…",
+    "See Grades": "Ver calificaciones",
+    "Set and verify the course settings": "Aplicar y verificar los ajustes del curso",
+    "Set the destination to replace this course": "Configurar el reemplazo del curso de destino",
+    "Shown as text when you have no logo.": "Se muestra como texto si no agregas un logo.",
+    "Sign in and open the course": "Iniciar sesión y abrir el curso",
+    "Sign in and open the target": "Iniciar sesión y abrir el curso de destino",
+    "Sign in as you": "Iniciar sesión con tu cuenta",
+    "Sign in to Moodle": "Iniciar sesión en Moodle",
+    "Sign in to the selected Moodle space": "Iniciar sesión en el espacio Moodle seleccionado",
+    "Square-root curve": "Ajuste por raíz cuadrada",
+    "Students": "Estudiantes",
+    "Submission inventory ready": "Inventario de entregas listo",
+    "Submitted work": "Trabajos entregados",
+    "Submitted work and feedback comments were untouched.": "Las entregas y los comentarios de retroalimentación se conservaron.",
+    "Subtitle": "Frase bajo el título",
+    "Teal and blue": "Turquesa y azul",
+    "The <strong>exact</strong> grade is calculated from the data. Any curve is recorded as a separate adjustment. The standard curve, <strong>{curve}</strong>, helps lower grades the most and keeps the highest grade the same. You can adjust each student’s grade individually.": "La calificación <strong>exacta</strong> se calcula con los datos. Cada ajuste queda registrado por separado. El ajuste estándar, <strong>{curve}</strong>, beneficia más a las calificaciones bajas y conserva la más alta. Puedes ajustar la calificación de cada estudiante por separado.",
+    "The browser job stopped without a readable inventory.": "El navegador se detuvo antes de obtener un inventario de entregas.",
+    "The browser stopped before a verified result.": "El navegador se detuvo antes de verificar el resultado.",
+    "The course has not been read yet.": "Todavía no se ha leído el curso.",
+    "The current page is saved to backups/ before it is replaced.": "La portada actual se guarda en backups/ antes de reemplazarse",
+    "The deadline has not passed.": "El plazo de entrega sigue abierto.",
+    "The destination is empty. There is no content to delete.": "El curso de destino está vacío. No hay contenido que eliminar.",
+    "The previous values can be restored with --restore": "Los valores anteriores pueden restablecerse con --restore",
+    "The restore session counted <strong>{count}</strong> activities. <strong>The count may be inaccurate.</strong> Open the course and check before retrying.": "La sesión de restauración contó <strong>{count}</strong> actividades. <strong>El total puede ser impreciso.</strong> Abre el curso y revisa el resultado antes de volver a intentarlo.",
+    "The small label next to Content. For example: A1 level.": "La etiqueta pequeña junto a «Contenido». Ej.: Nivel A1.",
+    "The vision draft is the next build slice": "Los borradores con IA aún no están disponibles aquí.",
+    "The weights add up to {total}%. The expected total is 100%.": "La ponderación suma {total}%. El total esperado es 100%.",
+    "The writer stopped before filling or submitting any grade.": "El proceso se detuvo antes de capturar o guardar calificaciones.",
+    "The zero-grade check failed": "Falló la revisión de calificaciones de 0",
+    "These settings apply to all your courses. Changes made here appear in each one.": "Esto es igual en todos tus cursos. Cámbialo aquí y cambia en todos.",
+    "These settings apply to this group.": "Lo que sí cambia de un grupo a otro.",
+    "This changes the built-in headings. Bilingual pages show English first and Spanish beneath it. Use English ~~español~~ to do the same with your own copy.": "Esto cambia los encabezados de la portada. En «Bilingüe», el inglés aparece primero y el español debajo. Escribe English ~~español~~ para aplicar el mismo formato a tu contenido.",
+    "This count comes from the last gradebook export, not from the course's participants list. Students who enrolled afterwards are missing. Refreshing reads the Moodle gradebook and leaves the course unchanged.": "Este total proviene de la última exportación del libro de calificaciones. Puede faltar el alumnado que se inscribió después. Actualizar consulta el libro en Moodle y conserva el curso intacto.",
+    "This course has no Moodle id yet": "Este curso aún no tiene un ID de Moodle",
+    "This group": "Este grupo",
+    "This inventory shows the proposed rule. Review the students in the next step before approving any grades.": "Este inventario muestra la regla propuesta. Revisa al alumnado en el siguiente paso antes de aprobar calificaciones.",
+    "This is how the page will look at the top of the first section in Moodle.": "Así se verá la portada en la parte superior de la primera sección de Moodle.",
+    "This is the welcome page students see when they open the course. Fill in the fields and select <strong>Save and preview</strong> to see the result. Your name, photo, and phone number are shared across all your groups.": "Esta es la página de bienvenida que el alumnado ve al abrir el curso. Llena los campos y selecciona <strong>Guardar y ver</strong> para ver el resultado. Tu nombre, foto y teléfono se comparten entre todos tus grupos.",
+    "This replaces everything in the course.": "Esto reemplaza todo el contenido del curso.",
+    "Topics by grading period": "Temario por parcial",
+    "Two or three lines that appear under Meet your professor.": "Dos o tres líneas. Se ven al desplegar «Conoce a tu profesor/a».",
+    "Two or three lines.": "Dos o tres líneas.",
+    "Undo": "Deshacer",
+    "Upload the archive": "Subir el archivo de respaldo",
+    "Uploads": "A enviar",
+    "Uploads an .mbz file and restores it into <strong>{course}</strong>.": "Sube un archivo .mbz y lo restaura en <strong>{course}</strong>.",
+    "Usually a few seconds. Some Moodle formats need more time to read all sections.": "Por lo general, unos segundos. Algunos formatos de Moodle tardan más en cargar todas las secciones.",
+    "Usually about half a minute per Moodle space.": "Por lo general, alrededor de medio minuto por espacio Moodle.",
+    "Usually under a minute.": "Por lo general tarda menos de un minuto.",
+    "Usually under a minute. Nothing in the course changes — it downloads the gradebook and reads it.": "Por lo general tarda menos de un minuto. Solo descarga y lee el libro de calificaciones de Moodle.",
+    "Waiting for the browser…": "Esperando al navegador…",
+    "What do you want to add?": "¿Qué quieres agregar?",
+    "What students can expect from you": "Qué pueden esperar de ti",
+    "What students should include so you can respond quickly.": "Qué debe incluir el mensaje para que puedas responder rápido.",
+    "What the course is about": "De qué trata el curso",
+    "WhatsApp group link": "Grupo de WhatsApp de este grupo",
+    "Where": "Ubicación",
+    "Where to find things": "Dónde encontrar las cosas",
+    "Wine red": "Vino",
+    "Work out what has to change": "Identificar las fechas que deben cambiar",
+    "Working": "En curso",
+    "Write each activity's dates": "Guardar las fechas de cada actividad",
+    "Writing the content…|Rendering it|Checking it is Moodle-safe": "Redactando el contenido…|Preparando la vista previa|Revisando la compatibilidad con Moodle",
+    "Writing the dates": "Guardando las fechas",
+    "Yes — back up {course} now": "Sí, respaldar {course} ahora",
+    "Your WhatsApp number": "Tu WhatsApp",
+    "Your name": "Tu nombre",
+    "Your number appears only under Help and contact on the published page.": "Tu número aparece solo en «Ayuda y contacto» en la portada publicada.",
+    "Your profile": "Tú",
+    "Your promise (one line)": "Tu promesa (una línea)",
+    "Your title": "Tu puesto o título",
+    "Zero grades saved and verified": "Calificaciones de 0 guardadas y verificadas",
+    "Zero-grade check queued…": "Revisión de calificaciones de 0 en espera…",
+    "adjust": "Ajustar",
+    "all assigned": "todas asignadas",
+    "as of {date}": "al {date}",
+    "avg {grade}": "prom. {grade}",
+    "bilingual": "bilingüe",
+    "carries user data": "Contiene datos de usuarios",
+    "date unknown": "fecha desconocida",
+    "day(s)": "día(s)",
+    "e.g. a welcome banner for the August–December 2026 semester": "p. ej., un banner de bienvenida para el semestre agosto–diciembre de 2026",
+    "e.g. cultural event": "p. ej., evento cultural",
+    "enter once": "se escribe una vez",
+    "grading scheme": "esquema de evaluación",
+    "in English": "en inglés",
+    "in Spanish": "en español",
+    "never imported": "sin importaciones",
+    "no activities assigned →": "sin actividades asignadas →",
+    "no curve applied": "sin ajuste de calificaciones",
+    "only {course}": "solo {course}",
+    "or edit your description above and generate again": "o edita la descripción y vuelve a generar el contenido",
+    "partial grades stored": "calificaciones parciales guardadas",
+    "pts": "pts",
+    "reading exact grades|grade' = √(grade/10)×10|preserving manual overrides|writing finals + audit": "leyendo calificaciones exactas|nota ajustada = √(nota/10)×10|conservando ajustes manuales|guardando calificaciones finales y registro",
+    "reading mapped activities|averaging general (60%)|special 20% · exam 20%|converting to 0–10": "leyendo actividades asignadas|promediando la categoría general (60%)|especial 20% · examen 20%|convirtiendo a la escala de 0 a 10",
+    "reason": "motivo",
+    "reverting every row to the exact grade": "restaurando la calificación exacta de cada estudiante",
+    "started {time} ago": "inició hace {time}",
+    "starting the browser…": "Iniciando el navegador…",
+    "the course": "el curso",
+    "the whole calendar": "todo el calendario",
+    "took {time}": "duró {time}",
+    "unassigned": "sin asignar",
+    "view": "Ver",
+    "{activities} activities · {size} MB": "{activities} actividades · {size} MB",
+    "{auto} adjusted automatically · {manual} manually": "{auto} con ajuste automático · {manual} con ajuste manual",
+    "{count} activities": "{count} actividades",
+    "{count} activities are not assigned to a partial": "{count} actividades no están asignadas a un parcial",
+    "{count} activities mapped": "{count} actividades asignadas",
+    "{count} adjusted to times accepted by Moodle": "{count} ajustadas a horarios que acepta Moodle",
+    "{count} already there": "{count} ya estaban",
+    "{count} based on their Moodle tabs.": "{count} se basan en las pestañas de Moodle donde aparecen.",
+    "{count} based on your assignments in other courses.": "{count} se basan en tus asignaciones de otros cursos.",
+    "{count} courses added": "{count} cursos agregados",
+    "{count} days old": "Hace {count} días",
+    "{count} existing grades · skipped": "{count} calificaciones existentes · se omitieron",
+    "{count} graded": "{count} con calificación",
+    "{count} need attention": "{count} requieren atención",
+    "{count} passing": "{count} con calificación aprobatoria",
+    "{count} proposed zeroes": "{count} calificaciones de 0 propuestas",
+    "{count} skipped": "{count} omitidas",
+    "{count} students": "{count} estudiantes",
+    "{count} students · sends the <em>adjusted</em> grade": "{count} estudiantes · se envía la calificación <em>ajustada</em>",
+    "{count} submitted": "{count} con entrega",
+    "{count} tok today": "{count} tok hoy",
+    "{count} unassigned": "{count} sin asignar",
+    "{count} with dates cleared": "{count} liberadas",
+    "{count} with errors": "{count} con errores",
+    "{count} with extra credit": "{count} con puntos extra",
+    "{count} with new dates": "{count} con fechas nuevas",
+    "{count} with no submission": "{count} sin entrega",
+    "{count} with submissions · unchanged": "{count} con entrega · sin cambios",
+    "{count} with their grace period shifted": "{count} con el margen recorrido",
+    "{count} with unrecognized activity types": "{count} de tipo no reconocido",
+    "{count} without date fields": "{count} sin campos de fecha",
+    "{count} wk": "{count} sem",
+    "{field} = (disabled)": "{field} = (desactivado)",
+    "{suggested} of {total} unassigned activities have suggestions below.": "Las sugerencias de abajo cubren {suggested} de {total} actividades sin asignar.",
+    "{used}/{limit} requests today": "{used}/{limit} solicitudes hoy",
+    "{written} saved · {unchanged} unchanged": "{written} guardadas · {unchanged} sin cambios",
+    "· hidden": "· oculta",
+    "“Uploads” shows the grade after adjustments. “Exact” shows the original calculated grade.": "«A enviar» muestra la calificación después de los ajustes. «Exacta» muestra la calificación original calculada.",
+    "↷ Shift dates": "↷ Recorrer",
+    "↺ Clear all": "↺ Quitar todos los ajustes",
+    "↺ reset to exact / auto-curve": "↺ Volver a la calificación exacta o al ajuste automático",
+    "↻ Recompute exact": "↻ Recalcular calificaciones exactas",
+    "✎ manual": "✎ manual",
+    "✓ Saved": "✓ Guardado",
+    "✦ Apply {curve}": "✦ Aplicar {curve}",
+    "✦ auto": "✦ automático",
+    "Pausing after the current step…": "Pausando después del paso actual…",
+    "Pause after this step": "Pausar después de este paso",
+    "Paused": "En pausa",
+    "{done} of {total} steps verified in Moodle. Continue when you are ready.": "{done} de {total} pasos verificados en Moodle. Continúa cuando estés listo.",
+    "MUS+AI restarted during this request": "MUS+AI se reinició durante esta solicitud",
+    "{done} of {total} steps were verified before it stopped. Continue checks Moodle first.": "{done} de {total} pasos se verificaron antes de detenerse. Continuar revisa Moodle primero.",
+    "Currently unavailable": "No disponible por ahora",
+    "Late extensions and scheduled grading run on their own later, so they are currently unavailable. Dates are saved to Moodle as usual.": "Las extensiones por entrega tardía y la calificación programada se ejecutan solas más tarde, así que por ahora no están disponibles. Las fechas se guardan en Moodle como siempre.",
+    "Scheduled work is on.": "El trabajo programado está activado.",
+    "Scheduled work is off.": "El trabajo programado está desactivado.",
+    "Scheduled work": "Trabajo programado",
+    "On": "Activado",
+    "Off": "Desactivado",
+    "Work MUS+AI does later on its own: opening late-submission windows after a deadline, and grading at period deadlines (with the optional SEGA save).": "Lo que MUS+AI hace después por su cuenta: abrir ventanas de entrega tardía después de una fecha límite y calificar al cierre de cada periodo (con el guardado opcional en SEGA).",
+    "Turn it on only when the deployment has a scheduled trigger. While it is off, professors see these options as currently unavailable, and anything already scheduled waits. Grading runs that come due while it is off go to review instead of running late.": "Actívalo solo cuando el despliegue tenga un disparador programado. Mientras esté desactivado, los profesores ven estas opciones como no disponibles por ahora y lo ya programado espera. Las calificaciones programadas que venzan mientras esté desactivado pasan a revisión en lugar de ejecutarse tarde.",
+    "Turn scheduled work off": "Desactivar el trabajo programado",
+    "Turn scheduled work on": "Activar el trabajo programado",
+    "an ungraded forum does not count toward the grade": "un foro sin calificación no cuenta para la calificación",
+    "Turn scheduled work on for everyone?": "¿Activar el trabajo programado para todos?",
+    "Every professor can then schedule late-submission windows and grading runs, and those run on their own, including SEGA saves where a professor chose them. Turn it on only when the deployment has a scheduled trigger.": "Así, cada profesor podrá programar ventanas de entrega tardía y calificaciones, y se ejecutarán solas, incluidos los guardados en SEGA donde un profesor los haya elegido. Actívalo solo cuando el despliegue tenga un disparador programado.",
+    "Turn it on": "Activarlo",
+    "Hide from students": "Ocultar a los estudiantes",
+    "Show to students": "Mostrar a los estudiantes",
+    "Remove": "Eliminar",
+    "Confirm again to remove it from Moodle. This cannot be undone from MUS+AI.": "Confirma de nuevo para eliminarlo de Moodle. MUS+AI no puede deshacerlo.",
+    "Ask to create tabs or activities, hide, show or remove them, update an activity, or back up or restore a quiz.": "Pide crear pestañas o actividades, ocultarlas, mostrarlas o eliminarlas, actualizar una actividad, o respaldar o restaurar un cuestionario.",
+    "In a live course, new content always starts hidden. Ask the Course Assistant to show it when it is ready.": "En un curso real, el contenido nuevo siempre empieza oculto. Pide al Asistente del curso que lo muestre cuando esté listo.",
+    "Changing content is not available in this course.": "Cambiar contenido no está disponible en este curso.",
+    "Choose one identifiable tab.": "Elige una sola pestaña identificable.",
+    "Choose one identifiable activity.": "Elige una sola actividad identificable.",
+    "The course's general section cannot be hidden or removed.": "La sección general del curso no se puede ocultar ni eliminar.",
+    "Only an empty tab can be removed. Remove its activities first.": "Solo se puede eliminar una pestaña vacía. Elimina primero sus actividades.",
+    "Creating activities is not available in this course.": "Crear actividades no está disponible en este curso.",
+    "Creating content is not available in this course.": "Crear contenido no está disponible en este curso.",
+    "The sample professor portrait is available only in the Capacitación pilot.": "El retrato de ejemplo del profesor solo está disponible en el piloto de Capacitación.",
+    "Create several quizzes as hidden drafts.": "Crea varios cuestionarios como borradores ocultos.",
+    "Removing content requires two confirmations.": "Eliminar contenido requiere dos confirmaciones.",
+    "A syllabus build creates hidden activities in a course you can edit.": "Una construcción desde el programa crea actividades ocultas en un curso que puedes editar.",
+    "It is already visible.": "Ya está visible.",
+    "It is already hidden.": "Ya está oculto.",
+    "This activity has student grades in MUS+AI, so the Course Assistant will not delete it. Hide it instead, or delete it in Moodle yourself.": "Esta actividad tiene calificaciones de estudiantes en MUS+AI, así que el Asistente del curso no la eliminará. Ocúltala, o elimínala tú mismo en Moodle.",
+    "Moodle could not verify the new visibility.": "Moodle no pudo verificar la nueva visibilidad.",
+    "Moodle could not verify the removal.": "Moodle no pudo verificar la eliminación.",
+    "The approved activity changed in Moodle.": "La actividad aprobada cambió en Moodle.",
+    "Where activities count": "Dónde cuentan las actividades",
+    "Does not count": "No cuenta",
+    "No period yet": "Sin periodo todavía",
+    "← Course Assistant": "← Asistente del curso",
+    "Change": "Cambio",
+    "Changes MUS+AI only. Moodle and SEGA stay as they are.": "Solo cambia MUS+AI. Moodle y SEGA quedan igual.",
+    "Approve and save": "Aprobar y guardar",
+    "Nothing to change.": "No hay nada que cambiar.",
+    "Import this course's activities first.": "Primero importa las actividades de este curso.",
+    "You have reached today's AI limit. Try again tomorrow.": "Llegaste al límite de IA de hoy. Inténtalo mañana.",
+    "Gemini could not prepare a proposal. Try again in a moment.": "Gemini no pudo preparar una propuesta. Inténtalo en un momento.",
+    "Choose a grading period from this course.": "Elige un periodo de evaluación de este curso.",
+    "Choose a category from this course.": "Elige una categoría de este curso.",
+    "An activity changed since this proposal. Ask the Course Assistant again.": "Una actividad cambió desde esta propuesta. Vuelve a pedírselo al Asistente del curso.",
+    "Choose each activity in this course once.": "Elige cada actividad de este curso una sola vez.",
+    "Change up to 40 activities at a time.": "Cambia hasta 40 actividades a la vez.",
+    "The Course Assistant could not read that request. Name the activity and where it should count.": "El Asistente del curso no pudo leer esa solicitud. Nombra la actividad y dónde debe contar.",
+    "Choose an activity in this course.": "Elige una actividad de este curso.",
+    "Restoring a quiz is not available in this course.": "Restaurar un cuestionario no está disponible en este curso.",
+    "Backing up activities is not available in this course.": "Respaldar actividades no está disponible en este curso.",
 
-    # ── the landing page ▸ SUSAI and the footer ──────────────────────────────────────────
-    "The other half": "La otra mitad",
-    "Your students never see this console.": "Tus alumnos nunca ven esta consola.",
-    "SUSAI · on WhatsApp": "SUSAI · en WhatsApp",
-    "Students ask WhatsApp, not you.": "Los alumnos le preguntan a WhatsApp, no a ti.",
-    "MUSAI inspires the professor; SUSAI supports the students. Deadlines, grades and what is "
-    "due next — answered on the number they already have open, at eleven at night, without a "
-    "login and without reaching you.":
-        "MUSAI inspira al profesor; SUSAI apoya a los alumnos. Fechas de entrega, "
-        "calificaciones y qué sigue — respondido en el número que ya traen abierto, a las once "
-        "de la noche, sin iniciar sesión y sin llegarte a ti.",
-    "It reads. It never grades, never edits a course, and never sees a roster it was not asked "
-    "about.":
-        "Lee. Nunca califica, nunca edita un curso y nunca ve una lista por la que no se le "
-        "preguntó.",
-    "Example WhatsApp exchange with SUSAI":
-        "Ejemplo de conversación de WhatsApp con SUSAI",
-    "Read-only · no grade was changed in this conversation":
-        "Sólo lectura · en esta conversación no se cambió ninguna calificación",
-    "Μοῦσαι — the Muses, for the professor": "Μοῦσαι — las Musas, para el profesor",
+    # Course Assistant messages built in Python (job errors and steps), December 13, 2026.
+    "Existing-content actions are available in the Capacitación pilot tab.": "Los cambios a contenido existente están disponibles en la pestaña piloto de Capacitación.",
+    "Use only the selected activity types in hidden Capacitación English I drafts.": "Usa solo los tipos de actividad seleccionados en los borradores ocultos de Capacitación English I.",
+    "Choose an available Moodle activity type first.": "Primero elige un tipo de actividad de Moodle disponible.",
+    "A syllabus build can only create hidden sections and supported activities.": "Una construcción desde el programa solo puede crear secciones ocultas y actividades compatibles.",
+    "Ask to update dates, the time limit, or attempts for one quiz in this course.": "Pide actualizar las fechas, el límite de tiempo o los intentos de un cuestionario de este curso.",
+    "Put a single course format change first.": "Pon primero un solo cambio de formato del curso.",
+    "Choose a quiz with settings to update.": "Elige un cuestionario con ajustes por actualizar.",
+    "Choose one identifiable activity in this course to back up.": "Elige una sola actividad identificable de este curso para respaldarla.",
+    "First-tab placement is available for Introduction in the Capacitación pilot.": "Colocar en la primera pestaña está disponible para Introducción en el piloto de Capacitación.",
+    "Choose a unique name for the pilot tab.": "Elige un nombre único para la pestaña piloto.",
+    "Restore a single quiz into one tab in a section-based Moodle course.": "Restaura un solo cuestionario en una pestaña de un curso de Moodle organizado por secciones.",
+    "Review one action on existing content at a time.": "Revisa un cambio a contenido existente a la vez.",
+    "The quiz section changed. Request a new proposal.": "La sección del cuestionario cambió. Pide una nueva propuesta.",
+    "Select one quiz to rename it or add questions. The tab option applies only to timing.": "Elige un cuestionario para renombrarlo o agregarle preguntas. La opción de pestaña solo aplica a los tiempos.",
+    "This tab already has a quiz with that name.": "Esta pestaña ya tiene un cuestionario con ese nombre.",
+    "That tab already exists. Ask to restore into the existing tab.": "Esa pestaña ya existe. Pide restaurar en la pestaña existente.",
+    "That format is unavailable in this Moodle space.": "Ese formato no está disponible en este espacio de Moodle.",
+    "Choose a section-based course format before adding tabs or quizzes.": "Elige un formato de curso por secciones antes de agregar pestañas o cuestionarios.",
+    "Choose two different quizzes to change their order.": "Elige dos cuestionarios distintos para cambiar su orden.",
+    "First-tab placement is available for Introduction in One topic per tab.": "Colocar en la primera pestaña está disponible para Introducción con el formato Un tema por pestaña.",
+    "A tab with that name already exists. Choose a different name.": "Ya existe una pestaña con ese nombre. Elige otro nombre.",
+    "Choose a unique Moodle tab for this activity.": "Elige una sola pestaña de Moodle para esta actividad.",
+    "That Moodle tab is hidden. Select Hide new content from students to add content there.": "Esa pestaña de Moodle está oculta. Marca Ocultar el contenido nuevo a los estudiantes para agregar contenido ahí.",
+    "Use a different title for each activity of the same type in a tab.": "Usa un título distinto para cada actividad del mismo tipo en una pestaña.",
+    "Mixed question types are available in the Capacitación pilot tab.": "Los tipos de pregunta mixtos están disponibles en la pestaña piloto de Capacitación.",
+    "Syllabus activities must go in newly created sections.": "Las actividades del programa deben ir en secciones nuevas.",
+    "A required Moodle setting is unavailable.": "Un ajuste necesario de Moodle no está disponible.",
+    "Moodle does not accept a proposed setting.": "Moodle no acepta uno de los ajustes propuestos.",
+    "Moodle does not offer the requested number of attempts for this quiz.": "Moodle no ofrece el número de intentos solicitado para este cuestionario.",
+    "The proposed date is outside Moodle's available dates.": "La fecha propuesta está fuera de las fechas disponibles en Moodle.",
+    "Moodle returned a link outside this space.": "Moodle devolvió un enlace fuera de este espacio.",
+    "Moodle refused a course request.": "Moodle rechazó una solicitud del curso.",
+    "Moodle returned an unexpected editing form.": "Moodle devolvió un formulario de edición inesperado.",
+    "Moodle could not verify the current course state.": "Moodle no pudo verificar el estado actual del curso.",
+    "Moodle returned a different course.": "Moodle devolvió un curso distinto.",
+    "Moodle did not return the activity chooser.": "Moodle no devolvió el selector de actividades.",
+    "Course format settings are unavailable.": "Los ajustes de formato del curso no están disponibles.",
+    "The format form changed another course setting. The save was stopped.": "El formulario de formato cambió otro ajuste del curso. Se detuvo el guardado.",
+    "Moodle saved the format, but the course could not be fully verified.": "Moodle guardó el formato, pero no se pudo verificar el curso por completo.",
+    "Moodle did not confirm which tab was added. Check the course before trying again.": "Moodle no confirmó qué pestaña se agregó. Revisa el curso antes de intentarlo de nuevo.",
+    "Moodle could not verify the saved tab.": "Moodle no pudo verificar la pestaña guardada.",
+    "The quiz's Moodle tab changed. Request a new proposal.": "La pestaña de Moodle del cuestionario cambió. Pide una nueva propuesta.",
+    "Moodle did not confirm the new hidden quiz. Check the course before trying again.": "Moodle no confirmó el nuevo cuestionario oculto. Revisa el curso antes de intentarlo de nuevo.",
+    "Moodle could not verify the total number of questions in the quiz.": "Moodle no pudo verificar el total de preguntas del cuestionario.",
+    "Moodle could not verify the quiz visibility.": "Moodle no pudo verificar la visibilidad del cuestionario.",
+    "Moodle did not open the new quiz editor.": "Moodle no abrió el editor del nuevo cuestionario.",
+    "The quiz cannot add questions in this Moodle space.": "El cuestionario no puede agregar preguntas en este espacio de Moodle.",
+    "Moodle returned an unexpected question form.": "Moodle devolvió un formulario de pregunta inesperado.",
+    "Moodle did not provide a question category for this quiz.": "Moodle no dio una categoría de preguntas para este cuestionario.",
+    "Moodle did not confirm the new quiz question.": "Moodle no confirmó la nueva pregunta del cuestionario.",
+    "Moodle did not authorize attaching the question.": "Moodle no autorizó agregar la pregunta.",
+    "Moodle could not confirm that the question was attached to the quiz.": "Moodle no pudo confirmar que la pregunta se agregó al cuestionario.",
+    "Moodle did not open the selected quiz editor.": "Moodle no abrió el editor del cuestionario seleccionado.",
+    "This action is available only in the Capacitación pilot tab.": "Esta acción solo está disponible en la pestaña piloto de Capacitación.",
+    "Moodle did not return the selected quiz section.": "Moodle no devolvió la sección del cuestionario seleccionado.",
+    "This Moodle change is unavailable.": "Este cambio en Moodle no está disponible.",
+    "Moodle did not provide an editing session.": "Moodle no abrió una sesión de edición.",
+    "Moodle did not provide the required editing form.": "Moodle no dio el formulario de edición necesario.",
+    "Moodle did not confirm the requested save.": "Moodle no confirmó el guardado solicitado.",
+    "Moodle could not verify the saved quiz settings.": "Moodle no pudo verificar los ajustes guardados del cuestionario.",
+    "Moodle did not offer enough answer fields.": "Moodle no ofreció suficientes campos de respuesta.",
+    "Moodle did not provide the requested answer fields for the new question.": "Moodle no dio los campos de respuesta solicitados para la nueva pregunta.",
+    "The approved tab changed.": "La pestaña aprobada cambió.",
+    "Moodle could not verify the new tab name.": "Moodle no pudo verificar el nuevo nombre de la pestaña.",
+    "A quiz in the approved proposal changed. Request a new proposal.": "Un cuestionario de la propuesta aprobada cambió. Pide una nueva propuesta.",
+    "Moodle could not verify the quiz order.": "Moodle no pudo verificar el orden de los cuestionarios.",
+    "Moodle could not verify removal of the selected quiz.": "Moodle no pudo verificar que se eliminó el cuestionario seleccionado.",
+    "Moodle did not confirm the approved quiz and its visibility.": "Moodle no confirmó el cuestionario aprobado ni su visibilidad.",
+    "The quiz must open before it closes.": "El cuestionario debe abrir antes de cerrar.",
+    "The quiz settings changed after the preview. Request a new proposal.": "Los ajustes del cuestionario cambiaron después de la vista previa. Pide una nueva propuesta.",
+    "Moodle could not verify that the new questions follow the existing quiz questions.": "Moodle no pudo verificar que las preguntas nuevas van después de las existentes.",
+    "Moodle did not return the approved Introduction tab.": "Moodle no devolvió la pestaña Introducción aprobada.",
+    "Moodle did not offer first-tab placement in this course format.": "Moodle no ofrece colocar en la primera pestaña con este formato de curso.",
+    "Moodle did not return the course start section.": "Moodle no devolvió la sección inicial del curso.",
+    "Moodle could not verify the new tab order.": "Moodle no pudo verificar el nuevo orden de las pestañas.",
+    "Moodle did not render Introduction as the first tab.": "Moodle no mostró Introducción como primera pestaña.",
+    "The mock professor portrait is missing from this installation.": "Falta el retrato de ejemplo del profesor en esta instalación.",
+    "Moodle did not provide an image picker for this label.": "Moodle no dio un selector de imagen para esta etiqueta.",
+    "Moodle did not offer its file upload repository.": "Moodle no ofreció su repositorio para subir archivos.",
+    "Moodle did not confirm the portrait upload.": "Moodle no confirmó la subida del retrato.",
+    "The Moodle draft portrait did not match the uploaded file.": "El retrato en borrador de Moodle no coincide con el archivo subido.",
+    "Moodle could not verify all of the saved instructions and grading criteria.": "Moodle no pudo verificar todas las instrucciones y criterios de evaluación guardados.",
+    "Moodle could not verify the chapter title and position.": "Moodle no pudo verificar el título y la posición del capítulo.",
+    "Moodle could not verify the order of the book chapters.": "Moodle no pudo verificar el orden de los capítulos del libro.",
+    "Moodle did not return the approved tab for this activity.": "Moodle no devolvió la pestaña aprobada para esta actividad.",
+    "The approved Moodle tab is hidden.": "La pestaña de Moodle aprobada está oculta.",
+    "A Moodle resource with that title already exists in this tab.": "Ya existe un recurso de Moodle con ese título en esta pestaña.",
+    "Moodle could not confirm the new hidden resource.": "Moodle no pudo confirmar el nuevo recurso oculto.",
+    "Moodle could not verify the resource visibility.": "Moodle no pudo verificar la visibilidad del recurso.",
+    "Moodle could not verify the display setting for the course start section.": "Moodle no pudo verificar cómo se muestra la sección inicial del curso.",
+    "Moodle did not retain the introduction label's styling.": "Moodle no conservó el estilo de la etiqueta de introducción.",
+    "Moodle did not retain the requested inline colors.": "Moodle no conservó los colores solicitados.",
+    "Moodle did not return a blank chapter form.": "Moodle no devolvió un formulario de capítulo en blanco.",
+    "Moodle did not confirm the new book chapter.": "Moodle no confirmó el nuevo capítulo del libro.",
+    "A syllabus build creates hidden activities only.": "Una construcción desde el programa solo crea actividades ocultas.",
+    "Moodle could not verify the saved resource settings.": "Moodle no pudo verificar los ajustes guardados del recurso.",
+    "Moodle did not keep the portrait and its alternative text.": "Moodle no conservó el retrato ni su texto alternativo.",
+    "Moodle could not verify its stored portrait.": "Moodle no pudo verificar el retrato guardado.",
+    "Moodle did not offer its upload repository.": "Moodle no ofreció su repositorio de subida.",
+    "Moodle does not accept this file type.": "Moodle no acepta este tipo de archivo.",
+    "Moodle could not verify the uploaded draft file.": "Moodle no pudo verificar el archivo en borrador que se subió.",
+    "Creating this Moodle activity is not available in this course.": "Crear esta actividad de Moodle no está disponible en este curso.",
+    "Moodle no longer offers the selected activity type.": "Moodle ya no ofrece el tipo de actividad seleccionado.",
+    "Moodle did not return the approved activity tab.": "Moodle no devolvió la pestaña aprobada de la actividad.",
+    "An activity of this type already has that name in the selected tab.": "Ya hay una actividad de este tipo con ese nombre en la pestaña seleccionada.",
+    "Moodle did not identify the new hidden activity.": "Moodle no identificó la nueva actividad oculta.",
+    "Moodle did not identify the unpacked IMS teaching page.": "Moodle no identificó la página IMS descomprimida.",
+    "Moodle did not provide the required file picker.": "Moodle no dio el selector de archivos necesario.",
+    "Moodle did not retain the unpacked IMS teaching page.": "Moodle no conservó la página IMS descomprimida.",
+    "Moodle did not return a fresh draft from its stored files.": "Moodle no devolvió un borrador nuevo de sus archivos guardados.",
+    "Moodle did not retain the uploaded file bytes.": "Moodle no conservó el contenido del archivo subido.",
+    "Moodle could not verify a saved activity setting.": "Moodle no pudo verificar un ajuste guardado de la actividad.",
+    "Moodle opened a different activity editor.": "Moodle abrió el editor de otra actividad.",
+    "Moodle did not return the expected activity editor.": "Moodle no devolvió el editor de actividad esperado.",
+    "The database already has fields. Check it before retrying.": "La base de datos ya tiene campos. Revísala antes de intentarlo de nuevo.",
+    "Moodle did not provide the activity's certificate template.": "Moodle no dio la plantilla de certificado de la actividad.",
+    "Moodle did not identify the certificate template.": "Moodle no identificó la plantilla del certificado.",
+    "The certificate already has elements. Check it before retrying.": "El certificado ya tiene elementos. Revísalo antes de intentarlo de nuevo.",
+    "Moodle did not provide a page with the text element.": "Moodle no dio una página con el elemento de texto.",
+    "Moodle did not return a certificate template form.": "Moodle no devolvió el formulario de la plantilla de certificado.",
+    "Moodle returned a different certificate page.": "Moodle devolvió otra página del certificado.",
+    "Moodle did not provide a way to save the certificate element.": "Moodle no dio una forma de guardar el elemento del certificado.",
+    "Moodle did not identify the saved certificate element.": "Moodle no identificó el elemento guardado del certificado.",
+    "Moodle did not retain the certificate sample text.": "Moodle no conservó el texto de ejemplo del certificado.",
+    "The wiki already has a first page. Check it before retrying.": "La wiki ya tiene una primera página. Revísala antes de intentarlo de nuevo.",
+    "Moodle did not return the new wiki page form.": "Moodle no devolvió el formulario de la nueva página de la wiki.",
+    "Moodle did not return a wiki creation form.": "Moodle no devolvió el formulario para crear la wiki.",
+    "Moodle did not identify the new wiki page.": "Moodle no identificó la nueva página de la wiki.",
+    "Moodle did not return the wiki page editor.": "Moodle no devolvió el editor de la página de la wiki.",
+    "Moodle did not provide the survey question editor.": "Moodle no dio el editor de preguntas de la encuesta.",
+    "The survey already has questions. Check it before retrying.": "La encuesta ya tiene preguntas. Revísala antes de intentarlo de nuevo.",
+    "Moodle did not verify the saved survey question.": "Moodle no verificó la pregunta guardada de la encuesta.",
+    "Moodle did not retain the survey question and its choices.": "Moodle no conservó la pregunta de la encuesta ni sus opciones.",
+    "The glossary already has entries. Check it before retrying.": "El glosario ya tiene entradas. Revísalo antes de intentarlo de nuevo.",
+    "Moodle did not provide a blank Lesson content page.": "Moodle no dio una página de contenido de Lección en blanco.",
+    "Moodle did not identify the new Lesson page.": "Moodle no identificó la nueva página de la Lección.",
+    "Moodle did not retain the Lesson page title and finish action.": "Moodle no conservó el título de la página de la Lección ni su acción final.",
+    "Moodle did not verify the H5P answer key and explanation.": "Moodle no verificó la clave de respuestas ni la explicación del H5P.",
+    "Moodle did not render the H5P interaction.": "Moodle no mostró la interacción H5P.",
+    "Moodle did not identify the new database field.": "Moodle no identificó el nuevo campo de la base de datos.",
+    "Moodle did not retain the database field and its description.": "Moodle no conservó el campo de la base de datos ni su descripción.",
+    "Moodle did not identify the new glossary entry.": "Moodle no identificó la nueva entrada del glosario.",
+    "Moodle did not verify the saved glossary term.": "Moodle no verificó el término guardado del glosario.",
+    "The Moodle metadata is too large.": "Los metadatos de Moodle son demasiado grandes.",
+    "The file contains unsupported Moodle metadata.": "El archivo contiene metadatos de Moodle no compatibles.",
+    "Moodle did not show the expected step of the quiz restore.": "Moodle no mostró el paso esperado de la restauración del cuestionario.",
+    "Moodle did not return the expected restore page.": "Moodle no devolvió la página de restauración esperada.",
+    "Moodle did not provide the expected restore button.": "Moodle no dio el botón de restauración esperado.",
+    "Moodle returned too many restore redirects.": "Moodle devolvió demasiadas redirecciones durante la restauración.",
+    "Moodle did not identify the destination course.": "Moodle no identificó el curso de destino.",
+    "Moodle did not confirm the participant and activity settings.": "Moodle no confirmó los ajustes de participantes y actividades.",
+    "Moodle did not select the quiz from the backup.": "Moodle no seleccionó el cuestionario del respaldo.",
+    "Moodle's final review did not match the private quiz restore.": "La revisión final de Moodle no coincide con la restauración privada del cuestionario.",
+    "Restoring the hidden quiz in Moodle…": "Restaurando el cuestionario oculto en Moodle…",
+    "A quiz with that title is already in the selected tab.": "Ya hay un cuestionario con ese título en la pestaña seleccionada.",
+    "Checking the restored quiz in Moodle…": "Revisando el cuestionario restaurado en Moodle…",
+    "Moodle did not verify exactly one added activity.": "Moodle no verificó exactamente una actividad agregada.",
+    "Moodle did not verify the restored quiz's title, tab and visibility.": "Moodle no verificó el título, la pestaña ni la visibilidad del cuestionario restaurado.",
+    "Moodle did not verify the number of quiz slots in the backup.": "Moodle no verificó el número de preguntas del cuestionario en el respaldo.",
+    "The archive is too large to inspect.": "El archivo es demasiado grande para revisarlo.",
+    "The file contains unsupported archive entries.": "El archivo contiene elementos no compatibles.",
+    "Moodle redirected outside the restore wizard.": "Moodle redirigió fuera del asistente de restauración.",
+    "Moodle requires an additional compatibility review before restoring this archive.": "Moodle pide una revisión de compatibilidad adicional antes de restaurar este archivo.",
+    "The selected tab changed in Moodle.": "La pestaña seleccionada cambió en Moodle.",
+    "The new tab already exists. Request a restore into that existing tab.": "La pestaña nueva ya existe. Pide restaurar en esa pestaña existente.",
+    "Moodle did not return the new tab.": "Moodle no devolvió la pestaña nueva.",
+    "The archive did not identify the same quiz in its Moodle metadata.": "El archivo no identifica el mismo cuestionario en sus metadatos de Moodle.",
+    "Choose a quiz backup without learner data or overrides.": "Elige un respaldo de cuestionario sin datos de estudiantes ni excepciones.",
+    "The backup did not include a valid quiz title.": "El respaldo no incluye un título de cuestionario válido.",
+    "The backup is missing its question bank.": "Al respaldo le falta su banco de preguntas.",
+    "The archive did not contain the expected Moodle metadata.": "El archivo no contiene los metadatos de Moodle esperados.",
+    "The selected activity changed. Request a new backup proposal.": "La actividad seleccionada cambió. Pide una nueva propuesta de respaldo.",
+    "Moodle did not identify the backup file area.": "Moodle no identificó el área de archivos de respaldo.",
+    "Moodle did not provide a verified participant-data setting.": "Moodle no dio un ajuste verificado de datos de participantes.",
+    "Moodle's backup selection was not limited to the requested activity.": "La selección del respaldo en Moodle no se limitó a la actividad solicitada.",
+    "Moodle did not verify the selected activity and privacy settings.": "Moodle no verificó la actividad seleccionada ni los ajustes de privacidad.",
+    "Moodle has not returned the requested backup file. Check the private backup area before retrying.": "Moodle no ha devuelto el archivo de respaldo solicitado. Revisa el área privada de respaldos antes de intentarlo de nuevo.",
+    "Moodle could not deliver the completed backup file.": "Moodle no pudo entregar el archivo de respaldo terminado.",
+    "Checking the selected activity and backup privacy settings…": "Revisando la actividad seleccionada y los ajustes de privacidad del respaldo…",
+    "Moodle is building the activity backup…": "Moodle está generando el respaldo de la actividad…",
+    "Verifying the archive contents before download…": "Verificando el contenido del archivo antes de descargarlo…",
+    "The downloaded file did not match the selected Moodle activity.": "El archivo descargado no coincide con la actividad de Moodle seleccionada.",
+    "The backup did not verify that participant data was excluded.": "El respaldo no verificó que se excluyeran los datos de participantes.",
+    "Waiting for the verified file in Moodle…": "Esperando el archivo verificado en Moodle…",
+    "Moodle refused to create the backup. Check the activity log for the last verified step.": "Moodle rechazó crear el respaldo. Revisa el registro de la actividad para ver el último paso verificado.",
+    "Moodle did not return a readable activity backup.": "Moodle no devolvió un respaldo de actividad legible.",
+    "The archive did not contain quiz settings.": "El archivo no contiene ajustes del cuestionario.",
+    "The backup contained quiz attempts or grades.": "El respaldo contenía intentos o calificaciones del cuestionario.",
+    "The archive did not contain the quiz question bank.": "El archivo no contiene el banco de preguntas del cuestionario.",
+    "Moodle changed in more than one place after the last verified step. Check the course before requesting a new proposal.": "Moodle cambió en más de un lugar después del último paso verificado. Revisa el curso antes de pedir una nueva propuesta.",
+    "Moodle differs from the last verified step. Check the course before requesting a new proposal.": "Moodle no coincide con el último paso verificado. Revisa el curso antes de pedir una nueva propuesta.",
+    "Something MUS+AI already verified is no longer in Moodle. Check the course before requesting a new proposal.": "Algo que MUS+AI ya había verificado ya no está en Moodle. Revisa el curso antes de pedir una nueva propuesta.",
+    "A tab or activity changed in Moodle after the last verified step. Check the course before requesting a new proposal.": "Una pestaña o actividad cambió en Moodle después del último paso verificado. Revisa el curso antes de pedir una nueva propuesta.",
+    "The Moodle course or space changed. Request a new proposal.": "El curso o el espacio de Moodle cambió. Pide una nueva propuesta.",
+    "The Course Assistant is unavailable for this course.": "El Asistente del curso no está disponible para este curso.",
+    "Reload Course Assistant and try again.": "Vuelve a cargar el Asistente del curso e inténtalo de nuevo.",
+    "No such Content proposal.": "No existe esa propuesta de contenido.",
+    "Describe what you want to create.": "Describe lo que quieres crear.",
+    "This activity backup is unavailable.": "Este respaldo de actividad no está disponible.",
+    "This activity backup did not pass verification.": "Este respaldo de actividad no pasó la verificación.",
+    "Open a pending quiz restore proposal.": "Abre una propuesta pendiente de restauración de cuestionario.",
+    "Choose whether to apply this proposal.": "Elige si quieres aplicar esta propuesta.",
+    "Reading the current Moodle course…": "Leyendo el curso actual de Moodle…",
+    "The upload changed. Choose the backup again.": "El archivo subido cambió. Elige el respaldo de nuevo.",
+    "Checking the destination for the quiz restore…": "Revisando el destino de la restauración del cuestionario…",
+    "Preview this backup before restoring it.": "Revisa la vista previa de este respaldo antes de restaurarlo.",
+    "Preview the backup and use Restore quiz to confirm.": "Revisa la vista previa del respaldo y usa Restaurar cuestionario para confirmar.",
+    "Review the removal proposal before confirming it.": "Revisa la propuesta de eliminación antes de confirmarla.",
+    "The selected Moodle course is unavailable.": "El curso de Moodle seleccionado no está disponible.",
+    "The approved tab changed. Request a new restore preview.": "La pestaña aprobada cambió. Pide una nueva vista previa de la restauración.",
+    "Include the exact HTTPS URL to add as a Moodle resource.": "Incluye la URL HTTPS exacta que quieres agregar como recurso de Moodle.",
+    "These changes need your approval.": "Estos cambios necesitan tu aprobación.",
+    "This proposal cannot be continued.": "Esta propuesta no se puede continuar.",
+    "Found the tab MUS+AI added before it stopped.": "Se encontró la pestaña que MUS+AI agregó antes de detenerse.",
+    "The Moodle course changed. Request a new proposal.": "El curso de Moodle cambió. Pide una nueva propuesta.",
+    "The reviewed activity types are no longer available here.": "Los tipos de actividad revisados ya no están disponibles aquí.",
+    "Paused. Continue when you are ready.": "En pausa. Continúa cuando quieras.",
+    "A requested activity type is unavailable in this Moodle course.": "Un tipo de actividad solicitado no está disponible en este curso de Moodle.",
+    "The activity's tab has not been verified in Moodle.": "La pestaña de la actividad no se ha verificado en Moodle.",
+    "Changing the course format…": "Cambiando el formato del curso…",
+    "Adding the tab…": "Agregando la pestaña…",
+    "Creating the quiz…": "Creando el cuestionario…",
+    "Moving the quiz…": "Moviendo el cuestionario…",
+    "Updating the quiz settings…": "Actualizando los ajustes del cuestionario…",
+    "Renaming the tab…": "Renombrando la pestaña…",
+    "Removing the quiz…": "Eliminando el cuestionario…",
+    "Moving Introduction to the first tab…": "Moviendo Introducción a la primera pestaña…",
+    "Creating the label…": "Creando la etiqueta…",
+    "Creating the discussion forum…": "Creando el foro de discusión…",
+    "Creating the page…": "Creando la página…",
+    "Creating the book and its chapters…": "Creando el libro y sus capítulos…",
+    "Creating the homework…": "Creando la tarea…",
+    "Creating the check-in poll…": "Creando la encuesta de seguimiento…",
+    "Preparing the activity backup…": "Preparando el respaldo de la actividad…",
+    "Hiding it from students…": "Ocultándolo a los estudiantes…",
+    "Showing it to students…": "Mostrándolo a los estudiantes…",
+    "Removing it from Moodle…": "Eliminándolo de Moodle…",
+    "No such syllabus plan.": "No existe ese plan del programa.",
+    "Reload the syllabus planner and try again.": "Vuelve a cargar el planeador del programa e inténtalo de nuevo.",
+    "The draft has changed. Reload it before continuing.": "El borrador cambió. Vuelve a cargarlo antes de continuar.",
+    "No such draft activity.": "No existe esa actividad en borrador.",
+    "Check that the fields are filled in and the answers are valid.": "Revisa que los campos estén llenos y que las respuestas sean válidas.",
+    "No such draft question.": "No existe esa pregunta en borrador.",
+    "Choose a unique Moodle tab for the restore.": "Elige una sola pestaña de Moodle para la restauración.",
+    "Choose a unique Moodle tab to rename.": "Elige una sola pestaña de Moodle para renombrarla.",
+    "Choose a unique destination quiz in the pilot tab.": "Elige un solo cuestionario de destino en la pestaña piloto.",
+    "Choose a unique quiz in the pilot tab.": "Elige un solo cuestionario en la pestaña piloto.",
+    "Choose a unique quiz in the requested Moodle section.": "Elige un solo cuestionario en la sección de Moodle solicitada.",
+    "Choose the Introduction tab to move.": "Elige la pestaña Introducción para moverla.",
+    "Choose the Moodle section that contains the quiz.": "Elige la sección de Moodle que contiene el cuestionario.",
+    "Moodle did not identify the quiz section.": "Moodle no identificó la sección del cuestionario.",
 }

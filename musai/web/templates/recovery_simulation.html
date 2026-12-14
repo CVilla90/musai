@@ -1,0 +1,107 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'grades' %}
+{% set tab_title = t('Recovery simulation') %}
+{% block feature %}grades{% endblock %}
+
+{% block course_content %}
+<header class="card p-5 mb-4">
+  <div class="flex flex-wrap justify-between items-center gap-3">
+    <div>
+      <h2 class="font-serif text-2xl font-semibold text-ink">{{ tab_title }}</h2>
+      <p class="mt-1 text-sm text-muted">{{ t('Fictional learners, a simulated clock, and a practice gradebook for Partial 1.') }}</p>
+    </div>
+    <form method="post" action="/courses/{{ course.id }}/recovery/simulation">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-accent min-h-11" type="submit">{{ t('Run again') if job else t('Run simulation') }}</button>
+    </form>
+  </div>
+</header>
+
+{% if job %}
+{% set result = job.result %}
+{% if result.ok %}
+<section class="card p-5 mb-4" style="border-color:var(--success);background:var(--success-tint)" aria-labelledby="simulation-result">
+  <h3 class="font-semibold text-ink" id="simulation-result">{{ t('Simulation passed') }} · {{ t('Request') }} #{{ job.id }}</h3>
+  <div class="grid gap-3 mt-3 sm:grid-cols-2 lg:grid-cols-4 text-sm text-ink">
+    <div><strong>{{ t('Original deadline') }}</strong><br>{{ result.original_due | recovery_deadline }}</div>
+    <div><strong>{{ t('Recovery opened') }}</strong><br>{{ result.opened_at | recovery_deadline }}</div>
+    <div><strong>{{ t('Recovery closes at course end') }}</strong><br>{{ result.course_end | recovery_deadline }}</div>
+    <div><strong>{{ t('Recovery score example') }}</strong><br>{{ result.example_score.raw_pct }} × {{ result.recovery_percent }}% = {{ '%g' | format(result.example_score.effective_pct) }}/100</div>
+  </div>
+</section>
+
+<section class="card p-5 mb-4 overflow-x-auto" aria-labelledby="regrade-simulation-heading">
+  <h3 class="font-semibold text-ink" id="regrade-simulation-heading">{{ t('Regrades') }}</h3>
+  <table class="w-full mt-2 text-sm text-left text-ink">
+    <thead><tr class="border-b border-line">
+      <th class="pr-3 py-2" scope="col">{{ t('Run') }}</th>
+      <th class="pr-3 py-2 text-right" scope="col">{{ t('Evaluated') }}</th>
+      <th class="pr-3 py-2 text-right" scope="col">{{ t('Reused') }}</th>
+      <th class="py-2 text-right" scope="col">{{ t('Flagged') }}</th>
+    </tr></thead>
+    <tbody>
+    {% for key, label in [('single', t('One learner')), ('group', t('Whole group')), ('changed', t('After a revision')), ('repeat', t('Repeat with no changes'))] %}
+      {% set row = result.regrades[key] %}
+      <tr class="border-b border-line">
+        <th class="pr-3 py-2 font-medium" scope="row">{{ label }}</th>
+        <td class="pr-3 py-2 text-right tabular-nums">{{ row.evaluated }}</td>
+        <td class="pr-3 py-2 text-right tabular-nums">{{ row.reused }}</td>
+        <td class="py-2 text-right tabular-nums">{{ row.flags }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="mt-3 text-sm text-muted">{{ t('Gemini tokens used') }} · {{ result.gemini_tokens }}</p>
+</section>
+
+<section class="card p-5 mb-4 overflow-x-auto" aria-labelledby="simulation-roster-heading">
+  <h3 class="font-semibold text-ink" id="simulation-roster-heading">{{ t('Simulated learners') }}</h3>
+  <table class="w-full mt-2 text-sm text-left text-ink">
+    <thead><tr class="border-b border-line">
+      <th class="pr-3 py-2" scope="col">{{ t('Student') }}</th>
+      <th class="pr-3 py-2" scope="col">{{ t('Roster status') }}</th>
+      <th class="pr-3 py-2 text-right" scope="col">{{ t('Original grade /10') }}</th>
+      <th class="py-2 text-right" scope="col">{{ t('After recovery /10') }}</th>
+    </tr></thead>
+    <tbody>
+    {% for row in result.roster %}
+    <tr class="border-b border-line">
+      <th class="pr-3 py-2 font-medium" scope="row">{{ row.name }}</th>
+      <td class="pr-3 py-2">
+        {% if row.disposition == 'dropped' %}{{ t('Dropped · history kept') }}
+        {% elif row.disposition == 'late' %}{{ t('Late enrollee · separate review') }}
+        {% else %}{{ t('Included in the partial') }}{% endif %}
+      </td>
+      <td class="pr-3 py-2 text-right tabular-nums">{{ '%.1f' | format(row.original) if row.original is not none else '—' }}</td>
+      <td class="py-2 text-right tabular-nums">{{ '%.1f' | format(row.recovery) if row.recovery is not none else '—' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<details class="card p-5">
+  <summary class="cursor-pointer font-semibold text-ink">{{ t('Activity log') }}</summary>
+  {% set events = {
+    'simulation_started': t('Simulation started'), 'learner_joined': t('Learner joined before the deadline'),
+    'late_enrollment': t('Late enrollment sent to separate review'), 'grading_pending': t('Waiting for original grades'),
+    'learner_dropped': t('Learner dropped from the active roster'), 'recovery_opened': t('Recovery opened'),
+    'submission_flagged': t('Submission flagged and grading continued'), 'regrade_completed': t('Regrade completed'),
+    'course_ended': t('Recovery closed at course end')
+  } %}
+  <ol class="mt-3 grid gap-2 text-sm text-ink">
+    {% for event in result.events %}
+    <li class="flex flex-wrap gap-x-2">
+      <time datetime="{{ event.simulated_at }}" class="tabular-nums text-muted">{{ event.simulated_at | recovery_deadline }}</time>
+      <span>{{ events[event.event] }}{% if event.pending is defined %} · {{ event.pending }} {{ t('learners pending') }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</details>
+{% elif job.running %}
+<p class="card p-5 text-ink" role="status">{{ t('Simulation running') }} · {{ t('Request') }} #{{ job.id }}</p>
+{% else %}
+<p class="card p-5 text-ink" role="alert" style="border-color:var(--danger);background:var(--danger-tint)">{{ t('Simulation stopped') }} · {{ t('Request') }} #{{ job.id }}</p>
+{% endif %}
+{% endif %}
+{% endblock %}

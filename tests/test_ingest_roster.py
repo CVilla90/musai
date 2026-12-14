@@ -84,3 +84,56 @@ def test_reingest_is_idempotent(course_session):
     assert len(sess.exec(select(Enrollment)).all()) == 3
     assert len(sess.exec(select(Activity)).all()) == 0
     assert len(sess.exec(select(Grade)).all()) == 0
+
+
+@pytest.mark.skipif(not FIXTURE.exists(), reason="roster-only fixture not present")
+def test_reingest_removes_only_stale_course_enrollments(course_session):
+    """A withdrawal leaves history behind but no longer participates in this course."""
+    sess, course = course_session
+    stale = Student(matricula="999999", full_name="Withdrawn Student")
+    other_course = Course(semester_id=course.semester_id, subject="Inglés II", level=2,
+                          group_code="2-LED-A", moodle_course_id="9998")
+    sess.add(stale)
+    sess.add(other_course)
+    sess.flush()
+    sess.add(Enrollment(student_id=stale.id, course_id=course.id))
+    sess.add(Enrollment(student_id=stale.id, course_id=other_course.id))
+    sess.commit()
+
+    counts = ingest_gradebook(sess, course, FIXTURE)
+    sess.commit()
+
+    assert counts["enrollments_removed"] == 1
+    assert sess.exec(select(Enrollment).where(
+        Enrollment.student_id == stale.id,
+        Enrollment.course_id == course.id,
+    )).first() is None
+    assert sess.exec(select(Enrollment).where(
+        Enrollment.student_id == stale.id,
+        Enrollment.course_id == other_course.id,
+    )).first() is not None
+    assert sess.get(Student, stale.id) is not None
+
+
+def test_scoped_moodle_grades_leave_other_activities_and_course_roster_untouched(course_session, tmp_path):
+    sess, course = course_session
+    source = tmp_path / "grades.csv"
+    source.write_text("Nombre,Apellido(s),Número de ID,Examen:Selected (Porcentaje),Tarea:Other (Porcentaje),Tarea:New (Porcentaje)\n"
+                      "Test,Student,900001,85%,50%,99%\n", encoding="utf-8")
+    student = Student(matricula="900001", full_name="Test Student")
+    absent = Student(matricula="900002", full_name="Absent Student")
+    selected = Activity(course_id=course.id, name="Selected", moodle_item_name="Selected", category="exam")
+    other = Activity(course_id=course.id, name="Other", moodle_item_name="Other", category="general")
+    sess.add_all([student, absent, selected, other])
+    sess.flush()
+    sess.add_all([Enrollment(student_id=absent.id, course_id=course.id),
+                  Grade(activity_id=other.id, student_id=student.id, value=100, source="moodle_csv")])
+
+    counts = ingest_gradebook(sess, course, source, activity_ids={selected.id})
+    sess.commit()
+
+    assert counts["matched_activity_ids"] == [selected.id]
+    assert {grade.activity_id: grade.value for grade in sess.exec(select(Grade))} == {selected.id: 85, other.id: 100}
+    assert {activity.name for activity in sess.exec(select(Activity))} == {"Selected", "Other"}
+    assert [row.student_id for row in sess.exec(select(Enrollment))] == [absent.id]
+    assert course.gradebook_ingested_at is None

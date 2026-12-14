@@ -8,14 +8,8 @@ Three things are checked here, and the third is the unusual one.
    plausible, and no longer describing the app.
 2. **`NULL` means "never chose".** The distinction the whole feature hangs on, asserted rather
    than commented.
-3. **A ratchet on the templates that are not converted yet.** ⚠️ The EN/ES pass is partway
-   through: the shell, the cockpit, the assistant, Settings and the landing page are done; the
-   course-workspace tabs and the job progress views are not. `REMAINING` below is that state,
-   written down as a number a test can check. A template listed as done may never regress to
-   having untranslated text, and no template may grow more of it. **Read `REMAINING` as the
-   worklist**: drive an entry to zero, move its name into `TRANSLATED`, delete the entry.
-
-   A checklist in a markdown file would rot the first week. This one fails.
+3. **A scan of every template.** Newly added templates go through the same untranslated-text
+   check as existing pages as soon as they are on disk.
 """
 
 from __future__ import annotations
@@ -87,27 +81,16 @@ def test_the_catalogue_keeps_every_placeholder_its_english_has():
 
 
 def test_the_load_bearing_sentences_are_translated_and_still_say_the_hard_thing():
-    """🔴 The four sentences a softened translation would turn into a safety regression.
+    """🔴 A softened translation can turn these messages into a safety regression.
 
-    Not a spellcheck — each assertion names the word that has to survive. *"MUSAI puede leer"*
-    rather than *"tiene acceso a"*; *Simulacro* rather than *prueba*; the SEGA buttons keeping
-    the names they have on screen.
+    Not a spellcheck — each assertion names the word that has to survive. *"MUS+AI puede leer"*
+    rather than *"tiene acceso a"*.
     """
     es = i18n.catalogue("es")
 
-    passwords = next(v for k, v in es.items() if "MUSAI can read these passwords" in k)
+    passwords = next(v for k, v in es.items() if "MUS+AI can read these passwords" in k)
     assert "puede leer estas contraseñas" in passwords, (
-        "the passwords warning must still say MUSAI can READ them")
-
-    assert es[i18n.norm("DRY-RUN · no writes")] == "SIMULACRO · sin escrituras"
-    assert es[i18n.norm("LIVE · writes enabled")].startswith("EN VIVO")
-
-    rail = next(v for k, v in es.items() if k.startswith("The SEGA adapter can click"))
-    assert "<i>Guardar</i>" in rail and "<i>Confirmar</i>" in rail, (
-        "the SEGA button names are what the professor sees on screen and are never translated")
-
-    restore = next(v for k, v in es.items() if "MUSAI can only read the courses" in k)
-    assert restore  # present at all; wording checked by eye, meaning checked by the reader
+        "the passwords warning must still say MUS+AI can READ them")
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +136,7 @@ def test_the_landing_page_switches_language_and_says_so_in_its_lang_attribute(cl
     body = client.get("/").text
     assert 'lang="es"' in body
     assert "una sola consola" in body                     # the headline
-    assert "SIMULACRO" in body or "Simulacro" in body     # the dry-run badge
+    assert "Simulacro" not in body
 
     client.get("/lang/en")
     assert 'lang="en"' in client.get("/").text
@@ -242,9 +225,9 @@ def test_an_untranslated_string_renders_in_english_rather_than_raising():
 
 def test_whitespace_in_a_template_is_not_part_of_the_key():
     """Re-indenting a paragraph must not orphan its translation."""
-    wrapped = """DRY-RUN ·
-                 no writes"""
-    assert i18n.translate(wrapped, "es") == "SIMULACRO · sin escrituras"
+    wrapped = """Saves marks in Moodle and
+                 refreshes Gradebook."""
+    assert i18n.translate(wrapped, "es") == "Guarda los puntos en Moodle y actualiza el libro de calificaciones."
 
 
 def test_an_interpolated_value_is_escaped_but_the_sentence_is_not():
@@ -255,83 +238,19 @@ def test_an_interpolated_value_is_escaped_but_the_sentence_is_not():
 
 
 # ---------------------------------------------------------------------------
-# 3. How far the pass has got — the ratchet
+# 3. Professor-facing template text
 # ---------------------------------------------------------------------------
 
-#: Templates with **no** untranslated visible text. Adding one here is how a template is
-#: declared done; it can then never quietly regress.
-TRANSLATED = {
-    "assistant.html", "assistant_reply.html", "base.html", "course_base.html", "index.html",
-    "job_refused.html", "landing.html", "settings.html",
-}
-
-#: ⚠️ Not yet converted, with today's count. **These may only go down.** Each number is what
-#: `python -m musai.i18n.audit` reports for that file; drive one to zero, move the name into
-#: `TRANSLATED` above, and delete the line.
-REMAINING = {
-    "course_activities.html": 47,
-    "course_build.html": 21,
-    "course_build_result.html": 7,
-    "course_dates.html": 20,
-    "course_dates_plan.html": 31,
-    "course_grades.html": 32,
-    "course_hub.html": 20,
-    "course_hub_preview.html": 18,
-    "course_messages.html": 33,
-    "course_overview.html": 16,
-    "course_transfer.html": 49,
-    "job_progress.html": 22,
-    "message_progress.html": 12,
-    "partial_grades.html": 47,
-    "sega_dryrun.html": 23,
-    "work_progress.html": 67,
-}
-
-
-@pytest.mark.parametrize("name", sorted(TRANSLATED))
-def test_a_finished_template_has_no_untranslated_text(name):
-    """🔴 The regression guard. A new button added to a done template must go through `t()`.
-
-    Without this, "MUSAI is translated" is true on the day it is written and decays from then
-    on, one hard-coded label at a time, with nobody finding out until a colleague is reading it.
-    """
-    stray = audit.all_stray().get(name, [])
+@pytest.mark.parametrize("path", audit.templates(), ids=lambda path: path.name)
+def test_every_template_routes_visible_text_through_the_catalogue(path):
+    stray = audit.stray(path.read_text(encoding="utf-8"))
     assert not stray, (
-        f"{name} has {len(stray)} untranslated string(s):\n  " + "\n  ".join(stray[:12]))
+        f"{path.name} has {len(stray)} untranslated string(s):\n  " + "\n  ".join(stray[:12]))
 
 
-def test_the_untranslated_count_never_grows():
-    """The ratchet. Progress is allowed; sliding back is not."""
-    found = audit.all_stray()
-    worse = {
-        name: (len(found.get(name, [])), budget)
-        for name, budget in REMAINING.items()
-        if len(found.get(name, [])) > budget
-    }
-    assert not worse, (
-        "these templates gained untranslated text (now, allowed): "
-        + ", ".join(f"{n} {a}>{b}" for n, (a, b) in sorted(worse.items())))
-
-
-def test_every_template_is_accounted_for():
-    """No template may be neither finished nor on the worklist.
-
-    ⭐ Enumerated from the directory, so a template added next month is a failing test rather
-    than a silent hole in the coverage claim — the same reason `docs/help/` checks its paths
-    against `app.routes` instead of against a list.
-    """
-    on_disk = {p.name for p in audit.templates()}
-    accounted = TRANSLATED | set(REMAINING)
-    assert on_disk <= accounted, (
-        f"not declared translated or remaining: {sorted(on_disk - accounted)}")
-
-
-def test_the_ratchet_is_not_stale():
-    """A finished file left sitting in `REMAINING` hides the fact that it is done."""
-    found = audit.all_stray()
-    done = [n for n in REMAINING if not found.get(n)]
-    assert not done, (
-        f"these are fully translated — move them into TRANSLATED: {sorted(done)}")
+def test_audit_distinguishes_feature_keys_from_visible_text():
+    source = '{% block feature %}grades{% endblock %}<p>grades</p><form data-steps="Saving grades"></form>'
+    assert audit.stray(source) == ["grades", "Saving grades"]
 
 
 # ---------------------------------------------------------------------------

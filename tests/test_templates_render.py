@@ -21,10 +21,13 @@ TEMPLATES = Path(__file__).resolve().parent.parent / "musai" / "web" / "template
 
 #: Pages about one course. Each must extend the shell, name its tab and declare its accent.
 COURSE_PAGES = [
+    "course_recovery.html", "recovery_simulation.html",
     "course_overview.html", "course_activities.html", "course_grades.html",
+    "course_grade_matrix.html", "gradebook_sheet.html",
+    "course_grader.html", "course_grader_activity.html",
     "course_transfer.html", "course_dates.html", "course_hub.html",
     "course_messages.html", "partial_grades.html", "sega_dryrun.html",
-    "course_build.html",
+    "course_build.html", "course_weights.html",
 ]
 
 #: Accent keys `base.html` defines a `[data-feature]` block for. A page declaring anything else
@@ -32,7 +35,8 @@ COURSE_PAGES = [
 FEATURES = {"courses", "activities", "dates", "grades", "content", "transfer", "messages"}
 
 #: Tab keys `course_base.html` renders. An `active_tab` outside this lights nothing at all.
-TABS = {"overview", "activities", "dates", "grades", "content", "transfer", "messages"}
+TABS = {"overview", "activities", "weights", "dates", "grades", "content", "transfer",
+        "messages"}
 
 
 def _env():
@@ -111,7 +115,7 @@ def test_every_btn_class_a_template_uses_is_defined_in_the_css():
     import re
 
     css = (TEMPLATES / "base.html").read_text(encoding="utf-8")
-    defined = set(re.findall(r"\.(btn-[a-z-]+)\s*\{", css)) | {"btn"}
+    defined = set(re.findall(r"\.(btn-[a-z-]+)\s*(?:,|\{)", css)) | {"btn"}
 
     # `landing.html` is a standalone document with its own stylesheet — it does not extend
     # `base.html` and must not be measured against its rules.

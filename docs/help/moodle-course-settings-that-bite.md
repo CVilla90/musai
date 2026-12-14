@@ -3,7 +3,7 @@ id: moodle-course-settings-that-bite
 title: Two Moodle course settings that silently break published content
 summary: The activity-name auto-link filter repaints your headings at display time, and "0" in the filter form means inherit (on), not off.
 applies_to: virtual3
-tab: Content
+tab: Course Assistant
 keywords: filter, autolink, auto-link, activity names, heading, link, colour, unreadable, filtro, published content looks wrong
 ---
 
@@ -46,7 +46,7 @@ All the filters sit on one form behind one Save button. One of them, the multime
 what turns a bare YouTube link into an embedded player — switching it off silently un-embeds
 every video in the course, and nothing looks wrong until a student opens a chapter.
 
-Change the one you mean and leave the rest alone. MUSAI's own filter writer allows exactly one
+Change the one you mean and leave the rest alone. MUS+AI's own filter writer allows exactly one
 filter to be changed and compares every other one before and after, failing loudly if any of
 them moved.
 

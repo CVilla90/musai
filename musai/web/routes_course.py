@@ -1,30 +1,38 @@
-"""The course workspace — Overview, Activities & mapping, Grades, and the evidence export.
+"""Course overview, workflow navigation, activity mapping, grading, and evidence export.
 
-These three are the tabs that read MUSAI's own record of a course rather than driving a
-browser. Everything slow lives elsewhere: `routes_transfer` (backup/restore), `routes_dates`
-(Cronograma), `routes_hub` (content), `routes_messages`.
+The shared workspace overviews read MUSAI's own record of a course.
 
 🔴 Every route resolves its course through `deps.my_course`. See `musai/web/deps.py` — the
 2026-08-14 audit found this module's `POST /{id}/mapping` rewriting any course's activity→
 partial mapping with no ownership check at all.
 """
 
+import hmac
 import re
 from datetime import datetime
+from threading import Lock
+from typing import Literal
 
-from fastapi import APIRouter, Request, Form
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session, select
 
-from musai import activitymap, checklists, jobs
-from musai.config import settings
+from musai import activitymap, activitysync, checklists, i18n, jobs
+from musai.automation.credentials import CredentialsMissing
 from musai.coursedates import store as dates_store
 from musai.db import engine
-from musai.models import (Activity, Course, Enrollment, Partial, PartialGrade, Professor,
-                          Semester)
+from musai.grading import gradebook_sheet, methods, queue, sega_preview, weights
+from musai.grading.matrix import build_grade_matrix
+from musai.models import (Activity, Course, CourseFaculty,
+                          Enrollment, Grade, GradebookItem, Partial, PartialGrade, Professor, Semester, Student)
+from musai.moodle_spaces import PORTAL, course_host
 from musai.reporting.export import workbook_bytes
+from musai.sega_periods import PERIODS, SPECIAL_PERIODS, evaluation_label, is_special_period
+from musai.special_exams import course_board_url
+from musai.web import activity_views
 from musai.web.app import templates
 from musai.web.deps import my_course, owned_course
+from musai.web.language import current
 
 router = APIRouter(prefix="/courses")
 
@@ -33,6 +41,7 @@ router = APIRouter(prefix="/courses")
 #: that list meaningful.
 ACTIVITY_IMPORT = "activity_import"
 GRADEBOOK_IMPORT = "gradebook_import"
+_activity_import_lock = Lock()
 
 
 def _work_fragment(request: Request, job_id: int, owner: str, *,
@@ -44,18 +53,12 @@ def _work_fragment(request: Request, job_id: int, owner: str, *,
     sit grey for the whole run with nothing on screen saying why, which is the exact silent
     failure `test_every_matcher_appears_in_the_code_that_emits_it` exists to prevent.
     """
-    from musai.web.routes_transfer import _work_context
+    from musai.web.routes_transfer import _render_work
 
     job = jobs.get(job_id, owner=owner)
-    return templates.TemplateResponse(
-        "work_progress.html", _work_context(request, job, job_id=job_id, kind=kind))
+    return _render_work(request, job, job_id=job_id, kind=kind)
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-CATEGORIES = ["general", "special", "exam", "forum"]
-SEGA_EVALUACIONES = ["PARCIAL 1", "PARCIAL 2", "EXAMEN FINAL ORDINARIO",
-                     "EXTRAORDINARIO", "TÍTULO DE SUFICIENCIA"]
-
 
 def _course_state(sess: Session, course: Course) -> dict:
     """What MUSAI knows about this course — the numbers every tab's badge is derived from.
@@ -98,7 +101,7 @@ def _tab_badges(state: dict) -> dict:
     return badges
 
 
-def next_step(course: Course, state: dict) -> dict | None:
+def next_step(course: Course, state: dict, language: str = "en") -> dict | None:
     """The **one** thing to do next on this course, or `None` when nothing is missing.
 
     Python rather than a Jinja conditional, for two reasons that are the same reason: it is a
@@ -112,147 +115,277 @@ def next_step(course: Course, state: dict) -> dict | None:
     """
     if not course.moodle_course_id:
         return {
-            "title": "This course has no Moodle id yet",
-            "body": "Nothing that talks to Moodle — backup, restore, dates, messages — can run "
-                    "without it. Re-map your courses from the cockpit and it gets filled in.",
-            "label": "Back to the cockpit", "href": "/",
+            "title": i18n.translate("This course has no Moodle id yet", language),
+            "body": i18n.translate("Refresh your course list from the cockpit to connect this course to Moodle.", language),
+            "label": i18n.translate("Back to the cockpit", language), "href": "/",
         }
     if not state["n_activities"]:
         return {
-            "title": "MUSAI does not know this course's activities yet",
-            "body": "Import them and the partials, grades and Cronograma below start working. "
-                    "Until then this course is a name and a Moodle id.",
-            "label": "Go to Activities", "href": f"/courses/{course.id}/activities",
+            "title": i18n.translate("MUS+AI does not know this course's activities yet", language),
+            "body": i18n.translate("Import the Moodle activities to set grading periods, calculate grades, and plan dates.", language),
+            "label": i18n.translate("Go to Activities", language), "href": f"/courses/{course.id}/activities",
         }
     if not state["n_partials"]:
         return {
-            "title": "This course has no partials",
-            "body": "A partial is what a grade is computed into. Without one there is nothing "
-                    "for an activity to belong to.",
-            "label": "See Grades", "href": f"/courses/{course.id}/grades",
+            "title": i18n.translate("This course has no partials", language),
+            "body": i18n.translate("Add a grading period so you can assign activities and calculate grades.", language),
+            "label": i18n.translate("See Grades", language), "href": f"/courses/{course.id}/grades",
         }
     n = state["n_unmapped"]
     if n:
         return {
-            "title": f"{n} activit{'y is' if n == 1 else 'ies are'} not assigned to a partial",
-            "body": "A grade is computed only from activities that belong to a partial — "
-                    "anything unassigned is silently left out of every calculation.",
-            "label": "Assign them", "href": f"/courses/{course.id}/activities",
+            "title": i18n.translate("1 activity is not assigned to a partial", language) if n == 1 else
+                     i18n.translate("{count} activities are not assigned to a partial", language, count=n),
+            "body": i18n.translate("Only activities assigned to a grading period count toward grades.", language),
+            "label": i18n.translate("Assign them", language), "href": f"/courses/{course.id}/activities",
         }
     return None
 
 
 # ── Overview ──────────────────────────────────────────────────────────────────
-@router.get("/{course_id}", response_class=HTMLResponse)
-def course_detail(request: Request, course_id: int):
+@router.get("/{course_id}/overview", response_class=HTMLResponse)
+def course_overview(request: Request, course_id: int):
     """The course at a glance: what MUSAI holds, and what is missing before it can help."""
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_catalog=True)
         state = _course_state(sess, course)
         semester = sess.get(Semester, course.semester_id)
+        faculty = sess.get(CourseFaculty, course_id)
 
     return templates.TemplateResponse("course_overview.html", {
         "request": request,
-        "dry_run": settings.dry_run,
         "course": course,
         "semester": semester,
+        "faculty_name": faculty.name if faculty else "",
         "tab_badges": _tab_badges(state),
-        "next_step": next_step(course, state),
+        "next_step": next_step(course, state, current(request)),
         **state,
         **_gradebook_freshness(course, state.get('students', 0)),
     })
 
 
+@router.get("/{course_id}/workspace/{area}", response_class=HTMLResponse)
+def course_workspace(request: Request, course_id: int, area: str, proposal: int | None = None,
+                     plan: int | None = None):
+    """Open a course workflow or its read-only overview until the host supports it."""
+    from musai.coursebuild import content_history
+    from musai.web import routes_content, routes_recovery, routes_syllabus
+
+    existing_routes = {"dates": "cronograma", "grading": "grades", "management": "transfer"}
+    content = {}
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if area != "content" and area not in existing_routes:
+            raise HTTPException(404, "No such course workflow.")
+        if not course.catalog_only and area in existing_routes:
+            return RedirectResponse(f"/courses/{course_id}/{existing_routes[area]}", status_code=303)
+        if area == "content":
+            content = routes_content.context(sess, professor, course)
+            if plan is not None:
+                content.update(routes_syllabus.context(professor, course, plan))
+            elif content["content_moodle_ready"]:
+                content["content_job"] = routes_content.page_job(professor.email, course_id, proposal)
+            else:
+                snapshot = dates_store.snapshot(sess, course_id)
+                content["sections"] = snapshot["sections"] if snapshot else []
+            active = content.get("plan_job") or content.get("content_job")
+            content["recent_requests"] = content_history.recent(
+                sess, owner=professor.email, course_id=course_id,
+                current_id=active["id"] if active else 0,
+                include_content=content["content_moodle_ready"],
+            )
+        elif area == "grading" and routes_recovery.simulation_available(professor, course):
+            content["recovery_simulation_url"] = f"/courses/{course_id}/recovery/simulation"
+        elif area == "management" and routes_content.enabled(professor, course):
+            content["activity_backups"] = routes_content.recent_activity_backups(professor, course)
+    syllabus_error = getattr(request.state, "syllabus_error", None)
+    return templates.TemplateResponse("course_workspace.html", {
+        "request": request,
+        "course": course,
+        "area": area,
+        "syllabus_error": syllabus_error,
+        "syllabus_text": getattr(request.state, "syllabus_text", None),
+        **content,
+    }, status_code=400 if syllabus_error else 200,
+       headers={"Cache-Control": "private, no-store"} if area == "content" else None)
+
+
+@router.get("/{course_id}", response_class=HTMLResponse)
+def course_home(request: Request, course_id: int):
+    return course_workspace(request, course_id, area="content")
+
+
+@router.post("/{course_id}/faculty", response_class=RedirectResponse)
+def save_course_faculty(request: Request, course_id: int, faculty: str = Form("", max_length=150)):
+    name = " ".join(faculty.split())
+    with Session(engine) as sess:
+        my_course(request, sess, course_id, allow_catalog=True)
+        record = sess.get(CourseFaculty, course_id)
+        if name:
+            if record is None:
+                record = CourseFaculty(course_id=course_id, name=name)
+            record.name = name
+            sess.add(record)
+        elif record:
+            sess.delete(record)
+        sess.commit()
+    return RedirectResponse(f"/courses/{course_id}/overview", status_code=303)
+
+
 # ── Activities & mapping ──────────────────────────────────────────────────────
+@router.post("/{course_id}/activity-view/{tab}")
+async def save_activity_view(request: Request, course_id: int, tab: str,
+                             csrf: str = Form(""), intent: Literal["apply", "clear"] = Form("apply")):
+    form = await request.form()
+    with Session(engine) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=tab == "activities")
+        if tab not in {"activities", "grader"}:
+            raise HTTPException(404, "No such activity view.")
+        if not hmac.compare_digest(csrf.encode(), activity_views.csrf(professor.id, course.id, tab).encode()):
+            raise HTTPException(403, "Reload the activity list and try again.")
+        filters = activity_views.values(form if intent == "apply" else {}, tab=tab)
+        activity_views.save(sess, professor.id, course.id, tab, filters)
+    return RedirectResponse(f"/courses/{course_id}/{tab}", status_code=303)
+
+
 @router.get("/{course_id}/activities", response_class=HTMLResponse)
 def activities_page(request: Request, course_id: int, saved: str = ""):
     """Each activity's partial and category — the input the whole grade engine runs on."""
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
         state = _course_state(sess, course)
         snap = dates_store.snapshot(sess, course.id)
-        proposals = activitymap.propose(sess, course, snap)
+        overrides, detected = methods.activity_settings(sess, course.id, snap)
+        unassigned_ids = activitymap.unassigned_ids(sess, course.id)
+        setup = weights.settings_for(sess, course_id)
+        legacy_periods = {act.partial_id for act in state["activities"]
+                          if act.partial_id and act.category in weights.BUILTIN
+                          and str(act.partial_id) not in setup.periods}
+        legacy = {act.category for act in state["activities"] if act.partial_id and act.category in weights.BUILTIN}
+        if legacy_periods:
+            legacy.update(weights.BUILTIN)
+        categories = [weights.DEFAULT, weights.UNASSIGNED, *(key for key in weights.BUILTIN if key in legacy),
+                      *setup.categories]
+        local_ids = [act.id for act in state["activities"] if act.moodle_modname == weights.LOCAL]
+        gradebook_items = {item.activity_id: item for item in sess.exec(select(GradebookItem).where(
+            GradebookItem.activity_id.in_(local_ids)))} if local_ids else {}
+        records = queue.activity_rows(state["activities"], state["partials"], overrides, detected,
+                                      unassigned_ids, setup.categories)
+        filters = activity_views.load(sess, professor.id, course.id, "activities", request.query_params)
+        visible = queue.filtered(records, filters)
+        grading = {row["activity"].id: row["settings"] for row in visible}
+        proposals = [proposal for proposal in activitymap.propose(sess, course, snap, language=current(request))
+                     if proposal.activity_id in grading and not grading[proposal.activity_id]["period"]]
         by_activity = {p.activity_id: p for p in proposals}
+        period_ids = {evaluation_label(p.sega_evaluacion): p.id for p in reversed(state["partials"])}
 
     return templates.TemplateResponse("course_activities.html", {
         "request": request,
-        "dry_run": settings.dry_run,
         "course": course,
-        "categories": CATEGORIES,
+        "categories": categories,
+        "legacy_periods": legacy_periods,
+        "custom_categories": setup.categories,
+        "grading": grading,
+        "grading_methods": methods.LABELS,
+        "unassigned_ids": unassigned_ids,
         "saved": bool(saved),
+        "saved_activity": saved == "activity",
+        "gradebook_csrf": activity_views.csrf(professor.id, course.id, "gradebook"),
+        "gradebook_items": gradebook_items,
         "proposals": by_activity,
         "proposal_summary": activitymap.summarise(proposals),
         "has_snapshot": bool(snap),
+        "identity_conflicts": snap.get("identity_conflicts", []) if snap else [],
         "tab_badges": _tab_badges(state),
         **state,
-    })
+        **activity_views.context(professor, course, "activities", records, filters),
+        "activities": [row["activity"] for row in visible],
+        "filtered": queue.has_filters(filters),
+        "inventory_url": activity_views.url(course_id, "activities", filters),
+        "refresh_url": activity_views.url(course_id, "activities/import", filters),
+        "mapping_url": activity_views.url(course_id, "mapping", filters),
+        "ordinary_partials": [p for p in state["partials"] if not is_special_period(p.sega_evaluacion)],
+        "special_options": {period: period_ids.get(period) for period in SPECIAL_PERIODS},
+    }, headers={"Cache-Control": "private, no-store"})
 
 
 @router.post("/{course_id}/activities/import", response_class=HTMLResponse)
-def import_activities(request: Request, course_id: int):
-    """Read the course in Moodle and create the `Activity` rows it is missing.
+def import_activities(request: Request, course_id: int, retry_job_id: int | None = Form(None),
+                      visible_ids: str | None = Form(None, max_length=20000)):
+    """Refresh the displayed activities, or import the course when the view is unfiltered.
 
     The same browser trip the Cronograma needs, so it saves the structure snapshot too — one
     read serves both tabs. A course has one page load per tab, so doing this twice is a minute
     of a professor's morning spent learning the same thing twice.
     """
     with Session(engine, expire_on_commit=False) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_catalog=True)
         prof_id, email, cid, group = prof.id, prof.email, course.id, course.group_code
+        sync = activitysync.receipt(course, None)
+        if retry_job_id is not None:
+            parent = jobs.get(retry_job_id, owner=email)
+            pending = parent["result"].get("activity_sync") if parent else None
+            if (not pending or pending["job_id"] != retry_job_id or pending["status"] != "pending"
+                    or not activitysync.matches(course, pending) or (parent["running"] and not parent["stale"])):
+                raise HTTPException(404, "No pending activity sync for this course.")
+            sync = pending
+        elif queue.has_filters(filters := activity_views.values(request.query_params)):
+            shown = set(visible_ids.split(",")) if visible_ids is not None else None
+            selected = [row["activity"].id for row in queue.filtered(queue.rows(sess, cid), filters)
+                        if shown is None or str(row["activity"].id) in shown]
+            if not selected:
+                raise HTTPException(409, "No activities match this view.")
+            sync["activity_ids"] = sorted(selected)
 
-    already = jobs.running_for(email, ACTIVITY_IMPORT, target=cid)
-    if already:
-        return _work_fragment(request, already["id"], email)
-
-    job_id = jobs.start(
-        ACTIVITY_IMPORT, owner=email, params={"target": cid, "group": group},
-        work=lambda jid: _import_work(jid, prof_id, cid),
-    )
+    with _activity_import_lock:
+        already = jobs.running_for(email, ACTIVITY_IMPORT, target=cid)
+        if already:
+            if (already["params"].get("retry_job_id"), already["params"].get("activity_ids")) == (
+                    retry_job_id, sync.get("activity_ids")):
+                return _work_fragment(request, already["id"], email)
+            raise HTTPException(409, "An activity refresh is already running for this course.")
+        job_id = jobs.start(
+            ACTIVITY_IMPORT, owner=email, params={"target": cid, "group": group, "retry_job_id": retry_job_id,
+                                                 "activity_ids": sync.get("activity_ids")},
+            work=lambda jid: _import_work(jid, prof_id, sync),
+        )
     return _work_fragment(request, job_id, email)
 
 
-def _import_work(job_id: int, professor_id: int, course_id: int) -> dict:
-    from musai.automation.credentials import CredentialsMissing, resolve_for_professor
-    from musai.coursedates.discover import read_course_structure
+def _import_work(job_id: int, professor_id: int, sync: dict) -> dict:
+    from sqlalchemy.exc import SQLAlchemyError
 
     def step(msg: str) -> None:
         jobs.update(job_id, step=msg)
 
     with Session(engine, expire_on_commit=False) as sess:
         prof = sess.get(Professor, professor_id)
-        course = sess.get(Course, course_id)
-        idc, group = course.moodle_course_id, course.group_code
-
-    if not idc:
-        return {"ok": False, "refused": True,
-                "error": f"{group} has no Moodle course id yet. Re-map your courses from the "
-                         f"cockpit first — nothing here can read a course MUSAI cannot find."}
+    parent_id = sync["job_id"]
+    retry = {"activity_sync": sync} if parent_id else {}
     try:
-        identity = resolve_for_professor(prof, system="moodle")
-    except CredentialsMissing as e:
-        # 🔴 A refusal, not a crash, and never a fallback to another account.
-        return {"ok": False, "refused": True, "error": str(e)}
+        if prof is None:
+            raise activitysync.SyncError("The selected course is unavailable.")
+        result = activitysync.import_result(engine, prof, {**sync, "job_id": parent_id or job_id}, on_step=step)
+    except (CredentialsMissing, activitysync.SyncError) as exc:
+        reason = exc.code if isinstance(exc, activitysync.SyncError) else "credentials_missing"
+        return {"ok": False, "error": str(exc), "diagnostics_error_code": reason,
+                "refused": not bool(parent_id), **retry}
+    except SQLAlchemyError:
+        return {"ok": False, "error": "MUS+AI could not save the activity inventory. Try the sync again.", **retry}
 
-    # 🔴 `identity=`, never `as_user=identity.username`. The username road re-resolves the
-    # password from `MOODLE_PWD_<USER>` in `.env`, which is the delegate mechanism — it would
-    # refuse a professor whose password is sitting in the vault, and for the owner himself it
-    # would quietly succeed for the wrong reason.
-    step(f"Opening {group} (idc {idc}) as {identity.username}…")
-    snapshot = read_course_structure(idc, headless=True, identity=identity, on_step=step)
-
-    with Session(engine, expire_on_commit=False) as sess:
-        course = sess.get(Course, course_id)
-        dates_store.save_snapshot(sess, course_id, snapshot)
-        result = activitymap.import_activities(sess, course, snapshot)
-
-    step(f"{result['created']} new · {result['matched']} already known · "
-         f"{result['found']} gradable of {sum(result['skipped'].values()) + result['found']} "
-         f"things in the course")
+    if sync.get("activity_ids") is not None:
+        step(f"{result['matched']} of {len(sync['activity_ids'])} selected activities matched in Moodle.")
+    else:
+        step(f"{result['created']} new · {result['matched']} already known · "
+             f"{result['found']} gradable of {sum(result['skipped'].values()) + result['found']} "
+             f"things in the course")
     if result["vanished"]:
         # Reported, never acted on — an Activity row owns its grades.
-        step(f"⚠ {len(result['vanished'])} activity(ies) MUSAI knows are no longer in the "
+        step(f"⚠ {len(result['vanished'])} activity(ies) MUS+AI knows are no longer in the "
              f"course; they were kept.")
-    return {"ok": True, **result}
+    if parent_id:
+        jobs.update(parent_id, result={"activity_sync": result})
+    return {"ok": True, **result, "activity_sync": result}
 
 
 @router.post("/{course_id}/mapping", response_class=RedirectResponse)
@@ -264,18 +397,40 @@ async def save_mapping(request: Request, course_id: int):
         # this route took a course id off the URL and rewrote that course's activity→partial
         # mapping with no check at all — a blind write into a colleague's gradebook shape,
         # reachable by changing one digit.
-        my_course(request, sess, course_id)
+        my_course(request, sess, course_id, allow_catalog=True)
+        from musai.grading import mapping_changes
+
+        partials = list(sess.exec(select(Partial).where(Partial.course_id == course_id).order_by(Partial.id)))
         activities = sess.exec(
             select(Activity).where(Activity.course_id == course_id)
         ).all()
+        filters = activity_views.values(request.query_params)
+        if queue.has_filters(filters):
+            setup = weights.settings_for(sess, course_id)
+            overrides, detected = methods.activity_settings(sess, course_id, dates_store.snapshot(sess, course_id))
+            records = queue.activity_rows(activities, partials, overrides, detected,
+                                          activitymap.unassigned_ids(sess, course_id), setup.categories)
+            activities = [row["activity"] for row in queue.filtered(records, filters)]
+        wanted = []
         for act in activities:
-            partial_id_raw = form.get(f"partial_{act.id}", "")
-            category = form.get(f"category_{act.id}", "general")
-            act.partial_id = int(partial_id_raw) if partial_id_raw else None
-            act.category = category
-            sess.add(act)
+            method = form.get(f"grader_{act.id}")
+            if method is not None:
+                try:
+                    methods.set_override(sess, act.id, method)
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from None
+            choice = form.get(f"partial_{act.id}")
+            if choice is not None:
+                wanted.append((act, choice, form.get(f"category_{act.id}")))
+        try:
+            mapping_changes.apply(sess, course_id, wanted)
+        except mapping_changes.MappingError as exc:
+            raise HTTPException(422, str(exc)) from None
         sess.commit()
-    return RedirectResponse(f"/courses/{course_id}/activities?saved=1", status_code=303)
+    url = f"/courses/{course_id}/activities?saved=1"
+    if any(key in request.query_params for key in queue.FILTERS):
+        url = activity_views.url(course_id, "activities", activity_views.values(request.query_params), saved=1)
+    return RedirectResponse(url, status_code=303)
 
 
 # ── Gradebook refresh ─────────────────────────────────────────────────────────
@@ -311,7 +466,9 @@ def refresh_gradebook(request: Request, course_id: int):
     return _work_fragment(request, job_id, email, kind=GRADEBOOK_IMPORT)
 
 
-def _gradebook_work(job_id: int, professor_id: int, course_id: int) -> dict:
+def _gradebook_work(job_id: int, professor_id: int, course_id: int,
+                    activity_ids: list[int] | None = None, *, student_targets: dict[int, set[str]] | None = None,
+                    instructor_notes: dict[tuple[int, str], str] | None = None) -> dict:
     from musai.automation.credentials import CredentialsMissing, resolve_for_professor
     from musai.automation.moodle_export import export_gradebook_ods
     from musai.grading.ingest import ingest_gradebook
@@ -322,13 +479,16 @@ def _gradebook_work(job_id: int, professor_id: int, course_id: int) -> dict:
     with Session(engine, expire_on_commit=False) as sess:
         course = sess.get(Course, course_id)
         prof = sess.get(Professor, professor_id)
+        if not course or not prof or course.professor_id != professor_id:
+            return {"ok": False, "refused": True, "error": "The course is no longer available to this professor."}
         idc, group, subject = course.moodle_course_id, course.group_code, course.subject
+        host = course_host(course)
         before = len(course.enrollments)
 
     if not idc:
         return {"ok": False, "refused": True,
                 "error": f"{group} has no Moodle course id yet. Re-map your courses from the "
-                         f"cockpit first — nothing here can read a course MUSAI cannot find."}
+                         f"cockpit first — nothing here can read a course MUS+AI cannot find."}
     try:
         identity = resolve_for_professor(prof, system="moodle")
     except CredentialsMissing as e:
@@ -339,11 +499,14 @@ def _gradebook_work(job_id: int, professor_id: int, course_id: int) -> dict:
     # Until 2026-08-14 `export_gradebook_ods` read `settings.uach_*` directly and had neither
     # parameter, so this button would have downloaded every professor's gradebook as the owner.
     ods = export_gradebook_ods(idc, materia=subject, grupo=group, headless=True,
-                               identity=identity, on_step=step)
+                               identity=identity, on_step=step, expected_host="" if host == PORTAL else host)
 
     with Session(engine, expire_on_commit=False) as sess:
         course = sess.get(Course, course_id)
-        counts = ingest_gradebook(sess, course, ods)
+        if not course or course.professor_id != professor_id or (course.moodle_course_id, course_host(course)) != (idc, host):
+            return {"ok": False, "refused": True, "error": "The Moodle course mapping changed during the download."}
+        counts = ingest_gradebook(sess, course, ods, activity_ids=set(activity_ids) if activity_ids is not None else None,
+                                  student_targets=student_targets, instructor_notes=instructor_notes)
         sess.commit()
         after = len(course.enrollments)
         stamped = course.gradebook_ingested_at
@@ -351,10 +514,16 @@ def _gradebook_work(job_id: int, professor_id: int, course_id: int) -> dict:
     # ⚠️ Reports the ENROLMENT DELTA, not just the file's row count. "10 → 33 students" is the
     # sentence a professor came here for; "23 new enrollments" makes them do the arithmetic, and
     # a bare "done" tells them nothing about whether the thing they noticed is fixed.
-    if after == before and not counts["grades_new"] and not counts["grades_updated"]:
+    if activity_ids is not None:
+        step(f"{len(counts['matched_activity_ids'])} selected activities found · "
+             f"{counts['grades_new']} new / {counts['grades_updated']} updated grades.")
+    elif after == before and not counts["grades_new"] and not counts["grades_updated"]:
         step(f"No change — still {after} students, same grades.")
     else:
-        step(f"{before} → {after} students · {counts['grades_new']} new / "
+        roster_change = ""
+        if counts.get("enrollments_removed"):
+            roster_change = f" · {counts['enrollments_removed']} no longer enrolled"
+        step(f"{before} → {after} students{roster_change} · {counts['grades_new']} new / "
              f"{counts['grades_updated']} updated grades")
     return {"ok": True, "students_before": before, "students_after": after,
             "ingested_at": stamped, "file": str(ods), **counts}
@@ -401,36 +570,87 @@ def _gradebook_freshness(course: Course, students: int = 0) -> dict:
 
 # ── Grades ────────────────────────────────────────────────────────────────────
 @router.get("/{course_id}/grades", response_class=HTMLResponse)
-def grades_page(request: Request, course_id: int):
-    """The partials of this course, as the way in to each one's grade sheet.
+def grades_page(request: Request, course_id: int, view: str = "summary"):
+    """The professor's course Gradebook and its existing grading tools."""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=view != "tools")
+        state = _course_state(sess, course)
+        freshness = _gradebook_freshness(course, state["students"])
+        if view != "tools":
+            sheet = gradebook_sheet.build_sheet(sess, course, partials=state["partials"],
+                                               activities=state["activities"], view=view)
+            filters = gradebook_sheet.filter_sheet(sheet, course_id, request.query_params)
+            return templates.TemplateResponse(request=request, name="gradebook_sheet.html", context={
+                "course": course, "tab_badges": _tab_badges(state), "students": state["students"],
+                "exam_registrations_url": course_board_url(course),
+                "gradebook_csrf": activity_views.csrf(professor.id, course.id, "gradebook"),
+                **freshness, **sheet, **filters,
+            }, headers={"Cache-Control": "private, no-store"})
+        rows = []
+        for preview in sega_preview.periods(sess, course, state["partials"], state["activities"]):
+            rows.append({**preview,
+                         "n_computed": preview.get("captured", len(preview["students"])),
+                         "n_uploaded": sum(1 for grade in preview["students"] if grade.get("saved"))})
+        grading_notes = sess.exec(select(Activity.name, Student.full_name, Grade.note)
+                                  .join(Grade, Grade.activity_id == Activity.id)
+                                  .join(Student, Student.id == Grade.student_id)
+                                  .where(Activity.course_id == course.id, Grade.note.contains("AI grading: "))
+                                  .order_by(Activity.name, Student.full_name)).all()
 
-    Exists because the tab strip needs somewhere to point. Before this, a partial was only
-    reachable from the old course page's card list, so "Grades" had no home of its own and
-    the seventh tab would have had to lie about where it goes.
+    return templates.TemplateResponse("course_grades.html", {
+        "request": request,
+        "course": course,
+        "rows": rows,
+        "grading_notes": grading_notes,
+        "sega_periods": PERIODS,
+        "exam_registrations_url": course_board_url(course),
+        "special_periods": SPECIAL_PERIODS,
+        "configured_periods": {row["period"] for row in rows},
+        "tab_badges": _tab_badges(state),
+        **state,
+        **freshness,
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/{course_id}/grades/sega-preview", response_class=HTMLResponse)
+def gradebook_sega_preview(request: Request, course_id: int,
+                           period_id: list[int] | None = Query(None), selection: str = "selected"):
+    with Session(engine, expire_on_commit=False) as sess:
+        course = my_course(request, sess, course_id)
+        state = _course_state(sess, course)
+        partials = {partial.id: partial for partial in state["partials"]}
+        requested = set(period_id or [])
+        if not requested <= set(partials):
+            raise HTTPException(404, "No such grading period in this course.")
+        if selection not in {"selected", "all"}:
+            raise HTTPException(400, "Choose the grading periods to preview.")
+        selected = [p for p in partials.values() if selection == "all" or p.id in requested]
+        previews = sega_preview.periods(sess, course, selected, state["activities"])
+    return templates.TemplateResponse(request=request, name="gradebook_sega_preview.html", context={
+        "course": course, "previews": previews,
+        "exam_registrations_url": course_board_url(course),
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/{course_id}/grades/matrix", response_class=HTMLResponse)
+def grade_matrix_page(request: Request, course_id: int):
+    """Experimental whole-course spreadsheet, with no server-side write path.
+
+    The professor can change raw cells to explore the result in the browser, then reset the
+    draft.  Nothing in this route accepts a form or commits a session; Moodle and MUSAI remain
+    untouched while the interaction model is being tested.
     """
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         state = _course_state(sess, course)
-        rows = []
-        for p in state["partials"]:
-            mapped = [a for a in state["activities"] if a.partial_id == p.id]
-            computed = sess.exec(
-                select(PartialGrade).where(PartialGrade.partial_id == p.id)).all()
-            rows.append({
-                "partial": p,
-                "n_activities": len(mapped),
-                "n_computed": len(computed),
-                "n_uploaded": sum(1 for g in computed if g.sega_status == "saved"),
-            })
+        matrix = build_grade_matrix(sess, course)
 
-    return templates.TemplateResponse("course_grades.html", {
+    return templates.TemplateResponse("course_grade_matrix.html", {
         "request": request,
-        "dry_run": settings.dry_run,
         "course": course,
-        "rows": rows,
         "tab_badges": _tab_badges(state),
         **state,
-        **_gradebook_freshness(course, state.get('students', 0)),
+        **matrix,
     })
 
 
@@ -451,3 +671,123 @@ def export_xlsx(request: Request, course_id: int):
         media_type=XLSX_MIME,
         headers={"Content-Disposition": f'attachment; filename="MUSAI_{safe}_resumen.xlsx"'},
     )
+
+
+# ── Course Assistant: activity periods and categories ─────────────────────────
+MAPPING_TTL_HOURS = 2
+
+
+def _mapping_page(request, course, *, proposal=None, token="", error="", status=200):
+    from musai.grading import mapping_prompt
+    from musai.web.routes_content import _csrf
+
+    with Session(engine) as sess:
+        state = mapping_prompt.course_state(sess, course.id)
+        professor_id = course.professor_id
+    return templates.TemplateResponse("course_mapping_proposal.html", {
+        "request": request, "course": course, "proposal": proposal, "token": token, "error": error,
+        "periods": state["periods"], "categories": state["categories"],
+        "csrf": _csrf(professor_id, course.id),
+    }, status_code=status)
+
+
+def mapping_proposal(request, sess, professor, course, prompt):
+    """A Course Assistant request to change where activities count: propose, never save."""
+    from secrets import token_hex
+
+    from musai import access, metering
+    from musai.ai import budget, gemini
+    from musai.grading import mapping_prompt
+    from musai.grading.mapping_changes import MappingError
+    from musai.models import GradebookProposal
+    from musai.web.language import current
+
+    state = mapping_prompt.course_state(sess, course.id)
+    if not state["activities"]:
+        return _mapping_page(request, course, error="Import this course's activities first.", status=409)
+    allowed, _ = budget.check(sess, professor.email, is_admin=access.is_owner(professor.email))
+    sess.commit()
+    if not allowed:
+        return _mapping_page(request, course, error="You have reached today's AI limit. Try again tomorrow.", status=429)
+    result = gemini.generate(system=mapping_prompt.SYSTEM, profile=mapping_prompt.PROFILE,
+                             response_schema=mapping_prompt.SCHEMA,
+                             contents=mapping_prompt.context(state, course_name=f"{course.subject} · {course.group_code}",
+                                                             prompt=prompt, language=current(request)))
+    if result.calls:
+        budget.record(sess, professor.email, result)
+        sess.commit()
+        metering.record_safely(professor.email, "activity_mapping", detail=str(course.id), requests=result.calls,
+                               tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
+    if not result.ok:
+        return _mapping_page(request, course, error="Gemini could not prepare a proposal. Try again in a moment.",
+                             status=502)
+    try:
+        proposal = mapping_prompt.validated(result.text, state)
+    except MappingError as exc:
+        return _mapping_page(request, course, error=str(exc), status=422)
+    token = token_hex(16)
+    sess.add(GradebookProposal(token=token, course_id=course.id,
+                               payload={"kind": "mapping", "prompt": prompt, **proposal}))
+    sess.commit()
+    return RedirectResponse(f"/courses/{course.id}/activities/proposal/{token}", status_code=303)
+
+
+def _mapping_proposal(sess, course_id, token):
+    from datetime import datetime, timedelta
+
+    from musai.models import GradebookProposal
+
+    row = sess.get(GradebookProposal, token) if len(token) == 32 else None
+    if (row is None or row.course_id != course_id or row.payload.get("kind") != "mapping"
+            or row.created_at < datetime.utcnow() - timedelta(hours=MAPPING_TTL_HOURS)):
+        raise HTTPException(404, "This proposal has expired or was already saved.")
+    return row
+
+
+@router.get("/{course_id}/activities/proposal/{token}", response_class=HTMLResponse)
+def mapping_review(request: Request, course_id: int, token: str):
+    with Session(engine, expire_on_commit=False) as sess:
+        _, course = owned_course(request, sess, course_id, allow_catalog=True)
+        proposal = _mapping_proposal(sess, course_id, token).payload
+    return _mapping_page(request, course, proposal=proposal, token=token)
+
+
+@router.post("/{course_id}/activities/proposal/{token}")
+def mapping_confirm(request: Request, course_id: int, token: str, csrf: str = Form(..., max_length=100),
+                    decision: Literal["approve", "decline"] = Form("approve")):
+    import hmac
+
+    from musai import audit
+    from musai.grading import mapping_changes, mapping_prompt
+    from musai.web.routes_content import _csrf
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload the page and try again.")
+        row = _mapping_proposal(sess, course_id, token)
+        changes = row.payload["changes"]
+        if decision == "decline" or not changes:
+            sess.delete(row)
+            sess.commit()
+            return RedirectResponse(f"/courses/{course_id}", status_code=303)
+        state = mapping_prompt.course_state(sess, course_id)
+        if any(state["activities"].get(change["activity"], {}).get("period") != change["from"]["period"]
+               or state["activities"][change["activity"]]["category"] != change["from"]["category"]
+               for change in changes):
+            return _mapping_page(request, course, proposal=row.payload, token=token, status=409,
+                                 error="An activity changed since this proposal. Ask the Course Assistant again.")
+        wanted = [(sess.get(Activity, change["activity"]), change["to"]["period"], change["to"]["category"])
+                  for change in changes]
+        try:
+            mapping_changes.apply(sess, course_id, wanted)
+        except mapping_changes.MappingError as exc:
+            sess.rollback()
+            return _mapping_page(request, course, proposal=row.payload, token=token, error=str(exc), status=409)
+        audit.log(sess, "activity_mapping_changed", actor=professor.email, env=course.moodle_env,
+                  target=str(course.id), dry_run=False,
+                  detail={"source": "course_assistant", "changes": [
+                      {"activity": c["activity"], "name": c["name"], "from": c["from"], "to": c["to"]} for c in changes]})
+        sess.delete(row)
+        sess.commit()
+    return RedirectResponse(f"/courses/{course_id}/activities?saved=1", status_code=303)

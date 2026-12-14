@@ -10,52 +10,175 @@ the person who pressed the button.
 import json
 import threading
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from musai.automation._log import describe_exception, logger as log
-from musai.automation.messaging import MessagingRefused
+from musai.automation.credentials import CredentialsMissing, resolve_for_professor
+from musai.automation.messaging import CourseSend, MessagingRefused, body_hash
 from musai.config import settings
 from musai.db import engine
-from musai.models import Course, JobRequest
+from musai.jobs import STALE_AFTER_S, update as update_job
+from musai.messaging import store
+from musai.models import Course, JobRequest, Professor
+from musai.moodle_spaces import PORTAL, course_host
 
 KIND = "messaging"
+COURSE_SEND = "course_message"
 DRYRUN, SEND = "dryrun", "send"
 
 
 def _update(job_id: int, **fields) -> None:
-    with Session(engine) as sess:
-        job = sess.get(JobRequest, job_id)
-        if not job:
-            return
-        result = json.loads(job.result_json or "{}")
-        steps = result.get("steps", [])
-        if "step" in fields:
-            steps.append({"t": datetime.utcnow().strftime("%H:%M:%S"),
-                          "msg": fields.pop("step")})
-        result["steps"] = steps
-        result.update(fields.pop("result", {}))
-        job.result_json = json.dumps(result, default=str)
-        for k, v in fields.items():
-            setattr(job, k, v)
-        sess.add(job)
-        sess.commit()
+    update_job(job_id, bind=engine, **fields)
 
 
 def get_job(job_id: int) -> dict | None:
     with Session(engine) as sess:
         job = sess.get(JobRequest, job_id)
-        if not job:
+        if not job or job.kind not in (KIND, COURSE_SEND):
             return None
-        return {"id": job.id, "status": job.status, "owner": job.requested_by,
-                "created_at": job.created_at, "finished_at": job.finished_at,
-                "result": json.loads(job.result_json or "{}"),
-                "params": json.loads(job.params_json or "{}")}
+        return _shape(job)
+
+
+def _shape(job: JobRequest) -> dict:
+    return {"id": job.id, "kind": job.kind, "status": job.status, "owner": job.requested_by,
+            "created_at": job.created_at, "finished_at": job.finished_at,
+            "stale": job.status in ("pending", "running")
+            and (datetime.utcnow() - job.created_at).total_seconds() > STALE_AFTER_S,
+            "result": json.loads(job.result_json or "{}"),
+            "params": json.loads(job.params_json or "{}")}
+
+
+def course_sends(sess: Session, course_id: int, owner: str):
+    rows = sess.exec(select(JobRequest).where(
+        JobRequest.kind == COURSE_SEND, JobRequest.requested_by == owner,
+    ).order_by(JobRequest.id.desc()))
+    for row in rows:
+        job = _shape(row)
+        if job["params"].get("course_id") == course_id:
+            yield job
+
+
+def start_selected(course_id: int, *, professor_id: int, owner: str, request_id: str,
+                   confirmed: bool, body: str, matriculas: list[str]) -> int:
+    if not confirmed:
+        raise MessagingRefused("Confirm the recipients before sending.")
+    body = body.strip()
+    if not body:
+        raise MessagingRefused("Enter a message.")
+    selected = set(matriculas)
+    if not selected:
+        raise MessagingRefused("Select at least one student.")
+
+    with Session(engine, expire_on_commit=False) as sess:
+        # Serialize reservations for this course on SQLite and PostgreSQL.
+        locked = sess.execute(update(Course).where(
+            Course.id == course_id, Course.professor_id == professor_id,
+        ).values(id=Course.id)).rowcount
+        professor = sess.get(Professor, professor_id)
+        course = sess.get(Course, course_id)
+        if locked != 1 or professor is None or professor.email != owner or course.catalog_only:
+            raise MessagingRefused("The course is no longer available.")
+        host = course_host(course)
+        if not host or host == PORTAL or not (course.moodle_course_id or "").isdigit():
+            raise MessagingRefused("This course has no verified Moodle address.")
+
+        digest = body_hash(body)
+        earlier = list(course_sends(sess, course_id, owner))
+        for job in earlier:
+            params = job["params"]
+            if params["request_id"] == request_id:
+                if params["body"] == body and selected == {r["matricula"] for r in params["recipients"]}:
+                    return job["id"]
+                raise MessagingRefused("This form was already used. Confirm the new message before sending.")
+
+        students = {s.matricula: s.full_name for s in store.enrolled_students(sess, course_id)}
+        if not selected.issubset(students):
+            raise MessagingRefused("The selected students have changed. Reload the roster and try again.")
+        cutoff = datetime.utcnow() - timedelta(hours=store.REPEAT_WINDOW_HOURS)
+        for job in earlier:
+            params, result = job["params"], job["result"]
+            if (params["body_hash"] != digest or params["host"] != host
+                    or params["moodle_id"] != course.moodle_course_id
+                    or selected.isdisjoint(r["matricula"] for r in params["recipients"])):
+                continue
+            if job["status"] in ("pending", "running") or (
+                job["status"] == "failed" and result.get("dispatch_started")
+            ):
+                raise MessagingRefused("An earlier delivery is still pending or needs review. Check message history.")
+            if job["status"] == "done" and (job["finished_at"] or job["created_at"]) >= cutoff:
+                raise MessagingRefused("This message was already sent to at least one selected student.")
+
+        for prior in store.recent_sends(sess, course_id, body):
+            if prior.only_me:
+                continue
+            delivered = {r.matricula for r in prior.recipients if r.included and r.matricula}
+            if not delivered or not selected.isdisjoint(delivered):
+                raise MessagingRefused("This message was already sent to at least one selected student.")
+
+        params = {"course_id": course_id, "request_id": request_id, "professor_id": professor_id,
+                  "host": host, "moodle_id": course.moodle_course_id, "body": body, "body_hash": digest,
+                  "all_students": selected == students.keys(),
+                  "recipients": [{"matricula": number, "full_name": name}
+                                 for number, name in students.items() if number in selected]}
+        job = JobRequest(kind=COURSE_SEND, requested_by=owner, params_json=json.dumps(params))
+        sess.add(job)
+        sess.commit()
+        job_id = job.id
+    try:
+        threading.Thread(target=_run_selected, args=(job_id, owner, params),
+                         daemon=True, name=f"course-message-{job_id}").start()
+    except RuntimeError:
+        _update(job_id, status="failed", finished_at=datetime.utcnow(),
+                result={"error": "The delivery worker could not start."})
+    return job_id
+
+
+def _run_selected(job_id: int, owner: str, params: dict) -> None:
+    from musai.automation.messaging import send_message
+
+    _update(job_id, status="running")
+    selected = tuple(r["matricula"] for r in params["recipients"])
+    dispatched = False
+
+    def before_dispatch():
+        nonlocal dispatched
+        _update(job_id, result={"dispatch_started": True})
+        dispatched = True
+
+    try:
+        with Session(engine, expire_on_commit=False) as sess:
+            professor = sess.get(Professor, params["professor_id"])
+            course = sess.get(Course, params["course_id"])
+            if (professor is None or professor.email != owner or course is None
+                    or course.professor_id != professor.id or course.catalog_only
+                    or course_host(course) != params["host"] or course.moodle_course_id != params["moodle_id"]):
+                raise MessagingRefused("The Moodle course changed before sending.")
+            roster = tuple(dict.fromkeys(s.matricula for s in store.enrolled_students(sess, course.id)))
+            if not set(selected).issubset(roster) or (params["all_students"] and set(selected) != set(roster)):
+                raise MessagingRefused("The course roster changed before sending.")
+        identity = resolve_for_professor(professor)
+        selection = CourseSend(params["host"], identity, selected, params["all_students"])
+        delivery = send_message(idc=params["moodle_id"], body=params["body"], expected_matriculas=roster,
+                                dry_run=False, selection=selection, on_dispatch=before_dispatch)
+        by_id = {r["moodle_user_id"]: r["matricula"] for r in delivery["recipients"]}
+        receipts = {by_id[r["moodle_user_id"]]: r["msgid"]
+                    for r in delivery.get("delivery_results", ()) if r["ok"]}
+        _update(job_id, status="done" if delivery["ok"] else "failed", finished_at=datetime.utcnow(),
+                result={"receipts": receipts, "delivery_unknown": bool(delivery.get("delivery_unknown"))})
+    except (CredentialsMissing, MessagingRefused) as exc:
+        _update(job_id, status="failed", finished_at=datetime.utcnow(),
+                result={"error": str(exc), "delivery_unknown": dispatched})
+    except Exception as exc:
+        log.error(f"Course message {job_id}: {type(exc).__name__}")
+        _update(job_id, status="failed", finished_at=datetime.utcnow(),
+                result={"error": "Moodle could not complete the request.", "delivery_unknown": dispatched})
 
 
 def _run(job_id: int, course_id: int, action: str, purpose: str, body: str,
-         only_me: bool) -> None:
+         only_me: bool, again: bool = False) -> None:
     from musai.automation.messaging import send_message
     from musai.messaging import store
 
@@ -77,7 +200,7 @@ def _run(job_id: int, course_id: int, action: str, purpose: str, body: str,
             idc=idc, body=body,
             expected_matriculas=[] if only_me else matriculas,
             dry_run=(action != SEND), only_me=only_me, headless=True,
-            group_label=label, on_step=lambda m: _update(job_id, step=m))
+            group_label=label, on_step=lambda m: _update(job_id, step=m), again=again)
 
         with Session(engine, expire_on_commit=False) as sess:
             course = sess.get(Course, course_id)
@@ -128,29 +251,11 @@ def start(course_id: int, action: str, *, purpose: str, body: str,
             raise MessagingRefused("No encuentro el curso.")
 
         if action == SEND:
-            # 🔴 RAIL 0 — the global DRY_RUN gate, and the reason it is rail ZERO.
-            #
-            # On 2026-08-08 this check did not exist, and a *test* of the confirmation rail
-            # — an HTTP POST written to prove that a badly-typed group code is refused —
-            # sent "Hola prueba" to three real students. Every other rail held: the sender
-            # was excluded, seven non-enrolled participants were excluded, the count
-            # cross-check passed. None of that matters, because the run should never have
-            # been able to reach Moodle in the first place.
-            #
-            # CLAUDE.md rail 2 already said this: "every write to a live system defaults to
-            # dry-run… never flip DRY_RUN=false without the owner's explicit instruction."
-            # The Cronograma honours it through a checkbox on a form. Messaging honoured it
-            # nowhere, so a caller that never sees the form — a test, a script, a stray
-            # curl — had nothing standing in the way.
-            #
-            # With DRY_RUN=true a real send is now structurally impossible, whatever any
-            # client posts. Typing the group code is the SECOND key, not the only one.
+            # Legacy bulk sends require both the runner setting and the exact group code.
+            # The current Messages page uses start_selected and confirms individual recipients.
             if settings.dry_run:
                 raise MessagingRefused(
-                    "DRY_RUN está activo, así que MUSAI no puede enviar mensajes reales. "
-                    "Es a propósito: enviar es lo único que no se puede deshacer. "
-                    "Cambia DRY_RUN=false en .env (y reinicia uvicorn) sólo cuando de "
-                    "verdad quieras que salga.")
+                    "DRY_RUN está activo para los envíos masivos de la herramienta local.")
 
             # RAIL 4: type-to-confirm the group code, the way Umbral's `administrar` works.
             # Not an "are you sure" — those are clicked through without reading.
@@ -179,6 +284,6 @@ def start(course_id: int, action: str, *, purpose: str, body: str,
         job_id = job.id
 
     threading.Thread(target=_run,
-                     args=(job_id, course_id, action, purpose, body, only_me),
+                     args=(job_id, course_id, action, purpose, body, only_me, again),
                      daemon=True, name=f"messaging-{job_id}").start()
     return job_id

@@ -1,0 +1,105 @@
+{% macro money(usd) %}${{ round_cost(usd) }}{% endmacro %}
+{% set total = owner_usage.total %}
+{% macro usage_cells(row) %}
+  <td class="px-3 py-2 text-right">{{ row.actions }}</td>
+  <td class="px-3 py-2 text-right">{{ '{:,}'.format(row.tokens_in) }}</td>
+  <td class="px-3 py-2 text-right">{{ '{:,}'.format(row.tokens_out) }}</td>
+  <td class="px-3 py-2 text-right">{{ '%.1f'|format(row.minutes) }}</td>
+  <td class="px-3 py-2 text-right">{{ money(row.hosting_usd) }}</td>
+  <td class="px-3 py-2 text-right">{{ money(row.gemini_usd) }}</td>
+  <td class="px-3 py-2 text-right">{{ money(row.buffered_usd) }}</td>
+{% endmacro %}
+<section class="card p-5 mb-6" aria-labelledby="owner-usage-title">
+  <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+    <div>
+      <h2 id="owner-usage-title" class="font-serif text-2xl font-semibold text-ink">{{ t("Pilot usage") }}</h2>
+      <p class="text-sm text-muted mt-1">
+        {{ t("{n} professors with recorded usage", n=owner_usage.professor_count) }}
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="{{ report_urls.short }}"
+         class="btn {% if not owner_usage.lifetime %}btn-accent{% else %}btn-ghost{% endif %}"
+         {% if not owner_usage.lifetime %}aria-current="true"{% endif %}>{{ t("Last 30 days") }}</a>
+      <a href="{{ report_urls.lifetime }}"
+         class="btn {% if owner_usage.lifetime %}btn-accent{% else %}btn-ghost{% endif %}"
+         {% if owner_usage.lifetime %}aria-current="true"{% endif %}>{{ t("Lifetime") }}</a>
+    </div>
+  </div>
+  <p class="text-sm text-muted mb-2">
+    {{ t("Recorded subtotal {subtotal} · planning estimate {estimate} with a {pct}% buffer",
+         subtotal=money(total.combined_usd), estimate=money(total.buffered_usd), pct=owner_usage.buffer_pct) }}
+  </p>
+  <p class="text-xs text-muted mb-4">
+    {{ t("Provider costs are estimated from recorded activity. Check Gemini and Replit billing for actual charges and shared fees.") }}
+  </p>
+  {% if owner_usage.workflows %}
+  {% for group in ('professors', 'workflows') %}
+  <div class="overflow-x-auto{% if not loop.first %} mt-5{% endif %}">
+    <table class="w-full text-sm tabular-nums">
+      <thead class="text-xs text-muted border-b border-line">
+        <tr>
+          <th scope="col" class="text-left py-2 pr-2">{{ t("Professor") if group == 'professors' else t("Workflow") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("Actions") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("Input tokens") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("Output tokens") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("Job minutes") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("Replit estimate") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("Gemini estimate") }}</th>
+          <th scope="col" class="px-3 py-2 text-right">{{ t("With buffer") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in owner_usage[group] %}
+        <tr class="border-b border-line/60">
+          <th scope="row" class="text-left font-normal py-2 pr-2">
+            {% if group == 'workflows' %}{{ t(row.label) }}
+            {% elif row.email %}
+              {{ row.name or row.email }}
+              {% if row.name %}<span class="block text-xs text-muted">{{ row.email }}</span>{% endif %}
+            {% else %}{{ t("Other metered usage") }}{% endif %}
+          </th>
+          {{ usage_cells(row) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if group == 'professors' %}
+      <tfoot class="font-semibold">
+        <tr><th scope="row" class="text-left py-2 pr-2">{{ t("Pilot total") }}</th>{{ usage_cells(total) }}</tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="text-sm text-muted">{{ t("No usage recorded in this period.") }}</p>
+  {% endif %}
+</section>
+
+{% set db_labels = [t("Compute hours"), t("Database data (GiB)"), t("Recovery history (GiB)"), t("Scheduled backups (GiB)")] %}
+<section class="card p-5 mb-6" aria-labelledby="postgres-usage">
+  <h2 id="postgres-usage" class="font-serif text-2xl font-semibold">{{ t("Production database estimate") }}</h2>
+  <p class="text-sm text-muted my-2">{{ t("Enter the monthly quantities from Replit Usage. These are shared costs in USD.") }}</p>
+  <form method="get" action="/admin#postgres-usage">
+    <input type="hidden" name="usage_window" value="{{ 'lifetime' if owner_usage.lifetime else '30' }}">
+    <input type="hidden" name="professor" value="{{ selected_professor }}">
+    <input type="hidden" name="start" value="{{ start }}">
+    <input type="hidden" name="end" value="{{ end }}">
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {% for key in ('db_hours', 'db_data', 'db_recovery', 'db_backups') %}
+      {% set i = loop.index0 %}
+      <label class="min-w-0 text-sm">
+        <span>{{ db_labels[i] }}</span>
+        <input type="number" name="{{ key }}" min="0" max="100000" step="any" required
+               class="w-full my-1 rounded-lg border border-line bg-surface px-2 py-1"
+               value="{{ postgres.quantities[i] }}">
+        <span class="block text-xs text-muted">${{ postgres.rates[i] }} × {{ postgres.quantities[i] }} = ${{ postgres.costs[i] }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="mt-4 flex flex-wrap gap-3 items-center">
+      <button class="btn btn-accent" type="submit">{{ t("Calculate") }}</button>
+      <strong>{{ t("Monthly database estimate") }} · ${{ round_cost(postgres.total) }}</strong>
+    </div>
+  </form>
+</section>

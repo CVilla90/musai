@@ -65,6 +65,15 @@ def check(sess: Session, actor: str, *, is_admin: bool = False) -> tuple[bool, s
         row.updated_at = datetime.utcnow()
         sess.add(row)
         return False, "daily_tokens"
+    # Every AI path calls this check, so the one-time pilot credit is enforced here too.
+    from musai import metering
+
+    allowed, reason = metering.check(sess, actor, is_admin=is_admin)
+    if not allowed:
+        row.blocked += 1
+        row.updated_at = datetime.utcnow()
+        sess.add(row)
+        return False, reason
     return True, ""
 
 

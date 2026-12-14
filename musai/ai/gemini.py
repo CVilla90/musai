@@ -29,6 +29,7 @@ Never more than 2 attempts, ever. `AiResult.calls` reports what was actually bil
 """
 
 from dataclasses import dataclass, field
+from time import monotonic
 from typing import Any, Callable, Optional, Sequence
 
 from musai.config import settings
@@ -141,6 +142,9 @@ class AiResult:
     #: which ends with no summary can still show the professor what was retrieved: the tools
     #: had the answer, and the model simply failed to say it. Never shown on a successful turn.
     last_tool_result: str = ""
+    thinking_tokens: int = 0
+    cached_input_tokens: int = 0
+    tool_input_tokens: int = 0
 
     @property
     def tokens_total(self) -> int:
@@ -217,6 +221,19 @@ def generate(
     profile: Profile = ASSISTANT,
     response_schema: Optional[Any] = None,
 ) -> AiResult:
+    from musai import observability
+
+    started = monotonic()
+    result = _generate(system=system, contents=contents, tools=tools, profile=profile, response_schema=response_schema)
+    observability.ai_turn(
+        profile=profile.name, requested_model=profile.model or settings.gemini_model,
+        result=result, elapsed_ms=round((monotonic() - started) * 1000),
+        input_characters=len(contents) if isinstance(contents, str) else None,
+    )
+    return result
+
+
+def _generate(*, system, contents, tools, profile, response_schema) -> AiResult:
     """One guarded Gemini turn. Never raises; always returns an AiResult.
 
     Cost is bounded by construction: at most 2 attempts, each capped at
@@ -274,9 +291,15 @@ def generate(
             return result
 
         result.calls += 1
+        if model.endswith("-latest"):
+            result.model = getattr(resp, "model_version", None) or model
         tin, tout = _usage(resp)
         result.tokens_in += tin
         result.tokens_out += tout
+        usage = getattr(resp, "usage_metadata", None)
+        result.thinking_tokens += int(getattr(usage, "thoughts_token_count", 0) or 0)
+        result.cached_input_tokens += int(getattr(usage, "cached_content_token_count", 0) or 0)
+        result.tool_input_tokens += int(getattr(usage, "tool_use_prompt_token_count", 0) or 0)
         result.tools = _tool_names(resp) or result.tools
         result.last_tool_result = _last_tool_result(resp) or result.last_tool_result
         text = (getattr(resp, "text", None) or "").strip()

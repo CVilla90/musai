@@ -1,0 +1,44 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'activities' %}
+{% set tab_title = t('Where activities count') %}
+{% block feature %}activities{% endblock %}
+{% block course_content %}
+{% macro place(row) -%}
+  {%- if row.period == 'unassigned' -%}{{ t('Does not count') }}
+  {%- elif not row.period -%}{{ t('No period yet') }}
+  {%- else -%}{{ periods.get(row.period, row.period) }} · {{ msg(categories.get(row.category, row.category)) }}{%- endif -%}
+{%- endmacro %}
+<a href="/courses/{{ course.id }}" class="text-sm text-muted hover:text-ink">{{ t('← Course Assistant') }}</a>
+<section class="card p-5 mt-3 max-w-3xl">
+  <span class="chip chip-change">{{ t('Change') }}</span>
+  <h2 class="font-serif text-2xl font-semibold text-ink mt-2">{{ t('Where activities count') }}</h2>
+  <p class="text-sm text-muted mt-1">{{ t('Changes MUS+AI only. Moodle and SEGA stay as they are.') }}</p>
+  {% if error %}
+  <p role="alert" class="mt-4 text-sm font-semibold" style="color:var(--danger-deep)">{{ msg(error) }}</p>
+  {% endif %}
+  {% if proposal %}
+    {% if proposal.message %}<p class="mt-4 text-sm text-ink">{{ proposal.message }}</p>{% endif %}
+    {% if proposal.changes %}
+    <ul class="mt-4 grid gap-2 text-sm">
+      {% for change in proposal.changes %}
+      <li class="card-flat p-3">
+        <strong class="break-words">{{ change.name }}</strong>
+        <p class="mt-1 text-muted">{{ place(change['from']) }} → <span class="text-ink font-medium">{{ place(change.to) }}</span></p>
+      </li>
+      {% endfor %}
+    </ul>
+    <form class="mt-5 flex flex-wrap gap-2" method="post" action="/courses/{{ course.id }}/activities/proposal/{{ token }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-change min-h-11" name="decision" value="approve">{{ t('Approve and save') }}</button>
+      <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
+    </form>
+    {% else %}
+    <p class="mt-4 text-sm text-muted">{{ t('Nothing to change.') }}</p>
+    <form class="mt-4" method="post" action="/courses/{{ course.id }}/activities/proposal/{{ token }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Back to Course Assistant') }}</button>
+    </form>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

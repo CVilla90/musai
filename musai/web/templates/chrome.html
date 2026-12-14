@@ -1,0 +1,95 @@
+{% set founder_name = "Carlos Villa" %}
+
+{% macro creator_footer() -%}
+<footer class="site-footer">
+  {{ t('Created by ~ <a href="/about">{name}</a>, 2026', name=founder_name) }} · <span class="site-version">{{ app_version }}</span>
+</footer>
+{%- endmacro %}
+
+{% macro wordmark() -%}
+{% set prefix, suffix = brand_name.split("+") -%}
+<span class="musai-wordmark"><span>{{ prefix }}</span><span class="musai-wordmark-plus">+</span><span class="musai-wordmark-ai">{{ suffix }}</span></span>
+{%- endmacro %}
+
+{% macro load_theme() -%}
+<script>
+  try {
+    const theme = localStorage.getItem("musai-theme");
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  } catch {}
+</script>
+{%- endmacro %}
+
+{% macro theme_toggle() -%}
+<button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false"
+        aria-label="{{ t('Switch between the light and the dark treatment') }}">
+  <span class="theme-glyph" aria-hidden="true"></span>
+  <span id="theme-label" data-light="{{ t('Light') }}" data-dark="{{ t('Dark') }}">{{ t('Dark') }}</span>
+</button>
+<script>
+  (() => {
+    const root = document.documentElement;
+    const button = document.getElementById("theme-toggle");
+    const label = document.getElementById("theme-label");
+    function update() {
+      const dark = root.dataset.theme === "dark";
+      label.textContent = dark ? label.dataset.light : label.dataset.dark;
+      button.setAttribute("aria-pressed", String(dark));
+    }
+    button.addEventListener("click", () => {
+      const theme = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = theme;
+      try { localStorage.setItem("musai-theme", theme); } catch {}
+      update();
+    });
+    update();
+  })();
+</script>
+{%- endmacro %}
+{% macro sega_period(code) -%}
+  {{ {'PARCIAL 1': t('Partial 1'), 'PARCIAL 2': t('Partial 2'),
+      'EXAMEN FINAL ORDINARIO': t('Ordinary Final Exam'), 'EXTRAORDINARIO': t('Make-up Exam'),
+      'TITULO SUFICIENCIA': t('Proficiency Exam')}.get(code, code) }}
+{%- endmacro %}
+
+{% macro grading_nav(active) -%}
+<nav class="flex flex-wrap gap-2 mb-4" aria-label="{{ t('Grades') }}">
+  {% for key, label in [('grader', 'Grading'), ('grades', 'Gradebook')] %}
+  <a href="/courses/{{ course.id }}/{{ key }}" class="btn {{ 'btn-accent' if key == active else 'btn-ghost' }}"
+     {% if key == active %}aria-current="page"{% endif %}>{{ t(label) }}</a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro grading_method(code) -%}
+  {{ {'review': t('Needs review'), 'moodle': 'Moodle', 'assistant': t('Course Assistant'),
+      'mixed': t('Mixed'), 'instructor': t('Instructor'), 'ungraded': t('Ungraded')}.get(code, code) }}
+{%- endmacro %}
+
+{% macro grading_category(code) -%}
+  {{ {'general': t('general'), 'special': t('special'), 'exam': t('exam'), 'forum': t('forum'),
+      'default': t('Default'), 'unassigned': t('Unassigned')}.get(code, code) }}
+{%- endmacro %}
+
+{% macro grading_status(code) -%}
+  {{ {'needs_grading': t('Needs grading'), 'fully_graded': t('Fully graded'),
+      'no_submissions': t('No submissions'), 'unchecked': t('Status unavailable')}.get(code, code) }}
+{%- endmacro %}
+
+{% macro grading_moodle_link(activity, host) -%}
+  {% if host and activity.moodle_cmid and activity.moodle_modname in ('assign', 'quiz', 'forum') %}
+  <a href="https://{{ host }}/mod/{% if activity.moodle_modname == 'quiz' %}quiz/report.php?id={{ activity.moodle_cmid }}&amp;mode=grading{% else %}{{ activity.moodle_modname }}/view.php?id={{ activity.moodle_cmid }}{% endif %}"
+     class="btn btn-ghost" target="_blank" rel="noopener">{{ t('Review in Moodle') }} ↗</a>
+  {% endif %}
+{%- endmacro %}
+
+{% macro grading_setup_link(activity, back, needs_review=false) -%}
+  {% set hint = t('Grading method needs review. The Course Assistant can still grade using Moodle instructions and default criteria.') if needs_review else t('Edit grading setup') %}
+  <a href="/courses/{{ activity.course_id }}/activities/{{ activity.id }}/grader?{{ {'back': back} | urlencode }}#grading-method"
+     class="inline-flex size-5 items-center justify-center rounded-full border text-xs font-semibold align-middle
+            {% if needs_review %}bg-[color:var(--warning-tint)] text-[color:var(--warning)] border-transparent{% else %}text-muted border-line{% endif %}
+            hover:underline focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
+     title="{{ hint }}" aria-label="{{ hint }} · {{ activity.name }}">
+    <span aria-hidden="true">{{ '!' if needs_review else '⚙' }}</span>
+  </a>
+{%- endmacro %}

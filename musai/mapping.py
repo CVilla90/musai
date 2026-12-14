@@ -21,12 +21,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlmodel import Session, select
 
 from musai.models import Course, Partial, Professor
+from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, development_access, source_host
+from musai.semesters import ZoneInfo
 
 # The three partials an English course runs. Kept as the DEFAULT rather than the truth: a
 # course in another faculty may evaluate differently, and `PLAN §6` already reads the scheme
@@ -64,19 +66,33 @@ class Tile:
     cycle: Optional[str] = None
     server: Optional[str] = None
     raw: str = ""
+    direct: bool = False
+    starts_on: Optional[date] = None
 
 
 def normalize_group_code(raw: str) -> str:
     """Moodle's tile label → MUSAI's group code, for the shapes where the rule is known.
 
-    FCCF tiles read `1ED-A` while MUSAI and SEGA use `1-LED-A`; the rule is "insert `-L` after
-    the leading level digit". ⚠️ That is an **FCCF licenciatura** convention, not a university
-    one, so anything not matching `<digit><2 letters>-<letter>` is passed through untouched
-    rather than mangled into a code SEGA has never heard of.
+    FCCF tiles read `1ED-A` while MUSAI uses `1-LED-A`; the rule is "insert `-L` after the
+    leading level digit". ⚠️ That is an **FCCF licenciatura** convention, not a university one,
+    so anything not matching `<digit><2 letters>-<letter>` is passed through untouched rather
+    than mangled into a code another portal has never heard of.
     """
     raw = (raw or "").strip().upper()
     m = re.fullmatch(r"(\d)([A-Z]{2})-([A-Z])", raw)
     return f"{m.group(1)}-L{m.group(2)}-{m.group(3)}" if m else raw
+
+
+def sega_group_code(raw: str) -> str:
+    """MUSAI's FCCF group code → the label rendered in SEGA's group list.
+
+    A live read of SEGA shows `1ED-A`, while MUSAI stores the corresponding course as
+    `1-LED-A`. Values outside that measured shape pass through unchanged. The function also
+    accepts an already-live label so stale or hand-edited `sega_group_label` values are safe.
+    """
+    raw = (raw or "").strip().upper()
+    m = re.fullmatch(r"(\d)-L([A-Z]{2})-([A-Z])", raw)
+    return f"{m.group(1)}{m.group(2)}-{m.group(3)}" if m else raw
 
 
 def _level_from(subject: str, group_code: str) -> int:
@@ -155,22 +171,40 @@ def plan_mapping(tiles: list[Tile], existing: list[Course]) -> MappingPlan:
     course that ceased to exist — and deleting a `Course` row takes its activities, grades and
     partial grades with it. Re-mapping is additive; removal stays a human decision.
     """
-    by_idc = {str(c.moodle_course_id): c for c in existing if c.moodle_course_id}
+    by_identity = {(course_host(c), str(c.moodle_course_id)): c
+                   for c in existing if c.moodle_course_id}
     plan = MappingPlan()
-    seen: set[str] = set()
+    seen = set()
+    seen_rows = set()
 
     for t in tiles:
-        seen.add(t.idc)
-        course = by_idc.get(t.idc)
+        host = source_host(t.server)
+        key = (host, t.idc)
+        if key in seen:
+            continue
+        seen.add(key)
+        course = by_identity.get(key)
+        if course is None and host and host != CAPACITACION:
+            legacy = by_identity.get(("", t.idc))
+            if (legacy is not None and legacy.id not in seen_rows
+                    and legacy.group_code == t.group_code
+                    and legacy.subject.casefold() == t.subject.casefold()
+                    and sum(tile.idc == t.idc for tile in tiles) == 1):
+                course = legacy
         if course is None:
             plan.new.append(t)
-        elif (course.group_code != t.group_code or course.subject != t.subject
-              or course.moodle_fullname != t.raw):
+            continue
+        seen_rows.add(course.id)
+        if course_host(course) != host or (not t.direct and (
+            course.group_code != t.group_code or course.subject != t.subject
+            or course.moodle_fullname != t.raw or course.cycle != t.cycle
+        )):
             plan.updated.append((t, course))
         else:
             plan.unchanged.append((t, course))
 
-    plan.vanished = [c for idc, c in by_idc.items() if idc not in seen]
+    plan.vanished = [course for key, course in by_identity.items()
+                     if key not in seen and (course.id is None or course.id not in seen_rows)]
     return plan
 
 
@@ -184,6 +218,7 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
     now = datetime.utcnow()
     created = 0
     for t in plan.new:
+        staging = source_host(t.server) == CAPACITACION
         course = Course(
             professor_id=professor_id,
             semester_id=semester_id,
@@ -191,10 +226,10 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
             level=t.level,
             group_code=t.group_code,
             moodle_course_id=t.idc,
-            moodle_env="prod",
-            sega_group_label=t.group_code,
+            moodle_env="staging" if staging else "prod",
+            sega_group_label=None if staging else sega_group_code(t.group_code),
             moodle_server=t.server,
-            moodle_fullname=t.raw,
+            moodle_fullname=t.raw if not t.direct or staging else None,
             cycle=t.cycle,
             mapped_at=now,
         )
@@ -205,12 +240,14 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
         created += 1
 
     for t, course in plan.updated:
-        course.subject = t.subject
-        course.group_code = t.group_code
-        course.moodle_fullname = t.raw
-        course.cycle = t.cycle
+        if not t.direct:
+            course.subject = t.subject
+            course.group_code = t.group_code
+            course.sega_group_label = sega_group_code(t.group_code)
+            course.moodle_fullname = t.raw
+            course.cycle = t.cycle
+            course.level = t.level or course.level
         course.moodle_server = t.server or course.moodle_server
-        course.level = t.level or course.level
         course.mapped_at = now
         sess.add(course)
 
@@ -230,7 +267,30 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
 
 
 # ── the browser half ──────────────────────────────────────────────────────────
-def read_tiles(professor: Professor, *, headless: bool = True, on_step=None) -> list[Tile]:
+def _direct_tiles(rows: list[dict], host: str) -> list[Tile]:
+    from musai.config import settings
+
+    local_zone = ZoneInfo(settings.timezone) if ZoneInfo else timezone.utc
+    tiles = []
+    for row in rows:
+        idc = str(row.get("id", ""))
+        name = " ".join(str(row.get("fullname") or "").split())
+        if not idc.isascii() or not idc.isdecimal() or not name:
+            continue
+        tile = parse_tile(name, idc=idc, server=host.split(".")[0])
+        shortname = " ".join(str(row.get("shortname") or "").split())
+        if not _GRUPO.search(name) and shortname:
+            tile.group_code = shortname
+        start = row.get("startdate")
+        if isinstance(start, int) and start > 0:
+            tile.starts_on = datetime.fromtimestamp(start, local_zone).date()
+        tile.direct = True
+        tiles.append(tile)
+    return tiles
+
+
+def read_tiles(professor: Professor, *, source: str = PORTAL, headless: bool = True,
+               on_step=None) -> list[Tile]:
     """Log in as this professor and read every course tile. Read-only — no writes anywhere.
 
     Raises `CredentialsMissing` when they have not stored a Moodle password, which the caller
@@ -241,6 +301,7 @@ def read_tiles(professor: Professor, *, headless: bool = True, on_step=None) -> 
     from musai.automation._log import logger as log
     from musai.automation._loop import ensure_subprocess_capable_loop
     from musai.automation.credentials import resolve_for_professor
+    from musai.automation.moodle_direct import enrolled_courses, sign_in
     from musai.automation.moodle_export import _login_campusvirtual, _shot
     from musai.config import settings
 
@@ -252,8 +313,10 @@ def read_tiles(professor: Professor, *, headless: bool = True, on_step=None) -> 
             except Exception:
                 pass
 
+    if source == CAPACITACION and (professor is None or not development_access(professor)):
+        raise CredentialsMissing("Capacitacion is available only in the owner's development workspace.")
     identity = resolve_for_professor(professor, system="moodle")
-    step(f"Signing in to campusvirtual as {identity.username}…")
+    step(f"Signing in to {source} as {identity.username}…")
 
     ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
     out: list[Tile] = []
@@ -262,6 +325,12 @@ def read_tiles(professor: Professor, *, headless: bool = True, on_step=None) -> 
         ctx = browser.new_context()
         page = ctx.new_page()
         try:
+            if source != PORTAL:
+                origin = sign_in(page, host=source, identity=identity)
+                step("Signed in — reading the dashboard")
+                entries = _direct_tiles(enrolled_courses(page, origin=origin), source)
+                step(f"{len(entries)} course tile(s) on the dashboard")
+                return entries
             _login_campusvirtual(page, settings.moodle_base_url_prod,
                                  identity.username, identity.password)
             step("Signed in — reading the dashboard")
@@ -278,7 +347,7 @@ def read_tiles(professor: Professor, *, headless: bool = True, on_step=None) -> 
                     )
                 except Exception:
                     continue
-                if parsed:
+                if parsed and source_host(parsed.server) not in ("", PORTAL, CAPACITACION):
                     out.append(parsed)
             return out
         except Exception:

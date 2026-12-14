@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% set nav_section = 'settings' %}
-{% block title %}MUSAI — {{ t("Settings") }}{% endblock %}
+{% block title %}{{ t("Settings") }} · {% endblock %}
+{% block head_extra %}
+{% if tab == 'moodle' %}
+<style>
+  #moodle-source-options:has(#moodle-from-portal:checked) #moodle-direct-spaces { display: none; }
+</style>
+{% endif %}
+{% endblock %}
 
 {% block content %}
 <div class="mb-7">
@@ -10,62 +17,34 @@
 
 {# The label lives here, next to a literal `t()` the audit can see. The route owns which tabs
    EXIST; this owns what they are called. #}
-{% set TAB_LABELS = {'passwords': t('Passwords'), 'usage': t('Usage'),
-                     'language': t('Language')} %}
-<div class="flex gap-1 mb-6 border-b border-line">
+{% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'usage': t('Usage'),
+                     'language': t('Language'), 'install': t('Install app')} %}
+<div class="flex flex-wrap gap-1 mb-6 border-b border-line">
   {% for key in tabs %}
   <a href="/settings?tab={{ key }}"
      class="px-4 py-2 text-sm border-b-2 transition
             {% if tab == key %}font-semibold text-ink{% else %}text-muted hover:text-ink border-transparent{% endif %}"
-     {% if tab == key %}style="border-color:#4F46E5"{% endif %}>{{ TAB_LABELS[key] }}</a>
+     {% if tab == key %}style="border-color:var(--brand)"{% endif %}>{{ TAB_LABELS[key] }}</a>
   {% endfor %}
 </div>
 
 {% if notice %}
-<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:#14B8A6">{{ notice }}</div>
+<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:var(--success)">{{ notice }}</div>
 {% endif %}
 {% if error %}
 <div class="card p-4 mb-5 text-sm border-l-4 whitespace-pre-line"
-     style="border-left-color:#F43F5E">{{ error }}</div>
+     style="border-left-color:var(--danger)">{{ error }}</div>
 {% endif %}
 
 {% if tab == 'passwords' %}
-{# 🔴 The honest framing, first thing on the page. MUSAI must be able to REPLAY these
-   passwords into a login form, so it can necessarily read them. A page that implied a hash
-   would be lying, and a professor deciding whether to store a password deserves the real
-   sentence. #}
-<div class="card prose p-5 mb-6">
-  <h2 class="text-sm font-semibold text-ink mb-2">{{ t("What MUSAI does with these") }}</h2>
-  <p class="text-sm text-muted leading-relaxed">
-    {{ t("Moodle has no way to grant an app access on your behalf — no API key, no app
-          password. So to read your course list, make a backup or run a restore <em>as
-          you</em>, MUSAI signs in with your password the same way you do.") }}
-  </p>
-  <p class="text-sm text-muted leading-relaxed mt-2">
-    {{ t("That means <strong>MUSAI can read these passwords</strong>, and it is worth knowing
-          that before you store one. They are encrypted with a key that lives outside the
-          database, they are never shown back to you or written to any log, and <strong>Delete
-          removes them for good</strong>. Storing them is optional — you can type one in each
-          time instead, and nothing is kept.") }}
-  </p>
-</div>
+<p class="text-sm text-muted mb-5 max-w-2xl">
+  {{ t("MUS+AI can read these passwords to sign in to Moodle and SEGA for you. Your passwords are encrypted in storage and you can remove them at any time.") }}
+</p>
 
 {% if not vault_ready %}
-<div class="card prose p-5 mb-6 border-l-4" style="border-left-color:#F59E0B">
-  <h2 class="text-sm font-semibold text-ink mb-1">
-    {{ t("Password storage is not set up on this server") }}</h2>
-  <p class="text-sm text-muted">
-    {{ t("<code>CREDENTIAL_KEY</code> is missing from <code>.env</code>, so nothing can be
-          encrypted — and MUSAI will not store a password in the clear instead. Generate
-          one:") }}
-  </p>
-  <pre class="text-xs bg-paper border border-line rounded-lg p-3 mt-2 overflow-x-auto"
->python -c "from musai.security.vault import generate_key; print(generate_key())"</pre>
-  <p class="prose text-xs text-muted mt-2">
-    {{ t("Put it in <code>.env</code> and restart fully — <code>--reload</code> does not
-          reread it.") }}
-  </p>
-</div>
+<p class="card p-4 mb-5 text-sm" role="status">
+  {{ t("Password storage is unavailable. Contact your administrator.") }}
+</p>
 {% endif %}
 
 <div class="space-y-5">
@@ -74,17 +53,17 @@
   <div class="card overflow-hidden">
     <div class="px-5 py-4 border-b border-line flex items-start justify-between gap-4 flex-wrap">
       <div>
-        <h2 class="text-sm font-semibold text-ink">{{ c.label }}</h2>
+        <h2 class="text-sm font-semibold text-ink">{% if system == 'moodle' %}Moodle{% else %}{{ c.label }}{% endif %}</h2>
         <p class="text-xs text-muted mt-0.5">{{ t(c.why) }}</p>
       </div>
       {% if c.stored %}
       <span class="text-[11px] px-2 py-0.5 rounded-full whitespace-nowrap"
-            style="background:{% if c.last_ok_at %}#E0F5F1;color:#0F766E{% else %}#FBF1E1;color:#78350F{% endif %}">
+            style="background:{% if c.last_ok_at %}var(--success-tint);color:var(--success){% else %}var(--warning-tint);color:var(--warning){% endif %}">
         {% if c.last_ok_at %}{{ t("Stored · works") }}{% else %}{{ t("Stored · not tested yet") }}{% endif %}
       </span>
       {% else %}
       <span class="text-[11px] px-2 py-0.5 rounded-full whitespace-nowrap"
-            style="background:#F1F5F9;color:#64748B">{{ t("Not stored") }}</span>
+            style="background:var(--line-soft);color:var(--muted)">{{ t("Not stored") }}</span>
       {% endif %}
     </div>
 
@@ -105,7 +84,7 @@
           <span class="text-xs text-muted block mb-1">{{ t("Username") }}</span>
           <input type="text" name="username" autocomplete="off" required
                  value="{{ c.username or (username_guess if system == 'moodle' else '') }}"
-                 class="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-mono text-ink" />
+                 class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-mono text-ink" />
         </label>
         <label class="block">
           <span class="text-xs text-muted block mb-1">
@@ -115,7 +94,7 @@
              a value — not even a masked one, which would only imply one could be fetched. #}
           <input type="password" name="password" required autocomplete="new-password"
                  placeholder="••••••••"
-                 class="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
+                 class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" />
         </label>
         <button type="submit" class="btn btn-clay h-[38px]"
                 {% if not vault_ready %}disabled style="opacity:.5;cursor:not-allowed"{% endif %}>
@@ -133,20 +112,27 @@
 
       {% if c.stored %}
       <div class="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-line">
-        {% if system == 'moodle' %}
-        <button class="btn btn-ghost" hx-post="/settings/passwords/{{ system }}/test"
-                hx-target="#test-{{ system }}" hx-swap="innerHTML">
-          {{ t("Test this password") }}
-        </button>
-        {% endif %}
+        <form hx-post="/settings/passwords/{{ system }}/test" hx-target="#test-{{ system }}"
+              hx-swap="innerHTML" hx-disabled-elt="find button" class="flex flex-wrap items-center gap-2">
+          {% if system == 'moodle' %}
+          <select name="source" aria-label="{{ t('Moodle space') }}" required
+                  class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+            {% if moodle_sources|length != 1 %}<option value="">{{ t("Choose a Moodle space") }}</option>{% endif %}
+            {% for host in moodle_sources %}
+            <option value="{{ host }}">{{ host }}</option>
+            {% endfor %}
+          </select>
+          {% endif %}
+          <button type="submit" class="btn btn-ghost">{{ t("Test sign-in") }}</button>
+        </form>
         {# 🔴 The last thing between a professor and losing a stored credential, so it says what
            STOPS working rather than asking "are you sure?". #}
         <form method="post" action="/settings/passwords/{{ system }}/delete"
-              onsubmit="return confirm('{{ t("Delete the stored {label} password? MUSAI will not be able to act on your behalf until you enter it again.", label=c.label) }}')">
-          <button type="submit" class="btn btn-ghost" style="color:#B91C1C">{{ t("Delete") }}</button>
+              onsubmit="return confirm('{{ t("Delete the stored {label} password? MUS+AI will not be able to act on your behalf until you enter it again.", label=c.label) }}')">
+          <button type="submit" class="btn btn-ghost" style="color:var(--danger)">{{ t("Delete") }}</button>
         </form>
       </div>
-      <div id="test-{{ system }}" class="mt-4"></div>
+      <div id="test-{{ system }}" class="mt-4" role="status"></div>
       {% endif %}
     </div>
   </div>
@@ -154,200 +140,90 @@
 </div>
 
 <p class="prose text-xs text-muted mt-6 leading-relaxed">
-  {{ t("MUSAI signs in to Moodle only as you, and only for your own courses. Every backup and
+  {{ t("MUS+AI signs in to Moodle only as you, and only for your own courses. Every backup and
         restore is recorded against <code>{email}</code>.", email=professor.email) }}
 </p>
 {% endif %}
 
-{# ═══ USAGE ═══════════════════════════════════════════════════════════════════════════════ #}
-{% if tab == 'usage' %}
-{% macro money(usd) %}{% if usd >= 0.01 %}${{ '%.3f'|format(usd) }}{% else %}${{ '%.5f'|format(usd) }}{% endif %}{% endmacro %}
-
-{# The headline. Quoted in QUESTIONS as well as dollars, because "$0.037" is not a quantity a
-   professor can plan with and "about 65 questions left" is. #}
-<div class="card p-6 mb-6">
-  <div class="flex items-baseline justify-between gap-4 flex-wrap">
-    <div>
-      <h2 class="font-serif text-2xl font-semibold text-ink">
-        {{ money(spend.usd) }} <span class="text-muted font-sans text-base font-normal">{{ t("used this month") }}</span>
-      </h2>
-      <p class="prose text-sm text-muted mt-1">
-        {% if spend.unlimited %}
-          {{ t("No monthly limit on this account — measured anyway, because an untracked
-                account is the one whose spend nobody notices.") }}
-        {% else %}
-          {{ t("That is <strong>{pct}%</strong> of your free {cap} — about <strong>{n}</strong>
-                more assistant questions.",
-               pct=spend.pct, cap=money(spend.cap_usd), n=spend.remaining_questions) }}
-        {% endif %}
-      </p>
+{% if tab == 'moodle' %}
+<form method="post" action="/settings/moodle" class="card p-5 max-w-2xl">
+  <fieldset id="moodle-source-options">
+    <legend class="font-semibold text-ink">{{ t("Spaces to refresh from") }}</legend>
+    <p class="text-sm text-muted mt-1 mb-4">
+      {{ t("All Moodle spaces use the login saved under Passwords.") }}
+    </p>
+    <label class="flex items-start gap-3 py-2 text-sm text-ink">
+      <input class="mt-1" type="radio" name="mode" id="moodle-from-portal" value="portal"
+             {% if moodle_mode == 'portal' %}checked{% endif %}>
+      <span>
+        <strong>{{ t("Campus Virtual · all indexed spaces") }}</strong>
+        <span class="block text-muted">{{ moodle_portal }} · {{ period_name(moodle_current_period.name) }}</span>
+      </span>
+    </label>
+    <label class="flex items-center gap-3 py-2 text-sm text-ink">
+      <input type="radio" name="mode" value="direct" {% if moodle_mode == 'direct' %}checked{% endif %}>
+      <strong>{{ t("Individual Moodle spaces") }}</strong>
+    </label>
+    <div id="moodle-direct-spaces" class="ml-6 mb-3">
+      <div class="grid gap-2">
+        {% for host in moodle_source_options %}
+        <label class="flex items-center gap-3 py-1 text-sm text-ink">
+          <input type="checkbox" name="sources" value="{{ host }}"{% if host in moodle_checked %} checked{% endif %}>
+          <span>{{ host }}{% if host == development_host %} · {{ t("Development") }}{% endif %}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <label class="block mt-4 text-sm">
+        <span class="block font-medium mb-1">{{ t("Add a UACH Moodle host") }}</span>
+        <input type="text" name="add_host" placeholder="aulas4.uach.mx" autocomplete="off" maxlength="100"
+               class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+      </label>
+      <label class="block mt-4 text-sm">
+        <span class="block font-medium mb-1">{{ t("Academic period") }}</span>
+        <select name="semester" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+          {% for period in moodle_periods %}
+          <option value="{{ period.name }}"{% if period.id == moodle_period.id %} selected{% endif %}>
+            {{ period_name(period.name) }}
+          </option>
+          {% endfor %}
+        </select>
+      </label>
     </div>
-    <p class="text-xs text-muted">
-      {{ t("Since {day} · resets on the 1st", day=spend.since) }}</p>
+  </fieldset>
+  <div class="flex flex-wrap items-center gap-3 mt-4">
+    <button type="submit" name="intent" value="save" class="btn btn-ghost">{{ t("Save") }}</button>
+    {% if vault_ready and credentials.moodle.stored %}
+    <button type="submit" name="intent" value="refresh" class="btn btn-clay">{{ t("Save and refresh courses") }}</button>
+    {% elif vault_ready %}
+    <a href="/settings?tab=passwords" class="btn btn-ghost">{{ t("Add my Moodle password") }}</a>
+    {% else %}
+    <span class="text-sm text-muted">{{ t("Set up password storage before refreshing courses.") }}</span>
+    {% endif %}
   </div>
-
-  {% if not spend.unlimited %}
-  <div class="mt-4 h-2 rounded-full overflow-hidden" style="background:#EEEBE2">
-    <div class="h-full rounded-full transition-all"
-         style="width:{{ [spend.pct, 100]|min }}%;
-                background:{% if spend.over %}#B91C1C{% elif spend.warn %}#D97706{% else %}var(--accent){% endif %}"></div>
-  </div>
-  {% endif %}
-
-  {% if not rate_card.enforced %}
-  {# ⚠️ Said out loud. A meter that looks like a limit but never stops anything is a lie of
-     omission the first time someone plans around it. #}
-  <p class="text-xs text-muted mt-3">
-    {{ t("Nothing is blocked at the limit yet — this is measuring, not enforcing. The daily AI
-          budget is the one that actually stops a runaway.") }}
-  </p>
-  {% endif %}
-</div>
-
-{# Where it went. #}
-<div class="card overflow-hidden mb-6">
-  <div class="px-5 py-4 border-b border-line">
-    <h2 class="text-sm font-semibold text-ink">{{ t("Where it went") }}</h2>
-    <p class="text-xs text-muted mt-0.5">{{ t("Last 30 days, dearest first.") }}</p>
-  </div>
-  {% if by_kind %}
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-      <thead class="text-xs text-muted border-b border-line">
-        <tr>
-          <th class="text-left font-medium px-5 py-2">{{ t("Action") }}</th>
-          <th class="text-right font-medium px-3 py-2">{{ t("Times") }}</th>
-          <th class="text-right font-medium px-3 py-2">{{ t("Tokens") }}</th>
-          <th class="text-right font-medium px-3 py-2">{{ t("Minutes") }}</th>
-          <th class="text-right font-medium px-5 py-2">{{ t("Cost") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for r in by_kind %}
-        <tr class="border-b border-line/60 last:border-0">
-          <td class="px-5 py-2.5">
-            <span class="text-ink">{{ t(r.label) }}</span>
-            <span class="block text-xs text-muted">{{ t(r.blurb) }}</span>
-          </td>
-          <td class="px-3 py-2.5 text-right tabular-nums">{{ r.count }}</td>
-          <td class="px-3 py-2.5 text-right tabular-nums text-muted">
-            {{ '{:,}'.format(r.tokens) if r.tokens else '—' }}</td>
-          <td class="px-3 py-2.5 text-right tabular-nums text-muted">
-            {{ '%.1f'|format(r.seconds / 60) if r.seconds else '—' }}</td>
-          <td class="px-5 py-2.5 text-right tabular-nums">
-            {{ money(r.usd) }}
-            <span class="block text-xs text-muted">{{ r.pct_of_total }}%</span>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="px-5 py-6 text-sm text-muted">
-    {{ t("Nothing metered yet. Ask the assistant a question or run a backup and it will show
-          up here.") }}
-  </p>
-  {% endif %}
-</div>
-
-{# What things cost, BEFORE you click them. This is the table that makes the meter actionable:
-   it is the difference between "you have spent 12%" and "a restore costs 12%". #}
-<div class="card overflow-hidden mb-6">
-  <div class="px-5 py-4 border-b border-line">
-    <h2 class="text-sm font-semibold text-ink">{{ t("What things cost") }}</h2>
-    <p class="text-xs text-muted mt-0.5">
-      {{ t("Typical, not a promise — a restore takes what Moodle's queue takes.") }}
-    </p>
-  </div>
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-      <tbody>
-        {# ⚠️ `row`, not `t`: `t` is the translator global and a loop variable of that name
-           shadows it for the whole block. #}
-        {% for row in typical %}
-        <tr class="border-b border-line/60 last:border-0">
-          <td class="px-5 py-2.5 text-ink">
-            {{ t(row.label) }}
-            {% if row.note %}<span class="text-xs text-muted"> · {{ t(row.note) }}</span>{% endif %}
-          </td>
-          <td class="px-3 py-2.5 text-right tabular-nums text-muted">{{ money(row.usd) }}</td>
-          {# Always expressed against the FREE allowance, even on the unlimited account: the
-             owner needs to see what a colleague's month buys, not what his own does. #}
-          <td class="px-5 py-2.5 text-right text-xs text-muted whitespace-nowrap">
-            {% if row.per_allowance and row.per_allowance > 1000 %}{{ t("effectively free") }}
-            {% elif row.per_allowance %}{{ t("{n} per free month", n=row.per_allowance) }}
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="prose px-5 py-3 text-xs text-muted border-t border-line leading-relaxed">
-    {{ t("<strong>Opening pages is not counted.</strong> One page view costs about $0.0000008 —
-          a millionth of a dollar, and one twelve-hundredth of a single assistant question.
-          Recording it would cost more than the page view itself, so MUSAI meters only the two
-          things that actually cost money: <strong>AI answers</strong> and <strong>browser
-          jobs</strong>.") }}
-  </p>
-</div>
-
-{# Show the working. A cost the reader cannot check is a number they have to take on faith,
-   and this one is an estimate built on two vendors' published rates. #}
-<details class="card p-5 mb-6">
-  <summary class="text-sm font-semibold text-ink cursor-pointer">
-    {{ t("How this is calculated") }}</summary>
-  <div class="prose text-sm text-muted mt-3 space-y-2 leading-relaxed">
-    <p>
-      {{ t("MUSAI usage is our own number, covering both vendors, so you never have to think
-            about which one a click reached. Rate card <code>{version}</code>:",
-           version=rate_card.version) }}
-    </p>
-    <ul class="list-disc pl-5 space-y-1 text-xs">
-      <li>{{ t("<strong>{model}</strong> — ${in_} per million tokens in, ${out} out.",
-               model=rate_card.model,
-               in_='%.2f'|format(rate_card.gemini_in_per_mtok),
-               out='%.2f'|format(rate_card.gemini_out_per_mtok)) }}</li>
-      <li>{{ t("<strong>Server time</strong> — ${per_mcu} per million compute units; a {vcpu}
-                vCPU / {gib} GiB machine burns {cu} per second, so ${per_s} a second.",
-               per_mcu='%.2f'|format(rate_card.usd_per_million_cu), vcpu=rate_card.vcpu,
-               gib=rate_card.gib, cu=rate_card.cu_per_second|int,
-               per_s='%.8f'|format(rate_card.usd_per_second)) }}</li>
-      <li>{{ t("<strong>Requests</strong> — ${per_m} per million.",
-               per_m='%.2f'|format(rate_card.usd_per_million_requests)) }}</li>
-    </ul>
-    <p class="text-xs">
-      {{ t("Each line above is priced when it happens and never re-priced afterwards, so a
-            rate change tomorrow cannot make last month look more expensive than it was.") }}
-    </p>
-  </div>
-</details>
-
-{% if events %}
-<div class="card overflow-hidden">
-  <div class="px-5 py-4 border-b border-line">
-    <h2 class="text-sm font-semibold text-ink">{{ t("Recent activity") }}</h2>
-  </div>
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-      <tbody>
-        {% for e in events %}
-        <tr class="border-b border-line/60 last:border-0">
-          <td class="px-5 py-2 text-xs text-muted whitespace-nowrap">{{ e.day }}</td>
-          <td class="px-3 py-2 text-ink">{{ t(e.label) }}
-            {% if e.detail %}<span class="text-xs text-muted">· {{ e.detail }}</span>{% endif %}</td>
-          <td class="px-3 py-2 text-right text-xs text-muted tabular-nums whitespace-nowrap">
-            {% if e.tokens %}{{ '{:,}'.format(e.tokens) }} tok{% endif %}
-            {% if e.seconds %}{{ '%.0f'|format(e.seconds) }}s{% endif %}</td>
-          <td class="px-5 py-2 text-right tabular-nums whitespace-nowrap">{{ money(e.usd) }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+</form>
+{% if moodle_refresh %}
+<div id="moodle-refresh" class="max-w-2xl mt-5" aria-live="polite">
+  {% with job=moodle_refresh.job, job_id=moodle_refresh.job_id, kind=moodle_refresh.kind,
+          checklist=moodle_refresh.checklist, duration=moodle_refresh.duration %}
+  {% include "work_progress.html" %}
+  {% endwith %}
 </div>
 {% endif %}
+{% endif %}
+
+{# ═══ USAGE ═══════════════════════════════════════════════════════════════════════════════ #}
+{% if tab == 'usage' %}
+<section class="card p-5 max-w-2xl">
+  <h2 class="font-serif text-xl font-semibold">{{ t("Your usage") }}</h2>
+  <p class="text-sm text-muted mt-2">{{ t("MUS+AI is free for you. Running it has real costs (hosting, database and AI), and the project covers them.") }}</p>
+  <p class="mt-4 font-semibold">{{ t("{pct}% of your usage available", pct=spend.pct_left) }}</p>
+  <progress class="block w-full mt-2" max="100" value="{{ spend.pct_left }}" aria-label="{{ t('Your MUS+AI usage') }}"></progress>
+  <p class="text-sm text-muted mt-3">{{ t("Your pilot usage is a one-time allowance to try MUS+AI.") }}</p>
+  <p class="text-sm text-muted mt-1">{{ t("When it runs out, AI features pause; your courses and grades are never blocked.") }}</p>
+  {% if is_panel_owner(request) %}
+  <a class="btn btn-ghost mt-4" href="/admin">{{ t("Admin panel") }}</a>
+  {% endif %}
+</section>
 {% endif %}
 
 {# ═══ LANGUAGE ════════════════════════════════════════════════════════════════════════════ #}
@@ -355,7 +231,7 @@
 <div class="card p-6 mb-6 max-w-2xl">
   <h2 class="text-sm font-semibold text-ink mb-1">{{ t("Language") }}</h2>
   <p class="text-sm text-muted leading-relaxed">
-    {{ t("MUSAI in English or Spanish. Your choice is saved to your account, so it follows you
+    {{ t("MUS+AI in English or Spanish. Your choice is saved to your account, so it follows you
           to any computer you sign in from.") }}
   </p>
 
@@ -386,15 +262,22 @@
 
   {% if stored_language is none %}
   <p class="text-xs text-muted mt-4 leading-relaxed">
-    {{ t("You have not chosen yet, so MUSAI is showing you its default. Pick one and it stays
+    {{ t("You have not chosen yet, so MUS+AI is showing you its default. Pick one and it stays
           picked — including if the default ever changes.") }}
   </p>
   {% endif %}
 </div>
 
 <p class="text-xs text-muted leading-relaxed max-w-2xl">
-  {{ t("Only what MUSAI itself says changes. Your courses, activity names, grades and anything
+  {{ t("Only what MUS+AI itself says changes. Your courses, activity names, grades and anything
         Moodle or SEGA sends back stay exactly as they are written there.") }}
 </p>
+{% endif %}
+{% if tab == 'install' %}
+<section class="card p-5 max-w-2xl">
+  <h2 class="font-serif text-xl font-semibold">{{ t("Install MUS+AI") }}</h2>
+  <p class="text-sm text-muted mt-2">{{ t("Open MUS+AI from your home screen or desktop.") }}</p>
+  {% include "pwa_install.html" %}
+</section>
 {% endif %}
 {% endblock %}

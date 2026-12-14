@@ -34,6 +34,9 @@ from playwright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.mapping import sega_group_code
+from musai.sega_periods import evaluation_label
+from musai.audit import current_actor
 
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 
@@ -65,7 +68,7 @@ def _close_popup(page: Page) -> None:
             pass
 
 
-def _login(page: Page, base_url: str, user: str, pwd: str) -> None:
+def _login(page: Page, base_url: str, user: str, pwd: str, *, capture_failure: bool = True) -> None:
     log.step("Logging in to SEGA…")
     page.goto(base_url, wait_until="domcontentloaded", timeout=60000)
     _close_popup(page)
@@ -123,8 +126,9 @@ def _login(page: Page, base_url: str, user: str, pwd: str) -> None:
         pass
     _close_popup(page)
     if "sign_in" in (page.url or "") and not on_home():
-        _shot(page, "sega_login_failed")
-        raise RuntimeError("SEGA login failed. Screenshot saved.")
+        if capture_failure:
+            _shot(page, "sega_login_failed")
+        raise RuntimeError("SEGA login failed." + (" Screenshot saved." if capture_failure else ""))
     log.success("Logged in to SEGA.")
 
 
@@ -152,7 +156,7 @@ def _near_label(page: Page, label_text: str):
     return page.locator(f"xpath=//*[contains(normalize-space(.), '{label_text}')]").first
 
 
-def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0) -> bool:
+def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0, *, strict=False) -> bool:
     wanted_grupo = (grupo or "").strip().upper()
     wanted_materia = (materia or "").strip().upper()
     grupo_rx = re.compile(rf"(?<!\w){re.escape(wanted_grupo)}(?!\w)")
@@ -173,16 +177,24 @@ def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0) -> 
         page.wait_for_timeout(200)
         rows = read_rows()
 
-    target_idx = fallback_idx = None
-    for i, txt in enumerate(rows):
-        if not grupo_rx.search(txt):
-            continue
-        if not wanted_materia or wanted_materia in txt:
-            target_idx = i; break
-        if fallback_idx is None:
-            fallback_idx = i
-    if target_idx is None:
-        target_idx = fallback_idx
+    if strict:
+        materia_rx = re.compile(rf"(?<!\w){re.escape(wanted_materia)}(?!\w)")
+        matches = [i for i, text in enumerate(rows) if grupo_rx.search(text) and materia_rx.search(text)]
+        if not wanted_materia or len(matches) != 1:
+            return False
+        target_idx = matches[0]
+    else:
+        target_idx = fallback_idx = None
+        for i, txt in enumerate(rows):
+            if not grupo_rx.search(txt):
+                continue
+            if not wanted_materia or wanted_materia in txt:
+                target_idx = i
+                break
+            if fallback_idx is None:
+                fallback_idx = i
+        if target_idx is None:
+            target_idx = fallback_idx
     if target_idx is None:
         _shot(page, "sega_group_not_found")
         return False
@@ -215,11 +227,13 @@ def _select_evaluacion(page: Page, evaluacion: str) -> bool:
         sel.locator("option").first.wait_for(state="attached", timeout=6000)
     except Exception:
         pass
-    wanted = evaluacion.strip().lower()
+    wanted = evaluation_label(evaluacion)
+    if not wanted:
+        return False
     opts = sel.locator("option")
     for i in range(opts.count()):
         t = (opts.nth(i).inner_text() or "").strip()
-        if wanted in t.lower():
+        if evaluation_label(t) == wanted:
             sel.select_option(value=opts.nth(i).get_attribute("value") or t)
             # Let the (locked) table for this evaluación render.
             try:
@@ -261,7 +275,13 @@ def _snapshot(page: Page) -> dict[str, dict]:
             g = _GRADE_RX.search(r["sel_value"] or "")
             if g:
                 grade, src = float(g.group(1)), "select"
-        if grade is None:
+            else:
+                # An open grade dropdown's row text contains *all* of its option labels,
+                # including 10. Parsing that text turns an untouched placeholder into a
+                # fictitious perfect grade. A present select is authoritative: no selected
+                # grade means the cell is blank.
+                src = "select_blank"
+        else:
             # Locked view: strip the matrícula, then take the first grade-looking token.
             tail = re.sub(r"\b\d{6,10}\b", "", r["row_text"])
             g = _GRADE_RX.search(tail)
@@ -276,6 +296,7 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
     """Read-only SEGA dry-run: diff SEGA's current values vs MUSAI's computed grades."""
     from sqlmodel import Session, select
     from musai.db import init_db, engine
+    from musai.grading import weights
     from musai.models import Course, Partial, PartialGrade, Student, Enrollment
     from musai.audit import log as audit_log
 
@@ -297,13 +318,19 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
             select(Student).join(Enrollment, Enrollment.student_id == Student.id)
             .where(Enrollment.course_id == course.id)).all()}
         computed: dict[str, float] = {}
-        for pg in sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id)).all():
+        binding = weights.current_binding(sess, partial)
+        for pg in sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id).join(
+                Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
+                    Enrollment.course_id == course.id)).all():
+            if not weights.matches_computation(pg, binding):
+                raise RuntimeError("Recompute grades with the current weights and activity mappings before reviewing SEGA.")
             st = sess.get(Student, pg.student_id)
             if st:
                 computed[st.matricula] = pg.sega_value  # curved/overridden value that uploads
 
         evaluacion = partial.sega_evaluacion
         materia = MATERIA_BY_LEVEL.get(course.level, course.subject)
+        sega_group = sega_group_code(course.sega_group_label or course.group_code)
         env = course.moodle_env
 
     if not computed:
@@ -318,6 +345,8 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
 
     base_url = settings.sega_base_url
     log.header(f"SEGA DRY-RUN · {group_code} · {evaluacion}  (read-only, no writes)")
+    if sega_group != group_code:
+        log.info(f"SEGA group label: {sega_group}")
 
     ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
     with sync_playwright() as p:
@@ -326,8 +355,8 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
         try:
             _login(page, base_url, user, pwd)
             _go_to_group_list(page, base_url)
-            if not _open_group(page, materia, group_code):
-                raise RuntimeError(f"Could not open group {group_code} in SEGA. Screenshot saved.")
+            if not _open_group(page, materia, sega_group):
+                raise RuntimeError(f"Could not open group {sega_group} in SEGA. Screenshot saved.")
             if not _select_evaluacion(page, evaluacion):
                 _shot(page, "sega_eval_not_found")
                 raise RuntimeError(f"Could not select evaluación '{evaluacion}'. Screenshot saved.")
@@ -338,35 +367,109 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
             browser.close()
 
     diff = _print_diff(group_code, evaluacion, computed, names, sega)
+    _record_dry_run(partial.id, group_code, evaluacion, env, computed, sega, diff)
+    return diff
 
+
+def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, diff):
+    """Record the existing checked/skipped classification and audit, never grade values."""
+    from sqlmodel import Session, select
+    from musai.db import engine
+    from musai.models import PartialGrade, Student
+    from musai.audit import log as audit_log
     with Session(engine) as sess:
-        from musai.models import Course as _C
-        from sqlmodel import select as _sel
-        audit_log(sess, "sega_dryrun_live", actor="carlos",
+        checked = 0
+        skipped = 0
+        if _complete_roster_diff(diff):
+            deactivated = set(computed) - set(sega)
+            rows = sess.exec(select(PartialGrade).where(
+                PartialGrade.partial_id == partial_id)).all()
+            for row in rows:
+                student = sess.get(Student, row.student_id)
+                if student is None:
+                    continue
+                # A later read-only comparison must not erase evidence that a human save
+                # workflow recorded separately.
+                if row.sega_status != "saved":
+                    if student.matricula in deactivated:
+                        row.sega_status = "skipped_deactivated"
+                        skipped += 1
+                    else:
+                        row.sega_status = "dry_run_ok"
+                        checked += 1
+                    sess.add(row)
+        audit_log(sess, "sega_dryrun_live", actor=current_actor(),
                   target=f"group:{group_code} eval:{evaluacion}", env=env, dry_run=True,
                   detail={k: diff[k] for k in ("matches", "differs", "missing_in_sega",
-                                               "extra_in_sega", "unreadable")})
+                                               "extra_in_sega", "blank", "unreadable")} |
+                         {"dashboard_rows_checked": checked,
+                          "dashboard_rows_skipped_deactivated": skipped})
         sess.commit()
-    return diff
+
+
+def _complete_roster_diff(diff: dict) -> bool:
+    """True when every active SEGA row is safe and Moodle-only rows are classifiable.
+
+    A student present in the current Moodle roster but absent from SEGA is treated as
+    deactivated and skipped.  The reverse mismatch and unreadable controls remain hard
+    failures.  At least one active row must be present so an empty/failed table cannot be
+    mistaken for a fully deactivated group.
+    """
+    classified = (int(diff.get("matches") or 0) + int(diff.get("differs") or 0) +
+                  int(diff.get("blank") or 0) + int(diff.get("unreadable") or 0) +
+                  int(diff.get("missing_in_sega") or 0))
+    active = (int(diff.get("matches") or 0) + int(diff.get("differs") or 0) +
+              int(diff.get("blank") or 0) + int(diff.get("unreadable") or 0))
+    return bool(
+        int(diff.get("total") or 0) > 0 and
+        active > 0 and
+        classified == int(diff.get("total") or 0) and
+        int(diff.get("extra_in_sega") or 0) == 0 and
+        int(diff.get("unreadable") or 0) == 0
+    )
+
+
+def diff_summary(computed: dict[str, float], sega: dict[str, dict]) -> dict:
+    """Describe one snapshot without emitting names, rows or model prompts."""
+    counts = dict(matches=0, differs=0, missing_in_sega=0, extra_in_sega=0,
+                  blank=0, unreadable=0)
+    for matricula, expected in computed.items():
+        row = sega.get(matricula)
+        if row is None:
+            counts['missing_in_sega'] += 1
+        elif row['grade'] is None:
+            counts['blank' if row.get('source') == 'select_blank' else 'unreadable'] += 1
+        elif abs(float(row['grade']) - float(expected)) <= 0.05:
+            counts['matches'] += 1
+        else:
+            counts['differs'] += 1
+    counts['extra_in_sega'] = len(set(sega) - set(computed))
+    return counts | {'skipped_deactivated': counts['missing_in_sega'],
+                     'active_total': len(computed) - counts['missing_in_sega'],
+                     'total': len(computed)}
 
 
 def _print_diff(group_code, evaluacion, computed, names, sega) -> dict:
     log.header(f"DIFF · {group_code} · {evaluacion}")
     print(f"  {'matrícula':<9} {'student':<26} {'SEGA now':>9} {'MUSAI':>7}  status")
     print(f"  {'-'*9} {'-'*26} {'-'*9} {'-'*7}  {'-'*22}")
-    matches = differs = missing = unreadable = 0
+    matches = differs = missing = blank = unreadable = 0
     for mat in sorted(computed, key=lambda m: names.get(m, m)):
         musai_v = computed[mat]
         row = sega.get(mat)
         nm = (names.get(mat, mat) or mat)[:26]
         if row is None:
             missing += 1
-            print(f"  {mat:<9} {nm:<26} {'—':>9} {musai_v:>7.1f}  ⚠ not in SEGA table")
+            print(f"  {mat:<9} {nm:<26} {'—':>9} {musai_v:>7.1f}  ○ deactivated · skip")
             continue
         sv = row["grade"]
         if sv is None:
-            unreadable += 1
-            print(f"  {mat:<9} {nm:<26} {'(locked)':>9} {musai_v:>7.1f}  · couldn't read value")
+            if row.get("source") == "select_blank":
+                blank += 1
+                print(f"  {mat:<9} {nm:<26} {'(blank)':>9} {musai_v:>7.1f}  · ready to enter")
+            else:
+                unreadable += 1
+                print(f"  {mat:<9} {nm:<26} {'(locked)':>9} {musai_v:>7.1f}  · couldn't read value")
         elif abs(sv - musai_v) <= 0.05:
             matches += 1
             print(f"  {mat:<9} {nm:<26} {sv:>9.1f} {musai_v:>7.1f}  ✓ match")
@@ -377,11 +480,12 @@ def _print_diff(group_code, evaluacion, computed, names, sega) -> dict:
     for mat in extra:
         print(f"  {mat:<9} {'(in SEGA, not in MUSAI)':<26} {str(sega[mat]['grade']):>9} {'—':>7}  ⚠ extra")
     total = len(computed)
+    active_total = total - missing
     log.info(f"{total} MUSAI grades · ✓ {matches} match · Δ {differs} differ · "
-             f"⚠ {missing} missing · {unreadable} unreadable · {len(extra)} extra in SEGA")
+             f"{blank} blank · ○ {missing} deactivated/skipped · {unreadable} unreadable · "
+             f"{len(extra)} extra in SEGA")
     log.warning("DRY-RUN — nothing was written to SEGA.")
-    return {"matches": matches, "differs": differs, "missing_in_sega": missing,
-            "extra_in_sega": len(extra), "unreadable": unreadable, "total": total}
+    return diff_summary(computed, sega)
 
 
 def main() -> None:

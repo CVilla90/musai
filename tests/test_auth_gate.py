@@ -17,6 +17,7 @@ ordering trap it documents is covered by the tests rather than by a comment alon
 
 import base64
 import json
+import re
 
 import pytest
 from fastapi import FastAPI
@@ -146,6 +147,53 @@ def test_the_landing_page_is_public(client):
 
 def test_health_is_public(client):
     assert client.get("/health").status_code == 200
+
+
+_CREATOR_CREDIT = re.compile(
+    r'<footer class="site-footer">\s*Created by ~ <a href="/about">[^<]+</a>, 2026 · <span class="site-version">Beta [^<]+</span>\s*</footer>'
+)
+
+
+def test_signed_out_visitors_can_open_about_and_switch_languages():
+    from musai.web.app import app
+
+    visitor = TestClient(app, follow_redirects=False)
+    landing = visitor.get("/")
+    assert _CREATOR_CREDIT.search(landing.text)
+    assert landing.text.count('href="/about"') == 1
+
+    about = visitor.get("/about")
+    assert about.status_code == 200
+    assert _CREATOR_CREDIT.search(about.text)
+    assert "creator of MUS+AI" in about.text
+    assert 'src="/about/portrait.jpg"' in about.text
+    portrait = visitor.get("/about/portrait.jpg")
+    assert portrait.status_code == 200
+    assert portrait.headers["content-type"] == "image/jpeg"
+    assert portrait.content.startswith(b"\xff\xd8")
+    assert visitor.get("/about/private").status_code == 303
+
+    assert 'href="/lang/es?next=/about"' in about.text
+    spanish = visitor.get("/lang/es?next=/about", follow_redirects=True)
+    assert spanish.url.path == "/about"
+    assert '<html lang="es">' in spanish.text
+    assert "Acerca de MUS+AI" in spanish.text
+    assert 'Creado por ~ <a href="/about">' in spanish.text
+
+
+def test_signed_in_professors_reach_about_from_the_cockpit_footer(sign_in):
+    from musai.web.app import app
+
+    professor = sign_in(TestClient(app, follow_redirects=False))
+    cockpit = professor.get("/")
+    assert cockpit.status_code == 200
+    assert _CREATOR_CREDIT.search(cockpit.text)
+    assert cockpit.text.count('href="/about"') == 1
+    about = professor.get("/about")
+    assert about.status_code == 200
+    assert 'class="app-nav' in about.text
+    assert _CREATOR_CREDIT.search(about.text)
+    assert 'href="/auth/logout"' in about.text
 
 
 def test_the_susai_webhook_is_public(client):

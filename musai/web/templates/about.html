@@ -1,0 +1,64 @@
+{% extends "base.html" if signed_in else "landing.html" %}
+{% set nav_section = "about" %}
+{% from "chrome.html" import founder_name %}
+{% block title %}{{ t("About") }} · {% if not signed_in %}MUS+AI{% endif %}{% endblock %}
+{% block main_classes %}{{ " about-main" }}{% endblock %}
+
+{% block head_extra %}
+<style>
+  .about-main {
+    flex: 1;
+    width: 100%;
+    max-width: 74rem;
+    margin-inline: auto;
+    padding: clamp(2rem, 8vh, 6rem) clamp(1.25rem, 5vw, 4rem);
+  }
+  .about-profile {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    align-items: center;
+    gap: clamp(2rem, 6vw, 5rem);
+  }
+  .about-copy h1 {
+    font-family: "Fraunces", Georgia, serif;
+    font-size: clamp(2.2rem, 5vw, 4rem);
+    font-weight: 500;
+    line-height: 1.05;
+    color: var(--ink);
+    margin: 0 0 1.3rem;
+  }
+  .about-copy p {
+    margin: 0 0 1rem;
+    color: var(--ink-soft);
+    font-size: clamp(1rem, 1vw + .72rem, 1.16rem);
+    line-height: 1.65;
+  }
+  .about-copy p:last-child { margin-bottom: 0; }
+  .about-link { color: var(--accent-deep); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+  .about-portrait {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: .9rem;
+    box-shadow: 0 1.2rem 2.5rem -1.8rem rgba(0, 0, 0, .55);
+  }
+  @media (max-width: 760px) {
+    .about-profile { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<article class="about-profile" aria-labelledby="about-title">
+  <div class="about-copy">
+    <h1 id="about-title">{{ t("About MUS+AI") }}</h1>
+    <p>{{ t("I’m {name}, the creator of MUS+AI. I’ve been part of the Universidad Autónoma de Chihuahua since 2015, where I teach English, and since 2024 I’ve also worked as an AI engineer. I built MUS+AI to take the repetitive, error-prone work out of running a course (grades, dates and content) so professors can spend more time teaching.", name=founder_name) }}</p>
+    <p>{{ t("MUS+AI is a non-profit project, free for UACH professors. I build and maintain it with care: every change to a course or a grade is previewed, confirmed by you and checked afterwards, and your passwords are stored encrypted.") }}</p>
+    <p>{{ t("I’m grateful to the university, to the Faculty of Physical Culture Sciences (FCCF) and to my colleagues in the English Academy for their trust and support. This project is my way of giving back some of what I’ve received.") }}</p>
+    <p><a class="about-link" href="https://www.linkedin.com/in/carlosvilla90" target="_blank" rel="noopener noreferrer">{{ t("Let’s connect on LinkedIn") }} →</a></p>
+  </div>
+  <img class="about-portrait" src="/about/portrait.jpg" width="1200" height="800"
+       alt="{{ t('{name} reviewing a document at his desk', name=founder_name) }}">
+</article>
+{% endblock %}

@@ -1,5 +1,7 @@
 from datetime import date, datetime
+import json
 from typing import List, Optional
+from sqlalchemy import JSON, UniqueConstraint
 from sqlmodel import Field, SQLModel, Relationship
 
 
@@ -45,6 +47,10 @@ class Professor(SQLModel, table=True):
     # without silently overriding everyone who actually made a choice. See
     # `musai/web/language.py`.
     language: Optional[str] = Field(default=None)     # "en" | "es" | None
+    # Pilot access review (December 13, 2026): "pending" | "approved" | "banned". A new
+    # address starts pending and sees the "request sent" page until the owner approves it in
+    # the admin panel. The owner is always approved. See `musai/access.py`.
+    access: str = Field(default="pending", index=True)
     created_at: datetime = Field(default_factory=datetime.utcnow)
     last_seen_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -57,6 +63,49 @@ class Professor(SQLModel, table=True):
         only populates the field and the professor confirms or corrects it.
         """
         return (self.email or "").split("@")[0].strip().lower()
+
+
+class ProfessorMoodleSources(SQLModel, table=True):
+    __tablename__ = "professor_moodle_sources"
+
+    professor_id: int = Field(foreign_key="professor.id", primary_key=True)
+    hosts: str
+
+
+class ProfessorCockpitFilters(SQLModel, table=True):
+    __tablename__ = "professor_cockpit_filters"
+
+    professor_id: int = Field(foreign_key="professor.id", primary_key=True, ondelete="CASCADE")
+    semester: str = ""
+    space: str = ""
+    subject: str = ""
+    level: str = ""
+    faculty: str = ""
+
+
+class ProfessorSpecialExamFilters(SQLModel, table=True):
+    __tablename__ = "professor_special_exam_filters"
+
+    professor_id: int = Field(foreign_key="professor.id", primary_key=True, ondelete="CASCADE")
+    semester: str = ""
+    filters: dict[str, str] = Field(default_factory=dict, sa_type=JSON, nullable=False)
+
+
+class CourseActivityView(SQLModel, table=True):
+    __tablename__ = "course_activity_view"
+
+    professor_id: int = Field(foreign_key="professor.id", primary_key=True, ondelete="CASCADE")
+    course_id: int = Field(foreign_key="course.id", primary_key=True, ondelete="CASCADE")
+    tab: str = Field(primary_key=True)
+    filters: dict[str, str] = Field(default_factory=dict, sa_type=JSON, nullable=False)
+
+
+class ProfessorContentPreferences(SQLModel, table=True):
+    __tablename__ = "professor_content_preferences"
+
+    professor_id: int = Field(foreign_key="professor.id", primary_key=True, ondelete="CASCADE")
+    hidden: bool = True
+    auto_approve: bool = False
 
 
 class ProfessorCredential(SQLModel, table=True):
@@ -132,6 +181,23 @@ class Course(SQLModel, table=True):
     enrollments: List["Enrollment"] = Relationship(back_populates="course")
     activities: List["Activity"] = Relationship(back_populates="course")
 
+    @property
+    def needs_portal_mapping(self) -> bool:
+        """Direct discovery has no Campus Virtual tile title to identify the old workflows."""
+        return self.moodle_env == "prod" and bool(self.mapped_at and self.moodle_server
+                                                  and not self.moodle_fullname)
+
+    @property
+    def catalog_only(self) -> bool:
+        return self.moodle_env == "staging" or self.needs_portal_mapping
+
+
+class CourseFaculty(SQLModel, table=True):
+    __tablename__ = "course_faculty"
+
+    course_id: int = Field(foreign_key="course.id", primary_key=True, ondelete="CASCADE")
+    name: str
+
 
 class Student(SQLModel, table=True):
     __tablename__ = "student"
@@ -192,6 +258,14 @@ class Partial(SQLModel, table=True):
     partial_grades: List["PartialGrade"] = Relationship(back_populates="partial")
 
 
+class CourseGradeWeights(SQLModel, table=True):
+    __tablename__ = "course_grade_weights"
+
+    course_id: int = Field(foreign_key="course.id", ondelete="CASCADE", primary_key=True)
+    categories: dict[str, str] = Field(default_factory=dict, sa_type=JSON)
+    periods: dict[str, dict[str, int]] = Field(default_factory=dict, sa_type=JSON)
+
+
 class Activity(SQLModel, table=True):
     __tablename__ = "activity"
 
@@ -199,8 +273,14 @@ class Activity(SQLModel, table=True):
     course_id: int = Field(foreign_key="course.id", index=True)
     partial_id: Optional[int] = Field(default=None, foreign_key="partial.id", index=True)
     name: str
-    category: str  # "general" | "special" | "exam" | "forum"
+    category: str  # Legacy category, "default", or a key in CourseGradeWeights.categories.
     moodle_item_name: Optional[str] = None  # raw Moodle column base name
+    # Course-module id from Moodle's activity URL (`mod/assign/view.php?id=<cmid>`).  The
+    # gradebook export knows only the column name, while submission files and quick grading
+    # are reachable only by cmid, so the activity importer joins those two identities when it
+    # reads the course structure.  Nullable for old/manual rows; never guessed from a name.
+    moodle_cmid: Optional[int] = Field(default=None, index=True)
+    moodle_modname: Optional[str] = None  # "assign" | "quiz" | "forum" | … from course DOM
     max_points: float = Field(default=100.0)
     ai_gradable: bool = Field(default=False)
     rubric: Optional[str] = None
@@ -208,6 +288,69 @@ class Activity(SQLModel, table=True):
     course: Optional[Course] = Relationship(back_populates="activities")
     partial: Optional[Partial] = Relationship(back_populates="activities")
     grades: List["Grade"] = Relationship(back_populates="activity")
+
+
+class ActivityGradingOverride(SQLModel, table=True):
+    __tablename__ = "activity_grading_override"
+
+    activity_id: int = Field(foreign_key="activity.id", primary_key=True, ondelete="CASCADE")
+    method: str
+
+
+class GradebookItem(SQLModel, table=True):
+    __tablename__ = "gradebook_item"
+
+    activity_id: int = Field(foreign_key="activity.id", primary_key=True, ondelete="CASCADE")
+    weight_pct: Optional[float] = None
+    bonus_points: Optional[float] = None
+
+
+class GradebookMark(SQLModel, table=True):
+    __tablename__ = "gradebook_mark"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    activity_id: int = Field(foreign_key="activity.id", index=True, ondelete="CASCADE")
+    student_id: int = Field(foreign_key="student.id", index=True, ondelete="CASCADE")
+    professor_id: int = Field(foreign_key="professor.id")
+    previous: Optional[float] = None
+    value: Optional[float] = None
+    origin: str
+    recorded_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class GradebookEnrollment(SQLModel, table=True):
+    __tablename__ = "gradebook_enrollment"
+
+    course_id: int = Field(foreign_key="course.id", primary_key=True, ondelete="CASCADE")
+    student_id: int = Field(foreign_key="student.id", primary_key=True, ondelete="CASCADE")
+
+
+class GradebookProposal(SQLModel, table=True):
+    __tablename__ = "gradebook_proposal"
+
+    token: str = Field(primary_key=True, max_length=48)
+    course_id: int = Field(foreign_key="course.id", index=True, ondelete="CASCADE")
+    payload: dict = Field(sa_type=JSON)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class ActivityUnassigned(SQLModel, table=True):
+    __tablename__ = "activity_unassigned"
+
+    activity_id: int = Field(foreign_key="activity.id", primary_key=True, ondelete="CASCADE")
+
+
+class ActivityGradingStatus(SQLModel, table=True):
+    __tablename__ = "activity_grading_status"
+
+    activity_id: int = Field(foreign_key="activity.id", primary_key=True, ondelete="CASCADE")
+    moodle_host: str
+    moodle_course_id: str
+    moodle_cmid: int
+    moodle_modname: str
+    submitted: int
+    graded: int
+    checked_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class Grade(SQLModel, table=True):
@@ -235,7 +378,8 @@ class PartialGrade(SQLModel, table=True):
     value_0_10: float  # the EXACT machine grade — never mutated by a curve
     components_json: str = Field(default="{}")  # JSON: {general, special, exam, breakdown}
     computed_at: datetime = Field(default_factory=datetime.utcnow)
-    sega_status: str = Field(default="none")  # "none" | "dry_run_ok" | "saved"
+    # "none" | "dry_run_ok" | "skipped_deactivated" | "saved"
+    sega_status: str = Field(default="none")
     uploaded_at: Optional[datetime] = None
 
     # Three distinguishable layers (PLAN §6 "Exactness, and explicit curves"):
@@ -259,7 +403,65 @@ class PartialGrade(SQLModel, table=True):
     @property
     def sega_value(self) -> float:
         """The grade that uploads: curve base + extra credit, clamped to [0, 10]."""
-        return round(max(0.0, min(10.0, self.curve_base + (self.extra_points or 0.0))), 1)
+        try:
+            payload = json.loads(self.components_json)
+            bonus = float(payload.get("gradebook_bonus", 0))
+        except (ValueError, TypeError, AttributeError):
+            bonus = 0.0
+        return round(max(0.0, min(10.0, self.curve_base + (self.extra_points or 0.0) + bonus)), 1)
+
+
+class ScheduledGradingRun(SQLModel, table=True):
+    __tablename__ = "scheduled_grading_run"
+    __table_args__ = (UniqueConstraint("partial_id", "phase", "due_at", name="uq_scheduled_grading_run"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    course_id: int = Field(foreign_key="course.id", index=True, ondelete="CASCADE")
+    partial_id: int = Field(foreign_key="partial.id", index=True, ondelete="CASCADE")
+    professor_id: int = Field(foreign_key="professor.id")
+    phase: str
+    due_at: datetime = Field(index=True)
+    original_deadline: datetime
+    scope: dict = Field(sa_type=JSON)
+    auto_sega: bool = False
+    state: str = Field(default="scheduled", index=True)
+    job_id: Optional[int] = None
+    sega_values: Optional[dict] = Field(default=None, sa_type=JSON)
+
+
+class LateActivityWindow(SQLModel, table=True):
+    __tablename__ = "late_activity_window"
+
+    activity_id: int = Field(foreign_key="activity.id", primary_key=True, ondelete="CASCADE")
+    course_id: int = Field(foreign_key="course.id", index=True, ondelete="CASCADE")
+    professor_id: int = Field(foreign_key="professor.id")
+    job_id: int
+    scope: dict = Field(sa_type=JSON)
+    due_at: datetime
+    closes_at: datetime
+    base: int
+    state: str = Field(default="waiting", index=True)
+    opened_at: Optional[datetime] = None
+    check_at: datetime = Field(index=True)
+
+
+class RecoveryWindow(SQLModel, table=True):
+    """An immutable first-window baseline and a separate recovery proposal.
+
+    Never updates Grade/PartialGrade merely because a window opens or expires.
+    One window per partial; reruns must reuse its original evidence.
+    """
+    __tablename__ = "recovery_window"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    course_id: int = Field(foreign_key="course.id", index=True)
+    partial_id: int = Field(foreign_key="partial.id", unique=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    status: str = Field(default="prepared")
+    baseline_json: str
+    inspection_json: str = Field(default="{}")
+    result_json: str = Field(default="{}")
+    proposal_json: str = Field(default="{}")
 
 
 class HubProfile(SQLModel, table=True):
@@ -472,6 +674,22 @@ class UsageEvent(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+class UsageGrant(SQLModel, table=True):
+    """Usage the owner added by hand for one professor, on top of the one-time pilot grant.
+
+    One row per grant, never edited: the admin panel's People tab and `metering.credit` both
+    read the sum. ``actor`` is the professor's email, the same key as ``UsageEvent.actor``.
+    """
+    __tablename__ = "usage_grant"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    actor: str = Field(index=True)
+    micro_usd: int
+    granted_by: str
+    note: str = Field(default="")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class JobRequest(SQLModel, table=True):
     """Phase 4: cockpit → local runner job queue."""
     __tablename__ = "job_request"
@@ -486,6 +704,18 @@ class JobRequest(SQLModel, table=True):
     result_json: str = Field(default="{}")
 
 
+class SegaExamSnapshot(SQLModel, table=True):
+    """Latest evaluation schedule and verified registrants per professor and semester."""
+
+    __tablename__ = "sega_exam_snapshot"
+
+    professor_id: int = Field(foreign_key="professor.id", primary_key=True, ondelete="CASCADE")
+    semester_id: int = Field(foreign_key="semester.id", primary_key=True, ondelete="CASCADE")
+    job_id: int
+    checked_at: datetime
+    exams_json: str = Field(default="[]")
+
+
 class AuditLog(SQLModel, table=True):
     __tablename__ = "audit_log"
 
@@ -497,3 +727,16 @@ class AuditLog(SQLModel, table=True):
     dry_run: bool = Field(default=True)
     detail_json: str = Field(default="{}")
     created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class AppSetting(SQLModel, table=True):
+    """An app-wide switch the owner sets in the admin panel (Settings tab).
+
+    One row per key; ``value`` is JSON. Today: ``scheduled_work`` (`musai/scheduled_work.py`).
+    """
+    __tablename__ = "app_setting"
+
+    key: str = Field(primary_key=True)
+    value: str = Field(default="{}")
+    updated_by: str = Field(default="")
+    updated_at: datetime = Field(default_factory=datetime.utcnow)

@@ -1,16 +1,17 @@
 ---
 id: tab-content
-title: Content (the Course Hub) — your course home page, edited as a form
+title: Course Hub — edit your Moodle course home page
 summary: Fill in a form, press Guardar y ver, then publish. Republishing edits the same block in Moodle instead of stacking a second copy.
 applies_to: musai
-tab: Content
+tab: Course Assistant
 keywords: hub, content, home page, course page, whatsapp link, publish, portada, contenido
 ---
 
 At `/courses/{course_id}/hub`. This is the course's home page — the block students see at the
 top of the course — written as a form instead of as HTML.
 
-No AI is involved on this tab and nothing here costs anything.
+Open Course Hub from Course Assistant when the link is available. Editing the form uses no AI
+budget.
 
 ## Two scopes on one form
 
@@ -41,9 +42,8 @@ type — and you can do the same inside your own text by writing `English ~~espa
 **Publish sends what is saved, never what is merely typed into the form.** If you edited a field
 and did not save, that edit is not in what goes out.
 
-Publishing is a browser job and honours dry run. Republishing **edits the same block in Moodle
-in place** rather than adding a second copy of the page, so you can fix the WhatsApp link in
-August and a weight in October without cleaning anything up.
+**Publicar en Moodle** saves the page to Moodle. Republishing updates the same page in place.
+MUS+AI asks for explicit approval before replacing a page written outside MUS+AI.
 
 ## The Hub is not the Builder
 

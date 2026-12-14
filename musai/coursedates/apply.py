@@ -52,6 +52,7 @@ SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 _FORM_IDENTITY_JS = """
 () => ({
   update: (document.querySelector('input[name="update"]') || {}).value || null,
+  course: (document.querySelector('input[name="course"]') || {}).value || null,
   modulename: (document.querySelector('input[name="modulename"]') || {}).value || null,
   has_save: !!document.getElementById('id_submitbutton2'),
   title: (document.querySelector('#id_name') || {}).value || null,
@@ -215,6 +216,10 @@ def apply_plan(
     as_user: Optional[str] = None,
     identity=None,
     on_step: Optional[Callable[[str], None]] = None,
+    on_activity: Optional[Callable[[int, int], None]] = None,
+    expected_host: Optional[str] = None,
+    exact_minutes: bool = False,
+    direct_host: str = "",
 ) -> dict:
     """Apply `plan` to the live course. Returns a result dict; writes nothing when dry.
 
@@ -278,7 +283,20 @@ def apply_plan(
         ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
         try:
             page = ctx.new_page()
-            vpage, host = enter_course(ctx, page, idc, as_user=as_user, identity=identity)
+            if direct_host:
+                # The Moodle host itself, as `discover.read_course_structure` already does: the
+                # Campus Virtual portal is not on the path, so a portal outage does not stop a
+                # date write (found live on December 13, 2026, task 09). Session reuse applies.
+                from musai.automation.moodle_direct import open_course
+
+                if identity is None or as_user:
+                    raise RuntimeError("A direct Moodle write needs the professor's own identity.")
+                open_course(page, host=direct_host, idc=idc, identity=identity)
+                vpage, host = page, direct_host
+            else:
+                vpage, host = enter_course(ctx, page, idc, as_user=as_user, identity=identity)
+            if expected_host and host != expected_host:
+                raise RuntimeError("Moodle opened a different course space.")
             step(f"Curso abierto ({len(targets)} actividades por escribir).")
 
             for i, act in enumerate(targets, 1):
@@ -293,6 +311,8 @@ def apply_plan(
                     vpage.wait_for_timeout(400)
 
                     ident = vpage.evaluate(_FORM_IDENTITY_JS)
+                    if expected_host and str(ident.get("course")) != str(idc):
+                        raise RuntimeError("Moodle opened an activity outside the selected course.")
                     if str(ident.get("update") or "") != str(act.cmid):
                         raise RuntimeError(
                             f"El formulario dice update={ident.get('update')!r} y esperábamos "
@@ -308,13 +328,18 @@ def apply_plan(
                     # Dependents are read too, even though the plan does not manage them:
                     # this run may still have to move one, and an undo file missing it could
                     # not put it back.
-                    fields_to_read = [c.field for c in act.changes] + list(act.dependents)
+                    fields_to_read = {c.field for c in act.changes} | set(act.dependents) | set(act.expected_dates)
                     before = {f: vpage.evaluate(_READ_FIELD_JS, f) for f in fields_to_read}
+                    if any(_as_datetime(before[field]) not in expected
+                           for field, expected in act.expected_dates.items()):
+                        raise RuntimeError("The original Moodle dates no longer match the approved plan.")
                     undo.append(_undo_entry(act, before))
                     flush_undo()          # the undo file never lags the writes
 
                     # The target is the intent expressed in what THIS form can hold.
                     wanted = {c.field: _snap(before.get(c.field), c.when) for c in act.changes}
+                    if exact_minutes and any(wanted[change.field] != change.when for change in act.changes):
+                        raise RuntimeError("Moodle does not offer the requested minute for this activity.")
                     pending = [c for c in act.changes
                                if not _same(before.get(c.field), c.enable, wanted[c.field])]
                     if not pending:
@@ -416,6 +441,9 @@ def apply_plan(
                         "cmid": act.cmid, "name": act.name, "section": act.section,
                         "error": describe_exception(exc)})
                     step(f"{label} — ERROR: {describe_exception(exc)}")
+                finally:
+                    if on_activity:
+                        on_activity(i, len(targets))
 
             if verify and not dry_run and checks:
                 step("Verificando lo guardado…")

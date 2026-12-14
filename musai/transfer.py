@@ -313,7 +313,7 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
     path = Path(backup_path)
     if not path.is_file():
         raise TransferRefused(
-            "The uploaded backup is no longer on disk. Upload it again — MUSAI keeps it only "
+            "The uploaded backup is no longer on disk. Upload it again — MUS+AI keeps it only "
             "until the restore runs.")
 
     manifest = inspect_mbz(path)
@@ -324,7 +324,7 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
     pf = consume_preflight(preflight_job_id, owner=professor.email, course_id=course.id)
     if pf.grades_held and not force:
         raise TransferRefused(
-            f"MUSAI holds {pf.grades_held} grades for {course.group_code}. A restore wipes the "
+            f"MUS+AI holds {pf.grades_held} grades for {course.group_code}. A restore wipes the "
             f"gradebook. Re-fetch them first, or tick the override if you accept losing them.")
 
     identity = identity_for(professor)

@@ -18,15 +18,22 @@ What the design does with that:
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import Session
+from sqlalchemy import update
+from sqlmodel import Session, select
 
-from musai import jobs, metering, professors as prof_store
+from musai import i18n, jobs, metering, professors as prof_store
 from musai.config import settings
 from musai.db import engine
+from musai.models import ProfessorCredential, ProfessorMoodleSources, Semester
+from musai.moodle_spaces import CAPACITACION, PORTAL, development_access, source_host, source_preferences
 from musai.security import vault
+from musai.semesters import ensure_current_semester, resolve_semester
 from musai.web.deps import current_professor
+from musai.web.language import current as current_language
 
 router = APIRouter(tags=["settings"])
 
@@ -38,7 +45,7 @@ router = APIRouter(tags=["settings"])
 #: they stay English forever; the labels have to be translated, and a label translated here
 #: would have to go through `t(variable)` in the template — which the translation audit cannot
 #: see, so it would render English on a Spanish page with every check still green.
-TABS = ("passwords", "usage", "language")
+TABS = ("passwords", "moodle", "usage", "language", "install")
 
 
 def _templates():
@@ -47,25 +54,52 @@ def _templates():
     return templates
 
 
-def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "passwords"):
+def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "passwords",
+          semester: str = "", refresh_job: int | None = None,
+          moodle_selection: tuple[str, list[str]] | None = None):
     if tab not in TABS:
         tab = TABS[0]
     with Session(engine) as sess:
         prof = current_professor(request, sess)
         status = prof_store.credential_status(sess, prof.id)
+        sources, source_options = source_preferences(sess, prof)
+        periods = []
+        current = None
+        shown_period = None
+        work = None
+        if tab == "moodle":
+            current = ensure_current_semester(sess)
+            shown_period = (resolve_semester(sess, semester) if semester else None) or current
+            period_ids = prof_store.semester_ids_with_courses(sess, prof.id) | {current.id, shown_period.id}
+            periods = sess.exec(select(Semester).where(Semester.id.in_(period_ids))
+                                .order_by(Semester.starts_on.desc())).all()
+            job = jobs.get(refresh_job, owner=prof.email) if refresh_job else None
+            if job and job["kind"] == jobs.MAP_COURSES:
+                from musai.web.routes_transfer import _work_context
+
+                work = _work_context(request, job, job_id=job["id"])
         # 🔴 Scoped to `prof.email`, not to a shared constant. The whole point of the Usage tab
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
-        spend = metering.month_to_date(sess, prof.email, is_admin=prof.is_admin)
-        by_kind = metering.breakdown(sess, prof.email) if tab == "usage" else []
-        events = metering.recent(sess, prof.email) if tab == "usage" else []
+        spend = metering.credit(sess, prof.email, is_admin=prof.is_admin) if tab == "usage" else None
+    mode, checked = moodle_selection or ("portal" if not sources or PORTAL in sources else "direct", sources)
     return _templates().TemplateResponse(
         "settings.html",
         {
             "request": request,
-            "dry_run": settings.dry_run,
             "professor": prof,
             "credentials": status,
             "systems": prof_store.SYSTEMS,
+            "moodle_sources": sources,
+            "moodle_source_options": sorted((set(source_options) | (set(checked) - {CAPACITACION}))
+                                            - {"", PORTAL}),
+            "moodle_mode": mode,
+            "moodle_checked": checked,
+            "moodle_portal": PORTAL,
+            "moodle_periods": periods,
+            "moodle_period": shown_period,
+            "moodle_current_period": current,
+            "moodle_refresh": work,
+            "development_host": CAPACITACION,
             "vault_ready": vault.key_configured(),
             "username_guess": prof.moodle_username_guess,
             "notice": notice,
@@ -73,11 +107,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "tab": tab,
             "tabs": TABS,
             "spend": spend,
-            "by_kind": by_kind,
-            "events": events,
-            "rate_card": metering.rate_card(),
-            "typical": metering.typical_costs(prof.is_admin),
-            "recent_checks": jobs.recent(owner=prof.email, kind=jobs.CREDENTIAL_CHECK, limit=3),
+            "usage_enforced": settings.usage_enforce,
             # 🔴 The RAW column, not the resolved language. The Language tab has to be able to
             # say "you have never chosen" — which is a different state from "you chose
             # English", and the only one from which a future change of default may move you.
@@ -87,8 +117,57 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
 
 
 @router.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, notice: str = "", error: str = "", tab: str = "passwords"):
-    return _page(request, notice=notice, error=error, tab=tab)
+def settings_page(request: Request, notice: str = "", error: str = "", tab: str = "passwords",
+                  semester: str = "", refresh_job: int | None = None):
+    return _page(request, notice=notice, error=error, tab=tab, semester=semester, refresh_job=refresh_job)
+
+
+@router.post("/settings/moodle")
+def save_moodle_sources(request: Request, sources: list[str] = Form([]), add_host: str = Form(""),
+                        mode: str = Form(""), semester: str = Form(""), intent: str = Form("save")):
+    direct = list(dict.fromkeys(source_host(value) for value in sources))
+    if not mode:
+        mode = "portal" if PORTAL in direct else "direct"
+    direct = [host for host in direct if host != PORTAL]
+    if mode == "direct" and add_host.strip():
+        direct = list(dict.fromkeys([*direct, source_host(add_host)]))
+    selection = (mode, direct)
+    with Session(engine) as sess:
+        professor = current_professor(request, sess)
+        if (mode not in ("portal", "direct") or (mode == "direct" and not direct)
+                or "" in direct or PORTAL in direct
+                or (CAPACITACION in direct and not development_access(professor))):
+            return _page(request, tab="moodle", semester=semester, moodle_selection=selection,
+                         error="Choose at least one supported UACH Moodle space.")
+        # Keep the direct checkboxes when the professor switches to the portal.
+        enabled = [PORTAL, *direct] if mode == "portal" else direct
+        if intent == "refresh":
+            current = ensure_current_semester(sess)
+            period = resolve_semester(sess, semester) if mode == "direct" and semester else current
+            if period is None:
+                return _page(request, tab="moodle", semester=semester, moodle_selection=selection,
+                             error="Choose an academic period to refresh.")
+            credentials = prof_store.credential_status(sess, professor.id)
+            if not vault.key_configured() or not credentials[prof_store.MOODLE]["stored"]:
+                return _page(request, tab="moodle", semester=semester, moodle_selection=selection,
+                             error="Save your Moodle password before refreshing courses.")
+            professor_id, email, period_id, semester = professor.id, professor.email, period.id, period.name
+        record = sess.get(ProfessorMoodleSources, professor.id)
+        if record is None:
+            record = ProfessorMoodleSources(professor_id=professor.id, hosts=" ".join(enabled))
+        else:
+            record.hosts = " ".join(enabled)
+        sess.add(record)
+        sess.commit()
+
+    target = f"/settings?tab=moodle&semester={_q(semester)}"
+    if intent == "refresh":
+        from musai.web.routes_transfer import start_course_refresh
+
+        job_id = start_course_refresh(professor_id, email, period_id, semester,
+                                      [PORTAL] if mode == "portal" else direct)
+        target += f"&refresh_job={job_id}#moodle-refresh"
+    return RedirectResponse(target, status_code=303)
 
 
 @router.post("/settings/passwords/{system}")
@@ -123,36 +202,39 @@ def delete_password(request: Request, system: str):
 
 
 @router.post("/settings/passwords/{system}/test", response_class=HTMLResponse)
-def test_password(request: Request, system: str):
+def test_password(request: Request, system: str, source: str = Form("")):
     """Sign in, confirm the dashboard renders, sign out. Read-only; nothing is written anywhere.
 
     Runs as a background job like every other browser task, because a campusvirtual login is
     ten to twenty seconds and an HTTP request that blocks that long is how a professor learns
     to distrust the app.
     """
+    from musai.web.routes_transfer import _job_fragment
+
     with Session(engine) as sess:
         prof = current_professor(request, sess)
         prof_id, email = prof.id, prof.email
+        enabled, _ = source_preferences(sess, prof)
 
+    if system == prof_store.SEGA:
+        lang = current_language(request)
+        job_id = jobs.start(jobs.CREDENTIAL_CHECK, owner=email, params={"system": system},
+                            work=lambda jid: _check_sega(jid, prof_id, lang))
+        return _job_fragment(request, job_id, email)
     if system != prof_store.MOODLE:
-        # SEGA's adapter drives a different site and its own rails (save-never-confirm); until
-        # it is wired here, claiming to have tested it would be a lie with a green tick on it.
-        return _templates().TemplateResponse(
-            "work_progress.html",
-            {"request": request, "job": {"status": "failed", "result": {
-                "error": "Only the Moodle password can be tested from here so far. A SEGA "
-                         "check has to go through the grade uploader's own rails.",
-                "steps": []}}, "job_id": None},
-        )
+        return _job_fragment(request, None, email, error="Choose Moodle or SEGA.")
 
+    host = source_host(source) if source else (enabled[0] if len(enabled) == 1 else "")
+    if host not in enabled:
+        return _job_fragment(request, None, email, error="Choose a Moodle space to check.")
     job_id = jobs.start(
         jobs.CREDENTIAL_CHECK, owner=email, params={"system": system},
-        work=lambda jid: _check_moodle(jid, prof_id, email),
+        work=lambda jid: _check_moodle(jid, prof_id, email, source=host),
     )
     return _job_fragment(request, job_id, email)
 
 
-def _check_moodle(job_id: int, professor_id: int, email: str) -> dict:
+def _check_moodle(job_id: int, professor_id: int, email: str, *, source: str = PORTAL) -> dict:
     """Log in as this professor and confirm the dashboard appears. No writes, no navigation."""
     from musai.mapping import read_tiles
     from musai.models import Professor
@@ -164,11 +246,11 @@ def _check_moodle(job_id: int, professor_id: int, email: str) -> dict:
         prof = sess.get(Professor, professor_id)
 
     try:
-        tiles = read_tiles(prof, headless=True, on_step=step)
-    except Exception as e:
+        tiles = read_tiles(prof, source=source, headless=True, on_step=step)
+    except Exception:
         with Session(engine) as sess:
             prof_store.mark_used(sess, professor_id, prof_store.MOODLE, ok=False)
-        raise e
+        return {"ok": False, "error": f"Could not sign in to {source} with the saved Moodle login."}
 
     with Session(engine) as sess:
         prof_store.mark_used(sess, professor_id, prof_store.MOODLE, ok=True)
@@ -177,10 +259,34 @@ def _check_moodle(job_id: int, professor_id: int, email: str) -> dict:
             "sample": [t.subject for t in tiles[:4]]}
 
 
-def _job_fragment(request: Request, job_id: int, owner: str):
-    job = jobs.get(job_id, owner=owner)
-    return _templates().TemplateResponse(
-        "work_progress.html", {"request": request, "job": job, "job_id": job_id})
+def _check_sega(job_id: int, professor_id: int, lang: str) -> dict:
+    from musai.automation.sega_exams import check_sign_in
+
+    def tr(text):
+        return i18n.translate(text, lang)
+
+    with Session(engine) as sess:
+        credential = prof_store.get_credential(sess, professor_id, prof_store.SEGA)
+        if credential is None:
+            return {"ok": False, "error": tr("Save your SEGA password first.")}
+        token, username = credential.secret_enc, credential.username
+    jobs.update(job_id, step=tr("Signing in to SEGA…"))
+    try:
+        check_sign_in(username, vault.decrypt(token))
+    except Exception:
+        return {"ok": False, "error": tr("Could not sign in to SEGA with the saved password.")}
+
+    now = datetime.utcnow()
+    with Session(engine) as sess:
+        result = sess.execute(update(ProfessorCredential).where(
+            ProfessorCredential.professor_id == professor_id,
+            ProfessorCredential.system == prof_store.SEGA,
+            ProfessorCredential.secret_enc == token,
+        ).values(last_used_at=now, last_ok_at=now))
+        sess.commit()
+        if result.rowcount != 1:
+            return {"ok": False, "error": tr("The saved password changed during the check. Try again.")}
+    return {"ok": True}
 
 
 def _q(text: str) -> str:

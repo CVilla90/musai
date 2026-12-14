@@ -121,11 +121,41 @@ def _auth_secrets_are_fake(monkeypatch):
     monkeypatch.setattr(_settings, "app_base_url", "")
     # 🔴 The same trap one layer further in, added 2026-08-16 with the recovery alias. This is
     # EMPTY in the repo and is NOT empty on the owner's machine. Left unpinned, the day he sets
-    # `ADMIN_RECOVERY_EMAILS=owner.recovery@gmail.com` in `.env`, the test named "a non-UACH
+    # `ADMIN_RECOVERY_EMAILS=owner@gmail.com` in `.env`, the test named "a non-UACH
     # account is refused" starts passing that very address — and the suite reports the gate as
     # sealed while `.env` is the only thing holding it. A test that wants the configured case
     # sets it explicitly with its own monkeypatch.
     monkeypatch.setattr(_settings, "admin_recovery_emails", "")
+
+
+@pytest.fixture(autouse=True)
+def _access_review_off(monkeypatch):
+    """Most tests sign in as a brand-new address, which the pilot review would hold at the
+    "request sent" page. The review has its own tests, which turn it back on."""
+    monkeypatch.setattr(_settings, "access_review", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_due_work_threads(monkeypatch):
+    """Signed-in requests start scheduled-grading and late-window checks in a thread
+    (`late_windows.maybe_check_on_request`). Tests drive those checks directly instead."""
+    from musai.coursedates import late_windows
+
+    monkeypatch.setattr(late_windows, "maybe_check_on_request", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_shared_moodle_sessions():
+    """Each test starts and ends with an empty Moodle session cache (`moodle_direct.forget`).
+
+    The cache lives for the whole process, so without this a cookie stored by one test's fake
+    sign-in would be offered to the next test's page.
+    """
+    from musai.automation import moodle_direct
+
+    moodle_direct.forget()
+    yield
+    moodle_direct.forget()
 
 
 @pytest.fixture(autouse=True)
@@ -195,7 +225,8 @@ def sign_in(monkeypatch):
 
     from musai.web import auth as _auth
 
-    def _sign_in(client, email: str = "professor@uach.mx", name: str = "the owner"):
+    def _sign_in(client, email: str = "professor@uach.mx", name: str = "the owner", *,
+                 signed_in_as: str | None = None):
         app = client.app
         rebuilt, found = [], False
         for mw in app.user_middleware:
@@ -218,7 +249,8 @@ def sign_in(monkeypatch):
 
         payload = base64.b64encode(
             json.dumps({"user": {"email": email, "name": name, "picture": "",
-                                 "is_admin": True}}).encode()
+                                 "is_admin": True, "via": "google",
+                                 "signed_in_as": signed_in_as or email}}).encode()
         )
         cookie = TimestampSigner(TEST_SESSION_SECRET).sign(payload).decode()
         client.cookies.set(_auth.SESSION_COOKIE, cookie)

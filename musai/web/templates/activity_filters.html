@@ -1,0 +1,36 @@
+{% from "chrome.html" import grading_method, grading_category, grading_status with context %}
+
+{% macro field(key, label, options, empty='') %}
+<div class="min-w-0 text-sm font-medium text-ink">
+  <label for="activity-filter-{{ key }}" class="block">{{ label }}</label>
+  <select id="activity-filter-{{ key }}" name="{{ key }}"
+          class="mt-1 block w-full min-h-10 rounded-lg border border-line bg-surface px-2">
+    {% if empty %}<option value="">{{ empty }}</option>{% endif %}
+    {% for value in options %}
+    <option value="{{ value }}" {% if filters.get(key) == value %}selected{% endif %}>
+      {% if key == 'period' and value == unassigned_period %}{{ t('Unassigned') }}
+      {% elif key == 'method' %}{{ grading_method(value) }}
+      {% elif key == 'category' %}{{ category_names.get(value) or grading_category(value) }}
+      {% elif key == 'status' %}{{ grading_status(value) }}
+      {% else %}{{ options[value] if options is mapping else value }}{% endif %}
+    </option>
+    {% endfor %}
+  </select>
+</div>
+{% endmacro %}
+
+<form class="card-flat grid grid-cols-2 gap-3 p-4 {% if filter_tab == 'grader' %}lg:grid-cols-3 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]{% else %}lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]{% endif %} lg:items-end"
+      method="post" action="/courses/{{ course.id }}/activity-view/{{ filter_tab }}" aria-label="{{ t('Filter activities') }}">
+  <input type="hidden" name="csrf" value="{{ filter_csrf }}">
+  {{ field('method', t('Graded by'), filter_methods, t('All methods')) }}
+  {{ field('period', t('Grading period'), filter_periods, t('All periods')) }}
+  {{ field('category', t('Category'), filter_categories, t('All categories')) }}
+  {% if filter_tab == 'grader' %}{{ field('status', t('Grading status'), grading_status_labels, t('All statuses')) }}{% endif %}
+  {{ field('sort', t('Sort by'), {'name': t('Activity name'), 'method': t('Graded by'), 'period': t('Grading period'), 'category': t('Category')}) }}
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="submit" class="btn btn-accent">{{ t('Apply filters') }}</button>
+    {% if filters.method or filters.period or filters.category or filters.status or filters.sort != 'name' %}
+    <button type="submit" name="intent" value="clear" class="btn btn-tint">{{ t('Clear filters') }}</button>
+    {% endif %}
+  </div>
+</form>

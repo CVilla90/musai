@@ -1,62 +1,126 @@
 {% extends "course_base.html" %}
 {% set active_tab = 'dates' %}
-{% set tab_title = 'Cronograma' %}
+{% set tab_title = t('Dates') %}
 {% block feature %}dates{% endblock %}
 
+{% block head_extra %}
+{{ super() }}
+<style>
+  #dates-request { display:none; }
+  #dates-request.htmx-request { display:flex; }
+  [data-late-options] { display:none; }
+  [data-late-scope]:has(> label > [data-late-toggle]:checked) > [data-late-options] { display:flex; }
+  [data-period-panel][hidden] { display:none; }
+</style>
+{% endblock %}
+
 {% block course_content %}
-<h2 class="font-serif text-2xl font-semibold text-ink">Cronograma</h2>
-<p class="text-sm text-muted mt-1 mb-6 max-w-2xl leading-relaxed">
-  Cuándo abre y cierra cada actividad. Se organiza por <strong>pestaña</strong>, y se escribe
-  actividad por actividad — cada tipo tiene sus propios campos de fecha.
-</p>
+<h2 class="font-serif text-2xl font-semibold text-ink mb-4">{{ t('Activity dates') }}</h2>
+{% include "course_dates_editor.html" %}
+{% endblock %}
 
-<div class="card p-5 mb-5">
-  <form hx-post="/courses/{{ course.id }}/cronograma/settings"
-        hx-target="#plan" hx-swap="outerHTML" class="grid gap-4"
-        style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-    <label class="text-xs">
-      <span class="block mb-1 font-semibold text-ink">Primer día de clases</span>
-      <input type="date" name="starts" value="{{ data.starts }}"
-             class="w-full rounded border-line px-2 py-1.5 text-sm">
-    </label>
-    <label class="text-xs">
-      <span class="block mb-1 font-semibold text-ink">Último día de clases</span>
-      <input type="date" name="ends" value="{{ data.ends }}"
-             class="w-full rounded border-line px-2 py-1.5 text-sm">
-    </label>
-    <label class="text-xs">
-      <span class="block mb-1 font-semibold text-ink">Parciales</span>
-      <input type="number" name="periods" min="1" max="6" value="{{ data.periods }}"
-             class="w-full rounded border-line px-2 py-1.5 text-sm">
-    </label>
-    <label class="text-xs">
-      <span class="block mb-1 font-semibold text-ink">Ventana de examen (días)</span>
-      <input type="number" name="exam_days" min="1" max="30" value="{{ data.exam_days }}"
-             class="w-full rounded border-line px-2 py-1.5 text-sm">
-    </label>
-    <div class="flex items-end gap-3">
-      <button class="btn btn-accent">Recalcular</button>
-    </div>
-    <label class="flex items-center gap-2 text-xs cursor-pointer col-span-full"
-           title="Sin esto, una tarea entregada tarde se marca como tarde pero SÍ se recibe">
-      <input type="checkbox" name="cutoff" value="1" class="rounded border-line"
-             {% if data.cutoff %}checked{% endif %}>
-      <span>Cerrar <strong>en firme</strong> las tareas al terminar el parcial
-            (por omisión se reciben tarde y marcadas)</span>
-    </label>
-  </form>
+{% block body_extra %}
+<script>
+  (() => {
+    function showPeriod(root, selection) {
+      for (const panel of root.querySelectorAll('[data-period-panel]')) {
+        panel.hidden = panel.dataset.periodPanel !== selection;
+      }
+      for (const button of root.querySelectorAll('[data-period-tab]')) {
+        const active = button.dataset.periodTab === selection;
+        button.setAttribute('aria-pressed', String(active));
+        button.classList.toggle('btn-accent', active);
+        button.classList.toggle('btn-ghost', !active);
+      }
+    }
 
-  {% if data.suggested %}
-  <p class="text-xs text-muted mt-3">
-    ⚠ Fechas sugeridas: el inicio del semestre {{ semester.name if semester }} y
-    <strong>15 semanas</strong>. El semestre cierra administrativamente el
-    {{ semester.ends_on if semester }}, que casi nunca es el último día de clases —
-    ajústalo antes de aplicar.
-  </p>
-  {% endif %}
-</div>
+    let selection = '';
+    function attach() {
+      const root = document.getElementById('dates-editor');
+      const first = root?.querySelector('[data-period-tab]');
+      if (first) showPeriod(root, selection || first.dataset.periodTab);
+    }
+    function populateLatePolicy(panel) {
+      const section = panel.querySelector('[data-period-late]');
+      if (!section) return;
+      const toggle = section.querySelector('[data-late-toggle]');
+      const form = toggle.form.elements;
+      const prefix = toggle.name.slice(0, -'enabled'.length);
+      if (section.querySelector('[data-late-inherits]').value === 'yes') {
+        toggle.checked = form.namedItem('late_enabled').checked;
+        form.namedItem(prefix + 'base').value = form.namedItem('late_base').value;
+      }
+      const periodEnd = form.namedItem(prefix.replace(/late_$/, 'closes')).value;
+      const courseEnd = form.namedItem('ends').value;
+      const duration = form.namedItem(prefix + 'duration') || form.namedItem('late_duration');
+      const unit = (form.namedItem(prefix + 'unit') || form.namedItem('late_unit')).value;
+      const minutes = Number(duration.value) * {day: 1440, hour: 60, minute: 1}[unit];
+      const endTime = Date.parse(periodEnd + 'Z') + minutes * 60000;
+      let lateEnd = courseEnd ? courseEnd + 'T23:59' : '';
+      if (minutes > 0 && minutes <= 60 * 1440 && Number.isFinite(endTime)) {
+        lateEnd = new Date(endTime).toISOString().slice(0, 16);
+      }
 
-{% include "course_dates_plan.html" %}
-
-<div id="run-result" class="mt-5"></div>
+      for (const [name, value] of [['opens', periodEnd], ['ends', lateEnd]]) {
+        if (form.namedItem(prefix + name + '_suggested').value === 'yes') {
+          form.namedItem(prefix + name).value = toggle.checked ? value : '';
+        }
+      }
+    }
+    document.body.addEventListener('click', event => {
+      const button = event.target.closest('[data-period-tab]');
+      if (!button) return;
+      selection = button.dataset.periodTab;
+      showPeriod(button.closest('#dates-editor'), selection);
+    });
+    document.body.addEventListener('change', event => {
+      const input = event.target;
+      if (!input.closest('#dates-editor')) return;
+      const end = input.form?.elements.namedItem('ends');
+      if (!end) return;
+      if (input.name === 'ends') end.dataset.edited = 'true';
+      if (['starts', 'term'].includes(input.name) && !end.dataset.edited) end.value = '';
+      const panel = input.closest('[data-period-panel]');
+      const periodLate = input.closest('[data-period-late]');
+      if (periodLate) {
+        periodLate.querySelector('[data-late-inherits]').value = 'no';
+        if (/_late_(opens|ends)$/.test(input.name)) {
+          input.form.elements.namedItem(input.name + '_suggested').value = input.value ? 'no' : 'yes';
+        }
+        populateLatePolicy(panel);
+      } else if (panel && input.name.endsWith('_closes') && !input.name.endsWith('_exam_closes')) {
+        populateLatePolicy(panel);
+      } else if (['late_enabled', 'late_base', 'late_duration', 'late_unit', 'starts', 'ends', 'term'].includes(input.name)) {
+        for (const period of input.form.querySelectorAll('[data-period-panel]')) populateLatePolicy(period);
+      }
+      if (panel && /_exam_(opens|closes)$/.test(input.name)) panel.dataset.examEdited = 'true';
+      if (input.matches('[data-exam-toggle]') || input.name === 'exam_days') {
+        const on = input.form.elements.namedItem('suggest_exams').checked;
+        const days = Number(input.form.elements.namedItem('exam_days').value);
+        if (on && (!Number.isInteger(days) || days < 1 || days > 60)) return;
+        for (const panel of input.form.querySelectorAll('[data-period-panel]')) {
+          if (panel.dataset.examEdited) continue;
+          const examOpen = panel.querySelector('[name$="_exam_opens"]');
+          const examClose = panel.querySelector('[name$="_exam_closes"]');
+          const opens = panel.querySelector('[name$="_opens"]')?.value;
+          const closes = panel.querySelector('[name$="_closes"]')?.value;
+          if (!opens || !closes) continue;
+          const closeTime = Date.parse(closes + 'Z');
+          const startTime = Date.parse(opens + 'Z');
+          if (!Number.isFinite(closeTime) || !Number.isFinite(startTime)) continue;
+          const proposed = Math.max(startTime, closeTime - (days * 1440 - 1) * 60000);
+          const suggestion = new Date(proposed).toISOString().slice(0, 16);
+          const suggested = panel.hasAttribute('data-exam-suggested');
+          if (!on && !suggested && (examClose.value !== closes || examOpen.value !== suggestion)) continue;
+          if (on && !suggested && (examOpen.value || examClose.value)) continue;
+          examOpen.value = on ? suggestion : '';
+          examClose.value = on ? closes : '';
+          panel.toggleAttribute('data-exam-suggested', on);
+        }
+      }
+    });
+    document.body.addEventListener('htmx:afterSwap', attach);
+    attach();
+  })();
+</script>
 {% endblock %}

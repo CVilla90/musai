@@ -1,13 +1,11 @@
 """Moodle gradebook ODS export adapter (LOCAL RUNNER ONLY — read-only).
 
-Replays exactly what the owner does by hand:
-  1. Log in to campusvirtual.uach.mx (the UACH course portal).
-  2. Click the course tile (an ``a.submit-info`` element that carries data-username/
-     data-pass/data-server/data-idc and SSOs into the right virtual* Moodle server).
-  3. On the Moodle server, go straight to the deterministic ODS export URL
+  1. Sign in to the course's mapped Moodle host, or use the Campus Virtual course tile
+     when the caller only knows the Moodle course ID.
+  2. On the Moodle server, go straight to the deterministic ODS export URL
      (``/grade/export/ods/index.php?id=<idc>``) — far more robust than walking the
      sidebar, and language-proof (we target stable element ids, not ES/EN labels).
-  4. Tick "Porcentaje" (``#id_display_percentage``) and download the .ods.
+  3. Tick "Porcentaje" (``#id_display_percentage``) and download the .ods.
 
 This is a READ. It never writes to Moodle or SEGA, so it touches none of the three
 rails. Playwright runs here on the owner's machine/IP only — never in the cloud app.
@@ -25,13 +23,16 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import sync_playwright, Page, BrowserContext, TimeoutError as PWTimeout
 
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.automation.moodle_direct import open_course
+from musai.moodle_spaces import PORTAL
+from musai.audit import current_actor
 
 DOWNLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "downloads"
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
@@ -59,10 +60,9 @@ def _login_campusvirtual(page: Page, base_url: str, user: str, pwd: str) -> None
     """Log in to the campusvirtual portal. No-op if already authenticated."""
     log.step("Opening campusvirtual portal…")
     page.goto(base_url, wait_until="domcontentloaded", timeout=60000)
-    try:
-        page.wait_for_load_state("networkidle", timeout=15000)
-    except PWTimeout:
-        pass
+    # Analytics and other background requests need not finish before we can log in.
+    page.locator("a.submit-info, input[name='username'], input[name='user'], "
+                 "input[type='text']").first.wait_for(state="visible", timeout=15000)
 
     if _tiles_present(page):
         log.success("Already logged in (course tiles visible).")
@@ -123,7 +123,7 @@ def _login_campusvirtual(page: Page, base_url: str, user: str, pwd: str) -> None
         page.keyboard.press("Enter")
 
     try:
-        page.wait_for_load_state("networkidle", timeout=30000)
+        page.locator("a.submit-info").first.wait_for(state="attached", timeout=30000)
     except PWTimeout:
         pass
 
@@ -137,7 +137,13 @@ def _find_tile(page: Page, idc: str, materia: str | None, grupo: str | None):
     """Return (tile_locator, virtual_host) for the wanted course, or (None, None)."""
     # Preferred: match by the Moodle course id — language- and layout-proof.
     by_idc = page.locator(f"a.submit-info[data-idc='{idc}']")
-    if by_idc.count():
+    matches = by_idc.count()
+    if matches > 1:
+        servers = {(by_idc.nth(i).get_attribute("data-server") or "").strip().lower()
+                   for i in range(matches)}
+        if len(servers) != 1 or "" in servers:
+            raise HostUnresolved(f"Campus Virtual lists course id {idc} on more than one Moodle space.")
+    if matches:
         server = (by_idc.first.get_attribute("data-server") or "").strip().lower()
         host = f"{server}.uach.mx" if server else None
         return by_idc.first, host
@@ -273,7 +279,12 @@ def _open_export_form(vpage: Page, host: str, idc: str, attempts: int = 3) -> bo
         except PWTimeout:
             pass
 
+        landed = urlparse(vpage.url)
+        if landed.scheme != "https" or landed.hostname != host:
+            raise RuntimeError("The gradebook export opened a different Moodle space.")
         if vpage.locator("#id_display_percentage").count():
+            if landed.path != "/grade/export/ods/index.php" or parse_qs(landed.query).get("id") != [str(idc)]:
+                raise RuntimeError("The gradebook export opened a different course.")
             return True
 
         body = ""
@@ -281,8 +292,8 @@ def _open_export_form(vpage: Page, host: str, idc: str, attempts: int = 3) -> bo
             body = (vpage.inner_text("body") or "").lower()
         except Exception:
             pass
-        if "regrad" not in body and "recalcul" not in body and attempt > 1:
-            return False  # some other failure — don't spin
+        if "regrad" not in body and "recalcul" not in body:
+            return False
 
         log.warning(f"Gradebook needs recalculation (attempt {attempt}/{attempts}) — "
                     f"loading the grader report to force a regrade…")
@@ -348,6 +359,7 @@ def export_gradebook_ods(
     as_user: str | None = None,
     identity=None,
     on_step=None,
+    expected_host: str = "",
 ) -> Path:
     """Fetch the Moodle gradebook ODS for one course. Returns the saved file path.
 
@@ -389,7 +401,6 @@ def export_gradebook_ods(
             except Exception:
                 pass
 
-    base_url = settings.moodle_base_url_prod  # campusvirtual.uach.mx
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = download_dir / f"{(grupo or idc)}_{idc}_{ts}.ods"
 
@@ -400,18 +411,23 @@ def export_gradebook_ods(
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
         try:
-            step(f"Signing in to campusvirtual as {identity.username}…")
-            _login_campusvirtual(page, base_url, user, pwd)
-            step(f"Signed in — opening course {idc}")
-
-            tile, host = _find_tile(page, idc, materia, grupo)
-            if tile is None:
-                _shot(page, "tile_not_found")
-                raise RuntimeError(
-                    f"Course tile not found for idc={idc} ({grupo} {materia}). Screenshot saved."
-                )
-            vpage = _open_course(context, page, tile, host)
-            host = resolve_landed_host(vpage, hint=host, idc=idc)
+            if expected_host and expected_host != PORTAL:
+                host, vpage = expected_host, page
+                step(f"Signing in directly to Moodle at {host}…")
+                open_course(vpage, host=host, idc=idc, identity=identity)
+                step(f"Signed in to Moodle at {host}")
+            else:
+                step("Signing in through Campus Virtual…")
+                _login_campusvirtual(page, settings.moodle_base_url_prod, user, pwd)
+                step("Signed in through Campus Virtual")
+                tile, host = _find_tile(page, idc, materia, grupo)
+                if tile is None:
+                    _shot(page, "tile_not_found")
+                    raise RuntimeError(
+                        f"Course tile not found for idc={idc} ({grupo} {materia}). Screenshot saved."
+                    )
+                vpage = _open_course(context, page, tile, host)
+                host = resolve_landed_host(vpage, hint=host, idc=idc)
             step("Course opened — opening the gradebook export form")
             result = _download_export(vpage, host, idc, out_path)
             step(f"Export downloaded → {result.name}")
@@ -483,13 +499,13 @@ def _ingest(idc: str, group: str, ods_path: Path, semester: str | None = None) -
                       f"Skipping ingest. File kept at {ods_path}")
             return
         counts = ingest_gradebook(sess, course, ods_path)
-        audit_log(sess, "moodle_export", actor="carlos",
+        audit_log(sess, "moodle_export", actor=current_actor(),
                   target=f"course:{course.id} idc:{idc}", env=course.moodle_env,
                   dry_run=True, detail={"file": str(ods_path), **counts})
         sess.commit()
     log.success(
         f"Ingested: {counts['students_new']} new / {counts['students_renamed']} renamed students, "
-        f"{counts['enrollments_new']} new enrollments, "
+        f"{counts['enrollments_new']} new / {counts['enrollments_removed']} removed enrollments, "
         f"{counts['activities_new']} new activities, "
         f"{counts['grades_new']} new / {counts['grades_updated']} updated grades."
     )

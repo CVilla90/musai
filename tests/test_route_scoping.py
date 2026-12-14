@@ -42,7 +42,8 @@ EXEMPT: dict[str, str] = {}
 #: ids that exist in no test database — the assertion is that the request is refused before
 #: anything is looked up, so a real id would weaken it, not strengthen it.
 FILLER = {"partial_id": "987654", "job_id": "987654", "student_id": "987654",
-          "activity_id": "987654", "section": "0", "name": "2026-2"}
+          "activity_id": "987654", "section": "0", "name": "2026-2",
+          "topic_index": "0", "task_index": "0"}
 
 #: Plausible values for required form fields, so a POST actually **reaches its handler**.
 #:
@@ -56,6 +57,7 @@ FORM_VALUES = {
     "action": "dryrun", "starts": "2026-08-17", "ends": "2026-12-11", "days": "1",
     "index": "0", "choice": "1:content", "section": "0", "prompt": "x", "html": "<p>x</p>",
     "archive_path": "nope.mbz", "preflight_job": "987654", "student_id": "987654",
+    "decision": "approve", "revision": "0",
 }
 
 

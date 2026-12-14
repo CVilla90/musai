@@ -1,0 +1,68 @@
+{% from "chrome.html" import grading_moodle_link, grading_status with context %}
+<section class="card-flat p-4 space-y-3" aria-label="{{ t('Grading results') }}"
+         id="grading-results"
+         {% if job.running and not job.stale %}hx-get="/courses/{{ course.id }}/grader/runs/{{ job.id }}"
+         hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <h3 class="font-semibold text-ink" role="status">
+    {% if job.running and not job.stale %}<span class="spin" aria-hidden="true"></span> {{ t('Grading selected activities…') if job.params.get('live_grading') else t('Checking selected activities…') }}
+    {% elif job.stale %}{{ t('This grading run was interrupted.') }}
+    {% elif job.status == 'failed' %}{{ t('The grading run could not finish.') }}
+    {% else %}{{ t('Grading results') }}{% endif %}
+  </h3>
+  {% if job.result.steps and job.running and not job.stale %}
+  <p class="text-sm text-muted">{{ msg(job.result.steps[-1].msg) }}</p>
+  {% endif %}
+  {% if job.result.error %}<p class="text-sm text-danger">{{ msg(job.result.error) }}</p>{% endif %}
+  {% if job.result.sega and job.result.sega.outcome == 'saved' %}
+  <p class="text-sm text-muted">{{ t('SEGA grades saved and verified for {date}.', date=job.result.sega.date) }}</p>
+  {% endif %}
+  {% set labels = {
+    'drafted': t('Drafts ready for review'), 'no_pending': t('No ungraded submitted work'),
+    'changed': t('Mapping changed. Run the activity again.'), 'gradebook': t('Moodle gradebook checked'),
+    'moodle_captured': t('Saved in Moodle and captured in Gradebook'),
+    'moodle_saved': t('Marks saved in Moodle · gradebook capture incomplete'),
+    'moodle_save_pending': t('Moodle save needs verification'),
+    'unavailable': t('Moodle could not verify this activity'),
+    'student_not_found': t('No pending quiz responses matched that student.')
+  } %}
+  {% for activity_id, result in job.result.get('activities', {}).items() %}
+  {% set row = run_records.get(activity_id) %}
+  {% if row %}
+  <div class="rounded-lg border border-line p-3 space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h4 class="font-medium text-ink">{{ row.activity.name }}</h4>
+      {{ grading_moodle_link(row.activity, moodle_host) }}
+    </div>
+    <p class="text-sm text-muted">
+      {% if result.state in grading_status_labels %}
+      {{ grading_status(result.state) }}{% if result.submitted %} · {{ t('{graded} of {submitted} graded', graded=result.graded, submitted=result.submitted) }}{% endif %}
+      {% else %}{{ result.reason or labels.get(result.state, result.state) }}{% endif %}
+    </p>
+    {% if result.saved_marks is defined %}
+    <p class="text-xs text-muted">
+      {{ t('{count} marks verified', count=result.saved_marks) }}
+      {% if result.unsaved_marks %} · {{ t('{count} marks need attention', count=result.unsaved_marks) }}{% endif %}
+      {% if result.captured_grades is defined %} · {{ t('{count} official grades captured', count=result.captured_grades) }}{% endif %}
+      <a class="ml-2 font-medium underline" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
+    </p>
+    {% endif %}
+    {% if result.plans and not job.params.get('dry_run') %}
+    <p class="text-xs text-muted">{{ t('After saving the reviewed marks in Moodle, refresh the Gradebook to capture the official grades.') }}
+      <a class="font-medium underline" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
+    </p>
+    {% endif %}
+    {% if result.plans and result.inferred_criteria %}
+    <p class="text-xs text-muted">{{ t('Criteria inferred from the activity instructions. You can add an instructor guide for future drafts.') }}</p>
+    {% endif %}
+    {% for plan in result.get('plans', []) %}
+    <details class="border-t border-line pt-2 text-sm">
+      <summary class="cursor-pointer font-medium">{{ plan.full_name }} · {{ plan.proposed_grade }}/{{ plan.maximum_points }}</summary>
+      <p class="mt-2 whitespace-pre-wrap">{{ plan.proposed_feedback }}</p>
+      {% if plan.criteria %}<ul class="list-disc pl-5 mt-2 text-muted">{% for criterion in plan.criteria %}<li>{{ criterion.label }}</li>{% endfor %}</ul>{% endif %}
+    </details>
+    {% endfor %}
+    {% for item in result.get('unavailable', []) %}<p class="text-sm text-muted">{{ item.name }} · {{ item.reason }}</p>{% endfor %}
+  </div>
+  {% endif %}
+  {% endfor %}
+</section>

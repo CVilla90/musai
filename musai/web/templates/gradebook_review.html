@@ -1,0 +1,89 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'assistant' %}
+{% set tab_title = t('Review Gradebook changes') %}
+{% block feature %}grades{% endblock %}
+{% block course_content %}
+<section class="card p-5 space-y-4" hx-history="false" aria-labelledby="gradebook-review-title">
+  <h2 class="font-serif text-2xl font-semibold" id="gradebook-review-title">
+    {{ t('Upload Gradebook workbook') if upload else t('Review Gradebook changes') }}
+  </h2>
+  {% if error %}
+  <p class="text-danger" role="alert">{{ error }}</p>
+  {% endif %}
+  {% if upload %}
+  <form method="post" action="/courses/{{ course.id }}/grades/upload" enctype="multipart/form-data"
+        class="flex flex-wrap items-end gap-3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="text-sm">{{ t('Gradebook Excel workbook') }}
+      <input type="file" name="workbook" accept=".xlsx" class="block text-xs" required>
+    </label>
+    <button type="submit" class="btn btn-accent">{{ t('Review workbook changes') }}</button>
+  </form>
+  {% endif %}
+  {% if plan and plan['items'] %}
+  <div>
+    <h3 class="font-semibold">{{ t('Activities outside Moodle') }}</h3>
+    <ul class="divide-y divide-line">
+      {% for item in plan['items'] %}
+      <li class="py-2">
+        <span class="font-medium">{{ item.name }}</span>
+        <span class="text-sm text-muted"> · {{ periods[item.period].name }}
+          · {{ categories[item.category] if item.category.startswith('category-') else t(categories[item.category]) }}
+          {% if item.weight is not none %} · {{ item.weight }}%{% endif %}
+          {% if item.bonus %} · +{{ item.bonus }} {{ t('bonus points') }}{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if plan and plan.students %}
+  <div>
+    <h3 class="font-semibold">{{ t('Students to add to this Gradebook') }}</h3>
+    <ul class="divide-y divide-line">
+      {% for student in plan.students %}
+      <li class="py-2">{{ student.name }} <span class="text-muted text-sm">{{ student.matricula }}</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if plan and plan.marks %}
+  <div class="overflow-auto max-h-[28rem]" tabindex="0" aria-label="{{ t('Proposed marks') }}">
+    <table class="w-full text-sm text-left">
+      <thead class="bg-surface sticky top-0">
+        <tr class="border-b border-line">
+          <th scope="col" class="p-2">{{ t('Student') }}</th>
+          <th scope="col" class="p-2">{{ t('Activity') }}</th>
+          <th scope="col" class="p-2">{{ t('Current mark') }}</th>
+          <th scope="col" class="p-2">{{ t('Proposed mark') }}</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line">
+        {% for mark in plan.marks %}
+        <tr>
+          <td class="p-2">{{ mark.student_name }} <span class="text-muted">{{ mark.matricula }}</span></td>
+          <td class="p-2">{{ mark.activity_name }}</td>
+          <td class="p-2">{{ mark.expected[0] if mark.expected[0] is not none else '—' }}</td>
+          <td class="p-2 font-semibold">{{ mark.value if mark.value is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if plan and not token %}
+  <p class="text-muted">{{ t('There are no Gradebook changes to save.') }}</p>
+  {% endif %}
+  <div class="flex flex-wrap items-center gap-2">
+    {% if token %}
+    <form action="/courses/{{ course.id }}/grades/review/{{ token }}" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-accent">{{ t('Confirm Gradebook changes') }}</button>
+      <button type="submit" class="btn btn-ghost" name="discard" value="true">{{ t('Discard') }}</button>
+    </form>
+    {% endif %}
+    <a class="btn btn-ghost" href="/courses/{{ course.id }}/workspace/content">{{ t('Back to Course Assistant') }}</a>
+    <a class="btn btn-ghost" href="/courses/{{ course.id }}/activities">{{ t('Activities') }}</a>
+  </div>
+</section>
+{% endblock %}

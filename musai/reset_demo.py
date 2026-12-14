@@ -64,20 +64,34 @@ from musai.config import settings
 #: Ordered so that no row is orphaned mid-run even with `PRAGMA foreign_keys=ON`. The comment on
 #: each line is what a professor loses and where it comes back from.
 DERIVED: tuple[tuple[str, str], ...] = (
+    ("recovery_window",   "original recovery baselines and proposals — recoverable ONLY from the verified reset backup"),
     ("grade",             "every imported activity grade — re-read from a gradebook export"),
     ("partial_grade",     "computed partial results — recomputed from grades"),
     ("message_recipient", "who a batch went to — the record is Moodle's message drawer"),
     ("message",           "SUSAI conversation turns"),
     ("conversation",      "SUSAI conversations"),
     ("whatsapp_link",     "student ↔ WhatsApp links"),
+    ("gradebook_mark", "gradebook mark history"),
+    ("gradebook_enrollment", "local gradebook roster"),
+    ("gradebook_item", "outside-Moodle gradebook activity settings"),
+    ("late_activity_window", "confirmed assignment late submission windows"),
+    ("scheduled_grading_run", "authorized grading and SEGA schedules"),
     ("enrollment",        "who is in each course — re-read from a gradebook export"),
+    ("activity_grading_override", "instructor choices about who grades each activity"),
+    ("activity_grading_status", "cached Moodle submission and grading counts"),
+    ("activity_unassigned", "activities the instructor marked unassigned"),
     ("activity",          "the activity list per course — re-read by Import activities"),
     ("partial",           "partial definitions (Parcial 1/2, Final)"),
     ("course_hub",        "per-group hub content — keyed by course id, MUST NOT outlive it"),
+    ("course_grade_weights", "per-course categories and grading-period weights"),
+    ("gradebook_proposal", "unconfirmed local gradebook updates"),
     ("course_schedule",   "per-group Cronograma — keyed by course id, MUST NOT outlive it"),
+    ("course_faculty",    "faculty labels assigned to each course"),
+    ("course_activity_view", "saved filters for a course's activity tabs"),
     ("message_batch",     "sent-message batches"),
     ("course",            "the course rows themselves — re-created by Update from Moodle"),
     ("student",           "student names and matrículas — re-read from a gradebook export"),
+    ("sega_exam_snapshot", "special exam registrations — refreshed from SEGA"),
     ("job_request",       "the Recent jobs list"),
     ("semester",          "semester rows — re-created on first sign-in by ensure_current_semester"),
 )
@@ -90,11 +104,14 @@ RECORD: tuple[tuple[str, str], ...] = (
     # was charged, and there is nothing left to reconstruct it from — the tokens are spent and
     # the rate card may since have changed. Behind `--clear-audit` with the rest of the record.
     ("usage_event",   "itemised MUSAI spend ledger — what each action cost, NOT re-derivable"),
+    # Usage the owner added by hand. Same reasoning as the spend ledger: it is a record of a
+    # decision, and wiping it would leave the spend without the grants that paid for it.
+    ("usage_grant",   "usage the owner added by hand, per professor — NOT re-derivable"),
     ("usage_counter", "SUSAI rate-limit counters"),
 )
 
 #: Never touched by any flag.
-UNTOUCHABLE = ("alembic_version", "hub_profile")
+UNTOUCHABLE = ("alembic_version", "hub_profile", "app_setting")
 
 
 def _db_path() -> Path:
@@ -170,6 +187,10 @@ def _plan(clear_audit: bool, forget_password: bool, forget_me: bool):
     if forget_password or forget_me:
         plan.append(("professor_credential", "your encrypted Moodle password — retype in Settings"))
     if forget_me:
+        plan.append(("professor_moodle_sources", "your selected Moodle sources"))
+        plan.append(("professor_cockpit_filters", "your saved cockpit filters"))
+        plan.append(("professor_special_exam_filters", "your saved Special Exams filters"))
+        plan.append(("professor_content_preferences", "your Course Assistant visibility and approval defaults"))
         plan.append(("professor", "your professor row — recreated on the next Google sign-in"))
     return plan
 

@@ -1,0 +1,867 @@
+"""Review and approve Course Assistant actions for the open Moodle course."""
+
+import hashlib
+import hmac
+import json
+import logging
+from datetime import datetime
+from secrets import token_hex
+from threading import Lock
+from time import monotonic, time
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse
+from playwright.sync_api import Error as BrowserError
+from sqlalchemy import update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlmodel import Session
+
+from musai import access, activitysync, audit, jobs, metering
+from musai.ai import budget, gemini
+from musai.automation.credentials import CredentialsMissing, resolve_for_professor
+from musai.automation.moodle_direct import MoodleSourceError
+from musai.automation.restore import RestoreAborted
+from musai.config import settings
+from musai.coursebuild import (
+    activity_backup, activity_catalog, activity_restore, content_activities, content_agent, content_lesson,
+    content_moodle, content_resume, syllabus,
+)
+from musai.coursedates.discover import snapshot_from_editor
+from musai.db import engine
+from musai.models import JobRequest, Professor, ProfessorContentPreferences
+from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, development_access
+from musai.professors import owns
+from musai.web.deps import owned_course
+from musai.web.language import current
+
+router = APIRouter(prefix="/courses/{course_id}/content-assistant")
+KIND = "content_assistant"
+_CREATED_MODULES = activity_catalog.BRANCHES.keys()
+_start_lock = Lock()
+# Pause requests, by job id. In memory on purpose: the worker thread and the request that asks
+# for the pause share this process, and a job a restart ended is already stopped (task 10).
+_pausing: set[int] = set()
+_pausing_lock = Lock()
+_log = logging.getLogger("uvicorn.error")
+
+
+def trace(job_id, event, *, message=None, result=None, **details):
+    payload = {"job_id": job_id, "event": event, **details}
+    _log.info("Content %s", json.dumps(payload, sort_keys=True))
+    if event == "moodle_request" and details["status"] < 400:
+        return
+    fields = {"event": payload}
+    if result is not None:
+        fields["result"] = result
+    if message:
+        fields["step"] = message
+    if event == "quiz_created":
+        fields["result"] = {"partial_quiz": {"id": details["quiz_id"], "attached": 0,
+                                             "total": details["question_count"]}}
+    elif event == "question_attached":
+        fields["result"] = {"partial_quiz_progress": details["question_index"]}
+    if event == "activity_container_created":
+        fields["result"] = {"partial_activity": {"id": details["activity_id"], "module": details["module"]}}
+    jobs.update(job_id, **fields)
+
+
+def authoring_enabled(professor, course):
+    """May this professor create and change content in this course through the Course Assistant?
+
+    Capacitación: the owner, locally (the development space). A production course: any
+    approved professor, in their own course on a Moodle host (not the Campus Virtual portal),
+    while `COURSE_AUTHORING` is on. Ownership itself is checked by every route before this.
+    New content is always hidden; removals need two confirmations.
+    """
+    if course.moodle_env == "staging":
+        return development_access(professor)
+    if not settings.course_authoring or course.moodle_env != "prod":
+        return False
+    if course_host(course) in ("", PORTAL, CAPACITACION) or course.professor_id != professor.id:
+        return False
+    return access.status_of(professor) == access.APPROVED or not settings.access_review
+
+
+def enabled(professor, course):
+    moodle_id = str(course.moodle_course_id)
+    if not (moodle_id.isascii() and moodle_id.isdecimal() and int(moodle_id) > 0):
+        return False
+    if course.moodle_env == "staging":
+        return authoring_enabled(professor, course)
+    return course.moodle_env == "prod" and course_host(course) not in ("", PORTAL, CAPACITACION)
+
+
+def _review_host(review):
+    return review.get("moodle_host", CAPACITACION)
+
+
+def _require_review_target(course, review):
+    if course_host(course) != _review_host(review) or str(course.moodle_course_id) != review["moodle_id"]:
+        raise content_agent.ReviewError("The Moodle course or space changed. Request a new proposal.")
+
+
+def context(sess, professor, course):
+    saved = sess.get(ProfessorContentPreferences, professor.id)
+    return {
+        "hidden": saved.hidden if saved else True,
+        "auto_approve": saved.auto_approve if saved else False,
+        "csrf": _csrf(professor.id, course.id),
+        "assistant_url": f"/courses/{course.id}/content-assistant",
+        "content_timezone": settings.timezone,
+        "content_origin": f"https://{course_host(course)}",
+        "content_authoring": authoring_enabled(professor, course),
+        "content_always_hidden": course.moodle_env != "staging",
+        "content_moodle_ready": enabled(professor, course),
+        "content_input_limit": syllabus.MAX_TEXT,
+        "content_activity_catalog": activity_catalog.BRANCHES,
+        "content_tones": content_agent.TONES,
+    }
+
+
+def _csrf(professor_id, course_id):
+    return hmac.digest(settings.session_secret.encode(),
+                       f"content:{professor_id}:{course_id}".encode(), "sha256").hex()
+
+
+def _scope(request, sess, course_id, csrf=None, *, authoring=False):
+    professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+    if not enabled(professor, course) or (authoring and not authoring_enabled(professor, course)):
+        raise HTTPException(404, "The Course Assistant is unavailable for this course.")
+    if csrf is not None and not hmac.compare_digest(csrf, _csrf(professor.id, course.id)):
+        raise HTTPException(403, "Reload Course Assistant and try again.")
+    return professor, course
+
+
+def _save_preferences(sess, professor_id, hidden, auto_approve):
+    insert = sqlite_insert if sess.get_bind().dialect.name == "sqlite" else pg_insert
+    values = {"hidden": hidden, "auto_approve": auto_approve}
+    stmt = insert(ProfessorContentPreferences).values(professor_id=professor_id, **values)
+    sess.execute(stmt.on_conflict_do_update(index_elements=["professor_id"], set_=values))
+    sess.commit()
+
+
+def _job(owner, course_id, job_id):
+    job = jobs.get(job_id, owner=owner)
+    if job is None or job["kind"] != KIND or job["params"].get("target") != course_id:
+        raise HTTPException(404, "No such Content proposal.")
+    return _present(job)
+
+
+def _present(job):
+    """Add what the page needs: whether a restart cut the job off, and what may be done next."""
+    job["interrupted"] = job["result"].get("decision") in ("approve", "auto") and jobs.interrupted(job)
+    if job["interrupted"]:
+        job["running"] = job["stale"] = False
+        job["result"] = {**job["result"], "ok": False, "check_moodle": True,
+                         "error": "MUS+AI restarted while this proposal was being applied."}
+    job["can_continue"] = _can_continue(job)
+    with _pausing_lock:
+        job["pausing"] = job["id"] in _pausing
+    job["can_pause"] = (job["running"] and not job["stale"] and not job["pausing"]
+                        and job["result"].get("checkpoint") is not None)
+    return job
+
+
+def _can_continue(job):
+    result = job["result"]
+    checkpoint = result.get("checkpoint")
+    done = len(result.get("completed", []))
+    return ((job["status"] == "failed" or job.get("interrupted")) and checkpoint is not None
+            and result.get("decision") in ("approve", "auto")
+            and checkpoint["count"] == done < len(result["proposal"]["actions"]))
+
+
+def _pause_wanted(job_id):
+    with _pausing_lock:
+        return job_id in _pausing
+
+
+def request_pause(owner):
+    """Ask this professor's running batch builds to stop after their current step (sign-out)."""
+    asked = 0
+    for job in jobs.recent(owner=owner, kind=KIND, limit=25):
+        if job["running"] and not job["stale"] and job["result"].get("checkpoint") is not None:
+            with _pausing_lock:
+                _pausing.add(job["id"])
+            asked += 1
+    return asked
+
+
+def page_job(owner, course_id, job_id=None):
+    if job_id is not None:
+        return _job(owner, course_id, job_id)
+    # Skip jobs for other courses. The pilot stores course IDs in the shared job parameters.
+    job = next((j for j in jobs.recent(owner=owner, kind=KIND, limit=25)
+                if j["params"].get("target") == course_id), None)
+    return _present(job) if job else None
+
+
+def _backup_result(job):
+    if job["status"] == "done":
+        return next((action for action in job["result"].get("completed", [])
+                     if action["kind"] == "backup_activity"), None)
+    return None
+
+
+def recent_activity_backups(professor, course):
+    if not authoring_enabled(professor, course):
+        return []
+    items = []
+    for job in jobs.recent(owner=professor.email, kind=KIND, limit=25):
+        result = _backup_result(job) if job["params"].get("target") == course.id else None
+        if result and activity_backup.archive_path(professor.id, course.id, job["id"]).is_file():
+            items.append({**result, "job_id": job["id"], "finished_at": job["finished_at"]})
+    return items
+
+
+def _redirect(course_id, job_id):
+    return RedirectResponse(f"/courses/{course_id}/workspace/content?proposal={job_id}#content-proposal",
+                            status_code=303)
+
+
+@router.post("/preferences", status_code=204)
+def preferences(request: Request, course_id: int, csrf: str = Form(...),
+                hidden: bool = Form(False), auto_approve: bool = Form(False)):
+    with Session(engine) as sess:
+        professor, _ = _scope(request, sess, course_id, csrf, authoring=True)
+        _save_preferences(sess, professor.id, hidden, auto_approve)
+    return Response(status_code=204)
+
+
+@router.post("/propose")
+def propose(request: Request, course_id: int, prompt: str = Form(..., max_length=syllabus.MAX_TEXT),
+            csrf: str = Form(...), hidden: bool = Form(False), auto_approve: bool = Form(False)):
+    prompt = prompt.replace("\r\n", "\n").strip()
+    if not prompt:
+        raise HTTPException(422, "Describe what you want to create.")
+    from musai.coursedates.editor import assistant_request
+    date_request = assistant_request(prompt)
+    if date_request:
+        from musai.web.routes_dates import assistant_dates
+        with Session(engine, expire_on_commit=False) as sess:
+            professor, course = owned_course(request, sess, course_id)
+            if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+                raise HTTPException(403, "Reload Course Assistant and try again.")
+            return assistant_dates(request, sess, professor, course, date_request)
+    from musai.grading import gradebook_prompt
+    if gradebook_prompt.recognized(prompt):
+        from musai.web.routes_gradebook import prompt_proposal
+        with Session(engine) as sess:
+            professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+            if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+                raise HTTPException(403, "Reload Course Assistant and try again.")
+            return prompt_proposal(request, sess, professor, course, prompt)
+    from musai.grading import mapping_prompt
+    if mapping_prompt.recognized(prompt):
+        from musai.web.routes_course import mapping_proposal
+        with Session(engine, expire_on_commit=False) as sess:
+            professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+            if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+                raise HTTPException(403, "Reload Course Assistant and try again.")
+            return mapping_proposal(request, sess, professor, course, prompt)
+    from musai.grading.queue import is_grading_prompt
+    from musai.web import routes_grader
+
+    if is_grading_prompt(prompt):
+        with Session(engine, expire_on_commit=False) as sess:
+            professor, course = _scope(request, sess, course_id, csrf)
+            return routes_grader.grading_prompt(request, sess, professor, course, prompt)
+    pasted = syllabus.pasted_syllabus(prompt)
+    if pasted or syllabus.wants_syllabus(prompt):
+        from musai.web import routes_syllabus
+
+        with Session(engine, expire_on_commit=False) as sess:
+            professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        instruction, source = pasted if pasted else (prompt, "")
+        return routes_syllabus.request_upload(request, professor, course, instruction, pasted_text=source)
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = _scope(request, sess, course_id, csrf)
+        if authoring_enabled(professor, course):
+            if course.moodle_env != "staging":
+                hidden = True  # in a real course new content starts hidden; "show" reveals it
+            _save_preferences(sess, professor.id, hidden, auto_approve)
+        else:
+            hidden, auto_approve = True, False
+    with _start_lock:
+        running = jobs.running_for(professor.email, KIND, target=str(course_id))
+        if running:
+            return _redirect(course_id, running["id"])
+        params = {"target": course_id, "prompt": prompt, "hidden": hidden,
+                  "auto_approve": auto_approve, "language": current(request)}
+        job_id = jobs.start(KIND, owner=professor.email, params=params,
+                            work=lambda job_id: _propose(job_id, professor.id, params))
+    return _redirect(course_id, job_id)
+
+
+@router.get("/{job_id}")
+def status(request: Request, course_id: int, job_id: int):
+    from musai.web.app import templates
+
+    with Session(engine) as sess:
+        professor, course = _scope(request, sess, course_id)
+        values = context(sess, professor, course)
+        job = _job(professor.email, course_id, job_id)
+    return templates.TemplateResponse("content_assistant_status.html", {
+        "request": request, "course": course, "content_job": job, **values,
+    })
+
+
+@router.get("/{job_id}/activity-backup")
+def download_activity_backup(request: Request, course_id: int, job_id: int):
+    with Session(engine) as sess:
+        professor, course = _scope(request, sess, course_id, authoring=True)
+        result = _backup_result(_job(professor.email, course_id, job_id))
+        path = activity_backup.archive_path(professor.id, course_id, job_id)
+    if not result or not path.is_file():
+        raise HTTPException(404, "This activity backup is unavailable.")
+    with path.open("rb") as archive:
+        digest = hashlib.file_digest(archive, "sha256").hexdigest()
+    if digest != result["sha256"]:
+        raise HTTPException(404, "This activity backup did not pass verification.")
+    return FileResponse(path, filename=result["filename"], media_type="application/octet-stream",
+                        headers={"Cache-Control": "private, no-store"})
+
+
+def _restore_review(job):
+    result = job["result"]
+    actions = result.get("proposal", {}).get("actions", [])
+    if job["status"] != "done" or result.get("decision") or [a["kind"] for a in actions] != ["restore_activity"]:
+        raise HTTPException(409, "Open a pending quiz restore proposal.")
+    return result
+
+
+def _save_restore_review(sess, saved_json, job_id, result, **fields):
+    changed = sess.execute(update(JobRequest).where(
+        JobRequest.id == job_id, JobRequest.status == "done", JobRequest.result_json == saved_json,
+    ).values(result_json=json.dumps(result), **fields))
+    sess.commit()
+    return changed.rowcount == 1
+
+
+@router.post("/{job_id}/restore-file")
+def restore_file(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
+                 archive: UploadFile | None = File(None)):
+    with Session(engine) as sess:
+        professor, _ = _scope(request, sess, course_id, csrf, authoring=True)
+        saved = sess.get(JobRequest, job_id)
+        result = _restore_review(_job(professor.email, course_id, job_id))
+        saved_json = saved.result_json
+        professor_id = professor.id
+    token = token_hex(16)
+    path = activity_restore.upload_path(professor_id, course_id, token)
+    previous = result.get("restore_file")
+    try:
+        content_moodle.require(archive and archive.filename, activity_restore.UPLOAD_MESSAGES["extension"])
+        filename = (archive.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+        content_moodle.require(filename.lower().endswith(".mbz"), activity_restore.UPLOAD_MESSAGES["extension"])
+        metadata = activity_restore.stage_upload(archive.file, path)
+        result["restore_file"] = {**metadata, "token": token, "filename": filename[:255]}
+        result["restore_error"] = None
+    except (MoodleSourceError, OSError) as exc:
+        result["restore_error"] = str(exc) if isinstance(exc, MoodleSourceError) else "The file could not be saved."
+        result["restore_file"] = None
+    with Session(engine) as sess:
+        saved = _save_restore_review(sess, saved_json, job_id, result)
+    if not saved:
+        path.unlink(missing_ok=True)
+    elif previous:
+        activity_restore.upload_path(professor_id, course_id, previous["token"]).unlink(missing_ok=True)
+    return _redirect(course_id, job_id)
+
+
+@router.post("/{job_id}/restore-confirm")
+def restore_confirm(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
+                    token: str = Form(...)):
+    with _start_lock, Session(engine) as sess:
+        professor, course = _scope(request, sess, course_id, csrf, authoring=True)
+        saved = sess.get(JobRequest, job_id)
+        job = _job(professor.email, course_id, job_id)
+        if job["result"].get("decision"):
+            return _redirect(course_id, job_id)
+        result = _restore_review(job)
+        metadata = result.get("restore_file")
+        if not metadata or token != metadata["token"]:
+            raise HTTPException(409, "Preview this backup before restoring it.")
+        path = activity_restore.upload_path(professor.id, course_id, token)
+        try:
+            expired = path.stat().st_mtime < time() - activity_restore.UPLOAD_TTL
+        except FileNotFoundError:
+            expired = True
+        if expired:
+            result.update(restore_file=None, restore_error=activity_restore.UPLOAD_MESSAGES["expired"])
+            _save_restore_review(sess, saved.result_json, job_id, result)
+            return _redirect(course_id, job_id)
+        try:
+            _require_review_target(course, result)
+        except content_agent.ReviewError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        running = jobs.running_for(professor.email, KIND, target=str(course_id))
+        if running:
+            return _redirect(course_id, running["id"])
+        professor_id, owner = professor.id, professor.email
+        result.update(decision="approve", steps=[], check_moodle=False)
+        if _save_restore_review(sess, saved.result_json, job_id, result,
+                                status="pending", created_at=datetime.utcnow(), finished_at=None):
+            jobs.launch(job_id, "activity_restore", owner=owner, params=job["params"],
+                        work=lambda _: _apply_restore(job_id, professor_id, course_id, result, path))
+    return _redirect(course_id, job_id)
+
+
+@router.post("/{job_id}/review")
+def review(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
+           decision: str = Form(...)):
+    if decision not in ("approve", "decline", "confirm_remove", "continue"):
+        raise HTTPException(422, "Choose whether to apply this proposal.")
+    with _start_lock, Session(engine, expire_on_commit=False) as sess:
+        professor, course = _scope(request, sess, course_id, csrf)
+        saved = sess.get(JobRequest, job_id)
+        job = _job(professor.email, course_id, job_id)
+        result = job["result"]
+        if any(a["kind"] == "restore_activity" for a in result.get("proposal", {}).get("actions", [])):
+            raise HTTPException(409, "Preview the backup and use Restore quiz to confirm.")
+        continuing = decision == "continue"
+        if continuing and not job["can_continue"]:
+            return _redirect(course_id, job_id)
+        if not continuing and (job["status"] != "done" or not result.get("proposal", {}).get("actions")
+                               or result.get("decision")):
+            return _redirect(course_id, job_id)
+        removing = any(a["kind"] in content_agent.REMOVALS for a in result["proposal"]["actions"])
+        first_removal_review = removing and decision == "approve"
+        if first_removal_review and result.get("removal_reviewed"):
+            return _redirect(course_id, job_id)
+        if decision == "confirm_remove" and not (removing and result.get("removal_reviewed")):
+            raise HTTPException(409, "Review the removal proposal before confirming it.")
+        applying = continuing or decision == "confirm_remove" or (decision == "approve" and not removing)
+        if applying:
+            running = jobs.running_for(professor.email, KIND, target=str(course_id))
+            if running and not (continuing and running["id"] == job_id and job["interrupted"]):
+                return _redirect(course_id, running["id"])
+            with _pausing_lock:
+                _pausing.discard(job_id)
+        if first_removal_review:
+            result["removal_reviewed"] = True
+        elif not continuing:
+            result["decision"] = "approve" if applying else "decline"
+            result["steps"] = []
+        if applying:
+            result["ok"] = False
+            result["error"] = None
+            result["paused"] = False
+            if not continuing:
+                result["removal_confirmed"] = decision == "confirm_remove"
+        changes = {"result_json": json.dumps(result)}
+        if applying:
+            changes.update(status="pending", created_at=datetime.utcnow(), finished_at=None)
+        claim = sess.execute(update(JobRequest).where(
+            JobRequest.id == job_id, JobRequest.status == job["status"],
+            JobRequest.result_json == saved.result_json,
+        ).values(**changes))
+        if claim.rowcount != 1:
+            return _redirect(course_id, job_id)
+        sess.commit()
+        trace(job_id, "review_decided", course_id=course_id, decision=decision)
+        if applying:
+            jobs.launch(job_id, "content_apply", owner=professor.email, params=job["params"],
+                        work=lambda _: _apply(job_id, professor.id, course.id, result, continuing=continuing))
+    return _redirect(course_id, job_id)
+
+
+@router.post("/{job_id}/pause")
+def pause(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Stop a batch build after its current step. Continue picks it up from the checkpoint."""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, _ = _scope(request, sess, course_id, csrf)
+    job = _job(professor.email, course_id, job_id)
+    if not job["can_pause"]:
+        return _redirect(course_id, job_id)
+    with _pausing_lock:
+        _pausing.add(job_id)
+    trace(job_id, "pause_requested", course_id=course_id, message="Pausing after the current step…")
+    return _redirect(course_id, job_id)
+
+
+def _target(professor_id, course_id):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor = sess.get(Professor, professor_id)
+        course = owns(sess, professor_id, course_id)
+        if not professor or not course or not enabled(professor, course):
+            raise content_agent.ReviewError("The selected Moodle course is unavailable.")
+        return professor, course
+
+
+def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring, activity_branches=()):
+    pilot = allow_authoring and snapshot.get("introduction_authoring", False)
+    profile = content_agent.PILOT_PROFILE if pilot else content_agent.PROFILE
+    contents = content_agent.context(snapshot, subject=course.subject, hidden=params["hidden"],
+                                     language=params["language"], prompt=params["prompt"],
+                                     course_name=f"{course.subject} · {course.moodle_fullname or course.group_code}",
+                                     moodle_space=course_host(course), allow_authoring=allow_authoring)
+    system, schema = content_agent.SYSTEM, content_agent.SCHEMA
+    if pilot:
+        request = json.loads(contents)
+        request["activity_index"] = activity_catalog.index()
+        if activity_branches:
+            system, schema = content_agent.activity_prompt(activity_branches)
+            for key in ("activities_for_backup", "quizzes", "formats_available", "pilot_tab"):
+                request.pop(key, None)
+        contents = json.dumps(request, ensure_ascii=False)
+    for attempt in (1, 2):
+        ai_started = monotonic()
+        result = gemini.generate(system=system, profile=profile, response_schema=schema, contents=contents)
+        trace(job_id, "gemini_finished", attempt=attempt, model=result.model, ok=result.ok, reason=result.reason,
+              calls=result.calls, tokens_in=result.tokens_in, tokens_out=result.tokens_out,
+              elapsed_ms=round((monotonic() - ai_started) * 1000))
+        if result.calls:
+            with Session(engine) as sess:
+                budget.record(sess, actor, result)
+                sess.commit()
+            metering.record_safely(actor, "content_proposal", detail=str(course.id), requests=result.calls,
+                                   tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
+        if not result.ok:
+            raise content_agent.ReviewError("Gemini could not prepare a proposal. Try again in a moment.")
+        try:
+            proposal = content_agent.validated(result.text, snapshot, hidden=params["hidden"],
+                                               allow_authoring=allow_authoring, activity_branches=activity_branches)
+            if any(action.external_url and action.external_url not in params["prompt"] for action in proposal.actions):
+                raise content_agent.ReviewError("Include the exact HTTPS URL to add as a Moodle resource.")
+            return proposal
+        except content_agent.InvalidProposal as exc:
+            if attempt == 2:
+                raise
+            with Session(engine) as sess:
+                allowed, _ = budget.check(sess, actor, is_admin=access.is_owner(actor))
+                sess.commit()
+            if not allowed:
+                raise
+            trace(job_id, "proposal_validation_retry", validation_issues=exc.issues)
+            request = json.loads(contents)
+            request["validation_feedback"] = exc.issues
+            contents = json.dumps(request, ensure_ascii=False)
+
+
+def _propose(job_id, professor_id, params):
+    started = monotonic()
+    try:
+        professor, course = _target(professor_id, params["target"])
+        actor = professor.email
+        with Session(engine) as sess:
+            allowed, reason = budget.check(sess, actor, is_admin=access.is_owner(actor))
+            sess.commit()
+        if not allowed:
+            trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
+            raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
+        trace(job_id, "proposal_started", course_id=course.id, moodle_id=course.moodle_course_id,
+              message="Reading the current Moodle course…")
+        host = course_host(course)
+        allow_authoring = authoring_enabled(professor, course)
+        with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
+            site.on_event = lambda event, **detail: trace(job_id, event, **detail)
+            site.authoring = allow_authoring
+            snapshot = site.snapshot()
+            trace(job_id, "moodle_snapshot_read", sections=len(snapshot["sections"]),
+                  quizzes=len(snapshot["quizzes"]), format=snapshot["format"], message="Preparing your proposal…")
+            branches = ()
+            if allow_authoring and snapshot.get("introduction_authoring") and params["hidden"]:
+                branches = activity_catalog.authoring_branches(params["prompt"])
+                if branches:
+                    available = site.activity_chooser()
+                    if any(activity_catalog.MODULES[kind] not in available for kind in branches):
+                        raise content_agent.ReviewError("A requested activity type is unavailable in this Moodle course.")
+                    trace(job_id, "activity_branches_loaded", branches=list(branches))
+            proposal = _generate_review(job_id, course, actor, params, snapshot,
+                                        allow_authoring=allow_authoring, activity_branches=branches)
+            _refuse_graded_removal(course, proposal)
+            settings_version = None
+            if len(proposal.actions) == 1 and proposal.actions[0].settings_only():
+                settings_version = site.preview_quiz_settings(proposal.actions[0])
+        trace(job_id, "proposal_validated", actions=[action.kind for action in proposal.actions],
+              elapsed_ms=round((monotonic() - started) * 1000))
+        review = {"proposal": proposal.model_dump(mode="json"), "hidden": params["hidden"],
+                  "before": content_agent.fingerprint(snapshot), "moodle_id": str(course.moodle_course_id),
+                  "moodle_host": host, "settings_version": settings_version,
+                  "current_format": snapshot["format"], "section_zero_above_tabs": snapshot.get("section_zero_above_tabs")}
+        if branches:
+            review["activity_branches"] = list(branches)
+        if params["auto_approve"] and content_agent.eligible_for_auto_approval(proposal, hidden=params["hidden"]):
+            review["decision"] = "auto"
+            jobs.update(job_id, result=review)
+            return {**review, **_apply(job_id, professor_id, course.id, review)}
+        return {"ok": True, **review}
+    except (content_agent.ReviewError, MoodleSourceError, CredentialsMissing) as exc:
+        trace(job_id, "proposal_failed", error_type=type(exc).__name__, validation_issues=getattr(exc, "issues", []))
+        return {"ok": False, "error": str(exc)}
+    except BrowserError:
+        trace(job_id, "proposal_failed", error_type="BrowserError")
+        return {"ok": False, "error": "Moodle did not respond. Try preparing the proposal again."}
+
+
+def _apply_restore(job_id, professor_id, course_id, review, path):
+    wrote = False
+
+    def mark_write():
+        nonlocal wrote
+        if not wrote:
+            jobs.update(job_id, result={"check_moodle": True})
+            wrote = True
+
+    def progress(message):
+        jobs.update(job_id, step=message)
+
+    try:
+        professor, course = _target(professor_id, course_id)
+        content_moodle.require(authoring_enabled(professor, course), "Restoring a quiz is not available in this course.")
+        _require_review_target(course, review)
+        metadata = review["restore_file"]
+        with path.open("rb") as archive:
+            digest = hashlib.file_digest(archive, "sha256").hexdigest()
+        content_moodle.require(digest == metadata["sha256"], "The upload changed. Choose the backup again.")
+        progress("Checking the destination for the quiz restore…")
+        host = course_host(course)
+        env = "staging" if host == CAPACITACION else "prod"
+        with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
+            site.on_event = lambda event, **detail: trace(job_id, event, **detail)
+            site.authoring = True
+            snapshot = site.snapshot()
+            proposal = content_agent.validated(json.dumps(review["proposal"]), snapshot, hidden=True)
+            action = proposal.actions[0]
+            approved = review["proposal"]["actions"][0]
+            content_moodle.require(action.section_id == approved["section_id"],
+                                   "The approved tab changed. Request a new restore preview.")
+            with Session(engine) as sess:
+                audit.log(sess, "activity_restore_attempt", actor=professor.email, env=env,
+                          target=review["moodle_id"], dry_run=False,
+                          detail={"job": job_id, "tab": action.section or action.name, "sha256": digest})
+                sess.commit()
+            saved = activity_restore.restore(site, path, metadata, action, progress, mark_write)
+            synced = activitysync.after_write(engine, job_id, professor.id, course,
+                                              lambda: snapshot_from_editor(site),
+                                              required_ids=[saved["id"]])
+        with Session(engine) as sess:
+            audit.log(sess, "activity_restore_verified", actor=professor.email, env=env,
+                      target=review["moodle_id"], dry_run=False, detail={"job": job_id, **saved})
+            sess.commit()
+        return {"ok": True, "check_moodle": False, "completed": [{"kind": "restore_activity", **saved}],
+                "activity_sync": synced}
+    except (MoodleSourceError, content_agent.ReviewError, CredentialsMissing, RestoreAborted, BrowserError, OSError) as exc:
+        trace(job_id, "activity_restore_failed", error_type=type(exc).__name__, check_moodle=wrote)
+        error = "Moodle did not complete verification." if isinstance(exc, (BrowserError, OSError)) else str(exc)
+        return {"ok": False, "error": error, "check_moodle": wrote}
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def _apply(job_id, professor_id, course_id, review, *, continuing=False):
+    completed = list(review.get("completed", [])) if continuing else []
+    checkpoint = review.get("checkpoint") if continuing else None
+    attempted = False
+    operation = None
+    started = monotonic()
+    host = _review_host(review)
+    env = "staging" if host == CAPACITACION else "prod"
+    syllabus_build = bool(review.get("syllabus_plan_id"))
+    try:
+        professor, course = _target(professor_id, course_id)
+        _require_review_target(course, review)
+        allow_authoring = authoring_enabled(professor, course)
+        hidden = review["hidden"]
+        branches = tuple(review.get("activity_branches", ()))
+        if syllabus_build and not (allow_authoring and hidden):
+            raise content_agent.ReviewError("A syllabus build creates hidden activities in a course you can edit.")
+        trace(job_id, "apply_started", course_id=course_id, moodle_id=review["moodle_id"],
+              decision=review["decision"], hidden=hidden, continuing=continuing,
+              message="Checking the Moodle course…")
+        with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
+            site.on_event = lambda event, **detail: trace(job_id, event, **detail)
+            site.authoring = allow_authoring
+            snapshot = site.snapshot()
+            fingerprint = content_agent.fingerprint(snapshot)
+            if continuing:
+                model = content_agent.SyllabusProposal if syllabus_build else content_agent.Proposal
+                proposal = model.model_validate(review["proposal"], context={"syllabus_build": syllabus_build})
+                if not allow_authoring or not content_agent.can_continue_batch(proposal, hidden=hidden):
+                    checkpoint = None
+                    raise content_agent.ReviewError("This proposal cannot be continued.")
+                if fingerprint != checkpoint["fingerprint"]:
+                    following = proposal.actions[len(completed)]
+                    if following.kind in _CREATED_MODULES and not following.section_id:
+                        following.section_id = next((item["id"] for item in completed if item["kind"] == "section"
+                                                     and item["name"].casefold() == following.section.casefold()), None)
+                    try:
+                        adopted = content_resume.reconcile(checkpoint.get("inventory"),
+                                                           content_resume.inventory(site.state()),
+                                                           following, hidden=hidden)
+                    except content_resume.ResumeRefused as exc:
+                        if not exc.keep:
+                            checkpoint = None
+                        raise content_agent.ReviewError(str(exc)) from exc
+                    completed.append(adopted)
+                    with Session(engine) as sess:
+                        audit.log(sess, "content_apply_adopted", actor=professor.email, env=env,
+                                  target=review["moodle_id"], dry_run=False,
+                                  detail={"job": job_id, "course_id": course.id, "operation": following.kind,
+                                          "name": following.name, "verified": adopted})
+                        sess.commit()
+                    checkpoint = _checkpoint(site, len(completed))
+                    trace(job_id, "action_adopted", operation=following.kind, index=len(completed) - 1,
+                          moodle_object_id=adopted["id"], result={"completed": completed, "checkpoint": checkpoint},
+                          message="Found the tab MUS+AI added before it stopped.")
+            else:
+                if not syllabus_build and fingerprint != review["before"]:
+                    raise content_agent.ReviewError("The Moodle course changed. Request a new proposal.")
+                proposal = content_agent.validated(json.dumps(review["proposal"]), snapshot, hidden=hidden,
+                                                   allow_authoring=allow_authoring, syllabus_build=syllabus_build,
+                                                   activity_branches=branches)
+            if branches:
+                available = site.activity_chooser()
+                if (not hidden or not snapshot.get("introduction_authoring")
+                        or not set(branches) <= activity_catalog.BRANCHES.keys()
+                        or any(activity_catalog.MODULES[kind] not in available for kind in branches)
+                        or any(action.kind not in ("section", *branches) for action in proposal.actions)):
+                    raise content_agent.ReviewError("The reviewed activity types are no longer available here.")
+            if any(a.portrait for a in proposal.actions) and not content_lesson.PORTRAIT.is_file():
+                raise content_agent.ReviewError("The mock professor portrait is missing from this installation.")
+            if review["decision"] == "auto" and not content_agent.eligible_for_auto_approval(proposal, hidden=hidden):
+                raise content_agent.ReviewError("These changes need your approval.")
+            if any(a.kind in content_agent.REMOVALS for a in proposal.actions) and not (
+                review["decision"] == "approve" and review.get("removal_reviewed") and review.get("removal_confirmed")
+            ):
+                raise content_agent.ReviewError("Removing content requires two confirmations.")
+            _refuse_graded_removal(course, proposal)
+
+            def progress(message):
+                jobs.update(job_id, step=message)
+
+            save_checkpoints = content_agent.can_continue_batch(proposal, hidden=hidden)
+            if save_checkpoints and not continuing:
+                checkpoint = _checkpoint(site, 0, fingerprint)
+                jobs.update(job_id, result={"checkpoint": checkpoint})
+            created_tabs = {item["name"].casefold(): item["id"] for item in completed if item["kind"] == "section"}
+            created_modules = [item["id"] for item in completed if item["kind"] in _CREATED_MODULES]
+            for index, action in enumerate(proposal.actions[len(completed):], start=len(completed)):
+                if save_checkpoints and _pause_wanted(job_id):
+                    trace(job_id, "apply_paused", verified_actions=len(completed),
+                          message="Paused. Continue when you are ready.")
+                    return {"ok": False, "paused": True, "error": "Paused.", "check_moodle": False,
+                            "completed": completed, "checkpoint": checkpoint}
+                operation = action.kind
+                if operation in _CREATED_MODULES and not action.section_id:
+                    action.section_id = created_tabs.get(action.section.casefold())
+                    if not action.section_id:
+                        raise content_agent.ReviewError("The activity's tab has not been verified in Moodle.")
+                detail = {"job": job_id, "course_id": course.id, "operation": operation,
+                          "host": host, "name": action.name, "format": action.format, "approval": review["decision"]}
+                with Session(engine) as sess:
+                    audit.log(sess, "content_apply_attempt", actor=professor.email, env=env,
+                              target=review["moodle_id"], dry_run=False, detail=detail)
+                    sess.commit()
+                attempted = True
+                trace(job_id, "action_started", operation=operation, index=index,
+                      result={"active_action": index, "partial_activity": None,
+                              "partial_quiz": None, "partial_quiz_progress": 0},
+                      message={"format": "Changing the course format…", "section": "Adding the tab…",
+                               "quiz": "Creating the quiz…", "move_quiz": "Moving the quiz…",
+                               "edit_quiz": "Updating the quiz settings…", "rename_tab": "Renaming the tab…",
+                               "remove_quiz": "Removing the quiz…", "move_tab": "Moving Introduction to the first tab…",
+                               "label": "Creating the label…", "forum": "Creating the discussion forum…",
+                               "page": "Creating the page…",
+                               "book": "Creating the book and its chapters…", "assignment": "Creating the homework…",
+                               "choice": "Creating the check-in poll…", "backup_activity": "Preparing the activity backup…",
+                               "hide": "Hiding it from students…", "show": "Showing it to students…",
+                               "remove": "Removing it from Moodle…"
+                               }.get(operation, "Creating the Moodle activity…"))
+                if action.kind == "format":
+                    saved = site.format(action.format)
+                elif action.kind == "section":
+                    saved = site.section(action.name, hidden=hidden, progress=progress)
+                    created_tabs[action.name.casefold()] = saved["id"]
+                    if action.first:
+                        saved.update(content_lesson.move_first(site, saved["id"]))
+                elif operation == "quiz":
+                    saved = site.quiz(action, hidden=hidden, progress=progress)
+                elif operation == "move_tab":
+                    saved = content_lesson.move_first(site, action.section_id)
+                elif syllabus_build and operation in content_agent.SYLLABUS_RESOURCES:
+                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True)
+                elif operation in branches and operation == "page":
+                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True)
+                elif operation in branches and operation in activity_catalog.EXTENDED_KINDS:
+                    saved = content_activities.create(site, action, progress=progress)
+                elif operation in content_agent.LESSON_ACTIONS:
+                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress)
+                elif operation in ("hide", "show"):
+                    saved = site.set_visibility(action)
+                elif operation == "remove":
+                    saved = site.remove(action)
+                elif operation == "backup_activity":
+                    saved = activity_backup.create(site, action.affected[0], professor_id=professor.id,
+                                                   course_id=course.id, job_id=job_id, progress=progress)
+                elif review.get("settings_version") and action.settings_only():
+                    saved = site.change_existing(action, progress=progress, settings_version=review["settings_version"])
+                else:
+                    saved = site.change_existing(action, progress=progress)
+                completed.append({"kind": action.kind, **saved})
+                updates = {"completed": completed, "active_action": None, "partial_quiz": None, "partial_activity": None}
+                if operation in _CREATED_MODULES:
+                    created_modules.append(saved["id"])
+                if operation in _CREATED_MODULES or operation == "section":
+                    updates["activity_sync"] = activitysync.receipt(course, job_id, required_ids=created_modules)
+                trace(job_id, "action_verified", operation=operation, index=index, moodle_object_id=saved.get("id"),
+                      result=updates)
+                with Session(engine) as sess:
+                    audit.log(sess, "content_apply_verified", actor=professor.email, env=env,
+                              target=review["moodle_id"], dry_run=False, detail={**detail, "verified": saved})
+                    sess.commit()
+                if save_checkpoints and len(completed) < len(proposal.actions):
+                    checkpoint = _checkpoint(site, len(completed))
+                    jobs.update(job_id, result={"checkpoint": checkpoint})
+            sync_result = {}
+            if created_tabs or created_modules:
+                sync_result["activity_sync"] = activitysync.after_write(
+                    engine, job_id, professor.id, course, lambda: snapshot_from_editor(site),
+                    required_ids=created_modules,
+                )
+        trace(job_id, "apply_verified", count=len(completed), elapsed_ms=round((monotonic() - started) * 1000))
+        return {"ok": True, "completed": completed, "checkpoint": None, "paused": False, **sync_result}
+    except (content_agent.ReviewError, MoodleSourceError, CredentialsMissing, BrowserError) as exc:
+        error = "Moodle stopped responding." if isinstance(exc, BrowserError) else str(exc)
+        trace(job_id, "apply_failed", operation=operation, error_type=type(exc).__name__,
+              verified_actions=len(completed), elapsed_ms=round((monotonic() - started) * 1000))
+        with Session(engine) as sess:
+            job = sess.get(JobRequest, job_id)
+            if job:
+                audit.log(sess, "content_apply_failed", actor=job.requested_by, env=env,
+                          target=review["moodle_id"], dry_run=not attempted,
+                          detail={"job": job_id, "course_id": course_id, "operation": operation, "error": error})
+                sess.commit()
+        return {"ok": False, "error": error, "check_moodle": attempted or continuing,
+                "completed": completed, "checkpoint": checkpoint, "paused": False}
+    finally:
+        with _pausing_lock:
+            _pausing.discard(job_id)
+
+
+def _refuse_graded_removal(course, proposal):
+    """Never delete an activity that holds student grades in MUS+AI: that is student work."""
+    from sqlmodel import select
+
+    from musai.models import Activity, Grade
+
+    for action in proposal.actions:
+        if action.kind != "remove" or action.affected[0].get("type") != "activity":
+            continue
+        with Session(engine) as sess:
+            graded = sess.exec(select(Grade.id).join(Activity, Activity.id == Grade.activity_id).where(
+                Activity.course_id == course.id, Activity.moodle_cmid == int(action.affected[0]["id"]),
+                Grade.value.is_not(None), Grade.value > 0).limit(1)).first()
+        if graded:
+            raise content_agent.ReviewError("This activity has student grades in MUS+AI, so the Course Assistant "
+                                            "will not delete it. Hide it instead, or delete it in Moodle yourself.")
+
+
+def _checkpoint(site, count, fingerprint=None):
+    """What `content_resume.reconcile` compares with when the build continues."""
+    return {"count": count, "fingerprint": fingerprint or content_agent.fingerprint(site.snapshot()),
+            "inventory": content_resume.inventory(site.state())}

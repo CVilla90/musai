@@ -18,7 +18,6 @@ from musai.config import settings
 
 def main() -> None:
     print("MUSAI local runner — Phase 0 stub")
-    print(f"  dry_run  : {settings.dry_run}")
     print(f"  moodle   : {settings.moodle_base_url_prod}")
     print(f"  sega     : {settings.sega_base_url}")
     print()

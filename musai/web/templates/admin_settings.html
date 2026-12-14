@@ -1,0 +1,33 @@
+<section class="card p-5 max-w-2xl" aria-labelledby="scheduled-work-title">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="scheduled-work-title" class="font-serif text-2xl font-semibold">{{ t("Scheduled work") }}</h2>
+    {% if scheduled.enabled %}
+    <span class="chip chip-ok">{{ t("On") }}</span>
+    {% else %}
+    <span class="chip">{{ t("Off") }}</span>
+    {% endif %}
+  </div>
+  <p class="mt-3 text-sm text-ink">{{ t("Work MUS+AI does later on its own: opening late-submission windows after a deadline, and grading at period deadlines (with the optional SEGA save).") }}</p>
+  <p class="mt-2 text-sm text-muted">{{ t("Turn it on only when the deployment has a scheduled trigger. While it is off, professors see these options as currently unavailable, and anything already scheduled waits. Grading runs that come due while it is off go to review instead of running late.") }}</p>
+  <form method="post" action="/admin/settings/scheduled-work" class="mt-4">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if scheduled.enabled %}
+    <button class="btn btn-ghost min-h-11" name="enabled" value="off">{{ t("Turn scheduled work off") }}</button>
+    {% endif %}
+  </form>
+  {% if not scheduled.enabled %}
+  <button type="button" class="btn btn-accent min-h-11 mt-4" onclick="document.getElementById('scheduled-on').showModal()">{{ t("Turn scheduled work on") }}</button>
+  <dialog id="scheduled-on" class="musai-dialog text-left">
+    <form method="post" action="/admin/settings/scheduled-work">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="confirmed" value="yes">
+      <h3 class="font-serif text-xl font-semibold mb-2">{{ t("Turn scheduled work on for everyone?") }}</h3>
+      <p class="text-sm text-muted mb-4">{{ t("Every professor can then schedule late-submission windows and grading runs, and those run on their own, including SEGA saves where a professor chose them. Turn it on only when the deployment has a scheduled trigger.") }}</p>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
+        <button class="btn btn-accent" name="enabled" value="on">{{ t("Turn it on") }}</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
+</section>

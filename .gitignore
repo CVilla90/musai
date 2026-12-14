@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# THIS REPOSITORY IS PUBLIC AND MUST STAY GENERIC AND ANONYMOUS.
+# PUBLIC SOURCE AND APPROVED ASSETS ONLY.
 #
 # MUSAI is run against a live university Moodle with real courses, real
 # colleagues and real students. That operational material is what makes the
@@ -7,8 +7,8 @@
 # structural rather than editorial:
 #
 #   PUBLIC  — the engine: `musai/`, `tests/`, `alembic/`, this file, README.
-#   PRIVATE — everything that names a person, a live course or a credential:
-#             the working notes, the operational scripts, the data they harvest.
+#   PRIVATE — student records, live course details, credentials, working notes,
+#             operational scripts and the data they collect.
 #
 # Nothing below is deleted from your working copy. These files stay on disk as
 # the local record; they simply never enter the history.
@@ -23,10 +23,25 @@
 
 # ── Secrets ──────────────────────────────────────────────────────────────────
 .env
+.env.*
 *.env
-!.env.example
+*.env.*
+!/.env.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+id_rsa
+id_ed25519
 # Google OAuth client download. The app reads .env, never this file.
 client_secret_*.json
+service_account*.json
+private/
+/credentials/
+/secrets/
+/.claude/
 
 # ── Working notes ────────────────────────────────────────────────────────────
 # The session log, the per-course worksheets, the runbooks and the product
@@ -35,7 +50,7 @@ client_secret_*.json
 # were written to and when, and carry live course identifiers throughout.
 # Every Markdown file is private by default; the public README is the exception.
 *.md
-!README.md
+!/README.md
 
 # 🔴 …and `docs/help/`, which is the OTHER exception and the reason it is written down here.
 # That corpus is the assistant's knowledge of the app: the running application reads it off
@@ -46,8 +61,22 @@ client_secret_*.json
 # than trusted: `tests/test_help_docs.py` refuses a topic that cites one of the private docs
 # above, names a colleague, or carries a live `90xx` course id. It is the deliberate opposite
 # of the files this section excludes — same file extension, opposite audience.
-!docs/help/
-!docs/help/*.md
+/docs/*
+!/docs/help/
+/docs/help/*
+!/docs/help/*.md
+
+# Shared grading instructions use fictional examples. Run records stay in scratchpad/.
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/musai-audiovisual-grading/
+/.agents/skills/musai-audiovisual-grading/*
+!/.agents/skills/musai-audiovisual-grading/SKILL.md
+!/.agents/skills/musai-audiovisual-grading/references/
+/.agents/skills/musai-audiovisual-grading/references/*
+!/.agents/skills/musai-audiovisual-grading/references/evidence.md
+!/.agents/skills/musai-audiovisual-grading/references/publish.md
 
 # ── Operational scripts and everything they harvest ──────────────────────────
 # One-shot drivers and probes written against live courses: they carry course
@@ -55,6 +84,9 @@ client_secret_*.json
 # rosters, message logs, quiz answer keys and pre-delete dumps beside
 # themselves. The directory is excluded whole — no allow-list, no exceptions.
 scratchpad/
+/samples/
+/tmp/
+/outputs/
 
 # ── Student and course data ──────────────────────────────────────────────────
 # Moodle backups carry enrolments, submissions and grades inside the .mbz.
@@ -64,18 +96,25 @@ course_backups/
 # direction, and one per professor, so a colleague's course data lands here too.
 uploads/
 # The dev DB holds real rosters, matrículas and partial grades.
-musai_dev.db
-musai_dev.db.bak-*
+*.db
+*.db-*
+*.db.bak*
 *.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
+*.sql
 # Per-run rollback records and section snapshots — the local undo trail.
 backups/
 
 # ── Copyrighted material ─────────────────────────────────────────────────────
 # Textbook scans used to author course content.
 resources/
+*.pdf
+*.docx
 *.jpeg
 *.jpg
+!/musai/web/assets/founder-portrait.jpg
 
 # ── Python ───────────────────────────────────────────────────────────────────
 venv/
@@ -89,9 +128,22 @@ __pycache__/
 # ── Playwright / runtime artifacts ───────────────────────────────────────────
 screenshots/
 *.png
+!musai/coursebuild/assets/introduction-professor.png
+!musai/web/assets/app-icon-*.png
 downloads/
+.musai-cache/
+*.log
+*.har
+storage-state*.json
+storage_state*.json
+*.webm
+*.mp4
+*.mp3
+*.wav
 *.csv
+*.tsv
 *.ods
+*.xls
 *.xlsx
 
 # ── OS / editor ──────────────────────────────────────────────────────────────

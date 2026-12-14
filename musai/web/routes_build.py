@@ -5,16 +5,15 @@ three rails); bolting a write path onto it would dissolve the guarantee. Reading
 live on separate surfaces.
 
 Compose is cheap and local (~$0.0003, no browser). Publish is a slow browser job that
-mutates a live course, and defaults to dry-run.
+publishes the generated content to Moodle.
 """
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
 from musai import metering
 from musai.ai import budget as bud
-from musai.config import settings
 from musai.coursebuild import jobs
 from musai.coursebuild.compose import compose
 from musai.coursebuild.render import PALETTES, lint
@@ -44,7 +43,7 @@ def build_page(request: Request, course_id: int):
         usage = bud.summary(sess, prof.email, is_admin=prof.is_admin)
         spend = metering.month_to_date(sess, prof.email, is_admin=prof.is_admin)
     return templates.TemplateResponse("course_build.html", {
-        "request": request, "dry_run": settings.dry_run, "course": course,
+        "request": request, "course": course,
         "sections": SECTIONS, "palettes": sorted(PALETTES), "usage": usage, "spend": spend,
         "compose_cost": metering.price_micro_usd(
             requests=1, seconds=6.0, tokens_in=2500, tokens_out=900),
@@ -53,8 +52,8 @@ def build_page(request: Request, course_id: int):
 
 @router.post("/courses/{course_id}/build/preview", response_class=HTMLResponse)
 def build_preview(request: Request, course_id: int, prompt: str = Form(...),
-                  section: int = Form(0), lucky: str = Form(""), live: str = Form("")):
-    """Compose a block and render it. With `lucky`, publish straight away (dry-run honored)."""
+                  section: int = Form(0), action: str = Form("")):
+    """Compose a block for review or publish it immediately when requested."""
     import time
 
     with Session(engine, expire_on_commit=False) as sess:
@@ -67,11 +66,10 @@ def build_preview(request: Request, course_id: int, prompt: str = Form(...),
         sess.commit()
 
     if not allowed:
-        reached = ("This month's free MUSAI usage" if why == "monthly_allowance"
-                   else f"Daily AI budget ({why})")
+        error = ("You have no MUS+AI usage available. See Settings ▸ Usage."
+                 if why == "credit_used_up" else f"Daily AI budget ({why}) is used up. See Settings ▸ Usage.")
         return templates.TemplateResponse("course_build_result.html", {
-            "request": request, "course": course, "section": section,
-            "error": f"{reached} is used up. See Settings ▸ Usage.",
+            "request": request, "course": course, "section": section, "error": error,
         })
 
     t0 = time.monotonic()
@@ -94,11 +92,8 @@ def build_preview(request: Request, course_id: int, prompt: str = Form(...),
         })
 
     job_id = job = None
-    if lucky:
-        # "I'm feeling lucky" — straight to publish, still through the job queue so the page
-        # shows real progress instead of freezing.
-        job_id = jobs.start_publish(course.id, out["html"], section,
-                                    settings.dry_run and not live, owner=owner)
+    if action == "publish":
+        job_id = jobs.start_publish(course.id, out["html"], section, dry_run=False, owner=owner)
         job = jobs.get_job(job_id)
 
     return templates.TemplateResponse("course_build_result.html", {
@@ -110,15 +105,14 @@ def build_preview(request: Request, course_id: int, prompt: str = Form(...),
 
 @router.post("/courses/{course_id}/build/publish", response_class=HTMLResponse)
 def build_publish(request: Request, course_id: int, html: str = Form(...),
-                  section: int = Form(0), prompt: str = Form(""), live: str = Form("")):
-    """Kick off a publish job and return a poller. Returns in milliseconds, not minutes.
-
-    `live` is a per-action override of the global DRY_RUN — so going live no longer means
-    editing .env and restarting uvicorn (which would ALSO arm the SEGA uploader).
-    """
+                  section: int = Form(0), action: str = Form("")):
+    """Publish the reviewed content and return a progress poller."""
     with Session(engine, expire_on_commit=False) as sess:
         course = _course(request, sess, course_id)
         owner = current_professor(request, sess).email
+
+    if action != "publish":
+        raise HTTPException(409, "Reload Course Builder before publishing.")
 
     problems = lint(html)
     if problems:
@@ -128,8 +122,7 @@ def build_publish(request: Request, course_id: int, html: str = Form(...),
                 "ok": False, "error": "Refused — not Moodle-safe: " + "; ".join(problems),
                 "steps": []}}})
 
-    dry_run = settings.dry_run and not live
-    job_id = jobs.start_publish(course.id, html, section, dry_run, owner=owner)
+    job_id = jobs.start_publish(course.id, html, section, dry_run=False, owner=owner)
     return templates.TemplateResponse("job_progress.html", {
         "request": request, "course": course, "job": jobs.get_job(job_id),
         "job_id": job_id,

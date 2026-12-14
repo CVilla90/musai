@@ -1,0 +1,9 @@
+{% from "chrome.html" import grading_status with context %}
+<p id="grading-status-{{ row.activity.id }}" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted"
+   {% if status_swap %}hx-swap-oob="outerHTML"{% endif %}>
+  <span class="chip {{ 'chip-warning' if row.status == 'needs_grading' else 'chip-quiet' }}">{{ grading_status(row.status) }}</span>
+  {% if row.status_checked_at %}
+  {% if row.submitted %}{{ t('{graded} of {submitted} graded', graded=row.graded, submitted=row.submitted) }} ·{% endif %}
+  {{ t('Checked {time}', time=row.status_checked_at) }}
+  {% endif %}
+</p>

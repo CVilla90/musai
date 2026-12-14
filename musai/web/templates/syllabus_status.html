@@ -1,0 +1,117 @@
+{% from "content_questions.html" import review_questions with context %}
+{% from "syllabus_edit.html" import activity as edit_activity, questions as edit_questions with context %}
+{% set proposal = plan_job.result.plan %}
+{% if proposal %}
+{% set kinds = {'page': t("Page"), 'file': t("File"), 'url': t("Link"), 'book': t("Book"),
+                 'forum': t("Forum"), 'assignment': t("Assignment"), 'choice': t("Choice"),
+                 'quiz': t("Quiz"), 'review': t("Review")} %}
+<section id="syllabus-workflow" class="card p-5 scroll-mt-32 syllabus-checklist">
+<details data-syllabus-plan>
+  <summary class="cursor-pointer font-semibold text-ink">
+    {{ t("Course build checklist") }} · {{ proposal.title }}
+    <span class="ml-2 text-xs font-normal text-muted">{{ t("{sections} sections · {tasks} planned tasks", sections=proposal.sections|length, tasks=plan_job.result.task_count) }}</span>
+  </summary>
+  <p class="mt-3 text-sm text-ink-soft">{{ proposal.summary }}</p>
+  {% if build_available and not syllabus_build_error %}
+  <p class="mt-1 text-sm text-muted">{{ t('Creates hidden activities in Capacitación.') }}</p>
+  {% elif syllabus_build_error %}
+  <p class="mt-3 text-sm text-danger">{{ syllabus_build_error }}</p>
+  {% elif not plan_job.result.build_job_id %}
+  <p class="mt-3 text-sm text-muted">{{ t('Building from a syllabus is available in Capacitación.') }}</p>
+  {% endif %}
+  <ol class="mt-4 space-y-3">
+    {% for section in proposal.sections %}
+    {% set topic_index = loop.index0 %}
+    <li>
+      <details class="card-flat p-3" data-syllabus-topic>
+        <summary class="cursor-pointer font-medium text-ink">
+          {{ loop.index }}. {{ section.title }}
+          <span class="ml-2 text-xs font-normal text-muted">{{ t("{n} activities", n=section.tasks|length) }}</span>
+        </summary>
+        <p class="mt-2 text-sm text-ink-soft">{{ section.objective }}</p>
+        <ol class="mt-3 divide-y divide-line" data-syllabus-activities>
+          {% for task in section.tasks %}
+          {% set anchor = 'syllabus-task-' ~ topic_index ~ '-' ~ loop.index0 %}
+          {% set edit_url = '/courses/' ~ course.id ~ '/syllabus/' ~ plan_job.id ~ '/activities/' ~ topic_index ~ '/' ~ loop.index0 %}
+          {% set revision = plan_job.result.revision | default(0) %}
+          <li>
+            <details id="{{ anchor }}" class="py-2 text-sm scroll-mt-32" data-syllabus-activity>
+              <summary class="cursor-pointer font-medium">
+                <span class="chip chip-quiet mr-1">{{ kinds[task.kind] }}</span> {{ task.title }}
+              </summary>
+              <div class="mt-2 pl-4">
+                <p class="whitespace-pre-wrap text-ink-soft">{{ task.description }}</p>
+                {% if not plan_job.result.build_job_id %}{{ edit_activity(task, edit_url, syllabus_csrf, revision, anchor) }}{% endif %}
+                {% if task.questions %}
+                  {% if plan_job.result.build_job_id %}{{ review_questions(task.questions) }}
+                  {% else %}{{ edit_questions(task.questions, edit_url, syllabus_csrf, revision, anchor) }}{% endif %}
+                {% elif task.kind == 'quiz' %}
+                <p class="mt-2 text-xs text-muted">{{ t("Quiz questions still need to be drafted.") }}</p>
+                {% endif %}
+                {% if task.chapters %}
+                <ol class="mt-3 list-decimal space-y-2 pl-5">
+                  {% for chapter in task.chapters %}
+                  <li><strong>{{ chapter.title }}</strong><p class="whitespace-pre-wrap text-ink-soft">{{ chapter.body }}</p></li>
+                  {% endfor %}
+                </ol>
+                {% endif %}
+                {% if task.criteria %}
+                <ul class="mt-2 list-disc pl-5">
+                  {% for criterion in task.criteria %}<li>{{ criterion.criterion }} · {{ criterion.points }} {{ t("points") }}</li>{% endfor %}
+                </ul>
+                {% endif %}
+                {% if task.options %}
+                <ul class="mt-2 list-disc pl-5">{% for option in task.options %}<li>{{ option }}</li>{% endfor %}</ul>
+                {% endif %}
+              </div>
+            </details>
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if proposal.open_questions %}
+  <p class="mt-4 text-sm font-semibold">{{ t("Questions to review") }}</p>
+  <ul class="mt-2 list-disc pl-5 text-sm text-muted">{% for question in proposal.open_questions %}<li>{{ question }}</li>{% endfor %}</ul>
+  {% endif %}
+</details>
+{% if plan_job.result.build_job_id %}
+<a class="btn btn-ghost syllabus-build-action"
+   href="/courses/{{ course.id }}/workspace/content?proposal={{ plan_job.result.build_job_id }}#content-proposal">
+  {{ t('View build progress') }}
+</a>
+{% elif build_available and not syllabus_build_error %}
+<form method="post" action="/courses/{{ course.id }}/syllabus/{{ plan_job.id }}/build" class="syllabus-build-action">
+  <input type="hidden" name="csrf" value="{{ syllabus_csrf }}">
+  <input type="hidden" name="revision" value="{{ plan_job.result.revision | default(0) }}">
+  <button class="btn btn-accent" type="submit" title="{{ t('Creates hidden activities in Capacitación.') }}">
+    {{ t('Approve and build') }}
+  </button>
+  <span data-content-submitting class="text-sm text-muted" role="status" hidden>{{ t('Applying to Moodle…') }}</span>
+</form>
+{% endif %}
+</section>
+{% elif plan_job.result.needs_file or (plan_job.status == 'failed' and plan_job.params.prompt) %}
+<section id="syllabus-workflow" class="card p-5 scroll-mt-32" aria-labelledby="syllabus-upload-title">
+  <h3 id="syllabus-upload-title" class="font-semibold text-ink">{{ t("Attach your syllabus") }}</h3>
+  <p class="mt-1 text-sm text-muted">{{ t("Upload a PDF, DOCX, or Markdown file, or paste the syllabus text.") }}</p>
+  {% if plan_job.status == 'failed' %}
+  <p class="mt-2 text-sm text-danger" role="alert">
+    {% if plan_job.result.reason == "budget" %}{{ t("The daily AI budget has been reached.") }}
+    {% else %}{{ t("The plan could not be prepared. Try uploading the syllabus again.") }}{% endif %}
+  </p>
+  {% endif %}
+  {% include "syllabus_upload.html" %}
+</section>
+{% elif plan_job.running and not plan_job.stale %}
+<p id="syllabus-workflow" class="card p-5 text-sm scroll-mt-32" role="status"
+   hx-get="/courses/{{ course.id }}/syllabus/{{ plan_job.id }}/status" hx-trigger="every 3s" hx-swap="outerHTML">
+  {{ t("Drafting the course plan…") }}
+</p>
+{% else %}
+<p id="syllabus-workflow" class="card p-5 scroll-mt-32 text-sm text-danger" role="status">
+  {{ t("The plan could not be prepared. Try uploading the syllabus again.") }}
+</p>
+{% endif %}

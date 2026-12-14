@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set nav_section = 'assistant' %}
-{% block title %}{{ t("Assistant") }} — MUSAI{% endblock %}
+{% block title %}{{ t("Assistant") }} · {% endblock %}
 
 {% block content %}
 <div class="mb-4 flex items-center gap-3">
@@ -10,7 +10,7 @@
 </div>
 
 {% if not has_key %}
-<div class="card prose p-4 text-sm" style="background:#FBF1E1;color:#B45309">
+<div class="card prose p-4 text-sm" style="background:var(--warning-tint);color:var(--warning)">
   {{ t("No <code>GEMINI_API_KEY</code> set in <code>MUSAI/.env</code> — the assistant is
         offline.") }}
 </div>
@@ -19,8 +19,7 @@
 <div class="card p-4">
   <div id="chat" class="space-y-4 max-h-[58vh] overflow-y-auto pr-1">
     <div class="text-sm text-muted">
-      {{ t("Ask about your groups — status, individual students, trends across partials, who's
-            at risk — or about MUSAI itself: what it can do, and how.") }}
+      {{ t("Ask about students, grades, or MUS+AI. Pick a starter and make it yours.") }}
       {# 🔴 The suggestions are the only place most professors learn what the assistant is FOR,
          so the two kinds of question both have to appear here. A help corpus nobody knows to
          ask about is a corpus nobody reads.
@@ -30,50 +29,220 @@
          would teach a professor that questions have to be asked in English — the opposite of
          true, and the kind of wrong lesson nobody thinks to correct. #}
       <div class="mt-3 flex flex-wrap gap-2">
-        {% for s in [t("How is 1-LED-A doing in Parcial 1?"), t("Who is at risk in 1-LED-A?"),
-                     t("Trend of 1-LED-A across partials"),
-                     t("How do I set dates on every activity?"),
-                     t("What happens when I restore a course?")] %}
-        <button type="button"
+        {% for label, prompt in [
+          (t("Student grades"), t("Show activity grades for [student name or ID] in Parcial 1.")),
+          (t("Group overview"), t("How is [group] doing?")),
+          (t("Who's at risk?"), t("Who is at risk in [group]?")),
+          (t("Compare partials"), t("Compare partials for [group].")),
+          (t("How do I…?"), t("How do I [task] in MUS+AI?"))] %}
+        <button type="button" data-prompt="{{ prompt }}" title="{{ prompt }}"
                 class="text-xs px-2.5 py-1 rounded-full border border-line text-muted hover:text-clay hover:border-clay/40 js-suggest">
-          {{ s }}
+          {{ label }}
         </button>
         {% endfor %}
       </div>
     </div>
   </div>
 
-  <form id="ask-form" class="mt-4 flex gap-2"
-        hx-post="/assistant/ask" hx-target="#chat" hx-swap="beforeend"
-        hx-indicator="#thinking" hx-on::after-request="if(event.detail.successful){this.reset()}">
-    <input id="q" name="q" autocomplete="off" required
+  <p id="memory-note" class="text-xs text-muted mt-3">{{ t("Remembers up to 6 recent exchanges. Refresh to start fresh.") }}</p>
+  <form id="ask-form" class="mt-4 flex gap-2">
+    <textarea id="q" name="q" autocomplete="off" required maxlength="2000" rows="2"
+           aria-label="{{ t('Ask the assistant…') }}"
            placeholder="{{ t('Ask the assistant…') }}"
-           class="flex-1 text-sm border border-line rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-clay/50">
+           class="flex-1 text-sm border border-line rounded-xl px-3 py-2 bg-surface focus:outline-none focus:border-clay/50"></textarea>
     <button class="btn btn-clay">{{ t("Ask") }}</button>
   </form>
-  <div id="thinking" class="htmx-indicator flex items-center gap-2 mt-2 text-xs text-muted">
+  <div id="thinking" role="status" aria-live="polite" class="text-xs text-muted mt-2">
     {# Not "consulting the gradebook" any more: half the questions now go to the help corpus,
        and a spinner that names the wrong source is a small lie told on every turn. #}
-    <span class="spin"></span> {{ t("looking it up…") }}
   </div>
 </div>
 
 <p class="text-xs text-muted mt-3">
   {{ t("The assistant reads through read-only tools only — your own groups' grades, and
-        MUSAI's help topics. It can never change anything, and it sees no course but yours.
+        MUS+AI's help topics. It can never change anything, and it sees no course but yours.
         For a question about the app it answers from a help topic and cites it; if none covers
         your question it says so rather than guessing.") }}
 </p>
 
-<style>.htmx-indicator{display:none}.htmx-request #thinking,.htmx-request.htmx-indicator{display:flex}</style>
+<style>
+  #chat, #chat > *, #ask-form, #q { min-width:0; }
+  #q { width:100%; resize:vertical; }
+  .assistant-bubble { min-width:0; max-width:85%; overflow-wrap:anywhere; }
+  .assistant-question { min-width:0; max-width:80%; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .assistant-markdown { max-width:100%; min-width:0; }
+  .assistant-markdown img { max-width:100%; height:auto; }
+  .assistant-markdown pre { max-width:100%; box-sizing:border-box; }
+  .assistant-table-scroll { max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; }
+  .assistant-table-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .assistant-chart { min-width:0; max-width:100%; box-sizing:border-box; }
+  .assistant-waiting { display:flex; align-items:center; gap:.6rem; }
+  .assistant-dots { display:inline-flex; gap:.25rem; align-items:center; height:1rem; }
+  .assistant-dots i { width:.3rem; height:.3rem; border-radius:50%; background:currentColor;
+    animation:assistant-pulse 1.2s ease-in-out infinite; }
+  .assistant-dots i:nth-child(2) { animation-delay:.15s; }
+  .assistant-dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes assistant-pulse { 0%,80%,100% { opacity:.35; transform:translateY(0); }
+    40% { opacity:1; transform:translateY(-3px); } }
+  @media (max-width:640px) {
+    .assistant-bubble { max-width:100%; width:100%; box-sizing:border-box; }
+    .assistant-question { max-width:92%; }
+    .assistant-chart { margin-left:0; margin-right:0; padding:.5rem; }
+    #ask-form { align-items:flex-end; }
+  }
+  @media (prefers-reduced-motion:reduce) { .assistant-dots i { animation:none; opacity:.6; } }
+  .htmx-indicator{display:none}
+  .htmx-request #thinking,.htmx-request.htmx-indicator{display:flex}
+
+  /* Markdown is intentionally scoped to assistant replies so ordinary cockpit copy keeps the
+     compact spacing it already has. */
+  .assistant-markdown { line-height:1.62; overflow-wrap:anywhere; }
+  .assistant-markdown > :first-child { margin-top:0; }
+  .assistant-markdown > :last-child { margin-bottom:0; }
+  .assistant-markdown p { margin:.55rem 0; }
+  .assistant-markdown h1,.assistant-markdown h2,.assistant-markdown h3 {
+    color:var(--ink); font-family:Fraunces,ui-serif,Georgia,serif; font-weight:600;
+    line-height:1.25; margin:1rem 0 .45rem;
+  }
+  .assistant-markdown h1 { font-size:1.2rem; }
+  .assistant-markdown h2 { font-size:1.08rem; }
+  .assistant-markdown h3 { font-size:1rem; }
+  .assistant-markdown ul,.assistant-markdown ol { margin:.55rem 0; padding-left:1.35rem; }
+  .assistant-markdown ul { list-style:disc; }
+  .assistant-markdown ol { list-style:decimal; }
+  .assistant-markdown li { margin:.22rem 0; padding-left:.15rem; }
+  .assistant-markdown li::marker { color:var(--accent); font-weight:700; }
+  .assistant-markdown blockquote {
+    margin:.7rem 0; padding:.15rem 0 .15rem .8rem; border-left:3px solid var(--accent);
+    color:var(--ink-soft);
+  }
+  .assistant-markdown pre {
+    margin:.7rem 0; padding:.75rem; overflow-x:auto; border:1px solid var(--line);
+    border-radius:.65rem; background:var(--line-soft); font-size:.76rem; line-height:1.5;
+  }
+  .assistant-markdown pre code { padding:0; border:0; background:transparent; }
+  .assistant-markdown table { width:100%; margin:.7rem 0; border-collapse:collapse; font-size:.78rem; }
+  .assistant-markdown th,.assistant-markdown td {
+    padding:.42rem .5rem; border-bottom:1px solid var(--line); text-align:left;
+  }
+  .assistant-markdown thead th { color:var(--muted); font-size:.7rem; text-transform:uppercase; }
+  .assistant-markdown hr { margin:1rem 0; border:0; border-top:1px solid var(--line); }
+
+  .assistant-chart {
+    margin:.85rem 0; padding:.8rem; border:1px solid var(--line); border-radius:.75rem;
+    background:var(--paper);
+  }
+  .assistant-chart figcaption { margin:0 0 .35rem; font-weight:600; color:var(--ink); }
+  .assistant-chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart-grid { stroke:var(--line); stroke-width:1; }
+  .chart-tick,.chart-x-label,.chart-axis-label { fill:var(--muted); font:11px Inter,sans-serif; }
+  .chart-axis-label { font-size:10px; font-weight:600; }
+  .chart-line { fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+  .chart-point { stroke:#fff; stroke-width:2; }
+  .chart-bar { opacity:.9; }
+  .chart-bar:hover { opacity:1; }
+  .chart-legend { display:flex; flex-wrap:wrap; gap:.4rem 1rem; margin:.15rem 0 0 !important;
+                  padding:0 !important; list-style:none !important; }
+  .chart-legend li { display:flex; align-items:center; gap:.35rem; margin:0; color:var(--muted);
+                     font-size:.7rem; }
+  .chart-legend li span { width:.55rem; height:.55rem; border-radius:999px; }
+  .chart-data { margin-top:.55rem; color:var(--muted); font-size:.72rem; }
+  .chart-data summary { cursor:pointer; font-weight:600; }
+  .chart-data > div { overflow-x:auto; }
+  .chart-error { color:var(--warning); }
+</style>
 <script>
   (function () {
     const chat = document.getElementById("chat");
     const q = document.getElementById("q");
     document.querySelectorAll(".js-suggest").forEach((b) =>
-      b.addEventListener("click", () => { q.value = b.textContent.trim(); q.focus(); }));
-    document.body.addEventListener("htmx:afterSwap", (e) => {
-      if (e.target.id === "chat") chat.scrollTop = chat.scrollHeight;
+      b.addEventListener("click", () => {
+        q.value = b.dataset.prompt;
+        q.focus();
+        const placeholder = /\[[^\]]+\]/.exec(q.value);
+        if (placeholder) q.setSelectionRange(placeholder.index, placeholder.index + placeholder[0].length);
+      }));
+    const form = document.getElementById('ask-form');
+    const status = document.getElementById('thinking');
+    const memory = document.getElementById('memory-note');
+    const labels = {
+      waiting: {{ t('Queued')|tojson }},
+      loading: {{ t('looking it up…')|tojson }},
+      failed: {{ t('Response unavailable. Copy your message to try again; queued messages were not sent.')|tojson }},
+      expired: {{ t('Conversation expired. Refresh the page to start again.')|tojson }},
+      full: {{ t('Queue is full. Wait for a response before sending more.')|tojson }},
+      trimmed: {{ t('Older context was dropped to keep this conversation lightweight.')|tojson }},
+    };
+    let history = '', running = false;
+    const queue = [];
+    function scroll() { chat.scrollTop = chat.scrollHeight; }
+    async function drain() {
+      if (running || !queue.length) return;
+      running = true;
+      const item = queue.shift();
+      item.note.textContent = labels.loading;
+      item.note.classList.add('assistant-waiting');
+      item.element.setAttribute('aria-busy', 'true');
+      const dots = document.createElement('span');
+      dots.className = 'assistant-dots'; dots.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 3; i++) dots.append(document.createElement('i'));
+      item.note.prepend(dots);
+      status.textContent = labels.loading;
+      try {
+        const body = new FormData();
+        body.set('q', item.text); body.set('history', history);
+        const response = await fetch('/assistant/ask', {method: 'POST', body});
+        if (response.status === 400) throw new Error('expired');
+        if (!response.ok || response.redirected) throw new Error('request');
+        const fragment = document.createElement('template');
+        fragment.innerHTML = await response.text();
+        const meta = fragment.content.querySelector('[data-history]');
+        if (!meta) throw new Error('response');
+        history = meta.dataset.history;
+        if (meta.dataset.trimmed === 'true') memory.textContent = labels.trimmed;
+        const ok = meta.dataset.ok === 'true';
+        fragment.content.querySelectorAll('.assistant-markdown table').forEach(table => {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'assistant-table-scroll';
+          wrapper.tabIndex = 0;
+          wrapper.setAttribute('role', 'region');
+          wrapper.setAttribute('aria-label', {{ t('Scrollable table')|tojson }});
+          table.replaceWith(wrapper); wrapper.append(table);
+        });
+        item.element.replaceChildren(fragment.content);
+        if (!ok) throw new Error('assistant');
+        status.textContent = '';
+      } catch (error) {
+        const message = error.message === 'expired' ? labels.expired : labels.failed;
+        if (item.note.isConnected) item.note.textContent = message;
+        status.textContent = message;
+        queue.splice(0).forEach(pending => { pending.note.textContent = labels.failed; });
+      } finally {
+        item.element.removeAttribute('aria-busy');
+        running = false; scroll(); drain();
+      }
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const text = q.value.trim();
+      if (!text) return;
+      if (queue.length >= 3) { status.textContent = labels.full; return; }
+      const element = document.createElement('div');
+      const bubble = document.createElement('div');
+      bubble.classList.add('ml-auto', 'max-w-[80%]', 'rounded-2xl', 'px-3.5', 'py-2', 'text-sm');
+      bubble.classList.add('assistant-question');
+      bubble.style.cssText = 'background:var(--brand-ink);color:var(--accent-on);white-space:pre-wrap;overflow-wrap:anywhere';
+      bubble.textContent = text;
+      const note = document.createElement('p');
+      note.classList.add('text-xs', 'text-muted', 'mt-2'); note.textContent = labels.waiting;
+      element.append(bubble, note); chat.append(element);
+      queue.push({text, element, note});
+      q.value = ''; q.focus(); scroll(); drain();
+    });
+    q.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault(); form.requestSubmit();
+      }
     });
   })();
 </script>

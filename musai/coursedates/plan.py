@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from musai import i18n
 from musai.coursedates.periods import Calendar
 from musai.coursedates.tabmap import (
     KIND_ALWAYS_OPEN, KIND_MAKEUP, KIND_PERIOD, KIND_SKIP, SLOT_EXAM, TabMap,
@@ -113,6 +114,7 @@ class ActivityPlan:
     close_field: Optional[str] = None
     close_at: Optional[datetime] = None
     dependents: Tuple[str, ...] = ()
+    expected_dates: Dict[str, Tuple[datetime, ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -132,17 +134,17 @@ class CoursePlan:
             out[a.status] = out.get(a.status, 0) + 1
         return out
 
-    def summary(self) -> str:
+    def summary(self, language: str = "es") -> str:
         c = self.counts()
-        parts = [f"{c.get(PLANNED, 0)} con fechas nuevas"]
+        parts = [i18n.translate("{count} with new dates", language, count=c.get(PLANNED, 0))]
         if c.get(CLEARED):
-            parts.append(f"{c[CLEARED]} liberadas")
+            parts.append(i18n.translate("{count} with dates cleared", language, count=c[CLEARED]))
         if c.get(SKIPPED):
-            parts.append(f"{c[SKIPPED]} omitidas")
+            parts.append(i18n.translate("{count} skipped", language, count=c[SKIPPED]))
         if c.get(NO_FIELDS):
-            parts.append(f"{c[NO_FIELDS]} sin campos de fecha")
+            parts.append(i18n.translate("{count} without date fields", language, count=c[NO_FIELDS]))
         if c.get(UNKNOWN):
-            parts.append(f"{c[UNKNOWN]} de tipo no reconocido")
+            parts.append(i18n.translate("{count} with unrecognized activity types", language, count=c[UNKNOWN]))
         return " · ".join(parts)
 
 
@@ -171,6 +173,25 @@ def _window(rule, calendar: Calendar) -> Tuple[datetime, datetime]:
         return calendar.makeup_window()
     period = calendar.period(rule.period or 1)
     return period.exam_window() if rule.slot == SLOT_EXAM else period.content_window()
+
+
+def dated_activity(base, opens, closes, *, include_optional=(), note=""):
+    modname = base["modname"]
+    if modname in RESOURCE_TYPES:
+        return ActivityPlan(**base, status=NO_FIELDS, note="This resource has no activity dates.")
+    spec = MOD_DATES.get(modname or "")
+    if spec is None or (spec.open_field is None and not spec.close_fields):
+        return ActivityPlan(**base, status=NO_FIELDS, note="This Moodle activity has no supported date fields.")
+    changes = [FieldChange(field, True, closes) for field in (*spec.close_fields, *spec.optional_fields)
+               if field in spec.close_fields or field in include_optional]
+    if spec.open_field:
+        changes.insert(0, FieldChange(spec.open_field, True, opens))
+    written = {change.field for change in changes}
+    return ActivityPlan(**base, status=PLANNED, changes=changes,
+                        close_field=spec.close_fields[0] if spec.close_fields else None,
+                        close_at=closes if spec.close_fields else None,
+                        dependents=tuple(field for field in spec.optional_fields
+                                         if field not in written and field in ALLOWED_FIELD_NAMES), note=note)
 
 
 def build_plan(
@@ -237,23 +258,9 @@ def build_plan(
                 continue
 
             opens, closes = _window(rule, calendar)
-            changes = []
-            if spec.open_field:
-                changes.append(FieldChange(spec.open_field, True, opens))
-            for f in spec.close_fields:
-                changes.append(FieldChange(f, True, closes))
-            for f in spec.optional_fields:
-                if f in include_optional:
-                    changes.append(FieldChange(f, True, closes))
-
-            written = {c.field for c in changes}
-            plan.activities.append(ActivityPlan(
-                **base, status=PLANNED, changes=changes,
-                period=rule.period, slot=rule.slot,
-                close_field=spec.close_fields[0] if spec.close_fields else None,
-                close_at=closes if spec.close_fields else None,
-                dependents=tuple(f for f in spec.optional_fields
-                                 if f not in written and f in ALLOWED_FIELD_NAMES),
+            plan.activities.append(dated_activity(
+                {**base, "period": rule.period, "slot": rule.slot},
+                opens, closes, include_optional=include_optional,
                 note="Examen de recuperación." if rule.kind == KIND_MAKEUP else ""))
 
     return plan

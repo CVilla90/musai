@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     # Moodle hosts
     moodle_base_url_staging: str = "https://capacitacion.uach.mx"
     moodle_base_url_prod: str = "https://campusvirtual.uach.mx"
+    moodle_development_space_enabled: bool = False
     sega_base_url: str = "https://sega.uach.mx/usuarios/sign_in"
 
     # Gemini — PAID key (the owner's own, no-train). Cost discipline lives in musai/ai/.
@@ -31,6 +32,15 @@ class Settings(BaseSettings):
     # flash-lite: $0.30/1M in, $2.50/1M out — ~5x cheaper in / ~3x cheaper out than a full
     # Flash, and MUSAI's assistant work is lookups + short summaries, not reasoning.
     gemini_model: str = "gemini-3.5-flash-lite"
+
+    # Workbook vision is a separate, UI-ready policy surface.  It defaults to the cheap model
+    # benchmarked for MUSAI, caches structured evidence by content hash, and asks for a person
+    # only on exceptions (uncertainty, an unreadable/wrong page, or an identity mismatch).
+    workbook_ai_enabled: bool = True
+    workbook_ai_model: str = "gemini-3.5-flash-lite"
+    workbook_ai_cache_enabled: bool = True
+    workbook_ai_cache_dir: str = ".musai-cache/workbook-vision"
+    workbook_review_policy: str = "exceptions"  # exceptions | uncertain | all
 
     # Cost ceilings. Everything is counted in TOKENS, which we can measure exactly; dollars
     # are only estimated if the two price fields below are filled in from the billing console
@@ -41,9 +51,13 @@ class Settings(BaseSettings):
     # Daily budgets, per actor per day. The admin cap is high but NOT infinite: a runaway
     # tool loop in the owner's own session is exactly the failure this is here to stop.
     ai_daily_tokens_admin: int = 1_500_000
-    ai_daily_tokens_user: int = 50_000
+    # A Course Assistant proposal in a real course sends about 13,000 input tokens (the course
+    # outline and its activity list), so 50,000 allowed only ~4 requests a day (measured December
+    # 13, 2026). 600,000 is ~45 proposals, at most ~$0.06 a day on flash-lite; the one-time
+    # pilot credit (metering) still caps the total.
+    ai_daily_tokens_user: int = 600_000
     ai_daily_requests_admin: int = 400
-    ai_daily_requests_user: int = 30
+    ai_daily_requests_user: int = 80
 
     # Monthly free MUSAI usage per professor, in millionths of a USD. $0.10 buys roughly 100
     # assistant questions or 8 course restores — see musai/metering.py for the arithmetic.
@@ -52,7 +66,26 @@ class Settings(BaseSettings):
     # overspend of a few cents. The DAILY token budget already stops a runaway loop, which is
     # the failure that actually burns money. Flip this on once the ledger has real rows.
     usage_free_micro_usd: int = 100_000      # $0.10
-    usage_enforce: bool = False
+    # Pilot credit (the owner's decision, December 13, 2026): a ONE-TIME allowance per account,
+    # $1 for an accepted professor and $10 for the owner. Recorded usage plus the 15% safety
+    # cushion draws it down. At zero, AI actions are refused; courses and grades never are.
+    credit_user_micro_usd: int = 1_000_000     # $1.00
+    credit_admin_micro_usd: int = 10_000_000   # $10.00
+    usage_enforce: bool = True
+    # New professors wait for the owner's approval before they can use the cockpit
+    # (musai/access.py). Turning this off lets every verified professor in, as before.
+    access_review: bool = True
+
+    # The once-a-minute loop for scheduled grading and late windows kept the database awake
+    # between visits. Off by default: the checks run after signed-in requests instead
+    # (musai.coursedates.late_windows.maybe_check_on_request). An always-on runner may turn it on.
+    background_loop: bool = False
+
+    # Approved professors may create and change content in their own courses on a Moodle host
+    # (aulas#, virtual#) through the Course Assistant: new content is hidden, removals take two
+    # confirmations. COURSE_AUTHORING=false switches it off everywhere except the owner's
+    # local Capacitación space (December 13, 2026).
+    course_authoring: bool = True
 
     # WhatsApp / Meta (SUSAI)
     whatsapp_verify_token: str = ""
@@ -76,6 +109,7 @@ class Settings(BaseSettings):
     # hints the account chooser; this value is what actually refuses, server-side.
     allowed_email_domain: str = "uach.mx"
     admin_email: str = "professor@uach.mx"
+    admin_panel_password_hash: str = ""
 
     # 🔴 Recovery addresses — the answer to "the university owns my admin account, not me".
     # Comma-separated EXACT addresses (never a domain — `gmail.com` here would open MUSAI to
@@ -100,9 +134,11 @@ class Settings(BaseSettings):
     credential_key: str = ""
 
     # App
+    diagnostics_release: str = ""  # Optional deployment label or Git commit SHA for diagnostics.
     cockpit_password: str = "changeme"
     app_secret_key: str = "changeme-dev-key"
     timezone: str = "America/Chihuahua"
+    # This setting is used by the legacy bulk messaging runner.
     dry_run: bool = True
 
     @property
@@ -144,6 +180,15 @@ class Settings(BaseSettings):
         if not v:
             return info.data.get("uach_password", "")
         return v
+
+    @field_validator("workbook_review_policy")
+    @classmethod
+    def _valid_workbook_review_policy(cls, value: str):
+        normalized = str(value or "").strip().lower()
+        if normalized not in {"exceptions", "uncertain", "all"}:
+            raise ValueError(
+                "WORKBOOK_REVIEW_POLICY must be exceptions, uncertain, or all.")
+        return normalized
 
 
 settings = Settings()

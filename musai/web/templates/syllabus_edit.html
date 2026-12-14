@@ -1,0 +1,95 @@
+{% macro fields(csrf, revision) %}
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="revision" value="{{ revision }}">
+{% endmacro %}
+
+{% macro controls() %}
+<div class="flex flex-wrap items-center gap-2">
+  <button class="btn btn-accent" type="submit">{{ t('Save draft edit') }}</button>
+  <button class="btn btn-ghost" type="reset">{{ t('Cancel edit') }}</button>
+</div>
+<p class="text-sm text-danger" role="alert" data-syllabus-edit-error hidden></p>
+{% endmacro %}
+
+{% macro activity(task, action_url, csrf, revision, anchor) %}
+<details class="mt-3" data-syllabus-editor>
+  <summary class="cursor-pointer text-ink-soft underline">{{ t('Edit activity draft') }}</summary>
+  <form action="{{ action_url }}" method="post" class="card-flat mt-2 grid gap-3 p-3"
+        data-syllabus-edit="{{ anchor }}">
+    {{ fields(csrf, revision) }}
+    <label class="grid gap-1">
+      {{ t('Activity title') }}
+      <input name="title" value="{{ task.title }}" required maxlength="160" class="field">
+    </label>
+    <label class="grid gap-1">
+      {{ t('Activity instructions') }}
+      <textarea name="description" rows="4" required maxlength="1200" class="field">{{ task.description }}</textarea>
+    </label>
+    {{ controls() }}
+  </form>
+</details>
+{% endmacro %}
+
+{% macro questions(items, action_url, csrf, revision, anchor) %}
+{% from "content_questions.html" import question_answers with context %}
+{% set types = {'multichoice': t('Multiple choice'), 'truefalse': t('True or false'),
+    'match': t('Matching'), 'shortanswer': t('Short answer'), 'essay': t('Written response')} %}
+<ol class="mt-2 list-decimal space-y-3 pl-5">
+  {% for question in items %}
+  {% set index = loop.index0 %}
+  {% set kind = question.type | default('multichoice') %}
+  {% set question_anchor = anchor ~ '-question-' ~ index %}
+  <li id="{{ question_anchor }}" class="scroll-mt-32">
+    <details data-syllabus-editor>
+      <summary class="cursor-pointer">
+        <span class="chip chip-quiet">{{ types[kind] }}</span>
+        <strong>{{ question.text }}</strong>
+        <span class="ml-1 text-xs text-ink-soft underline">{{ t('Edit question') }}</span>
+      </summary>
+      <form action="{{ action_url }}" method="post" class="card-flat mt-2 grid gap-3 p-3"
+            data-syllabus-edit="{{ question_anchor }}">
+        {{ fields(csrf, revision) }}
+        <input type="hidden" name="question_index" value="{{ index }}">
+        <label class="grid gap-1">
+          {{ t('Question text') }}
+          <textarea name="text" required rows="3" maxlength="1000" class="field">{{ question.text }}</textarea>
+        </label>
+        {% if kind in ('multichoice', 'shortanswer') %}
+        <fieldset class="grid gap-2">
+          <legend class="mb-2 font-medium">{{ t('Select the correct answer') if kind == 'multichoice' else t('Accepted answers') }}</legend>
+          {% for choice in question.choices %}
+          <div class="flex items-center gap-2">
+            {% if kind == 'multichoice' %}
+            <input type="radio" name="correct" value="{{ loop.index0 }}" required
+                   aria-label="{{ t('Mark choice {n} as correct', n=loop.index) }}"
+                   {% if question.correct == loop.index0 %}checked{% endif %}>
+            {% endif %}
+            <input name="choice" value="{{ choice }}" required maxlength="400" class="field min-w-0 flex-1"
+                   aria-label="{{ t('Answer {n}', n=loop.index) }}">
+          </div>
+          {% endfor %}
+        </fieldset>
+        {% elif kind == 'truefalse' %}
+        <fieldset class="flex flex-wrap gap-3">
+          <legend class="mb-2 font-medium">{{ t('Select the correct answer') }}</legend>
+          <label><input type="radio" name="truth" value="true" required {% if question.truth %}checked{% endif %}> {{ t('True') }}</label>
+          <label><input type="radio" name="truth" value="false" required {% if not question.truth %}checked{% endif %}> {{ t('False') }}</label>
+        </fieldset>
+        {% elif kind == 'match' %}
+        {% for pair in question.pairs %}
+        <div class="grid gap-2 sm:grid-cols-2">
+          <input name="left" value="{{ pair.left }}" required maxlength="400" class="field"
+                 aria-label="{{ t('Prompt for pair {n}', n=loop.index) }}">
+          <input name="right" value="{{ pair.right }}" required maxlength="400" class="field"
+                 aria-label="{{ t('Answer for pair {n}', n=loop.index) }}">
+        </div>
+        {% endfor %}
+        {% endif %}
+        {{ controls() }}
+      </form>
+    </details>
+    {{ question_answers(question) }}
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}

@@ -25,6 +25,7 @@ Run it as a worklist:
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -37,6 +38,8 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "web" / "templates"
 _CALL = re.compile(r"""\bt\(\s*(?P<q>['"])(?P<text>.*?)(?<!\\)(?P=q)""", re.S)
 
 _COMMENT = re.compile(r"\{#.*?#\}", re.S)
+# The base template uses this block as a data-feature key, including in page CSS.
+_FEATURE = re.compile(r"\{%\s*block feature\s*%\}\s*[a-z][a-z-]*\s*\{%\s*endblock\s*%\}")
 _SCRIPT = re.compile(r"<(script|style|pre|code)\b[^>]*>.*?</\1>", re.S | re.I)
 _INLINE_JS = re.compile(r"<script\b[^>]*>(?P<js>.*?)</script>", re.S | re.I)
 _JS_STRING = re.compile(r"""(?P<q>['"])(?P<v>(?:[^'"\\\n]|\\.)*)(?P=q)""")
@@ -55,7 +58,7 @@ _ENTITY = re.compile(r"&[a-zA-Z]+;|&#\d+;")
 #: Attributes a professor actually reads. `title` is the tooltip on the dry-run badge and on
 #: half the icons in the app; `placeholder` is the only text in an empty search box.
 _ATTRS = re.compile(
-    r"""\b(?:title|placeholder|alt|aria-label|data-loading)\s*=\s*"(?P<v>[^"]*)\"""", re.S)
+    r"""\b(?:title|placeholder|alt|aria-label|data-loading|data-steps)\s*=\s*"(?P<v>[^"]*)\"""", re.S)
 
 #: A JS `confirm()` string is the last thing between a professor and a delete.
 _CONFIRM = re.compile(r"""confirm\(\s*'(?P<v>[^']*)'""", re.S)
@@ -65,23 +68,14 @@ _CONFIRM = re.compile(r"""confirm\(\s*'(?P<v>[^']*)'""", re.S)
 #: institutions, hostnames, units, and the handful of Spanish words MUSAI shows on purpose
 #: because they are what Moodle and SEGA call the thing.
 NEUTRAL: frozenset[str] = frozenset({
-    "MUSAI", "SUSAI", "Moodle", "SEGA", "UACH", "Gemini", "Google", "WhatsApp", "Playwright",
+    "MUSAI", "MUS+AI", "SUSAI", "Moodle", "SEGA", "UACH", "Gemini", "Google", "WhatsApp", "Playwright",
     "Moodle · UACH · AI", "MUSAI — Cockpit", "Moodle · campusvirtual.uach.mx",
-    "SEGA · sega.uach.mx", "campusvirtual.uach.mx", "sega.uach.mx", "virtual3", "aulas1",
+    "SEGA · sega.uach.mx", "campusvirtual.uach.mx", "sega.uach.mx", "virtual3", "aulas1", "aulas4.uach.mx",
     "Parcial 1", "Parcial 2", "Examen Final Ordinario", "Cronograma", "idc", "cmid",
     "DRY-RUN", "LIVE", "AI", "OK", "id", "URL", ".env", "CREDENTIAL_KEY", "GEMINI_API_KEY",
-    "SESSION_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "tok", "vCPU", "GiB",
-    # The wordmark and its subtitle, in both shells.
-    "Moodle · UACH · Suite + AI", "MUSAI · Moodle UACH Suite + AI",
-    # The faculty's own name, already Spanish; the byline; the contact address.
-    "Facultad de Ciencias de la Cultura Física", "CV Labs for Education", "professor@uach.mx",
-    # 🔴 The SUSAI chat exhibit on the landing page. It is a transcript of what a UACH student
-    # actually types and what SUSAI actually replies — both in Spanish, in every language,
-    # because translating it would show an English reader a conversation that never happens.
-    "¿Cuándo cierra el Workbook Practice #2?",
-    "Cierra el viernes 21 a las 23:59. Llevas 3 de 4 actividades del Parcial 2.",
-    "¿Y mi calificación del parcial 1?",
-    "8.4. Si quieres el desglose por actividad, te lo mando.",
+    "SESSION_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "tok", "vCPU", "GiB", "MB",
+    # The landing page subtitle.
+    "Moodle · UACH · Suite + AI",
 })
 
 #: Must contain a run of at least two letters to be prose at all. `—`, `·`, `↗`, `%`, `0s` and
@@ -129,7 +123,7 @@ def _script_prose(source: str) -> list[str]:
 
 def _visible(source: str) -> list[str]:
     """The text a browser would paint, roughly, with everything translated already removed."""
-    body = _COMMENT.sub(" ", source)
+    body = _FEATURE.sub(" ", _COMMENT.sub(" ", source))
     js = _script_prose(body)
     body = _SCRIPT.sub(" ", body)
 
@@ -182,10 +176,25 @@ def python_strings() -> set[str]:
     way to regress — which is why the tables are read from the modules that own them rather
     than copied, and why each entry says which template renders it.
     """
-    from musai import metering, professors
+    from musai import activitymap, checklists, metering, professors
     from musai.assistant import agent
+    from musai.coursebuild import activity_restore, hub
+    from musai.coursedates import editor, plan
+    from musai.grading import gradebook_changes, gradebook_prompt, gradebook_workbook, weights
+    from musai.grading.curve import PROTOCOL_LABELS, STANDARD
+    from musai.messaging import inbox
+    import musai.web.app  # noqa: F401  (register routes before importing their modules)
+    from musai.web import routes_course, routes_dates, routes_gradebook, routes_grader, routes_settings
 
     out: set[str] = set()
+    # work_progress.html and partial_grades.html use these internal display labels.
+    out |= {step.label for steps in checklists.CHECKLISTS.values() for step in steps}
+    out |= set(checklists.DURATION.values())
+    out.add(PROTOCOL_LABELS[STANDARD])
+    # The course home editor keeps the field descriptions alongside the saved field names.
+    out |= {text for field in hub.FIELDS for text in (field.label, field.help)}
+    out |= {label for labels in hub.CHOICE_LABELS.values() for label in labels.values()}
+    out |= {label for _, label in routes_dates.SPECIAL_CHOICES}
     # settings.html ▸ Passwords — what each stored credential is used for.
     out |= {info["why"] for info in professors.SYSTEM_INFO.values()}
     # settings.html ▸ Usage — the metered-kind names and their one-line explanations, plus the
@@ -198,7 +207,72 @@ def python_strings() -> set[str]:
     # stays English on a Spanish page is the one message a professor most needs to understand.
     out |= set(agent._MESSAGES.values())
     out.add("Assistant error: {reason}")
+    out |= set(activity_restore.UPLOAD_MESSAGES.values())
+    out |= set(weights.LABELS.values())
+    out |= set(editor.TERM_LABELS.values())
+    out |= set(gradebook_workbook.MARK_LABELS.values())
+    out.add(inbox.UNAVAILABLE)
+    out |= job_messages()
+    for module in (activitymap, gradebook_changes, gradebook_prompt, gradebook_workbook, hub, plan,
+                   routes_course, routes_dates, routes_gradebook, routes_grader, routes_settings):
+        for call in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
+            if not isinstance(call, ast.Call) or not call.args:
+                continue
+            name = call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", "")
+            argument = call.args[-1] if name == "named_choice" else call.args[0]
+            if name in {"tr", "translate", "InvalidChange", "named_choice"} and isinstance(argument, ast.Constant):
+                if isinstance(argument.value, str):
+                    out.add(argument.value)
     return {i18n.norm(s) for s in out if s}
+
+
+#: Modules whose messages reach a page as a job error or progress step (rendered with
+#: `msg()`), or as a refusal on the Course Assistant's own pages. Every literal message they
+#: raise or report needs Spanish; `test_i18n` enforces it.
+JOB_MESSAGE_MODULES = (
+    "musai/coursebuild/content_agent.py", "musai/coursebuild/content_moodle.py",
+    "musai/coursebuild/content_lesson.py", "musai/coursebuild/content_activities.py",
+    "musai/coursebuild/content_activity_details.py", "musai/coursebuild/content_resume.py",
+    "musai/coursebuild/activity_restore.py", "musai/coursebuild/activity_backup.py",
+    "musai/web/routes_content.py", "musai/web/routes_syllabus.py",
+    "musai/grading/mapping_changes.py", "musai/grading/mapping_prompt.py",
+)
+_MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
+                  "HTTPException", "MappingError", "progress", "_unique"}
+#: Elsewhere, only these calls' `error=` reach a page: the Course Assistant's mapping review.
+_ERROR_PAGES = {"musai/web/routes_course.py": {"_mapping_page"}}
+
+
+def job_messages() -> set[str]:
+    """Literal messages in JOB_MESSAGE_MODULES: raised errors, `require` refusals, progress steps.
+
+    Scanned, not listed by hand, so a new refusal cannot ship English-only: the next test run
+    names it. A sentence is a literal that starts with a capital letter and has a space;
+    f-strings are skipped (they carry data and fall back to English by design).
+    """
+    root = Path(__file__).resolve().parents[2]
+    out: set[str] = set()
+    for name in (*JOB_MESSAGE_MODULES, *_ERROR_PAGES):
+        tree = ast.parse((root / name).read_text(encoding="utf-8"))
+        pages_only = _ERROR_PAGES.get(name)
+        for node in ast.walk(tree):
+            texts = []
+            if pages_only is not None:
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in pages_only):
+                    texts += [kw.value.value for kw in node.keywords
+                              if kw.arg == "error" and isinstance(kw.value, ast.Constant)]
+            elif isinstance(node, ast.Call):
+                func = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+                if func in _MESSAGE_CALLS:
+                    texts += [arg.value for arg in node.args if isinstance(arg, ast.Constant)]
+                texts += [kw.value.value for kw in node.keywords
+                          if kw.arg in ("step", "message") and isinstance(kw.value, ast.Constant)]
+            elif isinstance(node, ast.Dict):
+                values = [v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
+                if values and all(value.endswith("…") for value in values):
+                    texts += values  # the per-operation step tables in routes_content
+            out |= {text for text in texts if isinstance(text, str) and " " in text and text[:1].isupper()}
+    return out
 
 
 def all_calls() -> set[str]:

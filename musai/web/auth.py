@@ -35,6 +35,7 @@ from urllib.parse import quote
 from authlib.integrations.starlette_client import OAuth
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -70,9 +71,33 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # Helpers
 # ---------------------------------------------------------------------------
 
+PENDING_PATH = "/pending"
+# What a professor awaiting review (or banned) may still open.
+PENDING_OPEN_PATHS = frozenset({PENDING_PATH, "/about", "/about/", "/about/portrait.jpg",
+                                "/manifest.webmanifest", "/app-icon-192.png", "/app-icon-512.png",
+                                "/favicon.ico", "/health"})
+PENDING_OPEN_PREFIXES = ("/auth/", "/lang/")
+
+
+def may_use_cockpit(email: str) -> bool:
+    """`access.may_use` with its own short session. Fails closed: an error is "not yet"."""
+    try:
+        from sqlmodel import Session
+
+        from musai.access import may_use
+        from musai.db import engine
+
+        with Session(engine) as sess:
+            return may_use(sess, email)
+    except Exception as exc:
+        _log.warning("access review ▸ could not read access for a session (%s)", type(exc).__name__)
+        return False
+
+
 def is_public_path(path: str) -> bool:
-    """True for the landing page and the handful of prefixes that run signed out."""
-    if path == "/":
+    """True for public pages, the About portrait, and the existing public prefixes."""
+    if path in ("/", "/about", "/about/", "/about/portrait.jpg",
+                "/manifest.webmanifest", "/app-icon-192.png", "/app-icon-512.png"):
         return True
     return any(path == p.rstrip("/") or path.startswith(p) for p in PUBLIC_PREFIXES)
 
@@ -104,7 +129,7 @@ def require_professor(request: Request) -> dict:
     """Dependency form of the gate, for routes that want the professor's identity."""
     user = current_user(request)
     if not user:
-        raise HTTPException(401, "Sign in to use MUSAI.")
+        raise HTTPException(401, "Sign in to use MUS+AI.")
     return user
 
 
@@ -191,6 +216,13 @@ def _session_user(email: str, info: dict | None = None, *, via: str = "google") 
         "via": via,
         "signed_in_as": email,
     }
+
+
+def is_panel_owner(request: Request) -> bool:
+    user = current_user(request) or {}
+    owner = settings.owner_email if "admin_email" in settings.model_fields_set else ""
+    return bool(owner and user.get("via") == "google"
+                and user.get("email") == user.get("signed_in_as") == owner)
 
 
 def _audit(action: str, *, actor: str, detail: dict) -> None:
@@ -322,7 +354,7 @@ async def callback(request: Request):
     )
     if away is not None and away > 5:
         _log.warning(
-            "sign-in ▸ %.1f s of the wait was the browser at Google, not MUSAI. If the consent "
+            "sign-in ▸ %.1f s of the wait was the browser at Google, not MUS+AI. If the consent "
             "screen appeared, check the OAuth app's publishing status — an app still in Testing "
             "shows an unverified-app interstitial on every single sign-in.", away)
 
@@ -339,13 +371,34 @@ async def callback(request: Request):
         _audit("auth.recovery_signin", actor=settings.owner_email,
                detail={"via": "google", "signed_in_as": email})
 
+    request.session.pop("admin_unlock", None)
+    request.session.pop("admin_csrf", None)
     request.session["user"] = _session_user(email, info)
     return RedirectResponse(url=_safe_next(request.session.pop("next", "/")))
 
 
 @router.get("/logout")
 async def logout(request: Request):
-    request.session.pop("user", None)
+    user = request.session.pop("user", None)
+    request.session.pop("admin_unlock", None)
+    request.session.pop("admin_csrf", None)
+    email = user.get("email") if isinstance(user, dict) else None
+    if email:
+        # Signing out of MUS+AI also ends the Moodle sessions kept for this professor's jobs.
+        try:
+            from sqlmodel import Session
+
+            from musai.db import engine
+            from musai.professors import forget_moodle_sessions
+
+            from musai.web.routes_content import request_pause
+
+            # A batch build in progress stops after its current step; Continue resumes it.
+            request_pause(email)
+            with Session(engine) as sess:
+                forget_moodle_sessions(sess, email)
+        except Exception as exc:  # sign-out itself must never fail
+            _log.warning("Could not clear cached Moodle sessions at sign-out (%s)", type(exc).__name__)
     return RedirectResponse(url="/?signed_out=1")
 
 
@@ -369,6 +422,19 @@ class AuthGateMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
+        # Pilot access review: a signed-in professor who is not approved yet (or was banned)
+        # sees only the "request sent" page and the public pages. Checked before the public
+        # paths because `/` is public yet renders the cockpit for a signed-in visitor.
+        user = current_user(request)
+        if (user and settings.access_review and path not in PENDING_OPEN_PATHS
+                and not path.startswith(PENDING_OPEN_PREFIXES)):
+            if not await run_in_threadpool(may_use_cockpit, user["email"]):
+                if request.headers.get("HX-Request") == "true":
+                    return JSONResponse({"error": "pending_review"}, status_code=403,
+                                        headers={"HX-Redirect": PENDING_PATH})
+                if request.method == "GET":
+                    return RedirectResponse(url=PENDING_PATH, status_code=303)
+                return JSONResponse({"error": "pending_review"}, status_code=403)
         if is_public_path(path):
             return await call_next(request)
 

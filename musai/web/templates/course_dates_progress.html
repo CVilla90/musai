@@ -1,0 +1,30 @@
+{% set result = job.result %}
+{% set running = job.running and not job.stale %}
+{% set current = result.get('processed', 0) %}
+{% set total = job.params.total %}
+<section id="dates-progress" class="card p-4 space-y-2" role="status"
+         {% if running %}hx-get="/courses/{{ course.id }}/cronograma/jobs/{{ job.id }}"
+         hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <p class="font-medium flex gap-2 items-center">
+    {% if running %}<span class="spin" aria-hidden="true"></span>{{ t('Applying activity dates…') }}
+    {% elif job.stale %}{{ t('The date update was interrupted.') }}
+    {% elif job.status == 'done' %}{{ t('Activity dates applied') }}
+    {% else %}{{ t('Some dates could not be applied') }}{% endif %}
+  </p>
+  {% if total %}
+  <progress value="{{ current }}" max="{{ total }}" class="w-full" aria-label="{{ t('Date update progress') }}"></progress>
+  <p class="text-xs text-muted">{{ t('{current} of {total} activities checked', current=current, total=total) }}
+    · {{ (current * 100 / total)|round|int }}%
+  </p>
+  {% endif %}
+  {% if result.error %}<p class="text-xs text-danger">{{ msg(result.error) }}</p>
+  {% elif running %}<p class="text-xs text-muted">
+    {{ t('Opening Moodle…') if not current else t('Checking and saving activity dates…') if current < total else t('Verifying dates in Moodle…') }}
+    {% if result.last_activity %} · {{ result.last_activity }}{% endif %}
+  </p>{% endif %}
+  {% if result.failures %}
+  <details class="text-xs"><summary class="cursor-pointer">{{ t('Activities that need attention') }}</summary>
+    <ul class="mt-1">{% for failure in result.failures %}<li>{{ failure.name }} · {{ failure.error }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>

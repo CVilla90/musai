@@ -6,16 +6,24 @@ from fastapi import APIRouter, HTTPException, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlmodel import Session, select
 
-from musai.config import settings
 from musai.db import engine
 from musai.models import (
     Course, Partial, Activity, Grade, Student, Enrollment, PartialGrade
 )
-from musai.grading.engine import ActivityResult, compute_partial, pct_to_10, components_to_json
+from musai.grading import gradebook_changes, weights
+from musai.grading.engine import ActivityResult, pct_to_10
 from musai.grading.curve import square_root, STANDARD, PROTOCOL_LABELS
+from musai.sega_periods import is_special_period
 from musai.audit import log as audit_log
 from musai.web.app import templates
 from musai.web.deps import my_course
+
+
+def _actor(request: Request) -> str:
+    """The signed-in professor, for the audit rows this module writes (task 07)."""
+    from musai.web.auth import current_user
+
+    return (current_user(request) or {}).get("email") or "system"
 
 router = APIRouter(prefix="/courses")
 
@@ -31,6 +39,8 @@ def _owned_partial(sess: Session, course: Course, partial_id: int) -> Partial:
     partial = sess.get(Partial, partial_id)
     if partial is None or partial.course_id != course.id:
         raise HTTPException(404, "No such partial.")
+    if is_special_period(partial.sega_evaluacion):
+        raise HTTPException(409, "Review the registered students for this period in Special Exams.")
     return partial
 
 
@@ -57,33 +67,24 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
         select(Activity).where(Activity.course_id == course.id, Activity.partial_id == partial.id)
     ).all()
     activity_ids = [a.id for a in activities]
+    plan = weights.for_period(weights.settings_for(sess, course.id), partial, activities, sess)
+    binding = plan.binding(activities)
+    imported, edits = gradebook_changes.grade_state(sess, activity_ids)
+    coefficients = plan.coefficients(activities)
 
     rows = []
     for enr in enrollments:
         student = sess.get(Student, enr.student_id)
         if not student:
             continue
-        grades = sess.exec(
-            select(Grade).where(
-                Grade.student_id == student.id,
-                Grade.activity_id.in_(activity_ids),
-            )
-        ).all() if activity_ids else []
-        grade_by_activity = {g.activity_id: g for g in grades}
-
         results = [
             ActivityResult(
                 activity_id=act.id, category=act.category, name=act.name,
-                value_pct=(grade_by_activity[act.id].value if act.id in grade_by_activity else None),
+                value_pct=gradebook_changes.current(imported, edits, student.id, act.id)[0],
             )
             for act in activities
         ]
-        total_pct, components = compute_partial(
-            results,
-            weight_general=partial.weight_general,
-            weight_special=partial.weight_special,
-            weight_exam=partial.weight_exam,
-        )
+        total_pct, components, breakdown = plan.breakdown(results, binding=binding)
         grade_10 = pct_to_10(total_pct) if total_pct is not None else None
 
         existing = sess.exec(
@@ -94,9 +95,10 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
         ).first()
         mode = existing.curve_mode if existing else "none"
         extra = (existing.extra_points or 0.0) if existing else 0.0
+        bonus = plan.earned_bonus(results)
         if grade_10 is not None:
             curve_base = _final_for(mode, grade_10, existing.final_value_0_10 if existing else None)
-            final_10 = round(max(0.0, min(10.0, curve_base + extra)), 1)
+            final_10 = round(max(0.0, min(10.0, curve_base + extra + bonus)), 1)
         else:
             curve_base = final_10 = None
 
@@ -111,7 +113,9 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
             "curve_mode": mode,
             "curve_note": existing.curve_note if existing else None,
             "components": components,
-            "sega_status": existing.sega_status if existing else "none",
+            "breakdown": breakdown,
+            "has_marks": any(result.value_pct is not None and coefficients[result.activity_id] for result in results),
+            "sega_status": existing.sega_status if existing and weights.matches_computation(existing, binding) else "none",
         })
 
     rows.sort(key=lambda r: r["student"].full_name)
@@ -125,11 +129,13 @@ def partial_view(request: Request, course_id: int, partial_id: int):
         partial = _owned_partial(sess, course, partial_id)
 
         rows = _compute_for_course(sess, course, partial)
-        mapped_count = len(sess.exec(
+        mapped = list(sess.exec(
             select(Activity).where(
                 Activity.course_id == course_id, Activity.partial_id == partial_id,
             )
         ).all())
+        setup = weights.settings_for(sess, course.id)
+        plan = weights.for_period(setup, partial, mapped, sess)
 
     n_auto = sum(1 for r in rows if r["curve_mode"] == "auto")
     n_manual = sum(1 for r in rows if r["curve_mode"] == "manual")
@@ -138,11 +144,12 @@ def partial_view(request: Request, course_id: int, partial_id: int):
     graded = [r for r in rows if r["final_10"] is not None]
     return templates.TemplateResponse("partial_grades.html", {
         "request": request,
-        "dry_run": settings.dry_run,
         "course": course,
         "partial": partial,
         "rows": rows,
-        "mapped_count": mapped_count,
+        "mapped_count": len(mapped),
+        "shares": plan.shares,
+        "category_names": weights.labels_for(setup),
         "curve_label": PROTOCOL_LABELS[STANDARD],
         "n_auto": n_auto,
         "n_manual": n_manual,
@@ -153,47 +160,59 @@ def partial_view(request: Request, course_id: int, partial_id: int):
     })
 
 
-def _persist(sess: Session, course: Course, partial: Partial, *, mode_setter) -> int:
+def _persist(sess: Session, course: Course, partial: Partial, *, mode_setter,
+             student_ids=None, skip_unmarked=False) -> int:
     """Recompute + persist PartialGrade rows; `mode_setter(pg, computed)` adjusts curve."""
     rows = _compute_for_course(sess, course, partial)
     n = 0
     for row in rows:
-        if row["grade_10"] is None:
-            continue
         student = row["student"]
+        if student_ids is not None and student.id not in student_ids:
+            continue
         pg = sess.exec(
             select(PartialGrade).where(
                 PartialGrade.student_id == student.id,
                 PartialGrade.partial_id == partial.id,
             )
         ).first()
+        if row["grade_10"] is None or (skip_unmarked and not row["has_marks"]):
+            if skip_unmarked and pg:
+                pg.components_json = '{"weight_binding":"gradebook-missing"}'
+                pg.sega_status = "none"
+                pg.uploaded_at = None
+            continue
         if pg is None:
             pg = PartialGrade(student_id=student.id, partial_id=partial.id,
                               value_0_10=row["grade_10"])
             sess.add(pg)
+        previous = pg.sega_value
+        was_missing = pg.components_json == '{"weight_binding":"gradebook-missing"}'
         pg.value_0_10 = row["grade_10"]
-        pg.components_json = components_to_json(row["components"])
+        pg.components_json = row["breakdown"]
         pg.computed_at = datetime.utcnow()
         mode_setter(pg, row["grade_10"])
+        if was_missing or pg.sega_value != previous:
+            pg.sega_status = "none"
+            pg.uploaded_at = None
         n += 1
     return n
+
+
+def _preserve_curve(pg, computed):
+    if pg.curve_mode == "auto":
+        pg.final_value_0_10 = _auto_final(computed)
+    elif pg.curve_mode == "none":
+        pg.final_value_0_10 = None
 
 
 @router.post("/{course_id}/partial/{partial_id}/compute", response_class=RedirectResponse)
 def compute_and_save(request: Request, course_id: int, partial_id: int):
     """(Re-)compute exact grades; keep each row's existing curve mode in sync."""
-    def setter(pg: PartialGrade, computed: float):
-        # Recompute auto finals against the new exact grade; leave manual/none alone.
-        if pg.curve_mode == "auto":
-            pg.final_value_0_10 = _auto_final(computed)
-        elif pg.curve_mode == "none":
-            pg.final_value_0_10 = None
-
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         partial = _owned_partial(sess, course, partial_id)
-        n = _persist(sess, course, partial, mode_setter=setter)
-        audit_log(sess, "compute_partial", actor="carlos",
+        n = _persist(sess, course, partial, mode_setter=_preserve_curve)
+        audit_log(sess, "compute_partial", actor=_actor(request),
                   target=f"course:{course_id} partial:{partial_id}",
                   env=course.moodle_env, dry_run=False, detail={"students": n})
         sess.commit()
@@ -213,7 +232,7 @@ def apply_auto_curve(request: Request, course_id: int, partial_id: int):
         course = my_course(request, sess, course_id)
         partial = _owned_partial(sess, course, partial_id)
         n = _persist(sess, course, partial, mode_setter=setter)
-        audit_log(sess, "curve_auto", actor="carlos",
+        audit_log(sess, "curve_auto", actor=_actor(request),
                   target=f"course:{course_id} partial:{partial_id}",
                   env=course.moodle_env, dry_run=False,
                   detail={"protocol": STANDARD, "students": n})
@@ -233,7 +252,7 @@ def clear_curve(request: Request, course_id: int, partial_id: int):
             pg.final_value_0_10 = None
             pg.curve_note = None
             sess.add(pg)
-        audit_log(sess, "curve_clear", actor="carlos",
+        audit_log(sess, "curve_clear", actor=_actor(request),
                   target=f"course:{course_id} partial:{partial_id}",
                   env=course.moodle_env, dry_run=False, detail={"students": len(pgs)})
         sess.commit()
@@ -264,7 +283,7 @@ def set_override(request: Request, course_id: int, partial_id: int,
                 pg.final_value_0_10 = val
                 pg.curve_note = reason.strip() or "Manual override"
             sess.add(pg)
-            audit_log(sess, "curve_override", actor="carlos",
+            audit_log(sess, "curve_override", actor=_actor(request),
                       target=f"student:{student_id} partial:{partial_id}",
                       env=course.moodle_env, dry_run=False,
                       detail={"final": pg.final_value_0_10, "reason": pg.curve_note})
@@ -291,7 +310,7 @@ def set_extra(request: Request, course_id: int, partial_id: int,
             pg.extra_points = pts
             pg.extra_note = (reason.strip() or "Extra credit") if pts else None
             sess.add(pg)
-            audit_log(sess, "extra_credit", actor="carlos",
+            audit_log(sess, "extra_credit", actor=_actor(request),
                       target=f"student:{student_id} partial:{partial_id}",
                       env=course.moodle_env, dry_run=False,
                       detail={"extra": pts, "reason": pg.extra_note})
@@ -309,8 +328,11 @@ def sega_dryrun(request: Request, course_id: int, partial_id: int):
         pg_rows = sess.exec(
             select(PartialGrade).where(PartialGrade.partial_id == partial_id)
         ).all()
+        binding = weights.current_binding(sess, partial)
         results = []
         for pg in pg_rows:
+            if not weights.matches_computation(pg, binding):
+                continue
             student = sess.get(Student, pg.student_id)
             results.append({
                 "matricula": student.matricula if student else "?",
@@ -325,15 +347,15 @@ def sega_dryrun(request: Request, course_id: int, partial_id: int):
             })
         results.sort(key=lambda r: r["name"])
 
-        audit_log(sess, "sega_dryrun", actor="carlos",
+        audit_log(sess, "sega_dryrun", actor=_actor(request),
                   target=f"course:{course_id} partial:{partial_id}",
                   env=course.moodle_env, dry_run=True, detail={"students": len(results)})
         sess.commit()
 
     return templates.TemplateResponse("sega_dryrun.html", {
         "request": request,
-        "dry_run": settings.dry_run,
         "course": course,
         "partial": partial,
         "results": results,
+        "needs_recompute": len(results) != len(pg_rows),
     })

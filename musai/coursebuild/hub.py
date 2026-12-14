@@ -41,6 +41,7 @@ every professor-supplied string escaped. Two deliberate departures from the orig
 import re
 from typing import Any, NamedTuple, Optional
 
+from musai import i18n
 from musai.coursebuild.render import _esc as esc, lint, marker
 
 # Stable block id → republishing EDITS the same label instead of stacking a second copy.
@@ -62,61 +63,57 @@ class HubField(NamedTuple):
 
 FIELDS: tuple[HubField, ...] = (
     # — profile —
-    HubField("professor_name", "profile", "text", "Tu nombre",
-             "Como quieres que los estudiantes te vean."),
-    HubField("professor_role", "profile", "text", "Tu puesto o título",
-             "Ej.: Profesora de Inglés · Facultad de Ciencias de la Cultura Física."),
-    HubField("photo_url", "profile", "url", "Foto (enlace)",
-             "Opcional. Si la dejas vacía se dibujan tus iniciales en un círculo."),
-    HubField("whatsapp_phone", "profile", "phone", "Tu WhatsApp",
-             "El ÚNICO lugar donde vive tu número: se escribe aquí, sale en «Ayuda y "
-             "contacto» y en ningún otro sitio de la página."),
-    HubField("bio", "profile", "textarea", "Sobre ti",
-             "Dos o tres líneas. Se ve al desplegar «Conoce a tu profesor/a».", rows=4),
-    HubField("expectations", "profile", "lines", "Qué pueden esperar de ti",
-             "Una por línea, máximo 6.", rows=4),
-    HubField("promise", "profile", "text", "Tu promesa (una línea)",
-             "La frase cálida del final. Déjala vacía si no la quieres."),
-    HubField("help_instructions", "profile", "textarea", "Cómo pedirte ayuda",
-             "Qué debe incluir el mensaje para que puedas responder rápido.", rows=3),
-    HubField("institution", "profile", "text", "Institución",
-             "Se muestra como texto si no pones logo."),
-    HubField("logo_url", "profile", "url", "Logo de la institución (enlace)",
-             "Opcional. Súbelo a Moodle y pega aquí su enlace."),
+    HubField("professor_name", "profile", "text", "Your name",
+             "As you want students to see it."),
+    HubField("professor_role", "profile", "text", "Your title",
+             "For example: English Professor · Faculty of Physical Culture Sciences."),
+    HubField("photo_url", "profile", "url", "Photo link",
+             "Optional. Leave it blank to show your initials in a circle."),
+    HubField("whatsapp_phone", "profile", "phone", "Your WhatsApp number",
+             "Your number appears only under Help and contact on the published page."),
+    HubField("bio", "profile", "textarea", "About you",
+             "Two or three lines that appear under Meet your professor.", rows=4),
+    HubField("expectations", "profile", "lines", "What students can expect from you",
+             "One per line, up to six.", rows=4),
+    HubField("promise", "profile", "text", "Your promise (one line)",
+             "An optional closing message for your students."),
+    HubField("help_instructions", "profile", "textarea", "How to ask you for help",
+             "What students should include so you can respond quickly.", rows=3),
+    HubField("institution", "profile", "text", "Institution",
+             "Shown as text when you have no logo."),
+    HubField("logo_url", "profile", "url", "Institution logo link",
+             "Optional. Upload it to Moodle and paste its link here."),
 
     # — course —
-    HubField("course_title", "course", "text", "Título del curso",
-             "Si lo dejas vacío se usa el nombre del grupo."),
-    HubField("course_tagline", "course", "text", "Frase bajo el título",
-             "Ej.: Todo lo importante en un solo lugar."),
-    HubField("whatsapp_group_url", "course", "url", "Grupo de WhatsApp de este grupo",
-             "El enlace «Invitar al grupo» de WhatsApp (https://chat.whatsapp.com/…). Es "
-             "distinto en cada grupo — por eso vive aquí y no en tu perfil."),
-    HubField("content_badge", "course", "text", "Etiqueta del contenido",
-             "La pastilla pequeña junto a «Contenido». Ej.: Nivel A1."),
-    HubField("description", "course", "textarea", "De qué trata el curso",
-             "Dos o tres líneas.", rows=4),
-    HubField("terms", "course", "lines", "Temario por parcial",
-             "Una línea por parcial:  Parcial 1 | tema · tema · tema", rows=6),
-    HubField("grading", "course", "lines", "Ponderación",
-             "Una línea por rubro:  Actividades | 60 | tareas semanales en Moodle", rows=4),
-    HubField("where_to_find", "course", "lines", "Dónde encontrar las cosas",
-             "Una línea por punto:  Calificaciones | Moodle → Calificaciones", rows=4),
-    HubField("lang", "course", "choice", "Idioma de la página",
-             "Cambia los títulos fijos (Contenido, Ponderación…), no lo que tú escribes. "
-             "En «Bilingüe» el inglés va primero y el español debajo, más pequeño y tenue — "
-             "y en TU texto puedes hacer lo mismo escribiendo  English ~~español~~.",
-             choices=("es", "en", "bilingual")),
+    HubField("course_title", "course", "text", "Course title",
+             "Leave blank to use the group name."),
+    HubField("course_tagline", "course", "text", "Subtitle",
+             "For example: Everything you need in one place."),
+    HubField("whatsapp_group_url", "course", "url", "WhatsApp group link",
+             "Paste the WhatsApp group invite link (https://chat.whatsapp.com/…) for this group."),
+    HubField("content_badge", "course", "text", "Content label",
+             "The small label next to Content. For example: A1 level."),
+    HubField("description", "course", "textarea", "What the course is about",
+             "Two or three lines.", rows=4),
+    HubField("terms", "course", "lines", "Topics by grading period",
+             "One line per period: Period 1 | topic · topic · topic", rows=6),
+    HubField("grading", "course", "lines", "Grading weights",
+             "One line per category: Activities | 60 | weekly Moodle assignments", rows=4),
+    HubField("where_to_find", "course", "lines", "Where to find things",
+             "One line per item: Grades | Moodle → Grades", rows=4),
+    HubField("lang", "course", "choice", "Page language",
+             "This changes the built-in headings. Bilingual pages show English first and Spanish "
+             "beneath it. Use English ~~español~~ to do the same with your own copy.", choices=("es", "en", "bilingual")),
     HubField("theme", "course", "choice", "Color",
              "", choices=("teal-blue", "indigo", "amber", "green", "wine")),
 )
 
-# Dropdowns show words, not slugs — `teal-blue` is our key, never the professor's problem.
+# Keep language names in their own language.
 CHOICE_LABELS = {
     "lang": {"es": "Español", "en": "English",
-             "bilingual": "Bilingüe — inglés primero, español debajo"},
-    "theme": {"teal-blue": "Turquesa y azul", "indigo": "Índigo", "amber": "Ámbar",
-              "green": "Verde", "wine": "Vino"},
+             "bilingual": "Bilingual — English first, Spanish below"},
+    "theme": {"teal-blue": "Teal and blue", "indigo": "Indigo", "amber": "Amber",
+              "green": "Green", "wine": "Wine red"},
 }
 
 BY_KEY = {f.key: f for f in FIELDS}
@@ -387,32 +384,31 @@ def resolve(profile: Optional[dict] = None, course_data: Optional[dict] = None,
     return out
 
 
-def validate(data: dict) -> list[str]:
+def validate(data: dict, language: str = "es") -> list[str]:
     """Warnings for the form — things worth telling a professor, none of them fatal."""
     notes = []
     if not str(data.get("professor_name", "")).strip():
-        notes.append("Falta tu nombre: la tarjeta dirá solo «Tu profesor/a».")
+        notes.append(i18n.translate("Add your name so the card can identify you.", language))
     # Contact is the one thing whose *absence* is invisible on the rendered page: the block
     # simply does not appear, so the page looks finished and a student has no way to reach
     # anyone. The professor has to be told here, because the preview cannot show them a gap.
     if not str(data.get("whatsapp_phone", "")).strip():
-        notes.append("Sin WhatsApp la página no muestra ninguna forma de contactarte. "
-                     "Se escribe una sola vez, en «Tu WhatsApp».")
+        notes.append(i18n.translate("Add your WhatsApp number to give students a way to contact you.", language))
     elif not _wa_me(data.get("whatsapp_phone", "")):
-        notes.append("Ese teléfono no parece completo — incluye la lada (ej. +52 614 123 4567).")
+        notes.append(i18n.translate("Include the area code in your phone number (e.g. +52 614 123 4567).", language))
     if not str(data.get("whatsapp_group_url", "")).strip():
-        notes.append("Falta el enlace del grupo de WhatsApp de este grupo: mientras tanto la "
-                     "página muestra «Próximamente» a los estudiantes, no un botón que "
-                     "funcione.")
+        notes.append(i18n.translate("Add the WhatsApp group link for this course. Until then the page shows “Coming soon” to students.", language))
     for key in ("photo_url", "logo_url", "whatsapp_group_url"):
         raw = str(data.get(key, "")).strip()
         if raw and not (_safe_img(raw) if key.endswith("photo_url") or key == "logo_url"
                         else _safe_url(raw)):
-            notes.append(f"«{BY_KEY[key].label}» se ignoró: solo se aceptan enlaces https://.")
+            notes.append(i18n.translate("MUS+AI skipped {field} because it needs an https:// link.", language,
+                                        field=i18n.translate(BY_KEY[key].label, language)))
     weights = [p for p in (_pct(r[1]) for r in _rows(data.get("grading", ""), 3, MAX_GRADING))
                if p is not None]
     if weights and sum(weights) != 100:
-        notes.append(f"La ponderación suma {sum(weights)}%, no 100%.")
+        notes.append(i18n.translate("The weights add up to {total}%. The expected total is 100%.", language,
+                                    total=sum(weights)))
     return notes
 
 

@@ -16,7 +16,9 @@ from sqlmodel import Session, SQLModel, create_engine
 from sqlalchemy.pool import StaticPool
 
 from musai import transfer
-from musai.mapping import (Tile, apply_mapping, normalize_group_code, parse_tile, plan_mapping)
+from musai.mapping import (
+    Tile, apply_mapping, normalize_group_code, parse_tile, plan_mapping, sega_group_code,
+)
 from musai.models import Course, Professor, Semester
 from musai.professors import get_or_create
 from musai.transfer import TransferRefused
@@ -85,6 +87,13 @@ def test_the_group_code_rule_only_applies_to_the_shape_it_was_measured_on():
     assert normalize_group_code("12ABC-D") == "12ABC-D"
 
 
+def test_the_sega_boundary_restores_the_live_fccf_label():
+    assert sega_group_code("1-LED-A") == "1ED-A"
+    assert sega_group_code("3-LMH-A") == "3MH-A"
+    assert sega_group_code("1ED-A") == "1ED-A"
+    assert sega_group_code("POSGRADO-2026") == "POSGRADO-2026"
+
+
 # ── planning a re-map ────────────────────────────────────────────────────────
 def _course(idc, code, subject="INGLES I", **kw):
     return Course(semester_id=1, subject=subject, level=1, group_code=code,
@@ -112,6 +121,22 @@ def test_a_renamed_group_is_an_update_not_a_duplicate():
     plan = plan_mapping([tile], [_course("9023", "1-LED-A")])
     assert not plan.new
     assert len(plan.updated) == 1
+
+
+def test_the_same_moodle_id_on_another_host_is_a_separate_course():
+    course = _course("162", "LIVE", moodle_server="virtual3")
+    rehearsal = Tile("162", "English I", "FCCF_Eng_I", server="capacitacion", direct=True)
+    plan = plan_mapping([rehearsal], [course])
+    assert plan.new == [rehearsal]
+    assert not plan.updated
+
+
+def test_direct_refresh_keeps_the_portal_group_and_level():
+    course = _course("162", "1-LED-A", moodle_server="virtual3.uach.mx", cycle="PRIMER SEMESTRE")
+    direct = Tile("162", "English I", "FCCF_Eng_I", server="virtual3", direct=True)
+    plan = plan_mapping([direct, direct], [course])
+    assert plan.unchanged == [(direct, course)]
+    assert not (plan.new or plan.updated or plan.vanished)
 
 
 def test_a_course_missing_from_the_dashboard_is_reported_and_kept(db):

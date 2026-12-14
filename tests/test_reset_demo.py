@@ -188,6 +188,8 @@ def test_it_deletes_no_file_on_disk():
 SEED = {"semester": 1, "course": 2, "student": 3, "enrollment": 3, "activity": 2,
         "grade": 4, "course_hub": 1, "course_schedule": 1, "job_request": 2,
         "professor": 1, "professor_credential": 1, "audit_log": 2, "hub_profile": 1,
+        "activity_grading_status": 1, "activity_unassigned": 1, "course_activity_view": 1,
+        "professor_content_preferences": 1,
         "alembic_version": 1}
 
 
@@ -206,9 +208,10 @@ def db_copy(tmp_path) -> Path:
     """
     from sqlmodel import Session, SQLModel, create_engine
 
-    from musai.models import (Activity, AuditLog, Course, CourseHub, CourseSchedule, Enrollment,
-                              Grade, HubProfile, JobRequest, Professor, ProfessorCredential,
-                              Semester, Student)
+    from musai.models import (Activity, ActivityGradingStatus, ActivityUnassigned, AuditLog,
+                              Course, CourseActivityView, CourseHub, CourseSchedule, Enrollment,
+                              Grade, HubProfile, JobRequest, Professor, ProfessorContentPreferences,
+                              ProfessorCredential, Semester, Student)
 
     dest = tmp_path / "musai_demo_seed.db"
     eng = create_engine(f"sqlite:///{dest.as_posix()}")
@@ -224,6 +227,7 @@ def db_copy(tmp_path) -> Path:
         s.refresh(prof)
         s.add(ProfessorCredential(professor_id=prof.id, system="moodle", username="professor",
                                   secret_enc="not-a-real-token"))
+        s.add(ProfessorContentPreferences(professor_id=prof.id, auto_approve=True))
         sem = Semester(name="2026-2", starts_on=date(2026, 7, 1), ends_on=date(2026, 12, 31),
                        is_active=True)
         s.add(sem)
@@ -242,6 +246,7 @@ def db_copy(tmp_path) -> Path:
 
         s.add(CourseHub(course_id=courses[0].id, data_json="{}"))
         s.add(CourseSchedule(course_id=courses[0].id))
+        s.add(CourseActivityView(professor_id=prof.id, course_id=courses[0].id, tab="grader"))
 
         students = [Student(full_name=f"Alumno {i}", matricula=f"a{i:06d}") for i in range(3)]
         for st in students:
@@ -262,6 +267,10 @@ def db_copy(tmp_path) -> Path:
         for a in acts:
             for st in students[:2]:
                 s.add(Grade(activity_id=a.id, student_id=st.id, value=80.0))
+        s.add(ActivityUnassigned(activity_id=acts[0].id))
+        s.add(ActivityGradingStatus(activity_id=acts[0].id, moodle_host="virtual3.uach.mx",
+                                    moodle_course_id="9023", moodle_cmid=1, moodle_modname="assign",
+                                    submitted=2, graded=1))
 
         for kind in ("map_courses", "course_backup"):
             s.add(JobRequest(kind=kind, requested_by=prof.email, status="done"))
@@ -316,7 +325,8 @@ def test_apply_blanks_the_cockpit_and_keeps_the_identity_and_the_record(db_copy)
     assert out.returncode == 0, out.stdout + out.stderr
 
     for table in ("course", "student", "grade", "activity", "enrollment", "semester",
-                  "job_request", "course_hub", "course_schedule"):
+                  "job_request", "course_hub", "course_schedule", "activity_grading_status",
+                  "activity_unassigned", "course_activity_view"):
         assert _count(db_copy, table) == 0, f"{table} still holds rows after --apply"
 
     assert _count(db_copy, "professor") == SEED["professor"], (
@@ -324,6 +334,7 @@ def test_apply_blanks_the_cockpit_and_keeps_the_identity_and_the_record(db_copy)
     assert _count(db_copy, "professor_credential") == SEED["professor_credential"], (
         "the Moodle password was dropped without --forget-moodle-password — the owner would hit "
         "Settings mid-demo.")
+    assert _count(db_copy, "professor_content_preferences") == SEED["professor_content_preferences"]
     assert _count(db_copy, "audit_log") == SEED["audit_log"], (
         "the audit record was cleared without --clear-audit")
     assert _count(db_copy, "alembic_version") == SEED["alembic_version"], (
@@ -369,5 +380,6 @@ def test_forget_me_leaves_a_database_a_first_sign_in_can_populate(db_copy):
     assert out.returncode == 0, out.stdout + out.stderr
     assert _count(db_copy, "professor") == 0
     assert _count(db_copy, "professor_credential") == 0
+    assert _count(db_copy, "professor_content_preferences") == 0
     assert _count(db_copy, "alembic_version") == 1, (
         "even a full forget must leave the migration state alone.")

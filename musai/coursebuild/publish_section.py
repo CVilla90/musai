@@ -42,6 +42,7 @@ from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _shot
 from musai.coursebuild.publish import SHOT_DIR, editing_on, enter_course
 from musai.coursebuild.render import MARKER_PREFIX, find_marker
+from musai.audit import current_actor
 
 # Where a replaced summary is kept. The AuditLog carries it too, but a file is what a panicking
 # professor can actually paste back into Moodle at 11pm.
@@ -218,7 +219,7 @@ def publish_section_summary(
                 step("The current summary is empty")
 
             if out["would_overwrite_foreign"]:
-                step("⚠ This summary was NOT written by MUSAI — it is the professor's own page")
+                step("⚠ This summary was NOT written by MUS+AI — it is the professor's own page")
 
             # 4 ── fill the editor
             how = vpage.evaluate(_SET_SUMMARY_JS, html)
@@ -242,7 +243,7 @@ def publish_section_summary(
             # 5 ── refuse to destroy the professor's own page without being told to
             if out["would_overwrite_foreign"] and not overwrite_foreign:
                 out["error"] = (
-                    "Refused: this section summary holds content MUSAI did not write. "
+                    "Refused: this section summary holds content MUS+AI did not write. "
                     "Re-run with overwrite_foreign=True to replace it "
                     f"(a copy is at {out['previous_backup'] or 'nowhere — the backup failed'})."
                 )
@@ -310,7 +311,7 @@ def publish_summary_for_course(course, html: str, *, section: int = 0, dry_run: 
         overwrite_foreign=overwrite_foreign, on_step=on_step,
     )
     with Session(engine) as sess:
-        audit_log(sess, "coursebuild_publish_section", actor="carlos",
+        audit_log(sess, "coursebuild_publish_section", actor=current_actor(),
                   target=(f"course:{course.id} idc:{course.moodle_course_id} "
                           f"section:{section} section_id:{result.get('section_id')}"),
                   env=course.moodle_env, dry_run=dry_run,

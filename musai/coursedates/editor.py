@@ -1,0 +1,385 @@
+"""Course activity date suggestions and previews based on the saved activity mappings."""
+
+from collections import Counter
+from datetime import date, datetime, time, timedelta
+import re
+
+from pydantic import BaseModel, Field, model_validator
+from sqlmodel import select
+
+from musai.coursedates import store
+from musai.coursedates.plan import (PLANNED, SKIPPED, ActivityPlan, CoursePlan,
+                                    dated_activity)
+from musai.grading.weights import LOCAL, UNASSIGNED
+from musai.models import Activity, LateActivityWindow, Partial, Semester
+from musai.moodle_spaces import course_host
+from musai.sega_periods import PERIODS, evaluation_label, normalized
+
+TERM_WEEKS = {"semester": 15, "four_month": 16, "trimester": 12}
+TERM_LABELS = {"semester": "Semester", "four_month": "Four-month term", "trimester": "Trimester"}
+UNIT_MINUTES = {"day": 1440, "hour": 60, "minute": 1}
+PERIOD_LABELS = ("Partial 1", "Partial 2", "Ordinary Final Exam", "Make-up Exam", "Proficiency Exam")
+
+
+class DateError(ValueError):
+    pass
+
+
+class LatePolicy(BaseModel):
+    enabled: bool = False
+    minutes: int | None = Field(None, ge=1, le=1440 * 60)
+    base: int = Field(80, ge=0, le=100)
+    opens: datetime | None = None
+    ends: datetime | None = None
+
+    def dates(self, due: datetime, course_end: date) -> tuple[datetime, datetime]:
+        opens = self.opens or due
+        close = self.ends or (due + timedelta(minutes=self.minutes) if self.minutes
+                              else datetime.combine(course_end, time(23, 59)))
+        return opens, close
+
+    def availability(self, due: datetime, course_end: date) -> tuple[datetime, datetime] | None:
+        if not self.enabled:
+            return None
+        opens, close = self.dates(due, course_end)
+        if any(value.tzinfo or value.second or value.microsecond for value in (opens, close)):
+            raise ValueError("Use local course dates and whole minutes.")
+        if opens < due:
+            raise ValueError("The late window cannot start before the original deadline.")
+        if (self.opens or self.ends) and close <= opens:
+            raise ValueError("The late window must close after it opens.")
+        return (opens, close) if close > opens else None
+
+
+class Window(BaseModel):
+    opens: datetime
+    closes: datetime
+    exam_opens: datetime | None = None
+    exam_closes: datetime | None = None
+    late: LatePolicy | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        dates = (self.opens, self.closes, self.exam_opens, self.exam_closes)
+        if any(value and (value.tzinfo or value.second or value.microsecond) for value in dates):
+            raise ValueError("Use local course dates and whole minutes.")
+        if self.opens >= self.closes:
+            raise ValueError("Each period must close after it opens.")
+        if (self.exam_opens is None) != (self.exam_closes is None):
+            raise ValueError("Enter both exam times or leave both blank.")
+        if self.exam_opens and not self.opens <= self.exam_opens < self.exam_closes <= self.closes:
+            raise ValueError("The exam must fit inside the grading period.")
+        return self
+
+
+class Schedule(BaseModel):
+    starts: date
+    ends: date
+    term: str = "semester"
+    exam_minutes: int = Field(0, ge=0, le=1440 * 60)
+    late: LatePolicy = Field(default_factory=LatePolicy)
+    scheduled_grading: bool = False
+    auto_sega: bool = False
+    windows: dict[str, Window]
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.auto_sega and not self.scheduled_grading:
+            raise ValueError("Enable scheduled grading before scheduling SEGA uploads.")
+        if self.term not in TERM_WEEKS or not 3 <= (self.ends - self.starts).days <= 366:
+            raise ValueError("Choose a course end within one year of its start.")
+        end = datetime.combine(self.ends, time(23, 59))
+        for key, window in self.windows.items():
+            if key in PERIODS[3:]:
+                if window.opens <= end:
+                    raise ValueError("Special exams must start after the regular course ends.")
+            elif window.opens.date() < self.starts or window.closes > end:
+                raise ValueError("Regular grading periods must fit inside the course dates.")
+            else:
+                (window.late or self.late).availability(window.closes, self.ends)
+        return self
+
+
+def duration(value, unit):
+    try:
+        return int(value) * UNIT_MINUTES[unit]
+    except (KeyError, TypeError, ValueError):
+        raise DateError("Enter a duration in days, hours, or minutes.") from None
+
+
+def duration_fields(value):
+    for unit, minutes in UNIT_MINUTES.items():
+        if value % minutes == 0:
+            return value // minutes, unit
+    return value, "minute"
+
+
+def definitions(sess, course):
+    partials = list(sess.exec(select(Partial).where(Partial.course_id == course.id).order_by(Partial.id)))
+    codes = Counter(evaluation_label(part.sega_evaluacion) for part in partials)
+    keys = {part.id: code if code in PERIODS and codes[code] == 1 else str(part.id)
+            for part in partials if (code := evaluation_label(part.sega_evaluacion))
+            and not (code in PERIODS[3:] and codes[code] > 1)}
+    descriptions = [{"key": code, "label": label, "special": index >= 3}
+                    for index, (code, label) in enumerate(zip(PERIODS, PERIOD_LABELS))
+                    if codes[code] < 2]
+    for part in partials:
+        key = keys.get(part.id)
+        if key not in PERIODS and key:
+            descriptions.insert(-2, {"key": key, "label": part.name, "special": False, "custom": True})
+    return descriptions, keys
+
+
+def suggested(starts, ends, term, exam_minutes, late, definitions):
+    if term not in TERM_WEEKS:
+        raise DateError("Choose a term length.")
+    ends = ends or starts + timedelta(days=7 * TERM_WEEKS[term] - 1)
+    days = (ends - starts).days + 1
+    ordinary = [period["key"] for period in definitions if not period["special"]]
+    if days < max(len(ordinary), 4) or days > 367:
+        raise DateError("Choose a course end within one year of its start.")
+    weeks, spare_days = divmod(days, 7)
+    block, extra = divmod(weeks, len(ordinary))
+    if not block:
+        block, extra = divmod(days, len(ordinary))
+        block_sizes = [block + (index < extra) for index in range(len(ordinary))]
+    else:
+        block_sizes = [7 * (block + (index < extra)) for index in range(len(ordinary))]
+        block_sizes[-1] += spare_days
+    windows = {}
+    cursor = starts
+    regular = zip(ordinary, block_sizes)
+    special = [(key, cursor_add) for key, cursor_add in zip(PERIODS[3:], (8, 15))
+               if any(period["key"] == key for period in definitions)]
+    for key, size in [*regular, *[(key, 7) for key, _ in special]]:
+        if key in PERIODS[3:]:
+            cursor = ends + timedelta(days=dict(special)[key])
+        opens = datetime.combine(cursor, time.min)
+        closes = datetime.combine(cursor + timedelta(days=size - 1), time(23, 59))
+        exam_opens = None
+        if exam_minutes:
+            span = timedelta(minutes=exam_minutes - (exam_minutes % 1440 == 0))
+            exam_opens = max(opens, closes - span)
+        windows[key] = Window(opens=opens, closes=closes, exam_opens=exam_opens,
+                              exam_closes=closes if exam_opens else None)
+        cursor += timedelta(days=size)
+    return Schedule(starts=starts, ends=ends, term=term, exam_minutes=exam_minutes, late=late, windows=windows)
+
+
+def load(sess, course, terms):
+    previous = store.load(sess, course, sess.get(Semester, course.semester_id))
+    if previous.get("date_editor"):
+        current = Schedule.model_validate(previous["date_editor"])
+        fresh = suggested(current.starts, current.ends, current.term, current.exam_minutes, current.late, terms)
+        return current.model_copy(update={"windows": {key: current.windows.get(key, window)
+                                                       for key, window in fresh.windows.items()}})
+    return suggested(date.fromisoformat(previous["starts"]), date.fromisoformat(previous["ends"]), "semester",
+                     0, LatePolicy(), terms)
+
+
+def policy(form, prefix="", *, default_minutes=None):
+    length = form.get(prefix + "late_duration")
+    opens = form.get(prefix + "late_opens") if form.get(prefix + "late_opens_suggested") != "yes" else None
+    ends = form.get(prefix + "late_ends") if form.get(prefix + "late_ends_suggested") != "yes" else None
+    return LatePolicy(enabled=form.get(prefix + "late_enabled") == "yes",
+                      minutes=duration(length, form.get(prefix + "late_unit", "day")) if length else default_minutes,
+                      base=form.get(prefix + "late_base") or 80,
+                      opens=opens or None, ends=ends or None)
+
+
+def parse(form, terms, *, recalculate=False):
+    start = date.fromisoformat(form.get("starts") or "")
+    end = date.fromisoformat(form["ends"]) if form.get("ends") else None
+    if "exam_days" in form:
+        exam = duration(form["exam_days"], "day") if form.get("suggest_exams") == "yes" else 0
+    else:
+        exam = duration(form.get("exam_duration", 0), form.get("exam_unit", "day"))
+    late = policy(form)
+    current = suggested(start, end, form.get("term", "semester"), exam, late, terms)
+    scheduled_grading = form.get("scheduled_grading") == "yes"
+    current = current.model_copy(update={"scheduled_grading": scheduled_grading,
+                                         "auto_sega": scheduled_grading and form.get("auto_sega") == "yes"})
+    if recalculate:
+        return current
+    windows = {}
+    for key, original in current.windows.items():
+        prefix = f"period_{key}_"
+        if prefix + "opens" not in form:
+            windows[key] = original
+            continue
+        late_override = (policy(form, prefix, default_minutes=late.minutes)
+                         if key not in PERIODS[3:] and (
+                             form.get(prefix + "late_inherits") == "no" or form.get(prefix + "override") == "yes"
+                         ) else None)
+        windows[key] = Window(
+            opens=form.get(prefix + "opens"), closes=form.get(prefix + "closes"),
+            exam_opens=form.get(prefix + "exam_opens") or None,
+            exam_closes=form.get(prefix + "exam_closes") or None, late=late_override,
+        )
+    return Schedule.model_validate(current.model_dump() | {"windows": windows})
+
+
+def preview(sess, course, schedule, keys):
+    from musai.grading.ingest import protected_activity_ids
+
+    snap = store.snapshot(sess, course.id)
+    plan = CoursePlan(idc=str(course.moodle_course_id or ""))
+    late_targets = {}
+    if (not snap or str(snap.get("idc")) != plan.idc or snap.get("moodle_host") != course_host(course)):
+        return plan, late_targets, False
+    activities = list(sess.exec(select(Activity).where(Activity.course_id == course.id)))
+    by_cmid = {str(act.moodle_cmid): act for act in activities if act.moodle_cmid}
+    duplicates = Counter(str(act.moodle_cmid) for act in activities if act.moodle_cmid)
+    seen = Counter(str(act.get("cmid")) for sec in snap["sections"] for act in sec["activities"])
+    protected = protected_activity_ids(sess, course.id)
+    protected.update(sess.exec(select(LateActivityWindow.activity_id).where(
+        LateActivityWindow.course_id == course.id, LateActivityWindow.state == "open",
+        LateActivityWindow.closes_at > datetime.utcnow())))
+    for section in snap["sections"]:
+        for item in section["activities"]:
+            cmid = str(item.get("cmid") or "")
+            activity = by_cmid.get(cmid)
+            if not activity or activity.moodle_modname == LOCAL or activity.category == UNASSIGNED:
+                continue
+            key = keys.get(activity.partial_id)
+            window = schedule.windows.get(key)
+            if not window:
+                continue
+            base = dict(cmid=cmid, modname=item.get("modname"), name=activity.name,
+                        section=section["section"], tab_label=section["name"], period=key)
+            exam = activity.category == "exam" or key in PERIODS[3:]
+            start, end = (window.exam_opens, window.exam_closes) if exam else (window.opens, window.closes)
+            if (not cmid.isdigit() or seen[cmid] != 1 or duplicates[cmid] != 1
+                    or item.get("modname") != activity.moodle_modname or section.get("hidden")
+                    or activity.id in protected):
+                plan.activities.append(ActivityPlan(**base, status=SKIPPED, note="Activity unavailable for date changes."))
+                continue
+            if not start:
+                plan.activities.append(ActivityPlan(**base, status=SKIPPED, note="Exam dates left as they are."))
+                continue
+            chosen = window.late or schedule.late
+            available = chosen.availability(end, schedule.ends) if not exam and activity.moodle_modname == "assign" else None
+            change = dated_activity(base, start, end, include_optional=("cutoffdate",) if available else ())
+            if available and change.status == PLANNED:
+                opens_late, close = available
+                late_targets[activity.id] = {"period": activity.partial_id, "due": end.isoformat(),
+                                            "opens": opens_late.isoformat(), "close": close.isoformat(),
+                                            "base": chosen.base, "cmid": cmid, "name": activity.name,
+                                            "section": section["section"], "tab": section["name"]}
+            plan.activities.append(change)
+    return plan, late_targets, True
+
+
+_REQUEST = re.compile(r"^(?:open|abre|schedule|programa)\s+(.+?)\s+(?:on|from|el|del)\s+(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?"
+                      r"\s+(?:(?:and\s+(?:finish|close|end)(?:\s+it)?\s+on)|(?:y\s+(?:cierra|termina)(?:lo)?\s+el)|(?:to|al))"
+                      r"\s+(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?[.!]?$", re.I)
+
+
+def assistant_request(prompt):
+    heading, colon, fields = prompt.partition(":")
+    if colon and normalized(heading) in {"DATES", "FECHAS"}:
+        return fields
+    match = _REQUEST.fullmatch(" ".join(prompt.strip().split()))
+    if not match:
+        return None
+    name, opens, start_time, closes, end_time = match.groups()
+    return normalized(name), opens + "T" + (start_time or "00:00"), closes + "T" + (end_time or "23:59")
+
+
+def assistant_update(current, request, definitions):
+    if isinstance(request, str):
+        return _assistant_fields(current, request, definitions)
+    name, opens, closes = request
+    matches = [item for item in definitions if name in {normalized(item["key"]), normalized(item["label"])}]
+    if len(matches) != 1:
+        raise DateError("Choose a grading period in this course.")
+    item = matches[0]
+    old = current.windows[item["key"]]
+    begin, end = datetime.fromisoformat(opens), datetime.fromisoformat(closes)
+    exam_start, exam_end = None, None
+    if old.exam_opens:
+        exam_start = max(begin, end - (old.exam_closes - old.exam_opens))
+        exam_end = end
+    replacement = Window(opens=begin, closes=end, exam_opens=exam_start, exam_closes=exam_end, late=old.late)
+    return Schedule.model_validate(current.model_dump() | {"windows": current.windows | {item["key"]: replacement}})
+
+
+_DATE_FIELDS = {
+    "START": "start", "INICIO": "start", "END": "end", "FIN": "end",
+    "TERM": "term", "CICLO": "term", "EXAM": "exam", "EXAMEN": "exam",
+    "PERIOD": "period", "PERIODO": "period", "LATE": "late", "PRORROGA": "late",
+    "BASE": "base", "EXAM OPENS": "exam_opens", "ABRE EXAMEN": "exam_opens",
+    "EXAM CLOSES": "exam_closes", "CIERRA EXAMEN": "exam_closes",
+}
+
+
+def _named_minutes(value):
+    match = re.fullmatch(r"(\d+)\s*(DAYS?|DIAS?|HOURS?|HORAS?|MINUTES?|MINUTOS?)", normalized(value))
+    if not match:
+        raise DateError("Enter a duration in days, hours, or minutes.")
+    number, unit = match.groups()
+    return duration(number, "day" if unit.startswith("D") else "hour" if unit.startswith("H") else "minute")
+
+
+def _assistant_fields(current, request, definitions):
+    fields = {}
+    for line in re.split(r"[;\n]", request.strip()):
+        key, equals, value = line.partition("=")
+        key = _DATE_FIELDS.get(normalized(key))
+        if not equals or key is None or key in fields:
+            raise DateError("Enter Dates settings as named values.")
+        fields[key] = value.strip()
+
+    late_enabled = fields.get("late")
+    late = current.late
+    if "period" in fields:
+        name = normalized(fields["period"])
+        matches = [item for item in definitions if name in {normalized(item["key"]), normalized(item["label"])}]
+        if len(matches) != 1:
+            raise DateError("Choose a grading period in this course.")
+        key = matches[0]["key"]
+        old = current.windows[key]
+        late = old.late or current.late
+    else:
+        key = None
+        old = None
+    if late_enabled is not None or "base" in fields:
+        mode = normalized(late_enabled or "")
+        minutes = None if mode in {"COURSE END", "FIN DE CLASES"} else (
+            _named_minutes(late_enabled) if mode and mode not in {"OFF", "NO"} else late.minutes)
+        late = LatePolicy(enabled=(mode not in {"OFF", "NO"}) if mode else late.enabled,
+                          minutes=minutes, base=fields.get("base", late.base),
+                          opens=late.opens, ends=late.ends)
+
+    if key:
+        if "term" in fields or "exam" in fields or (matches[0]["special"] and ("late" in fields or "base" in fields)):
+            raise DateError("Choose term and exam length for the whole course and late extensions for regular periods.")
+        if "start" in fields or "end" in fields:
+            begin = fields.get("start", old.opens.isoformat())
+            end = fields.get("end", old.closes.isoformat())
+            if len(end) == 10:
+                end += "T23:59"
+            current = assistant_update(current, (normalized(key), begin, end), definitions)
+        window = current.windows[key]
+        adjustment = {}
+        for field in ("exam_opens", "exam_closes"):
+            if field in fields:
+                adjustment[field] = None if normalized(fields[field]) in {"OFF", "NO", "0"} else fields[field]
+        if "late" in fields or "base" in fields:
+            adjustment["late"] = late
+        return Schedule.model_validate(current.model_dump() | {"windows": current.windows | {
+            key: Window.model_validate(window.model_dump() | adjustment)}})
+    if "exam_opens" in fields or "exam_closes" in fields:
+        raise DateError("Choose a grading period to set its exam times.")
+    term_aliases = {"SEMESTRE": "semester", "CUATRIMESTRE": "four_month", "TRIMESTRE": "trimester",
+                    "FOUR-MONTH TERM": "four_month"}
+    term = fields.get("term", current.term)
+    term = term_aliases.get(normalized(term), term.lower())
+    if {"start", "end", "term", "exam"} & fields.keys():
+        start = date.fromisoformat(fields["start"]) if "start" in fields else current.starts
+        end = date.fromisoformat(fields["end"]) if "end" in fields else (
+            None if "start" in fields or "term" in fields else current.ends)
+        exam = (0 if fields["exam"] == "0" else _named_minutes(fields["exam"])) if "exam" in fields else current.exam_minutes
+        updated = suggested(start, end, term, exam, late, definitions)
+        return updated.model_copy(update={"scheduled_grading": current.scheduled_grading, "auto_sega": current.auto_sega})
+    return Schedule.model_validate(current.model_dump() | {"late": late})

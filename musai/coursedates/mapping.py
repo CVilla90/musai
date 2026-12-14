@@ -36,6 +36,7 @@ from sqlmodel import Session, select
 
 from musai.coursedates import tabmap as T
 from musai.models import Activity, Course, Partial
+from musai.sega_periods import is_special_period
 
 # Only these carry a grade. A book or a label has no gradebook column, so an activity row
 # that matches one is a sign the gradebook and the course have drifted, not a mapping.
@@ -149,7 +150,7 @@ def partials_by_period(partials: Sequence[Partial], periods: int) -> Dict[int, P
     A name match is tried first only so an unusual course that really does name them
     "Parcial 1/2/3" is not renumbered by accident.
     """
-    ordered = sorted(partials, key=lambda p: p.id or 0)
+    ordered = sorted((p for p in partials if not is_special_period(p.sega_evaluacion)), key=lambda p: p.id or 0)
     out: Dict[int, Partial] = {}
     for n in range(1, periods + 1):
         named = [p for p in ordered if re.search(rf"\b{n}\b", p.name or "")]
@@ -202,6 +203,8 @@ def map_activities(
         report.notes.append("El curso no tiene actividades en el libro de calificaciones.")
 
     for act in activities:
+        if act.moodle_modname == "gradebook":
+            continue
         key = normalize(act.moodle_item_name or act.name)
         hits = index.get(key, [])
 

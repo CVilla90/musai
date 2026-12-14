@@ -17,6 +17,7 @@ from fastapi import HTTPException, Request
 from sqlmodel import Session
 
 from musai.models import Course, Professor
+from musai.moodle_spaces import development_access
 from musai.web import auth as auth_mod
 
 
@@ -37,7 +38,7 @@ def current_professor(request: Request, sess: Session) -> Professor:
 
     user = auth_mod.current_user(request)
     if not user:
-        raise HTTPException(401, "Sign in to use MUSAI.")
+        raise HTTPException(401, "Sign in to use MUS+AI.")
     prof = get_or_create(
         sess,
         email=user["email"],
@@ -48,7 +49,8 @@ def current_professor(request: Request, sess: Session) -> Professor:
     return prof
 
 
-def owned_course(request: Request, sess: Session, course_id: int) -> tuple[Professor, Course]:
+def owned_course(request: Request, sess: Session, course_id: int, *,
+                 allow_catalog: bool = False) -> tuple[Professor, Course]:
     """`(professor, course)` — or a 404 if the course is not theirs. Never returns someone
     else's course, and never distinguishes "does not exist" from "not yours"."""
     from musai.professors import owns
@@ -57,10 +59,14 @@ def owned_course(request: Request, sess: Session, course_id: int) -> tuple[Profe
     course = owns(sess, prof.id, course_id)
     if course is None:
         raise HTTPException(404, "No such course.")
+    if course.moodle_env == "staging" and not development_access(prof):
+        raise HTTPException(404, "No such course.")
+    if course.catalog_only and not allow_catalog:
+        raise HTTPException(409, "This Moodle workflow is unavailable for the selected course.")
     return prof, course
 
 
-def my_course(request: Request, sess: Session, course_id: int) -> Course:
+def my_course(request: Request, sess: Session, course_id: int, *, allow_catalog: bool = False) -> Course:
     """`owned_course` for the routes that only need the course.
 
     Exists so that scoping a route costs **fewer** characters than not scoping it. The six
@@ -68,7 +74,7 @@ def my_course(request: Request, sess: Session, course_id: int) -> Course:
     because it was the shortest thing that worked; a rail that is more effort than the unsafe
     path loses that race every time.
     """
-    return owned_course(request, sess, course_id)[1]
+    return owned_course(request, sess, course_id, allow_catalog=allow_catalog)[1]
 
 
 def owned_job(request: Request, job: dict | None, *, sess: Session | None = None) -> dict:
@@ -85,7 +91,7 @@ def owned_job(request: Request, job: dict | None, *, sess: Session | None = None
     owner = (job.get("owner") or "").strip().lower()
     user = auth_mod.current_user(request)
     if not user:
-        raise HTTPException(401, "Sign in to use MUSAI.")
+        raise HTTPException(401, "Sign in to use MUS+AI.")
     if owner != (user.get("email") or "").strip().lower():
         raise HTTPException(404, "No such job.")
     return job

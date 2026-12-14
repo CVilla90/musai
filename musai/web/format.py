@@ -11,6 +11,12 @@ Soft/creamy palette: muted saturation, light tints — never neon.
 from __future__ import annotations
 
 import colorsys
+from datetime import datetime
+
+
+def recovery_deadline(value: str) -> str:
+    """Preserved campus-local ISO date → compact professor-facing date."""
+    return datetime.fromisoformat(value).strftime("%d/%m/%Y · %H:%M")
 
 PASS_MARK = 7.0
 

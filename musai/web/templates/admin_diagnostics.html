@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% set nav_section = "admin" %}
+{% block title %}{{ t("Diagnostics") }} · {% endblock %}
+
+{% block content %}
+<header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="font-serif text-3xl font-semibold">{{ t("Diagnostics") }}</h1>
+  <a class="btn btn-ghost" href="/admin">{{ t("Back to admin") }}</a>
+</header>
+
+<div class="card mb-5 flex flex-wrap items-end justify-between gap-4 p-4">
+  <form action="/admin/diagnostics" method="get" class="flex flex-wrap items-end gap-3">
+    <label class="text-sm">{{ t("From date") }}<input type="date" name="start" value="{{ report.start }}" class="block mt-1 rounded border border-line p-2 bg-paper"></label>
+    <label class="text-sm">{{ t("To date") }}<input type="date" name="end" value="{{ report.end }}" class="block mt-1 rounded border border-line p-2 bg-paper"></label>
+    <button class="btn btn-ghost" type="submit">{{ t("Apply filters") }}</button>
+  </form>
+  <form action="/admin/diagnostics/export" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="start" value="{{ report.start }}">
+    <input type="hidden" name="end" value="{{ report.end }}">
+    <button class="btn btn-accent" type="submit">{{ t("Download diagnostics ZIP") }}</button>
+  </form>
+</div>
+{% if report.limited %}
+<p class="mb-4 text-sm text-muted" role="status">{{ t("This period exceeds the report size limit. Select a shorter date range for more detail.") }}</p>
+{% endif %}
+
+<section class="card mb-5 p-5" aria-labelledby="diagnostics-issues">
+  <h2 id="diagnostics-issues" class="font-serif text-2xl font-semibold">{{ t("Issues to review") }}</h2>
+  <dl class="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">
+    {% for field, label in (("failed_jobs", t("Failed jobs")), ("stalled", t("Possibly stalled")),
+                            ("writes_to_check", t("Writes to verify")), ("http_errors", t("HTTP errors")),
+                            ("ai_failures", t("AI failures"))) %}
+    <div><dt class="text-sm text-muted">{{ label }}</dt><dd class="text-xl font-semibold tabular-nums">{{ report.totals[field] }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% if report.problems %}
+  <ul class="mt-4 divide-y divide-line text-sm">
+    {% for event in report.problems %}
+    <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+      <time datetime="{{ event.at }}" class="text-muted tabular-nums">{{ event.at | replace('T', ' ') | replace('Z', ' UTC') }}</time>
+      <strong>{{ event.route if event.source == 'http' else event.workflow | replace('_', ' ') | capitalize }}</strong>
+      {% if event.status_code %}<span class="text-muted">{{ t("HTTP {status}", status=event.status_code) }}</span>{% endif %}
+      {% if event.error_code %}<code class="text-danger">{{ event.error_code }}</code>{% endif %}
+      {% if event.outcome == 'stalled' %}<span class="text-muted">{{ t("Possibly stalled") }}</span>{% endif %}
+      {% if event.write_needs_verification %}<span class="text-warning">{{ t("Verify in Moodle") }}</span>{% endif %}
+      {% if event.job_id %}<span class="text-muted">{{ t("Job #{id}", id=event.job_id) }}</span>
+      {% elif event.request_id %}<code class="text-xs text-muted">{{ event.request_id }}</code>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="mt-4 text-sm text-muted">{{ t("No issues recorded in this period.") }}</p>
+  {% endif %}
+</section>
+
+<section class="card p-5" aria-labelledby="diagnostics-trends">
+  <h2 id="diagnostics-trends" class="font-serif text-2xl font-semibold">{{ t("Workflow trends") }}</h2>
+  {% if report.workflows %}
+  <div class="mt-3 overflow-x-auto">
+    <table class="w-full text-sm tabular-nums">
+      <thead><tr>
+        <th scope="col" class="text-left py-2 pr-3">{{ t("Workflow") }}</th>
+        <th scope="col" class="p-2 text-right">{{ t("Completed") }}</th>
+        <th scope="col" class="p-2 text-right">{{ t("Provider attempts") }}</th>
+        <th scope="col" class="p-2 text-right">{{ t("Input tokens") }}</th>
+        <th scope="col" class="p-2 text-right">{{ t("Output tokens") }}</th>
+        <th scope="col" class="p-2 text-right">{{ t("Slow jobs (p95)") }}</th>
+      </tr></thead>
+      <tbody class="divide-y divide-line">
+        {% for row in report.workflows %}
+        <tr>
+          <th scope="row" class="text-left py-2 pr-3 font-normal">{{ row.workflow | replace('_', ' ') | capitalize }}</th>
+          <td class="p-2 text-right">{{ row.completed }}</td>
+          <td class="p-2 text-right">{{ row.provider_attempts }}</td>
+          <td class="p-2 text-right">{{ '{:,}'.format(row.input_tokens) }}</td>
+          <td class="p-2 text-right">{{ '{:,}'.format(row.output_tokens) }}</td>
+          <td class="p-2 text-right">{% if row.job_p95_ms is not none %}{{ '%.1f' | format(row.job_p95_ms / 1000) }} s{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="mt-3 text-sm text-muted">{{ t("No jobs recorded in this period.") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

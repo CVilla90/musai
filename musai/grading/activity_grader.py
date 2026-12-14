@@ -1,0 +1,352 @@
+"""Read one Moodle assignment into a human-reviewable grading inventory.
+
+This is deliberately the read half only.  It does not download student files, call Gemini,
+fill a grade, or submit a Moodle form.  The first activity-grader slice needs an authoritative
+answer to a smaller question: *who is on this assignment page, who submitted, when, and what
+files are attached?*
+
+The grading table is anchored from ``quickgrade_<moodle user id>`` inputs rather than from
+``<tr>`` count.  Moodle 3.3 renders extra responsive rows, so the live 33-student table contains
+101 body rows; a row-first parser would invent 68 students.  The quick-grade fields are the one
+per-student identity the later verified writer will also use.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections import Counter
+from datetime import datetime
+from pathlib import PurePosixPath
+from typing import Callable, Optional
+from urllib.parse import parse_qs, urlparse
+
+from playwright.sync_api import TimeoutError as PWTimeout
+from playwright.sync_api import sync_playwright
+
+from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.coursebuild.publish import enter_course
+
+
+class InventoryRefused(RuntimeError):
+    """A page identity or completeness rail failed; nothing was changed."""
+
+
+_ASSIGNMENT_META_JS = r"""
+() => {
+  const intro = document.querySelector('#intro, .activity-description');
+  const summary = {};
+  document.querySelectorAll('table tr').forEach(tr => {
+    const cells = Array.from(tr.querySelectorAll('th,td'));
+    if (cells.length !== 2) return;
+    const key = (cells[0].textContent || '').replace(/\s+/g, ' ').trim();
+    const value = (cells[1].textContent || '').replace(/\s+/g, ' ').trim();
+    if (key && value) summary[key] = value;
+  });
+  const lines = intro ? (intro.innerText || '').split(/\n+/).map(s => s.trim()).filter(Boolean) : [];
+  return {description: intro ? (intro.innerText || '').trim() : '',
+          description_html: intro ? (intro.innerHTML || '').trim() : '',
+          intro_title: lines.length ? lines[0] : '', summary: summary};
+}
+"""
+
+
+_GRADING_ROWS_JS = r"""
+() => Array.from(document.querySelectorAll('input[name^="quickgrade_"]')).map(grade => {
+  const userId = (grade.name || '').replace(/^quickgrade_/, '');
+  const tr = grade.closest('tr');
+  const cell = n => tr && tr.querySelector('td.cell.c' + n);
+  const text = el => el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : '';
+  const status = tr && tr.querySelector(
+    '.submissionstatussubmitted,.submissionstatusreopened,.submissionstatusdraft,.submissionstatus');
+  const comments = document.querySelector('textarea[name="quickgrade_comments_' + userId + '"]');
+  const links = tr ? Array.from(tr.querySelectorAll('a[href]')).filter(a => {
+    const href = a.getAttribute('href') || '';
+    return href.includes('pluginfile.php') && href.includes('submission_files');
+  }) : [];
+  return {
+    moodle_user_id: userId,
+    full_name: text(cell(2)),
+    email: text(cell(3)),
+    status_text: text(status),
+    status_class: status ? status.className : '',
+    submitted_at: cell(7)?.querySelector('time[datetime]')?.getAttribute('datetime') || text(cell(7)),
+    file_names: links.map(a => text(a)).filter(Boolean),
+    current_grade: grade.value || '',
+    current_comment: comments ? (comments.value || '') : '',
+    has_comment_field: !!comments
+  };
+})
+"""
+
+
+def _fold(value: str) -> str:
+    flat = unicodedata.normalize("NFKD", value or "")
+    flat = "".join(ch for ch in flat if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", flat).strip().casefold()
+
+
+def _title_identity(value: str) -> str:
+    """Words that identify a title; Moodle punctuation/emoji are presentation, not identity."""
+    return re.sub(r"[^\w]+", " ", _fold(value), flags=re.UNICODE).strip()
+
+
+def _titles_match(live_title: str, stored_title: str) -> bool:
+    """Accept an exact title or Moodle's bounded ``Parcial 1`` display suffix."""
+    live = _title_identity(live_title)
+    stored = _title_identity(stored_title)
+    return live == stored or live == f"{stored} parcial 1"
+
+
+def _summary_value(summary: dict[str, str], *needles: str) -> str:
+    wanted = tuple(_fold(n) for n in needles)
+    for key, value in summary.items():
+        folded = _fold(key)
+        if any(n in folded for n in wanted):
+            return value
+    return ""
+
+
+def _leading_int(value: str) -> Optional[int]:
+    match = re.search(r"\d+", value or "")
+    return int(match.group()) if match else None
+
+
+def parse_assignment_ref(value: str, *, expected_host: str = "") -> int:
+    """Accept a Moodle assignment URL or a bare cmid; reject look-alike destinations."""
+    raw = (value or "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Paste a Moodle assignment link or its numeric activity id.")
+    host = parsed.hostname.strip().lower()
+    wanted = (expected_host or "").strip().lower()
+    if wanted:
+        wanted = wanted if "." in wanted else f"{wanted}.uach.mx"
+        if host != wanted:
+            raise ValueError(f"That link belongs to {host}, but this course is on {wanted}.")
+    if parsed.path.rstrip("/") != "/mod/assign/view.php":
+        raise ValueError("That is not a Moodle assignment link.")
+    cmid = (parse_qs(parsed.query).get("id") or [""])[0]
+    if not str(cmid).isdigit() or int(cmid) <= 0:
+        raise ValueError("The Moodle assignment link has no numeric id.")
+    return int(cmid)
+
+
+def normalize_status(status_class: str, status_text: str) -> str:
+    """Language-tolerant state with unknown as an explicit, safe ending."""
+    cls, text = _fold(status_class), _fold(status_text)
+    if "submissionstatussubmitted" in cls:
+        return "submitted"
+    if any(label in text for label in ("sin entrega", "no submission", "not submitted")):
+        return "missing"
+    return "other"
+
+
+def shape_rows(raw_rows: list[dict]) -> list[dict]:
+    """Validate stable row identities and return the small JSON-safe inventory shape."""
+    seen: set[str] = set()
+    out: list[dict] = []
+    for raw in raw_rows:
+        uid = str(raw.get("moodle_user_id") or "").strip()
+        if not uid or not uid.isdigit():
+            raise InventoryRefused("A quick-grading row had no numeric Moodle user id.")
+        if uid in seen:
+            raise InventoryRefused(
+                f"Moodle rendered quickgrade_{uid} more than once; the roster is ambiguous.")
+        seen.add(uid)
+        files = [str(name).strip() for name in raw.get("file_names") or [] if str(name).strip()]
+        out.append({
+            "moodle_user_id": uid,
+            "full_name": str(raw.get("full_name") or "").strip(),
+            "email": str(raw.get("email") or "").strip(),
+            "status": normalize_status(str(raw.get("status_class") or ""),
+                                       str(raw.get("status_text") or "")),
+            "status_text": str(raw.get("status_text") or "").strip(),
+            "submitted_at": str(raw.get("submitted_at") or "").strip(),
+            "file_names": files,
+            "file_extensions": [PurePosixPath(name).suffix.lower() or "(none)" for name in files],
+            "current_grade": str(raw.get("current_grade") or "").strip(),
+            "current_comment": str(raw.get("current_comment") or "").strip(),
+            "has_comment_field": bool(raw.get("has_comment_field")),
+        })
+    return out
+
+
+def _wait(page) -> None:
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except PWTimeout:
+        pass
+
+
+def _exact_cmid(page, expected: int) -> None:
+    got = (parse_qs(urlparse(page.url).query).get("id") or [""])[0]
+    if str(got) != str(expected):
+        raise InventoryRefused(
+            f"Moodle landed on activity id {got or 'unknown'}, expected {expected}. Refusing.")
+
+
+def _all_students_on_one_page(page, expected: Optional[int]) -> None:
+    """Select Moodle's All preference only when completeness requires it.
+
+    This writes a harmless teacher display preference, never a grade.  Before submitting that
+    preference form, prove it is not the quick-grading form; old Moodle places both forms on the
+    same page and confusing them would be a student-facing write.
+    """
+    grades = page.locator('input[name^="quickgrade_"]')
+    if expected is None or grades.count() >= expected:
+        return
+    perpage = page.locator('select[name="perpage"]')
+    if not perpage.count():
+        raise InventoryRefused(
+            f"Moodle reports {expected} participants but rendered {grades.count()} grade rows, "
+            "and no page-size control exists.")
+    options = [perpage.locator("option").nth(i).get_attribute("value")
+               for i in range(perpage.locator("option").count())]
+    if "-1" not in options:
+        raise InventoryRefused("The grading table is paginated and offers no All option.")
+    form = perpage.locator("xpath=ancestor::form[1]")
+    if (form.locator('input[name^="quickgrade_"],textarea[name^="quickgrade_comments_"]')
+            .count()):
+        raise InventoryRefused(
+            "Moodle put the page-size control inside the grade form; refusing to submit it.")
+    perpage.select_option("-1")
+    submit = form.locator('[name="submitbutton"]')
+    if not submit.count():
+        raise InventoryRefused("The safe page-size form has no Save and update control.")
+    submit.first.click()
+    page.wait_for_load_state("domcontentloaded", timeout=60000)
+    _wait(page)
+    rendered = page.locator('input[name^="quickgrade_"]').count()
+    if rendered != expected:
+        raise InventoryRefused(
+            f"Moodle reports {expected} participants but All rendered "
+            f"{rendered} grade rows.")
+
+
+def read_meta_on_page(page, *, host: str, activity,
+                      expected_description_title: Optional[str] = None) -> dict:
+    """Open and identify one assignment, returning its text metadata."""
+    cmid = int(activity.moodle_cmid)
+    page.goto(f"https://{host}/mod/assign/view.php?id={cmid}",
+              wait_until="domcontentloaded", timeout=60000)
+    _wait(page)
+    _exact_cmid(page, cmid)
+    meta = page.evaluate(_ASSIGNMENT_META_JS)
+    intro_title = str(meta.get("intro_title") or "").strip()
+    expected_title = (activity.name if expected_description_title is None
+                      else expected_description_title)
+    if expected_description_title is not None and not expected_description_title.strip():
+        raise InventoryRefused("The reviewed description title must not be blank.")
+    if intro_title and not _titles_match(intro_title, expected_title):
+        raise InventoryRefused(
+            f"Activity {cmid} calls itself {intro_title!r}, not {activity.name!r}.")
+    summary = meta.get("summary") or {}
+    return {
+        **meta,
+        "participants": _leading_int(_summary_value(
+            summary, "participantes", "participants")),
+        "deadline": _summary_value(
+            summary, "fecha de entrega", "due date", "deadline"),
+    }
+
+
+def read_rows_on_page(page, *, host: str, activity,
+                      participants: Optional[int]) -> list[dict]:
+    """Open, completeness-check and shape the quick-grading rows; never submit the grade form."""
+    cmid = int(activity.moodle_cmid)
+    page.goto(f"https://{host}/mod/assign/view.php?id={cmid}&action=grading",
+              wait_until="domcontentloaded", timeout=60000)
+    _wait(page)
+    _exact_cmid(page, cmid)
+    if not page.locator('input[name="quickgrading"]').count():
+        raise InventoryRefused("This assignment has no Moodle quick-grading table.")
+    _all_students_on_one_page(page, participants)
+    rows = shape_rows(page.evaluate(_GRADING_ROWS_JS))
+    if participants is not None and len(rows) != participants:
+        raise InventoryRefused(
+            f"Moodle reports {participants} participants but exposed {len(rows)} "
+            "quick-grading rows.")
+    if any(not row["has_comment_field"] for row in rows):
+        raise InventoryRefused(
+            "At least one grade row has no matching feedback field; row identity is "
+            "not safe enough for the grader.")
+    return rows
+
+
+def read_assignment(
+    *,
+    course,
+    activity,
+    identity,
+    headless: bool = True,
+    on_step: Optional[Callable[[str], None]] = None,
+) -> dict:
+    """Return a complete, read-only assignment inventory suitable for a review screen."""
+    if not course.moodle_course_id:
+        raise InventoryRefused("This course has no Moodle course id.")
+    if not activity.moodle_cmid:
+        raise InventoryRefused("This activity has no Moodle activity id yet.")
+    if activity.course_id != course.id:
+        raise InventoryRefused("The activity does not belong to this course.")
+    if activity.moodle_modname and activity.moodle_modname != "assign":
+        raise InventoryRefused(
+            f"{activity.name!r} is a Moodle {activity.moodle_modname}, not an assignment.")
+
+    def step(message: str) -> None:
+        if on_step:
+            on_step(message)
+
+    ensure_subprocess_capable_loop()
+    step("Signing in to Moodle with your stored account…")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=headless)
+        try:
+            context = browser.new_context(accept_downloads=False)
+            portal = context.new_page()
+            page, host = enter_course(
+                context, portal, str(course.moodle_course_id), identity=identity)
+
+            expected_host = (course.moodle_server or "").strip().lower()
+            if expected_host:
+                expected_host = (expected_host if "." in expected_host
+                                 else f"{expected_host}.uach.mx")
+                if host != expected_host:
+                    raise InventoryRefused(
+                        f"Course mapping says {expected_host}, but Moodle opened {host}.")
+
+            cmid = int(activity.moodle_cmid)
+            step("Reading the assignment instructions and deadline…")
+            meta = read_meta_on_page(page, host=host, activity=activity)
+            participants = meta["participants"]
+            deadline = meta["deadline"]
+
+            step("Reading every quick-grading row (no files are opened)…")
+            rows = read_rows_on_page(
+                page, host=host, activity=activity, participants=participants)
+
+            counts = Counter(row["status"] for row in rows)
+            extensions = Counter(
+                ext for row in rows for ext in row["file_extensions"])
+            step(f"Inventory complete: {len(rows)} students, "
+                 f"{counts.get('submitted', 0)} submitted.")
+            return {
+                "ok": True,
+                "checked_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+                "course_id": course.id,
+                "activity_id": activity.id,
+                "moodle_cmid": cmid,
+                "activity_name": activity.name,
+                "description": str(meta.get("description") or "").strip(),
+                # HTML is intentionally not retained.  It is remote/untrusted markup and the
+                # review screen needs text; the vision prompt later receives text too.
+                "deadline": deadline,
+                "participants": participants if participants is not None else len(rows),
+                "status_counts": dict(counts),
+                "file_extension_counts": dict(extensions),
+                "rows": rows,
+            }
+        finally:
+            browser.close()

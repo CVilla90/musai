@@ -15,8 +15,8 @@ Pressing the button returns immediately with a progress card. The browser work h
 background. **You can close the tab.** Start all your restores, close everything, come back
 later.
 
-MUSAI cannot make Moodle faster. A restore is a queued job on UACH's server and takes about
-fifteen minutes for a 50 MB archive. What MUSAI can do is make sure you are not sitting in
+MUS+AI cannot make Moodle faster. A restore is a queued job on UACH's server and takes about
+fifteen minutes for a 50 MB archive. What MUS+AI can do is make sure you are not sitting in
 front of it.
 
 ## The progress card is honest
@@ -32,15 +32,15 @@ front of it.
 
 **Done.** It finished. The card says what it did, in numbers.
 
-**Refused — "MUSAI didn't do this — nothing was changed".** A deliberate stop, with a reason
+**Refused — "MUS+AI didn't do this — nothing was changed".** A deliberate stop, with a reason
 and no step trail. A refusal is not a failure and does not want a retry; it wants you to read
 the one sentence and do what it says.
 
-**🔴 Lost track — "MUSAI stopped following this job".** This is the one that matters. It means
+**🔴 Lost track — "MUS+AI stopped following this job".** This is the one that matters. It means
 the app was restarted, or the laptop slept, while the job ran. **It does not tell you the job
 failed.** Moodle may well have finished it.
 
-## What to do when MUSAI lost track
+## What to do when MUS+AI lost track
 
 Open the course in Moodle and look.
 
@@ -53,8 +53,8 @@ Then decide. Do not re-run on the assumption that nothing happened:
 
 A timeout means *unknown*. It does not mean *no*.
 
-## If MUSAI blames the remote system
+## If MUS+AI blames the remote system
 
-When MUSAI says Moodle or SEGA was down, treat that as its best guess, not as a fact it
+When MUS+AI says Moodle or SEGA was down, treat that as its best guess, not as a fact it
 verified. From outside, a slow host, a wrong password and a real outage look similar. Check
 before acting on the diagnosis.

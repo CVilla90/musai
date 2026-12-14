@@ -1,0 +1,22 @@
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/app-icon-192.png">
+<meta name="theme-color" content="#18191a">
+<script>
+  let installPrompt;
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    installPrompt = event;
+    document.querySelectorAll("[data-install-app]").forEach(button => { button.hidden = false; });
+  });
+  window.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-install-app]").forEach(button => {
+      button.hidden = !installPrompt;
+      button.addEventListener("click", async () => {
+        const prompt = installPrompt;
+        installPrompt = undefined;
+        button.hidden = true;
+        if (prompt) await prompt.prompt();
+      });
+    });
+  });
+</script>

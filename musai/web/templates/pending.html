@@ -1,0 +1,62 @@
+{% extends "landing.html" %}
+{# The page a professor sees while the owner reviews their request, and again if access is
+   removed. The tone is thanks, not a locked door: they are doing the pilot a favour. #}
+{% block title %}{{ t("Request sent") }} · MUS+AI{% endblock %}
+{% block main_classes %}{{ "pending-main" }}{% endblock %}
+
+{% block head_extra %}
+<style>
+  .pending-main {
+    position: relative; z-index: 1; display: flex; justify-content: center;
+    padding: clamp(2.5rem, 9vh, 6.5rem) var(--gut) 4rem;
+  }
+  .pending-card {
+    width: 100%; max-width: 34rem; text-align: center;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    border: var(--rule); border-radius: 1.25rem;
+    padding: clamp(2rem, 5vw, 3rem);
+    box-shadow: 0 22px 60px -28px var(--btn-cast);
+    backdrop-filter: blur(6px);
+  }
+  .pending-badge {
+    width: 4.25rem; height: 4.25rem; margin: 0 auto 1.4rem; border-radius: 50%;
+    display: grid; place-items: center;
+    background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand);
+  }
+  .pending-card h1 {
+    font-family: var(--display); font-weight: 600; letter-spacing: -.01em;
+    font-size: clamp(1.75rem, 4vw, 2.35rem); line-height: 1.15; margin: 0 0 1rem;
+  }
+  .pending-card p { margin: 0 0 .75rem; color: color-mix(in srgb, var(--ink) 78%, transparent); }
+  .pending-steps {
+    list-style: none; padding: 0; margin: 1.6rem 0 0; display: flex; justify-content: center;
+    flex-wrap: wrap; gap: .5rem; font-size: .82rem; font-weight: 600;
+  }
+  .pending-steps li {
+    padding: .35rem .8rem; border-radius: 999px; border: var(--rule);
+    color: color-mix(in srgb, var(--ink) 55%, transparent);
+  }
+  .pending-steps .done { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); border-color: transparent; }
+  .pending-steps .now { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); border-color: transparent; }
+  .pending-who { margin-top: 1.75rem !important; font-size: .85rem; }
+  .pending-who a { text-decoration: underline; text-underline-offset: .2em; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="pending-card" aria-labelledby="pending-title">
+  <div class="pending-badge" aria-hidden="true">
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+         stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+  </div>
+  <h1 id="pending-title">{{ t("Thanks for helping test MUS+AI!") }}</h1>
+  <p>{{ t("Your request to join the pilot has been sent and is already in review.") }}</p>
+  <p>{{ t("Once it’s approved, sign in again and you’ll go straight to your courses.") }}</p>
+  <ol class="pending-steps">
+    <li class="done">✓ {{ t("Request sent") }}</li>
+    <li class="now" aria-current="step">{{ t("In review") }}</li>
+    <li>{{ t("Ready to use") }}</li>
+  </ol>
+  <p class="pending-who">{{ t("Signed in as {email}", email=email) }} · <a href="/auth/logout">{{ t("Sign out") }}</a></p>
+</section>
+{% endblock %}

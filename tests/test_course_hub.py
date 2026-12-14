@@ -591,18 +591,25 @@ def client(session: Session, monkeypatch, sign_in):
 
     # `app` first: every routes_* module imports `templates` back out of it, so importing a
     # route module before the app leaves it half-built when app.py registers the routers.
-    from musai.web.app import app
-    from musai.web import routes_hub
+    from musai import db
+    from musai.web import app as web_app, routes_hub
+    monkeypatch.setattr(db, "engine", session.get_bind())
+    monkeypatch.setattr(web_app, "engine", session.get_bind())
     monkeypatch.setattr(routes_hub, "engine", session.get_bind())
     # Signed in, because the cockpit is behind the gate as of 2026-08-13. Without this the
     # client follows a 303 to the landing page and every assertion below reads that instead —
     # including "a missing course is a 404", which quietly became a 200.
-    return sign_in(TestClient(app))
+    return sign_in(TestClient(web_app.app))
 
 
-def test_the_form_shows_both_scopes_clearly(client, course: Course):
+@pytest.mark.parametrize(("language", "scope_label", "name_label"), [
+    ("en", "enter once", "Your name"),
+    ("es", "se escribe una vez", "Tu nombre"),
+])
+def test_the_form_shows_both_scopes_clearly(client, course: Course, language, scope_label, name_label):
+    client.get(f"/lang/{language}", follow_redirects=False)
     body = client.get(f"/courses/{course.id}/hub").text
-    assert "se escribe una vez" in body and course.group_code in body
+    assert scope_label in body and name_label in body and course.group_code in body
     for field in hub.FIELDS:
         assert f'name="{field.key}"' in body, f"{field.key} has no box in the form"
 
@@ -612,12 +619,14 @@ def test_an_empty_form_can_be_filled_from_an_example(client, course: Course):
     assert "Everything important in one place" in body
 
 
-def test_saving_shows_the_page_back_with_the_new_values(client, course: Course):
+@pytest.mark.parametrize(("language", "saved_label"), [("en", "✓ Saved"), ("es", "✓ Guardado")])
+def test_saving_shows_the_page_back_with_the_new_values(client, course: Course, language, saved_label):
+    client.get(f"/lang/{language}", follow_redirects=False)
     payload = {f.key: "" for f in hub.FIELDS}
     payload.update(professor_name="Ada Lovelace", whatsapp_phone="+52 614 111 2222",
                    course_title="Inglés I", lang="es", theme="green")
     body = client.post(f"/courses/{course.id}/hub/save", data=payload).text
-    assert "Guardado" in body and "+52 614 111 2222" in body
+    assert saved_label in body and "+52 614 111 2222" in body
 
     reopened = client.get(f"/courses/{course.id}/hub").text
     assert 'value="Ada Lovelace"' in reopened

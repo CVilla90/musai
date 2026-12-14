@@ -118,7 +118,7 @@ def resolve(as_user: str | None = None, *, env_file: str | Path | None = None) -
     if not pwd:
         raise CredentialsMissing(
             f"No password for {as_user!r}. Set {var} in .env (gitignored) or export it.\n"
-            f"🔴 This is another professor's account: MUSAI will act as them and Moodle will "
+            f"🔴 This is another professor's account: MUS+AI will act as them and Moodle will "
             f"record them, not you, as the author. Get their consent for this semester first."
         )
     return MoodleIdentity(as_user, pwd, False, var)
@@ -156,7 +156,7 @@ def resolve_for_professor(professor, *, system: str = "moodle") -> MoodleIdentit
         if cred is None or not cred.secret_enc:
             raise CredentialsMissing(
                 f"No {system} password stored for {professor.email}. Add it in "
-                f"Settings ▸ Passwords — MUSAI signs in to {system} as you, so it needs your "
+                f"Settings ▸ Passwords — MUS+AI signs in to {system} as you, so it needs your "
                 f"own account. It will never use somebody else's.")
         username = (cred.username or "").strip()
         try:

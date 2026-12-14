@@ -42,22 +42,21 @@ class Step:
 #: Never a countdown or a percentage: an estimate that overruns is worse than no estimate, and
 #: a restore's spread is 15–45 minutes depending on archive size.
 DURATION = {
-    "map_courses": "Usually about half a minute.",
+    "map_courses": "Usually about half a minute per Moodle space.",
     "course_backup": "Usually under a minute.",
     "restore_check": "About thirty seconds. Nothing is written.",
     "course_restore": "About fifteen minutes for a 50 MB backup, longer for a big one. "
                       "You can close this tab — it keeps running.",
     "course_dates": "A second or two per activity, so a minute or three for a full course.",
     "credential_check": "A few seconds.",
-    "activity_import": "About a minute — Moodle renders one tab per page load, and a course "
-                       "has a dozen or more.",
+    "activity_import": "Usually a few seconds. Some Moodle formats need more time to read all sections.",
     "gradebook_import": "Usually under a minute. Nothing in the course changes — it downloads "
                         "the gradebook and reads it.",
 }
 
 CHECKLISTS: dict[str, tuple[Step, ...]] = {
     "map_courses": (
-        Step("signin", "Sign in to campusvirtual", ("signing in to campusvirtual",)),
+        Step("signin", "Sign in to the selected Moodle space", ("signing in to",)),
         Step("dashboard", "Read your dashboard", ("reading the dashboard", "course tile")),
         Step("save", "Save your courses", ("course(s) added", "new ·")),
     ),
@@ -111,16 +110,16 @@ CHECKLISTS: dict[str, tuple[Step, ...]] = {
     # page load per tab, and a professor watching it should see why.
     "activity_import": (
         Step("open", "Open the course", ("opening ", "pestañas encontradas")),
-        Step("tabs", "Read every tab", ("§",)),
-        Step("save", "Save the activities MUSAI did not know", ("already known",)),
+        Step("tabs", "Read the activity inventory", ("activity inventory read", "§")),
+        Step("save", "Save the activities MUS+AI did not know", ("already known",)),
     ),
     # The last item is the one worth watching: "downloaded" only means a file arrived, and the
     # count a professor came here to fix does not change until it has been read.
     "gradebook_import": (
-        Step("signin", "Sign in to campusvirtual", ("signing in to campusvirtual",)),
+        Step("signin", "Sign in to Moodle", ("signed in to moodle", "signed in through campus virtual")),
         Step("open", "Open the course", ("opening the gradebook export form", "course opened")),
         Step("download", "Download the gradebook", ("export downloaded",)),
-        Step("ingest", "Read it into MUSAI", ("students ·", "no change")),
+        Step("ingest", "Read it into MUS+AI", ("students ·", "no change")),
     ),
 }
 

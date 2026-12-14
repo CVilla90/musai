@@ -3,8 +3,7 @@
 from musai.config import settings
 
 
-def test_dry_run_default():
-    # DRY_RUN must default to True — the most important safety rail
+def test_legacy_bulk_messaging_dry_run_default():
     assert settings.dry_run is True
 
 

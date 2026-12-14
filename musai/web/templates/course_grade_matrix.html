@@ -1,0 +1,325 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'grades' %}
+{% set tab_title = t('Grade matrix') %}
+{% block feature %}grades{% endblock %}
+
+{% macro number(value, decimals=1) -%}
+  {%- if value is not none -%}{{ ("%." ~ decimals ~ "f")|format(value) }}{%- else -%}—{%- endif -%}
+{%- endmacro %}
+
+{% block head_extra %}
+  {{ super() }}
+<style>
+  .matrix-scroll { max-height:70vh; overflow:auto; border-top:1px solid var(--line); }
+  .grade-matrix { border-collapse:separate; border-spacing:0; min-width:max-content; }
+  .grade-matrix th, .grade-matrix td { border-right:1px solid var(--line-soft); border-bottom:1px solid var(--line-soft); }
+  .grade-matrix thead th { background:var(--line-soft); }
+  .matrix-group-head { position:sticky; top:0; z-index:12; height:3.25rem; }
+  .matrix-column-head { position:sticky; top:3.25rem; z-index:11; min-width:7rem; max-width:9rem; }
+  .matrix-identity { position:sticky; z-index:8; background:var(--surface); }
+  thead .matrix-identity { z-index:20; background:var(--line-soft); }
+  .matrix-name { left:0; width:14rem; min-width:14rem; max-width:14rem; }
+  .matrix-id { left:14rem; width:7.5rem; min-width:7.5rem; max-width:7.5rem; }
+  .matrix-email { left:21.5rem; width:13rem; min-width:13rem; max-width:13rem; box-shadow:8px 0 12px -12px var(--line-strong); }
+  .matrix-activity { width:8rem; min-width:8rem; }
+  .matrix-component { width:5.5rem; min-width:5.5rem; }
+  .matrix-total { width:6rem; min-width:6rem; background:var(--paper); }
+  .matrix-final { position:sticky; right:0; z-index:8; width:6.5rem; min-width:6.5rem; background:var(--line-soft); box-shadow:-8px 0 12px -12px var(--line-strong); }
+  thead .matrix-final { z-index:20; }
+  .matrix-input { width:4.7rem; border:1px solid transparent; border-radius:.4rem; background:transparent; padding:.35rem .4rem; text-align:right; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .matrix-input:hover { border-color:var(--line); background:#fff; }
+  .matrix-input.changed { border-color:var(--accent); background:var(--accent-tint); color:var(--accent-deep); font-weight:600; }
+  .matrix-output.draft { color:var(--accent-deep); background:var(--accent-tint); }
+  .matrix-actions { position:absolute; z-index:30; top:calc(100% + .4rem); min-width:13rem; padding:.55rem; text-align:left; }
+  .matrix-actions a, .matrix-actions span { display:block; padding:.45rem .55rem; border-radius:.4rem; font-size:.75rem; font-weight:500; }
+  .matrix-actions a:hover { background:var(--line-soft); color:var(--ink); }
+  .matrix-actions .unavailable { color:var(--muted); opacity:.7; cursor:not-allowed; }
+  .matrix-head-menu { position:relative; }
+  .matrix-head-menu > summary { list-style:none; cursor:pointer; }
+  .matrix-head-menu > summary::-webkit-details-marker { display:none; }
+  .matrix-head-menu[open] > summary { color:var(--accent-deep); }
+  .matrix-shell[data-view="totals"] .matrix-activity,
+  .matrix-shell[data-view="totals"] .matrix-component { display:none; }
+  .matrix-shell[data-view="components"] .matrix-activity { display:none; }
+  .matrix-view[aria-pressed="true"] {
+    background: var(--accent-deep) var(--button-gradient);
+    border-color: var(--accent-deep);
+    color: var(--accent-on);
+  }
+  @media (hover: hover) {
+    .matrix-view[aria-pressed="true"]:hover {
+      background-color: color-mix(in srgb, var(--accent-deep) 92%, var(--ink));
+      color: var(--accent-on);
+    }
+  }
+  .matrix-row[hidden] { display:none; }
+  @media (max-width:900px) {
+    .matrix-email { display:none; }
+    .matrix-id { box-shadow:8px 0 12px -12px var(--line-strong); }
+  }
+</style>
+{% endblock %}
+
+{% block course_content %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+  <div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <a href="/courses/{{ course.id }}/grades" class="text-sm text-muted hover:text-ink">← {{ t('Grades') }}</a>
+      <span class="chip">{{ t('Experiment') }}</span>
+    </div>
+    <h2 class="font-serif text-2xl font-semibold text-ink mt-2">{{ t('Grade matrix') }}</h2>
+    <p class="text-sm text-muted mt-1 max-w-3xl leading-relaxed">
+      {{ t('One workspace for the whole course: inspect every contributing activity, compare partials, and preview corrections without leaving the sheet.') }}
+    </p>
+  </div>
+</div>
+
+<div class="card p-4 mb-4 flex items-start gap-3" style="background:var(--line-soft)">
+  <span class="w-2 h-2 mt-1.5 rounded-full flex-none" style="background:var(--accent)"></span>
+  <div>
+    <p class="text-sm font-semibold text-ink">{{ t('Safe experiment: nothing here is saved') }}</p>
+    <p class="text-xs text-muted mt-1 leading-relaxed max-w-4xl">
+      {{ t('Editing a grade recalculates this browser preview only. Reset draft restores the imported values. There is intentionally no Save button until the interaction and audit trail are agreed.') }}
+    </p>
+  </div>
+</div>
+
+{% if unmapped_count %}
+<div class="card p-3 mb-4 text-sm flex items-center justify-between gap-3">
+  <span>{{ t('{n} activities are excluded because they are not assigned to a partial.', n=unmapped_count) }}</span>
+  <a class="btn btn-ghost" href="/courses/{{ course.id }}/activities">{{ t('Map activities') }}</a>
+</div>
+{% endif %}
+
+{% if not partial_blocks %}
+<div class="card p-8 text-center">
+  <p class="font-serif text-xl font-semibold text-ink">{{ t('This course has no partials') }}</p>
+  <p class="text-sm text-muted mt-2">{{ t('Create the grading scheme first; the matrix will use it without assuming one.') }}</p>
+</div>
+{% elif not matrix_rows %}
+<div class="card p-8 text-center">
+  <p class="font-serif text-xl font-semibold text-ink">{{ t('No students are in the imported gradebook') }}</p>
+  <p class="text-sm text-muted mt-2">{{ t('Return to Grades and refresh the gradebook from Moodle.') }}</p>
+</div>
+{% else %}
+<div class="matrix-shell card overflow-hidden" data-view="components" id="grade-matrix-shell">
+  <div class="p-3 flex flex-wrap items-center gap-2 border-b border-line">
+    <span class="eyebrow mr-1">{{ t('Columns') }}</span>
+    <button type="button" class="btn btn-ghost matrix-view" data-view="totals" aria-pressed="false">{{ t('Totals') }}</button>
+    <button type="button" class="btn btn-ghost matrix-view" data-view="components" aria-pressed="true">{{ t('Components') }}</button>
+    <button type="button" class="btn btn-ghost matrix-view" data-view="all" aria-pressed="false">{{ t('All activities') }}</button>
+    <label class="ml-auto relative">
+      <span class="sr-only">{{ t('Find a student') }}</span>
+      <input id="matrix-search" type="search" placeholder="{{ t('Find a student…') }}"
+             class="text-sm border border-line rounded-lg px-3 py-2 w-52 bg-surface">
+    </label>
+    <button id="matrix-reset" type="button" class="btn btn-ghost" disabled>{{ t('Reset draft') }}</button>
+    <span id="matrix-draft-status" class="text-xs text-muted whitespace-nowrap">
+      <strong id="matrix-change-count">0</strong> {{ t('unsaved edits') }}
+    </span>
+  </div>
+
+  <div class="matrix-scroll">
+    <table class="grade-matrix w-full text-xs" aria-label="{{ t('Experimental whole-course grade matrix') }}">
+      <thead>
+        <tr>
+          <th rowspan="2" class="matrix-group-head matrix-identity matrix-name px-3 py-2 text-left">{{ t('Student') }}</th>
+          <th rowspan="2" class="matrix-group-head matrix-identity matrix-id px-3 py-2 text-left">{{ t('Student ID') }}</th>
+          <th rowspan="2" class="matrix-group-head matrix-identity matrix-email px-3 py-2 text-left">{{ t('Email') }}</th>
+          {% for block in partial_blocks %}
+          <th colspan="{{ block.activities|length + block.weights|length + 1 }}" class="matrix-group-head px-3 py-2 text-left"
+              data-partial-col="{{ block.partial.id }}">
+            <details class="matrix-head-menu inline-block">
+              <summary class="font-semibold text-ink flex items-center gap-2">
+                <span>{% if block.index == 2 %}{{ t('Partial 3') }}{% else %}{{ block.partial.name }}{% endif %}</span>
+                {% if block.course_weight is not none %}<span class="chip">{{ '%.0f'|format(block.course_weight * 100) }}% {{ t('of final') }}</span>{% endif %}
+                <span class="text-muted">⌄</span>
+              </summary>
+              <div class="matrix-actions card shadow-soft left-0">
+                <a href="/courses/{{ course.id }}/partial/{{ block.partial.id }}">{{ t('Open current partial sheet') }}</a>
+                <a href="/courses/{{ course.id }}/partial/{{ block.partial.id }}/dryrun">{{ t('Review SEGA grades') }}</a>
+                <a href="/courses/{{ course.id }}/activities">{{ t('Edit activity mapping') }}</a>
+                <a href="/courses/{{ course.id }}/weights?period={{ block.partial.id }}">{{ t('Edit weights') }}</a>
+                <a href="/courses/{{ course.id }}/cronograma">{{ t('Set activity dates') }}</a>
+              </div>
+            </details>
+          </th>
+          {% endfor %}
+          <th rowspan="2" class="matrix-group-head matrix-final px-3 py-2 text-right">
+            {{ t('Final') }}<br><span class="font-normal text-muted">30 · 30 · 40</span>
+          </th>
+        </tr>
+        <tr>
+          {% for block in partial_blocks %}
+            {% for item in block.activities %}
+            {% set activity = item.activity %}
+            <th class="matrix-column-head matrix-activity px-2 py-2 text-left" data-partial-col="{{ block.partial.id }}">
+              <details class="matrix-head-menu">
+                <summary title="{{ activity.name }}">
+                  <span class="block font-semibold text-ink truncate">{{ activity.name }}</span>
+                  <span class="block text-[10px] text-muted mt-1">
+                    {{ item.category_label if activity.category.startswith('category-') else t(item.category_label) }}
+                    · {{ '%.1f'|format(item.effective_weight_pct) }}%
+                  </span>
+                  <span class="block text-[10px] text-muted mt-1">
+                    {% if item.last_recorded_label %}{{ t('Recorded {date}', date=item.last_recorded_label) }}
+                    {% else %}{{ t('No grade recorded') }}{% endif %}
+                  </span>
+                </summary>
+                <div class="matrix-actions card shadow-soft left-0">
+                  <span class="unavailable" title="{{ t('Activity grading is the next experiment.') }}">{{ t('Grade this activity') }} · {{ t('coming next') }}</span>
+                  <a href="/courses/{{ course.id }}/activities">{{ t('Edit mapping and category') }}</a>
+                  <a href="/courses/{{ course.id }}/cronograma">{{ t('Set availability and deadline') }}</a>
+                </div>
+              </details>
+            </th>
+            {% endfor %}
+            {% for key, share in block.weights.items() %}
+            <th class="matrix-column-head matrix-component px-2 py-2 text-right" data-partial-col="{{ block.partial.id }}">
+              {{ category_names[key] if key.startswith('category-') else t(category_names[key]) }}<br>
+              <span class="font-normal text-muted">{{ ('%.2f'|format(share * 100)).rstrip('0').rstrip('.') }}%</span>
+            </th>
+            {% endfor %}
+            <th class="matrix-column-head matrix-total px-2 py-2 text-right" data-partial-col="{{ block.partial.id }}">{{ t('Partial total') }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in matrix_rows %}
+        <tr class="matrix-row" data-student-search="{{ (row.student.full_name ~ ' ' ~ row.student.matricula ~ ' ' ~ (row.email or ''))|lower }}">
+          <td class="matrix-identity matrix-name px-3 py-2 text-sm font-medium text-ink truncate" title="{{ row.student.full_name }}">{{ row.student.full_name }}</td>
+          <td class="matrix-identity matrix-id px-3 py-2 val text-muted">{{ row.student.matricula }}</td>
+          <td class="matrix-identity matrix-email px-3 py-2 val text-muted truncate">{{ row.email or '—' }}</td>
+          {% for part in row.partials %}
+            {% set block = partial_blocks[loop.index0] %}
+            {% for cell in part.cells %}
+            <td class="matrix-activity px-2 py-1 text-right" data-partial-col="{{ part.partial.id }}">
+              <input type="number" min="0" max="100" step="0.1"
+                     class="matrix-input" data-grade data-partial="{{ part.partial.id }}"
+                     data-bucket="{{ cell.bucket }}"
+                     data-original="{% if cell.value is not none %}{{ cell.value }}{% endif %}"
+                     value="{% if cell.value is not none %}{{ cell.value }}{% endif %}"
+                     aria-label="{{ cell.activity.name }} · {{ row.student.full_name }}"
+                     title="{% if cell.recorded_label %}{{ t('Recorded {date}', date=cell.recorded_label) }}{% else %}{{ t('No grade recorded') }}{% endif %}">
+            </td>
+            {% endfor %}
+            {% for bucket, share in block.weights.items() %}
+            {% set value = part.components[bucket] %}
+            <td class="matrix-component px-2 py-2 text-right val text-muted matrix-output"
+                data-component="{{ bucket }}" data-weight="{{ share }}" data-partial="{{ part.partial.id }}"
+                data-output data-original="{{ number(value) }}">{{ number(value) }}</td>
+            {% endfor %}
+            <td class="matrix-total px-2 py-2 text-right" data-partial-col="{{ part.partial.id }}">
+              <span class="grade-pill matrix-output" style="{% if part.final is not none %}{{ grade_pill_style(part.final) }}{% endif %}"
+                    data-partial-total="{{ part.partial.id }}"
+                    data-current="{% if part.final is not none %}{{ part.final }}{% endif %}"
+                    data-original-current="{% if part.final is not none %}{{ part.final }}{% endif %}"
+                    data-output data-original="{{ number(part.final) }}">{{ number(part.final) }}</span>
+              {% if part.adjusted %}<span class="block text-[9px] text-muted mt-1">{{ t('adjusted') }}</span>{% endif %}
+              {% if part.needs_recompute %}<span class="block text-[9px] text-muted mt-1">{{ t('Recompute grades') }}</span>{% endif %}
+            </td>
+          {% endfor %}
+          <td class="matrix-final px-3 py-2 text-right">
+            <span class="grade-pill matrix-output" style="{% if row.course_final is not none %}{{ grade_pill_style(row.course_final) }}{% endif %}"
+                  data-course-final data-current="{% if row.course_final is not none %}{{ row.course_final }}{% endif %}"
+                  data-original-current="{% if row.course_final is not none %}{{ row.course_final }}{% endif %}"
+                  data-output data-original="{{ number(row.course_final) }}">{{ number(row.course_final) }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="p-3 border-t border-line text-xs text-muted leading-relaxed">
+    {{ t('The current import does not contain assignment deadlines or an authoritative Moodle last-graded timestamp. “Recorded” is when MUS+AI stored the grade; deadline and 72-hour status will come from the assignment audit, never from a guessed date.') }}
+    {{ t('Student email is derived from the documented UACH account convention: a + matrícula + @uach.mx.') }}
+  </div>
+</div>
+
+<script>
+(() => {
+  const shell = document.getElementById('grade-matrix-shell');
+  if (!shell) return;
+  const viewButtons = [...shell.querySelectorAll('.matrix-view')];
+  const reset = document.getElementById('matrix-reset');
+  const count = document.getElementById('matrix-change-count');
+
+  viewButtons.forEach(button => button.addEventListener('click', () => {
+    shell.dataset.view = button.dataset.view;
+    viewButtons.forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+  }));
+
+  document.getElementById('matrix-search').addEventListener('input', event => {
+    const needle = event.target.value.trim().toLocaleLowerCase();
+    shell.querySelectorAll('.matrix-row').forEach(row => {
+      row.hidden = needle && !row.dataset.studentSearch.includes(needle);
+    });
+  });
+
+  const format = value => Number.isFinite(value) ? value.toFixed(1) : '—';
+  const updateDraftCount = () => {
+    const changed = shell.querySelectorAll('[data-grade].changed').length;
+    count.textContent = changed;
+    reset.disabled = changed === 0;
+  };
+
+  const recalculate = input => {
+    const row = input.closest('.matrix-row');
+    const partial = input.dataset.partial;
+    const total = row.querySelector(`[data-partial-total="${partial}"]`);
+    const buckets = new Map();
+    row.querySelectorAll(`[data-grade][data-partial="${partial}"]`).forEach(cell => {
+      const parsed = Number.parseFloat(cell.value);
+      const values = buckets.get(cell.dataset.bucket) || [];
+      values.push(Number.isFinite(parsed) ? parsed : 0);
+      buckets.set(cell.dataset.bucket, values);
+    });
+    let pct = 0;
+    row.querySelectorAll(`[data-component][data-partial="${partial}"]`).forEach(output => {
+      const values = buckets.get(output.dataset.component);
+      const average = values ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+      output.textContent = format(average);
+      output.classList.add('draft');
+      pct += (average || 0) * Number(output.dataset.weight);
+    });
+    const exact = Math.max(0.1, Math.min(10, pct / 10));
+    total.textContent = exact.toFixed(1);
+    total.dataset.current = exact.toFixed(1);
+    total.classList.add('draft');
+
+    const partialTotals = [...row.querySelectorAll('[data-partial-total]')].slice(0, 3)
+      .map(output => Number.parseFloat(output.dataset.current));
+    const final = row.querySelector('[data-course-final]');
+    if (partialTotals.length === 3 && partialTotals.every(Number.isFinite)) {
+      const value = partialTotals[0] * .3 + partialTotals[1] * .3 + partialTotals[2] * .4;
+      final.textContent = value.toFixed(1);
+      final.dataset.current = value.toFixed(1);
+    } else {
+      final.textContent = '—';
+      final.dataset.current = '';
+    }
+    final.classList.add('draft');
+  };
+
+  shell.querySelectorAll('[data-grade]').forEach(input => input.addEventListener('input', () => {
+    input.classList.toggle('changed', input.value !== input.dataset.original);
+    recalculate(input);
+    updateDraftCount();
+  }));
+
+  reset.addEventListener('click', () => {
+    shell.querySelectorAll('[data-grade]').forEach(input => {
+      input.value = input.dataset.original;
+      input.classList.remove('changed');
+    });
+    shell.querySelectorAll('[data-output]').forEach(output => {
+      output.textContent = output.dataset.original;
+      if ('originalCurrent' in output.dataset) output.dataset.current = output.dataset.originalCurrent;
+      output.classList.remove('draft');
+    });
+    updateDraftCount();
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

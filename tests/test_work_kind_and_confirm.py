@@ -25,6 +25,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 # ⚠️ App package first — `musai.web.routes_course` is imported by `musai.web.app` while the app is
 # still being built, so reaching for the router module first yields a half-initialised one.
 import musai.web.app  # noqa: F401
@@ -117,7 +119,11 @@ def test_the_restore_confirm_form_is_gated_on_the_displayed_kind_only():
     assert 'hx-post="{{ r.confirm_url }}"' in src, "the confirm form lost its action."
 
 
-def test_a_finished_preflight_renders_the_confirm_button_when_POLLED(sign_in, my_course):
+@pytest.mark.parametrize(("language", "warn", "confirm"), [
+    ("en", "Read this before continuing", "restore now"),
+    ("es", "Lee esto antes de continuar", "restaurar ahora"),
+])
+def test_a_finished_preflight_renders_the_confirm_button_when_POLLED(sign_in, my_course, language, warn, confirm):
     """🔴 The end-to-end regression, driven through the exact path that was broken.
 
     Not a source-level check: the bug was invisible in every individual file. The template's
@@ -151,16 +157,20 @@ def test_a_finished_preflight_renders_the_confirm_button_when_POLLED(sign_in, my
     })
 
     client = sign_in(TestClient(app))
-    body = client.get(f"/work/{job_id}").text
+    client.get(f"/lang/{language}", follow_redirects=False)
+    try:
+        body = client.get(f"/work/{job_id}").text
+    finally:
+        client.get("/lang/en", follow_redirects=False)
 
-    assert "restore now" in body, (
+    assert confirm in body, (
         "a FINISHED pre-flight polled through /work/{id} still renders no confirm button. That is "
         "the 3-LED-B bug: the check passes, says exactly what it would replace, and then offers "
         "no way to proceed — which reads as MUSAI having blocked the restore.")
     assert f'hx-post="/courses/{cid}/restore"' in body, "the confirm form has no action."
     assert 'name="preflight_job"' in body, "the confirm form would post without its token."
     # And the rest of the card must survive the same fix.
-    assert "Read this before continuing" in body, "the destructive warning panel vanished."
+    assert warn in body, "the destructive warning panel vanished."
 
 
 def test_the_confirm_form_still_carries_the_preflight_token():
@@ -198,18 +208,36 @@ def test_creating_a_backup_takes_two_deliberate_steps():
     assert "Yes — back up" in src, "the confirming button lost the wording that makes it a choice."
 
 
-def test_the_backup_confirmation_names_the_course_it_will_open():
+@pytest.mark.parametrize(("language", "confirm_text"), [("en", "Yes — back up"), ("es", "Sí, respaldar")])
+def test_the_backup_confirmation_names_the_course_it_will_open(sign_in, my_course, language, confirm_text):
     """A confirmation that does not say WHICH course is a speed bump, not a confirmation.
 
     ⭐ The same lesson as the transfer page's destructive panel: the identity of the target is the
     one fact a professor needs before pressing, and `/courses/9/backup` in the markup is not it.
     """
-    src = _strip_jinja_comments(_transfer_page())
-    panel = src.split("<details")[1].split("</details>")[0]
-    assert "{{ course.group_code }}" in panel, "the confirmation does not name the group."
-    assert "{{ course.moodle_course_id }}" in panel, (
-        "the confirmation does not show the Moodle idc — the only unambiguous identifier, and the "
-        "one that tells you the button is aimed where you think it is.")
+    from fastapi.testclient import TestClient
+    from sqlmodel import Session
+
+    from musai.db import engine
+    from musai.models import Course
+    from musai.web.app import app
+
+    _, cid = my_course
+    with Session(engine) as session:
+        course = session.get(Course, cid)
+        group, moodle_id = course.group_code, course.moodle_course_id
+
+    client = sign_in(TestClient(app))
+    client.get(f"/lang/{language}", follow_redirects=False)
+    try:
+        response = client.get(f"/courses/{cid}/transfer")
+        assert response.status_code == 200
+        panel = next(part for part in response.text.split("<details") if confirm_text in part)
+        panel = panel.split("</details>", 1)[0]
+        assert confirm_text in panel
+        assert group in panel and f"(idc {moodle_id})" in panel
+    finally:
+        client.get("/lang/en", follow_redirects=False)
 
 
 def test_the_backup_confirmation_does_not_use_a_blocking_dialog():

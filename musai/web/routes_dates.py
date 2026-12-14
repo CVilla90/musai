@@ -1,58 +1,47 @@
-"""Cronograma — set every activity's availability dates, tab by tab.
+"""Review and apply Moodle activity dates for a professor's mapped grading periods."""
 
-The professor's mental model is *"whatever is under this tab happens in this period"*, so the
-page is built around the tab list and never around individual activities. What it writes is
-still per activity and per type, because a quiz, an assignment and a book do not share a
-single date field between them.
+from dataclasses import asdict
+from datetime import date, timedelta
+import hmac
+import json
 
-Three surfaces, in the order they are used:
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import ValidationError
+from sqlalchemy import update
+from sqlmodel import Session, select
 
-1. **the window** — start, end, how many parcials, how long an exam stays open;
-2. **the tab map** — guessed, then corrected by hand, and the correction is what persists;
-3. **the plan** — every activity with its proposed dates, reviewed *before* anything runs.
-
-`Simulacro` opens all 54 forms and saves nothing; `Aplicar` is the same run with the save
-click enabled, and it needs its own checkbox (rail 2).
-"""
-
-from datetime import date
-
-from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
-from sqlmodel import Session
-
-from musai import checklists, jobs
+from musai import checklists, i18n, jobs, scheduled_work
 from musai.config import settings
-from musai.coursedates import periods, store, tabmap
+from musai.coursedates import editor, periods, scheduled_grading, store, tabmap
 from musai.db import engine
-from musai.models import Course
+from musai.models import Course, CourseSchedule, JobRequest, Partial, Professor, ScheduledGradingRun
+from musai.moodle_spaces import PORTAL, course_host
 from musai.semesters import active_semester
 from musai.web.app import templates
 from musai.web.deps import current_professor, my_course, owned_course
+from musai.web.language import current
 
 router = APIRouter()
 
-#: The Cronograma's two write modes. `read` used to be a third, and is now the shared
-#: `activity_import` job in `routes_course.py` — reading the tab strip is the identical
-#: browser trip the Activities tab needs, and a course costs one page load per tab.
-DRYRUN, APPLY = "dryrun", "apply"
 COURSE_DATES = "course_dates"
+_PRIVATE = {"Cache-Control": "private, no-store"}
 
 # Value encoding for the per-tab dropdown. A single string keeps the form trivial, and the
 # labels are what a professor would say out loud.
 SPECIAL_CHOICES = [
-    (tabmap.KIND_ALWAYS_OPEN, "Siempre abierto"),
-    (tabmap.KIND_MAKEUP, "Recuperación (al final)"),
-    (tabmap.KIND_SKIP, "No tocar"),
+    (tabmap.KIND_ALWAYS_OPEN, "Always open"),
+    (tabmap.KIND_MAKEUP, "Recovery (at the end)"),
+    (tabmap.KIND_SKIP, "Leave unchanged"),
 ]
 
 
-def _choices(count: int):
+def _choices(count: int, language: str):
     out = []
     for i in range(1, count + 1):
-        out.append((f"{i}:content", f"Parcial {i} · contenido"))
-        out.append((f"{i}:exam", f"Parcial {i} · examen"))
-    return out + SPECIAL_CHOICES
+        out.append((f"{i}:content", i18n.translate("Period {period} · content", language, period=i)))
+        out.append((f"{i}:exam", i18n.translate("Period {period} · exam", language, period=i)))
+    return out + [(value, i18n.translate(label, language)) for value, label in SPECIAL_CHOICES]
 
 
 def _value(rule) -> str:
@@ -72,17 +61,198 @@ def _context(request: Request, course: Course, **extra) -> dict:
             cal, tmap, plan, error = None, None, None, str(exc)
     return {
         "request": request, "course": course, "data": data, "calendar": cal,
-        "tabmap": tmap, "plan": plan, "error": error, "dry_run": settings.dry_run,
-        "choices": _choices(int(data["periods"])), "value_of": _value,
+        "tabmap": tmap, "plan": plan, "error": error,
+        "choices": _choices(int(data["periods"]), current(request)), "value_of": _value,
         "semester": semester, **extra,
     }
 
 
 @router.get("/courses/{course_id}/cronograma", response_class=HTMLResponse)
-def page(request: Request, course_id: int):
+def page(request: Request, course_id: int, job_id: int | None = None):
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
-    return templates.TemplateResponse("course_dates.html", _context(request, course))
+        professor, course = owned_course(request, sess, course_id)
+        job = _editor_job(professor, course, job_id) if job_id else None
+        return _render_editor(request, sess, professor, course, job=job)
+
+
+def _date_csrf(professor_id, course_id):
+    return hmac.digest(settings.session_secret.encode(), f"dates:{professor_id}:{course_id}".encode(), "sha256").hex()
+
+
+def _approval(sess, course, schedule, plan, late, runs):
+    row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course.id)).first()
+    payload = [course.id, course.professor_id, course.moodle_course_id, course_host(course),
+               row.updated_at if row else None, schedule.model_dump(mode="json"),
+               [asdict(activity) for activity in plan.writable], late, runs]
+    body = json.dumps(payload, sort_keys=True, default=str).encode()
+    return hmac.digest(settings.session_secret.encode(), b"dates-review:" + body, "sha256").hex()
+
+
+def _editor_job(professor, course, job_id):
+    job = jobs.get(job_id, owner=professor.email)
+    if (not job or job["kind"] != COURSE_DATES or job["params"].get("target") != course.id
+            or job["params"].get("action") != "schedule"):
+        raise HTTPException(404, "No such dates run.")
+    return job
+
+
+def _within_scheduled_work(sess, schedule):
+    """While the owner's "Scheduled work" switch is off, a date plan schedules nothing.
+
+    Late extensions open later, on their own, and scheduled grading runs later too; both are
+    switched off in the plan, so the preview, the approval and the saved plan all agree.
+    """
+    if scheduled_work.enabled(sess):
+        return schedule
+    return schedule.model_copy(update={
+        "late": schedule.late.model_copy(update={"enabled": False}),
+        "scheduled_grading": False, "auto_sega": False,
+        "windows": {key: window.model_copy(update={"late": window.late.model_copy(update={"enabled": False})})
+                    if window.late is not None else window for key, window in schedule.windows.items()},
+    })
+
+
+def _render_editor(request, sess, professor, course, *, schedule=None, action="", error="", job=None):
+    definitions, keys = editor.definitions(sess, course)
+    schedule = _within_scheduled_work(sess, schedule or editor.load(sess, course, definitions))
+    plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
+    planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late) if has_inventory else []
+    recorded_runs = list(sess.exec(select(ScheduledGradingRun, Partial.name)
+                         .join(Partial, Partial.id == ScheduledGradingRun.partial_id)
+                         .where(ScheduledGradingRun.course_id == course.id,
+                                ScheduledGradingRun.state != "cancelled")
+                         .order_by(ScheduledGradingRun.due_at.desc()).limit(20)))
+    groups = {item["key"]: [act for act in plan.activities if act.period == item["key"]]
+              for item in definitions}
+    for item in definitions:
+        window = schedule.windows[item["key"]]
+        item["window"] = window
+        item["suggested_exam"] = bool(schedule.exam_minutes and window.exam_closes == window.closes
+                                      and window.exam_opens == max(window.opens, window.closes - timedelta(
+                                          minutes=schedule.exam_minutes - (schedule.exam_minutes % 1440 == 0))))
+        policy = window.late or schedule.late
+        item["late_input_times"] = policy.dates(window.closes, schedule.ends) if policy.enabled and not item["special"] else (None, None)
+    context = {
+        "request": request, "course": course, "schedule": schedule, "definitions": definitions,
+        "duration_fields": editor.duration_fields, "term_labels": editor.TERM_LABELS,
+        "show_preview": action in {"preview", "review"}, "groups": groups, "targets": len(plan.writable),
+        "late_count": len(late), "has_inventory": has_inventory, "error": error, "job": job,
+        "scheduled_runs": [{"name": name, "stage": run.phase, "time": scheduled_grading.local_time(run.due_at),
+                            "state": run.state, "job_id": run.job_id} for run, name in reversed(recorded_runs)],
+        "csrf": _date_csrf(professor.id, course.id),
+        "scheduled_work": scheduled_work.enabled(sess),
+        "approval": (_approval(sess, course, schedule, plan, late, planned)
+                     if action == "review" and has_inventory and (plan.writable or planned or recorded_runs) else ""),
+    }
+    template = "course_dates_editor.html" if request.headers.get("HX-Request") == "true" else "course_dates.html"
+    return templates.TemplateResponse(request=request, name=template, context=context, headers=_PRIVATE)
+
+
+@router.post("/courses/{course_id}/cronograma/editor", response_class=HTMLResponse)
+async def edit_dates(request: Request, course_id: int):
+    form = await request.form()
+    action = form.get("action", "preview")
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        token = form.get("csrf", "")
+        if not isinstance(token, str) or not hmac.compare_digest(token.encode(), _date_csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Dates and try again.")
+        if action == "confirm":
+            sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
+        definitions, keys = editor.definitions(sess, course)
+        try:
+            schedule = _within_scheduled_work(sess, editor.parse(form, definitions, recalculate=action == "calculate"))
+        except (ValueError, OverflowError, TypeError) as exc:
+            error = _date_error(exc)
+            return _render_editor(request, sess, professor, course, error=error)
+        if action != "confirm":
+            return _render_editor(request, sess, professor, course, schedule=schedule, action=action)
+        plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
+        planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late) if has_inventory else []
+        expected = _approval(sess, course, schedule, plan, late, planned)
+        approval = form.get("approval", "")
+        if not has_inventory or not isinstance(approval, str) or not hmac.compare_digest(approval.encode(), expected.encode()):
+            return _render_editor(request, sess, professor, course, schedule=schedule, action="review",
+                                  error="Review the updated date plan before applying it.")
+        running = jobs.running_for(professor.email, COURSE_DATES, target=course.id)
+        if running:
+            return _render_editor(request, sess, professor, course, schedule=schedule, action="preview",
+                                  error="A date update is already running for this course.")
+        params = {"target": course.id, "action": "schedule", "total": len(plan.writable)}
+        run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
+        sess.add(run)
+        scheduled_grading.cancel_pending(sess, course.id)
+        store.save_settings(sess, course.id, date_editor=schedule.model_dump(mode="json"))
+        professor_id, course_id, owner, job_id = professor.id, course.id, professor.email, run.id
+        scope = (str(course.moodle_course_id), course_host(course))
+        jobs.launch(job_id, COURSE_DATES, owner=owner, params=params,
+                    work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned))
+        if request.headers.get("HX-Request") == "true":
+            response = _render_editor(request, sess, professor, course, schedule=schedule,
+                                      job=_editor_job(professor, course, job_id))
+            response.headers["HX-Replace-Url"] = f"/courses/{course_id}/cronograma?job_id={job_id}"
+            return response
+    return RedirectResponse(f"/courses/{course_id}/cronograma?job_id={job_id}", status_code=303)
+
+
+def _date_error(exc):
+    if isinstance(exc, ValidationError):
+        first = exc.errors()[0]
+        if first["type"] == "value_error" and first.get("ctx", {}).get("error"):
+            return str(first["ctx"]["error"])
+        return "Check the course dates and durations."
+    return str(exc) if isinstance(exc, editor.DateError) else "Check the course dates and durations."
+
+
+def assistant_dates(request, sess, professor, course, instruction):
+    definitions, _ = editor.definitions(sess, course)
+    try:
+        draft = editor.assistant_update(editor.load(sess, course, definitions), instruction, definitions)
+    except (ValueError, OverflowError) as exc:
+        return _render_editor(request, sess, professor, course, error=_date_error(exc))
+    return _render_editor(request, sess, professor, course, schedule=draft, action="preview")
+
+
+@router.get("/courses/{course_id}/cronograma/jobs/{job_id}", response_class=HTMLResponse)
+def date_progress(request: Request, course_id: int, job_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        return templates.TemplateResponse(request=request, name="course_dates_progress.html",
+                                          context={"course": course, "job": _editor_job(professor, course, job_id)},
+                                          headers=_PRIVATE)
+
+
+def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=()):
+    from musai.automation.credentials import CredentialsMissing, resolve_for_professor
+    from musai.coursedates import late_windows
+    from musai.coursedates.apply import apply_plan
+
+    with Session(engine, expire_on_commit=False) as sess:
+        course, professor = sess.get(Course, course_id), sess.get(Professor, professor_id)
+        if (not course or not professor or course.professor_id != professor_id
+                or (str(course.moodle_course_id), course_host(course)) != scope):
+            return {"ok": False, "error": "The selected course changed."}
+        if plan.writable:
+            try:
+                identity = resolve_for_professor(professor, system="moodle")
+            except CredentialsMissing:
+                return {"ok": False, "error": "Save your Moodle login in Settings and try again."}
+    def progress(count, total):
+        jobs.update(job_id, result={"processed": count, "total": total, "last_activity": plan.writable[count - 1].name})
+
+    result = (apply_plan(idc=scope[0], plan=plan, dry_run=False, group_label=course.group_code,
+                         expected_host=scope[1], exact_minutes=True, identity=identity,
+                         direct_host="" if scope[1] == PORTAL else scope[1],
+                         on_step=lambda message: jobs.update(job_id, step=message), on_activity=progress)
+              if plan.writable else {"ok": True, "failures": []})
+    failed = {str(item["cmid"]) for item in result.get("failures", ())}
+    verified = {act.cmid for act in plan.writable} - failed
+    with Session(engine, expire_on_commit=False) as sess:
+        late_windows.arm(sess, course, job_id, late, verified)
+        scheduled_grading.arm(sess, course, scheduled, verified)
+        sess.commit()
+    return {**{key: value for key, value in result.items() if key not in {"steps", "changes", "backup"}},
+            "total": len(plan.writable), "processed": len(plan.writable)}
 
 
 @router.post("/courses/{course_id}/cronograma/settings", response_class=HTMLResponse)
@@ -159,8 +329,8 @@ def drop_shift(request: Request, course_id: int, index: int = Form(...)):
 
 
 @router.post("/courses/{course_id}/cronograma/run", response_class=HTMLResponse)
-def run(request: Request, course_id: int, action: str = Form(...), live: str = Form("")):
-    """Start the browser job that writes the dates. `apply` additionally needs the live box.
+def run(request: Request, course_id: int, confirm: str = Form("")):
+    """Start the browser job after the professor confirms the date changes.
 
     Runs on `musai/jobs.py` like every other slow thing in the cockpit, which is what gives it
     the ownership check, the stale-vs-failed distinction and the shared waiting component. It
@@ -171,8 +341,8 @@ def run(request: Request, course_id: int, action: str = Form(...), live: str = F
         prof, course = owned_course(request, sess, course_id)
         prof_id, email, cid, group = prof.id, prof.email, course.id, course.group_code
 
-    if action == APPLY and not live:
-        action = DRYRUN               # fail safe: an unticked box is a dry run, not a write
+    if confirm != "apply":
+        raise HTTPException(409, "Revisa y confirma el plan antes de aplicar las fechas.")
 
     already = jobs.running_for(email, COURSE_DATES, target=cid)
     if already:
@@ -182,8 +352,8 @@ def run(request: Request, course_id: int, action: str = Form(...), live: str = F
 
     job_id = jobs.start(
         COURSE_DATES, owner=email,
-        params={"target": cid, "group": group, "action": action},
-        work=lambda jid: _dates_work(jid, prof_id, cid, action),
+        params={"target": cid, "group": group, "action": "apply"},
+        work=lambda jid: _dates_work(jid, prof_id, cid),
     )
     return _work(request, job_id, email)
 
@@ -196,7 +366,7 @@ def _work(request: Request, job_id: int, owner: str):
         "work_progress.html", _work_context(request, job, job_id=job_id, kind=COURSE_DATES))
 
 
-def _dates_work(job_id: int, professor_id: int, course_id: int, action: str) -> dict:
+def _dates_work(job_id: int, professor_id: int, course_id: int) -> dict:
     """Cut the plan from the SAVED snapshot and write it, activity by activity.
 
     🔴 Reads the plan fresh here rather than taking it from the request. The professor may have
@@ -225,7 +395,7 @@ def _dates_work(job_id: int, professor_id: int, course_id: int, action: str) -> 
 
     if plan is None:
         return {"ok": False, "refused": True,
-                "error": "Primero hay que leer el curso — MUSAI no sabe qué actividades tiene."}
+                "error": "Primero hay que leer el curso — MUS+AI no sabe qué actividades tiene."}
 
     # 🔴 The signed-in professor's OWN account, from the vault, with no fallback.
     #
@@ -244,8 +414,8 @@ def _dates_work(job_id: int, professor_id: int, course_id: int, action: str) -> 
         return {"ok": False, "refused": True, "error": str(e)}
 
     step(f"Abriendo {group} (idc {idc}) como {identity.username}…")
-    result = apply_plan(idc=idc, plan=plan, dry_run=(action != APPLY), headless=True,
+    result = apply_plan(idc=idc, plan=plan, dry_run=False, headless=True,
                         group_label=group, identity=identity, on_step=step)
     result = {k: v for k, v in result.items() if k != "steps"}
-    result["action"] = action
+    result["action"] = "apply"
     return result

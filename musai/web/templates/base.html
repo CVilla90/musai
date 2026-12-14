@@ -27,32 +27,35 @@
   makes a screen reader read English prose with Spanish phonetics.
 #}
 <!DOCTYPE html>
+{% from "chrome.html" import wordmark, load_theme, theme_toggle, creator_footer with context %}
 <html lang="{{ lang() }}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}MUSAI{% endblock %}</title>
+  <title>{% block title %}{% endblock %}{{ brand_name }}</title>
+  {% include "pwa_head.html" %}
+  {{ load_theme() }}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/htmx.org@2.0.3/dist/htmx.min.js"></script>
   <script>
+    const themeColor = (token) => ({ opacityValue } = {}) => opacityValue === undefined
+      ? `var(--${token})`
+      : `color-mix(in srgb, var(--${token}) calc(${opacityValue} * 100%), transparent)`;
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            paper:   "#FBF9F4",
-            surface: "#FFFFFF",
-            line:    "#EDE8DE",
-            ink:     { DEFAULT: "#26242E", soft: "#55535E" },
-            // 4.67:1 on paper, 4.91:1 on a card. Was #8B8992 = 3.28:1, which
-            // fails WCAG AA and is the colour of every label in the cockpit.
-            muted:   "#726F7B",
-            // Legacy aliases — see the note at the top of this file. New markup uses
-            // `var(--accent)` through the `.btn-accent` / `.chip` / `.tab` classes.
-            clay:    { DEFAULT: "#4F46E5", 600: "#4338CA", 700: "#3730A3" },
-            sage:    { DEFAULT: "#14B8A6", 600: "#0F766E" },
+            paper:   themeColor("paper"),
+            surface: themeColor("surface"),
+            line:    themeColor("line"),
+            ink:     { DEFAULT: themeColor("ink"), soft: themeColor("ink-soft") },
+            muted:   themeColor("muted"),
+            danger:  themeColor("danger"),
+            clay:    { DEFAULT: themeColor("brand"), 600: themeColor("brand-ink"), 700: themeColor("brand-ink") },
+            sage:    { DEFAULT: themeColor("success"), 600: themeColor("success") },
           },
           fontFamily: {
             sans:  ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
@@ -63,56 +66,66 @@
     };
   </script>
   <style>
+    {% include "theme_palette.css" %}
     :root {
-      --paper:#FBF9F4; --surface:#FFFFFF; --line:#EDE8DE; --line-soft:#F5F1E9;
-      --ink:#26242E; --ink-soft:#55535E; --muted:#726F7B;
-      /* The default accent is the cockpit's. Every `[data-feature]` below overrides it. */
-      --accent:#4F46E5; --accent-deep:#4338CA; --accent-tint:#EEF0FF;
-      /* Fixed, never rotated. A red control destroys something — nothing else may borrow it. */
-      --danger:#B91C1C; --danger-deep:#991B1B; --danger-tint:#FDECEC;
+      --accent:var(--brand); --accent-deep:var(--brand-ink); --accent-tint:var(--brand-tint);
       --radius:0.85rem;
-      --shadow:0 1px 2px rgba(35,35,50,.04), 0 12px 30px -18px rgba(35,35,55,.20);
     }
-    [data-feature="activities"]{ --accent:#0F766E; --accent-deep:#0B5A54; --accent-tint:#E3F5F1; }
-    [data-feature="dates"]     { --accent:#7C3AED; --accent-deep:#6428CE; --accent-tint:#F3EEFE; }
-    [data-feature="grades"]    { --accent:#4D7C4A; --accent-deep:#3C6339; --accent-tint:#E9F2E6; }
-    [data-feature="content"]   { --accent:#B45309; --accent-deep:#92400E; --accent-tint:#FBF0DE; }
-    [data-feature="transfer"]  { --accent:#C2703D; --accent-deep:#9C5730; --accent-tint:#FBEFE4; }
-    [data-feature="messages"]  { --accent:#9D4E6C; --accent-deep:#7E3D56; --accent-tint:#FAEDF2; }
+    [data-feature="activities"] { --accent:#0F766E; --accent-deep:#0B5A54; --accent-tint:#E3F5F1; }
+    [data-feature="dates"]      { --accent:#7C3AED; --accent-deep:#6428CE; --accent-tint:#F3EEFE; }
+    [data-feature="grades"]     { --accent:#4D7C4A; --accent-deep:#3C6339; --accent-tint:#E9F2E6; }
+    [data-feature="content"]    { --accent:#6552B5; --accent-deep:#4E3E99; --accent-tint:#EEE9F9; }
+    [data-feature="transfer"]   { --accent:#B45309; --accent-deep:#92400E; --accent-tint:#FBF0DE; }
+    [data-feature="messages"]   { --accent:#974662; --accent-deep:#7E3D56; --accent-tint:#FAEDF2; }
+    :root[data-theme="dark"] [data-feature="activities"] { --accent:#80D9C7; --accent-deep:#9CE6D7; --accent-tint:#264039; }
+    :root[data-theme="dark"] [data-feature="dates"]      { --accent:#C5A5F5; --accent-deep:#DBC4FF; --accent-tint:#3B3049; }
+    :root[data-theme="dark"] [data-feature="grades"]     { --accent:#ACD59E; --accent-deep:#C2E5B7; --accent-tint:#303F2A; }
+    :root[data-theme="dark"] [data-feature="content"]    { --accent:#B9A6F4; --accent-deep:#CDBFFF; --accent-tint:#3B304D; }
+    :root[data-theme="dark"] [data-feature="transfer"]   { --accent:#D9945D; --accent-deep:#E7A873; --accent-tint:#412B20; }
+    :root[data-theme="dark"] [data-feature="messages"]   { --accent:#E7A0BA; --accent-deep:#F3BED0; --accent-tint:#492F3A; }
 
-    body { -webkit-font-smoothing: antialiased; background: var(--paper); color: var(--ink); }
-    ::selection { background: var(--accent-tint); }
+    body { -webkit-font-smoothing: antialiased; background: var(--paper) var(--page-gradient); color: var(--ink); }
+    ::selection { background: var(--accent-tint); color: var(--accent-deep); }
+    input, textarea { accent-color: var(--accent-deep); }
+    :root :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+    .app-nav { background: color-mix(in srgb, var(--paper) 92%, transparent); }
 
     /* ── surfaces ─────────────────────────────────────────────────────────── */
-    .card { background: var(--surface); border: 1px solid var(--line);
+    .card { background: var(--surface) var(--surface-gradient); border: 1px solid var(--line);
             border-radius: var(--radius); box-shadow: var(--shadow); }
-    .card-flat { background: var(--surface); border: 1px solid var(--line);
+    .card-flat { background: var(--surface) var(--surface-gradient); border: 1px solid var(--line);
                  border-radius: var(--radius); }
 
     /* ── controls ─────────────────────────────────────────────────────────── */
     .btn { display:inline-flex; align-items:center; gap:.4rem; font-weight:600; font-size:.82rem;
-           padding:.5rem .9rem; border-radius:.65rem; transition:background .15s, border-color .15s,
-           color .15s, transform .1s; cursor:pointer; border:1px solid transparent;
+           padding:.5rem .9rem; border-radius:.65rem; cursor:pointer; border:1px solid transparent;
            line-height:1.2; }
-    .btn:active { transform: translateY(.5px); }
-    /* 🔴 `--accent-deep`, not `--accent`. White on the clay accent (#C2703D) measures
-       3.70:1 — a WCAG AA failure on the "Create a backup" button, which is the single
-       control this whole release exists to put in front of a professor. Using the deep ink
-       for every filled button lifts the worst case to 5.50:1 and every other feature above
-       6.9:1, and it costs one line rather than a per-feature exception nobody will maintain.
-       The lighter `--accent` stays for the tab underline and the dots, which are graphics
-       and hold to the 3:1 non-text bar. */
-    .btn-accent { background: var(--accent-deep); color:#fff; }
-    .btn-accent:hover { background: color-mix(in srgb, var(--accent-deep) 86%, #000); }
-    .btn-ghost { background: var(--surface); color: var(--ink-soft); border-color: var(--line); }
-    .btn-ghost:hover { border-color:#DCD6C8; background:#FDFCF9; color: var(--ink); }
+    .btn-accent, .btn-clay { background: var(--accent-deep) var(--button-gradient); color: var(--accent-on); }
+    .btn-tint { background: var(--accent-tint); color: var(--accent-deep);
+                border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+    .btn-ghost { background: var(--surface) var(--surface-gradient); color: var(--ink-soft); border-color: var(--line); }
     .btn-quiet { background: transparent; color: var(--muted); }
-    .btn-quiet:hover { color: var(--ink); background: var(--line-soft); }
-    .btn-danger { background: var(--danger); color:#fff; }
-    .btn-danger:hover { background: var(--danger-deep); }
+    .btn-danger { background: var(--danger) var(--button-gradient); color:var(--danger-on); }
+    /* Course Assistant approvals, by what the action does: create (green), change (blue). */
+    .btn-create { background: #1F7A3D var(--button-gradient); color: #fff; }
+    .btn-change { background: #1D4ED8 var(--button-gradient); color: #fff; }
+    .chip-create { background: #E7F6EC; color: #1F7A3D; border-color: transparent; }
+    .chip-change { background: #E6EEFD; color: #1D4ED8; border-color: transparent; }
+    .chip-remove { background: #FDECEC; color: #B42318; border-color: transparent; }
+    .chip-read { background: var(--accent-tint); color: var(--accent-deep); border-color: transparent; }
     .btn[disabled], .btn[aria-disabled="true"] { opacity:.45; cursor:not-allowed; }
-    .btn-clay { background: var(--accent-deep); color:#fff; }     /* legacy alias */
-    .btn-clay:hover { background: color-mix(in srgb, var(--accent-deep) 86%, #000); }
+    @media (hover: hover) {
+      :is(.btn-accent, .btn-clay):hover:not(:disabled, [aria-disabled="true"]) {
+        background-color: color-mix(in srgb, var(--accent-deep) 92%, var(--ink));
+      }
+      .btn-tint:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--accent); }
+      :is(.btn-ghost, .btn-quiet):hover:not(:disabled, [aria-disabled="true"]) {
+        background-color: var(--line-soft);
+        color: var(--ink);
+      }
+      .btn-ghost:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--line-strong); }
+      .btn-danger:hover:not(:disabled, [aria-disabled="true"]) { background-color: var(--danger-deep); }
+    }
 
     /* A visible keyboard focus ring everywhere, in the page's own accent. */
     a:focus-visible, button:focus-visible, select:focus-visible,
@@ -126,6 +139,16 @@
             background: var(--accent-tint); color: var(--accent-deep);
             border:1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
     .chip-quiet { background: var(--line-soft); color: var(--muted); border-color: var(--line); }
+    .chip-warning { background: var(--warning-tint); color: var(--warning); border-color: transparent; }
+    .chip-danger { background: var(--danger-tint); color: var(--danger); border-color: transparent; }
+    .chip-ok { background: var(--success-tint, #e7f6ec); color: var(--success, #1f7a3d); border-color: transparent; }
+    .chip-empty { background: #111; color: #fff; border-color: transparent; }
+    .credit-banner { border-radius: .6rem; padding: .7rem 1rem; margin-bottom: 1rem; font-size: .9rem; }
+    .credit-banner-low { background: var(--danger-tint); color: var(--danger); }
+    .credit-banner-empty { background: #111; color: #fff; }
+    .musai-dialog { max-width: 28rem; width: calc(100% - 2rem); border: 1px solid var(--line); border-radius: 1rem; white-space: normal;
+                    padding: 1.5rem; background: var(--paper); color: var(--ink); box-shadow: 0 24px 60px -20px rgba(0,0,0,.35); }
+    .musai-dialog::backdrop { background: rgba(15, 18, 24, .45); backdrop-filter: blur(2px); }
     /* Anything Moodle owns — an idc, a cmid, a filename — renders as a value, not as prose. */
     .val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.75rem;
            letter-spacing:-.01em; }
@@ -171,7 +194,7 @@
             border-top-color: var(--accent); border-radius:50%;
             animation: spin .7s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    #loader { backdrop-filter: blur(3px); background: rgba(251,249,244,.74); }
+    #loader { backdrop-filter: blur(3px); background: color-mix(in srgb, var(--paper) 74%, transparent); }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -182,68 +205,49 @@
   </style>
   {% block head_extra %}{% endblock %}
 </head>
-<body data-feature="{% block feature %}courses{% endblock %}" class="font-sans min-h-screen">
+<body data-feature="{% block feature %}courses{% endblock %}" class="font-sans min-h-screen flex flex-col">
 
   {# ── Level 1 nav: where in MUSAI am I? ───────────────────────────────────── #}
-  <nav class="sticky top-0 z-40 bg-paper/85 backdrop-blur border-b border-line px-6 py-3
-              flex items-center gap-1">
-    <a href="/" class="flex items-baseline gap-2 mr-4">
-      <span class="font-serif font-semibold text-xl tracking-tight text-ink">MUSAI</span>
-      <span class="text-[11px] text-muted hidden sm:inline">Moodle&nbsp;·&nbsp;UACH&nbsp;·&nbsp;AI</span>
+  <nav class="app-nav sticky top-0 z-40 backdrop-blur border-b border-line px-4 sm:px-6 py-3
+              flex flex-wrap items-center gap-1 gap-y-2">
+    <a href="/" class="inline-flex items-center mr-3 sm:mr-5" aria-label="{{ brand_name }}">
+      {{ wordmark() }}
     </a>
     {% set nav = nav_section | default('courses') %}
     {% for key, label, href in [('courses', t('Courses'), '/'),
-                                ('assistant', t('Assistant'), '/assistant'),
+                                ('special-exams', t('Special Exams'), '/special-exams'),
                                 ('settings', t('Settings'), '/settings')] %}
-    <a href="{{ href }}"
+    <a href="{{ href }}" {% if nav == key %}aria-current="page"{% endif %}
        class="text-sm px-2.5 py-1.5 rounded-lg transition
-              {% if nav == key %}text-ink font-semibold bg-white border border-line
+              {% if nav == key %}text-ink font-semibold bg-surface border border-line
               {% else %}text-muted hover:text-ink{% endif %}">{{ label }}</a>
     {% endfor %}
-
-    {# 🔴 Fixed colours, deliberately outside the accent rotation.
-       This badge answers one question — *can anything I click right now reach Moodle?* — and
-       the answer does not depend on which tab is open. Painted in `var(--accent)` it changed
-       hue on every tab, so the same state looked like six different states and the badge
-       stopped being readable at a glance. A safety indicator has to look identical everywhere
-       or it is decoration. #}
-    {% if dry_run %}
-    <span class="ml-auto chip" style="background:#F2F0E9;color:#55535E;border-color:#E4E0D5"
-          title="{{ t('No write reaches Moodle or SEGA while this is on.') }}">
-      <span class="w-1.5 h-1.5 rounded-full" style="background:#4D7C4A"></span>
-      {{ t("DRY-RUN · no writes") }}
-    </span>
-    {% else %}
-    <span class="ml-auto chip" style="background:#FDECEC;color:#B91C1C;border-color:#F5C6C6">
-      <span class="w-1.5 h-1.5 rounded-full" style="background:#B91C1C"></span>
-      {{ t("LIVE · writes enabled") }}
-    </span>
+    {% if is_panel_owner(request) %}
+    <a href="/admin" class="text-sm px-2.5 py-1.5 rounded-lg transition
+       {% if nav == 'admin' %}text-ink font-semibold bg-surface border border-line{% else %}text-muted hover:text-ink{% endif %}"
+       {% if nav == 'admin' %}aria-current="page"{% endif %}>{{ t("Admin") }}</a>
     {% endif %}
 
     {# ── Usage meter ────────────────────────────────────────────────────────────
        Month-to-date MUSAI usage as a share of the free allowance. Deliberately quoted in
        QUESTIONS on hover, not only in dollars: "$0.0031" tells a professor nothing, "about 90
-       more questions this month" tells them what to do. Fixed greys/ambers like the dry-run
-       badge, outside the accent rotation — a budget reading that changes hue per tab reads as
-       a different state.
+       more questions this month" tells them what to do.
 
        ⚠️ Only AI calls and browser jobs are counted. Browsing is free to any precision that
        matters (a page view is 1/1206 of an assistant question), and a meter that ticks on every
        click by $0.0000008 teaches you to stop reading it. #}
+    <span class="ml-auto" aria-hidden="true"></span>
     {% set meter = usage_meter(request) %}
     {% if meter %}
-    <a href="/settings?tab=usage" class="chip hover:opacity-80 transition"
-       style="background:{% if meter.over %}#FDECEC{% elif meter.warn %}#FEF6E7{% else %}#F2F0E9{% endif %};
-              color:{% if meter.over %}#B91C1C{% elif meter.warn %}#92400E{% else %}#55535E{% endif %};
-              border-color:{% if meter.over %}#F5C6C6{% elif meter.warn %}#F5E0B8{% else %}#E4E0D5{% endif %}"
-       title="{% if meter.unlimited %}{{ t('No monthly limit on this account — still measured, because an untracked account is the one nobody notices.') }}{% else %}{{ t('About {n} more assistant questions left this month.', n=meter.remaining_questions) }}{% endif %} {{ t('Resets on the 1st.') }}">
-      {% if meter.unlimited %}
-        {{ t("${usd} · no limit", usd='%.4f'|format(meter.usd)) }}
-      {% else %}
-        {{ t("{pct}% of free usage", pct=meter.pct) }}
-      {% endif %}
+    {# Green, then yellow, red and black as the one-time pilot usage runs down. No amounts:
+       the owner decided professors see a share, not dollars (December 13, 2026). #}
+    <a href="/settings?tab=usage" class="chip {{ 'chip-empty' if meter.state == 'empty' else 'chip-danger' if meter.state == 'low' else 'chip-warning' if meter.pct_left < 25 else 'chip-ok' }} hover:opacity-80 transition"
+       title="{{ t('Your MUS+AI usage') }}">
+      {% if meter.state == 'empty' %}{{ t("No usage available") }}{% else %}{{ t("{pct}% usage available", pct=meter.pct_left) }}{% endif %}
     </a>
     {% endif %}
+
+    {{ theme_toggle() }}
 
     {# Who is acting. The AuditLog records this email, so the page must show it — a cockpit
        that can act on a live course must never leave "as whom?" ambiguous. #}
@@ -265,7 +269,7 @@
       {# ── EN | ES ────────────────────────────────────────────────────────────
          In the nav as well as in Settings, deliberately. A professor who cannot read the page
          cannot be asked to find the word "Settings" on it first — and this feature exists
-         precisely for the colleague onboarding without Carlos in the room. Two characters, so
+         precisely for the colleague onboarding independently. Two characters, so
          it costs the nav almost nothing; the canonical, explained control lives in
          Settings ▸ Language and this is the shortcut to it. #}
       <span class="text-[11px] text-muted border-l border-line pl-2 flex items-center gap-1">
@@ -284,9 +288,35 @@
     {% endif %}
   </nav>
 
-  <main class="max-w-6xl mx-auto px-6 py-8">
+  <main class="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8{% block main_classes %}{% endblock %}">
+    {% set credit_state = usage_meter(request) %}
+    {% if credit_state and credit_state.enforced and credit_state.state in ('low', 'empty') %}
+    <div class="credit-banner credit-banner-{{ credit_state.state }}" role="status">
+      {% if credit_state.state == 'empty' %}{{ t("You have no MUS+AI usage available. AI features are paused; everything else keeps working.") }}
+      {% else %}{{ t("You have {pct}% of your MUS+AI usage available. Finish and save your work; AI features will pause when it runs out.", pct=credit_state.pct_left) }}{% endif %}
+    </div>
+    {# The same warning once as a real pop-up, per state and per amount given, so adding usage
+       and running low again warns again. #}
+    <dialog id="usage-popup" class="musai-dialog" data-key="musai-usage-popup:{{ credit_state.state }}:{{ credit_state.grant_micro_usd }}">
+      <h2 class="font-serif text-xl font-semibold mb-2">{% if credit_state.state == 'empty' %}{{ t("AI features are paused") }}{% else %}{{ t("Save your work") }}{% endif %}</h2>
+      <p class="text-sm mb-4">{% if credit_state.state == 'empty' %}{{ t("You have no MUS+AI usage available. AI features are paused; everything else keeps working.") }}{% else %}{{ t("You have {pct}% of your MUS+AI usage available. Finish and save your work; AI features will pause when it runs out.", pct=credit_state.pct_left) }}{% endif %}</p>
+      <form method="dialog" class="flex justify-end"><button class="btn btn-accent">{{ t("Got it") }}</button></form>
+    </dialog>
+    <script>
+      (() => {
+        const box = document.getElementById("usage-popup");
+        try {
+          if (!box || localStorage.getItem(box.dataset.key)) return;
+          localStorage.setItem(box.dataset.key, "1");
+        } catch (e) { /* storage blocked: the banner above still says it */ return; }
+        box.showModal();
+      })();
+    </script>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
+
+  {{ creator_footer() }}
 
   {# ── The full-page loader ────────────────────────────────────────────────
      For short synchronous posts only. Anything that drives a browser uses the real

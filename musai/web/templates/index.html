@@ -1,146 +1,173 @@
 {% extends "base.html" %}
-{% block title %}MUSAI — {{ t("Cockpit") }}{% endblock %}
+{% block title %}{{ t("Cockpit") }} · {% endblock %}
+
+{% block head_extra %}
+<style>
+  .course-filters { border-color: color-mix(in srgb, var(--accent) 20%, var(--line)); }
+  .course-filter-toggle {
+    cursor: pointer;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--accent-tint) 60%, var(--surface));
+    color: var(--accent-deep);
+  }
+  .course-filters[open] .course-filter-toggle {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .course-filter-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .course-filter-apply, .course-filter-clear { min-height: 2.75rem; padding-inline: 1rem; }
+
+  .course-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+  }
+  .course-card::after {
+    content: "";
+    flex: none;
+    width: .45rem;
+    height: .45rem;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+  }
+  .course-card:is(:hover, :focus-visible) {
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+    box-shadow: 0 4px 16px -8px rgba(35, 35, 55, .28);
+  }
+  .course-card:focus-visible { border-radius: var(--radius); }
+  .course-card:is(:hover, :focus-visible) .course-title { text-decoration: underline; }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .course-card:hover { transform: translateY(-1px); }
+  }
+</style>
+{% endblock %}
+
+{% macro host_label(host) %}
+  {% if host == development_host %}{{ t("Capacitación · Development") }}{% else %}{{ host }}{% endif %}
+{% endmacro %}
 
 {% block content %}
-<div class="mb-7 flex items-start justify-between gap-4 flex-wrap">
+{% set control = "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" %}
+<header class="mb-5 flex flex-wrap items-start justify-between gap-3">
   <div>
     <h1 class="font-serif text-3xl font-semibold text-ink">{{ t("Cockpit") }}</h1>
-    <p class="text-muted mt-1 text-sm">
-      {% if courses %}
-      {# Two keys rather than one with a plural rule: Spanish and English happen to agree on
-         where the "s" goes here, but a rule that only works because two languages agree is a
-         rule waiting for a third. #}
+    <p class="mt-1 text-sm text-muted">
       {% if courses|length == 1 %}
-      {{ t("Your course in {sem}.", sem=semester_label) }}
+        {{ t("Your course in {sem}.", sem=semester_label) }}
+      {% elif courses %}
+        {{ t("Your {n} courses in {sem}.", n=courses|length, sem=semester_label) }}
       {% else %}
-      {{ t("Your {n} courses in {sem}.", n=courses|length, sem=semester_label) }}
-      {% endif %}
-      {% else %}
-      {{ semester_label }}
+        {{ semester_label }}
       {% endif %}
     </p>
   </div>
+  <div class="flex flex-wrap items-center gap-2">
+    {% if refresh_ready and refresh_sources %}
+    <form method="post" action="/settings/moodle" title="{{ refresh_sources | join(', ') }}">
+      {% for host in refresh_sources %}<input type="hidden" name="sources" value="{{ host }}">{% endfor %}
+      <input type="hidden" name="semester" value="{{ semester.name }}">
+      <button type="submit" name="intent" value="refresh" class="btn btn-clay">{{ t("Save and refresh courses") }}</button>
+    </form>
+    {% endif %}
+    <a href="/settings?tab=moodle&amp;semester={{ semester.name|urlencode }}"
+       class="btn btn-ghost">{{ t("Manage Moodle spaces") }}</a>
+  </div>
+</header>
 
-  <div class="flex items-center gap-3 flex-wrap">
-    {% if semesters|length > 1 %}
-    <div class="flex items-center gap-2 text-sm">
-      <span class="text-muted text-xs">{{ t("Semester") }}</span>
-      <select onchange="location.href='/?semester='+encodeURIComponent(this.value)"
-              class="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-ink">
-        {% for s in semesters %}
-        <option value="{{ s.name }}" {% if semester and s.id == semester.id %}selected{% endif %}>
-          {{ s.name }}
-        </option>
+<details class="card-flat course-filters mb-4">
+  <summary class="course-filter-toggle px-4 py-3 text-sm font-semibold">
+    {{ t("Filters") }}
+    {% if filters_active %}
+    <span class="ml-2 font-normal text-muted">({{ filters.values()|select|list|length }})</span>
+    {% endif %}
+    {% if filters.space %}
+    <span class="ml-2 font-medium">{{ host_label(filters.space) }}</span>
+    {% endif %}
+  </summary>
+  <form method="post" action="/cockpit/filters"
+        class="border-t border-line p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:items-end">
+    <label class="block text-sm">
+      <span class="block font-medium mb-1">{{ t("Moodle space") }}</span>
+      <select name="space" class="{{ control }}">
+        <option value="">{{ t("All spaces") }}</option>
+        {% for host in moodle_hosts %}
+        <option value="{{ host }}"{% if filters.space == host %} selected{% endif %}>{{ host_label(host) }}</option>
         {% endfor %}
       </select>
-      {% if not is_current %}
-      <span class="text-[11px] px-2 py-0.5 rounded-full text-clay-700" style="background:#FBF1E1">{{ t("past") }}</span>
+    </label>
+    <label class="block text-sm">
+      <span class="block font-medium mb-1">{{ t("Academic period") }}</span>
+      <select name="semester" class="{{ control }}">
+        {% for term in semesters %}
+        <option value="{{ term.name }}"{% if term.id == semester.id %} selected{% endif %}>{{ period_name(term.name) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="block text-sm">
+      <span class="block font-medium mb-1">{{ t("Subject") }}</span>
+      <input type="search" name="subject" value="{{ filters.subject }}" class="{{ control }}">
+    </label>
+    <label class="block text-sm">
+      <span class="block font-medium mb-1">{{ t("Course level") }}</span>
+      <select name="level" class="{{ control }}">
+        <option value="">{{ t("All levels") }}</option>
+        {% for level in levels %}
+        <option value="{{ level }}"{% if filters.level == level %} selected{% endif %}>{{ level }}</option>
+        {% endfor %}
+        {% for number in numbered_levels %}
+        <option value="{{ number }}"{% if filters.level == number|string %} selected{% endif %}>{{ t("Level {n}", n=number) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="block text-sm">
+      <span class="block font-medium mb-1">{{ t("Faculty or school") }}</span>
+      <select name="faculty" class="{{ control }}">
+        <option value="">{{ t("All faculties") }}</option>
+        {% for faculty in faculties %}
+        <option value="{{ faculty }}"{% if filters.faculty == faculty %} selected{% endif %}>{{ faculty }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="submit" class="btn btn-accent course-filter-apply">{{ t("Apply filters") }}</button>
+      {% if filters_active %}
+      <button type="submit" name="intent" value="clear" class="btn btn-tint course-filter-clear">
+        {{ t("Clear filters") }}
+      </button>
       {% endif %}
     </div>
-    {% endif %}
-
-    {% if courses and is_current %}
-    {# Re-mapping is always available: a course added late, a group renamed, a shell that only
-       appeared this week. It is additive — nothing is ever removed by a re-map. #}
-    <button class="btn btn-ghost" hx-post="/courses/map" hx-target="#map-work" hx-swap="innerHTML">
-      {{ t("Update from Moodle") }}
-    </button>
-    {% endif %}
-  </div>
-</div>
-
-<div id="map-work" class="mb-6"></div>
+  </form>
+</details>
 
 {% if courses %}
-<div class="card overflow-hidden">
-  <table class="w-full text-sm">
-    <thead class="border-b border-line text-muted">
-      <tr class="text-left">
-        <th class="px-5 py-3 font-semibold">{{ t("Group") }}</th>
-        <th class="px-5 py-3 font-semibold">{{ t("Subject") }}</th>
-        <th class="px-5 py-3 font-semibold">Moodle</th>
-        <th class="px-5 py-3 font-semibold text-right"></th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-line">
-      {% for course in courses %}
-      <tr class="hover:bg-paper/60">
-        <td class="px-5 py-3 font-mono font-semibold text-clay-700">{{ course.group_code }}</td>
-        <td class="px-5 py-3 text-ink">
-          {{ course.subject }}
-          {% if course.cycle %}
-          <span class="block text-[11px] text-muted">{{ course.cycle }}</span>
-          {% endif %}
-        </td>
-        <td class="px-5 py-3 font-mono text-xs text-muted">{{ course.moodle_course_id or '—' }}</td>
-        <td class="px-5 py-3 text-right whitespace-nowrap">
-          <a href="/courses/{{ course.id }}/transfer"
-             class="text-xs font-semibold mr-4 hover:underline"
-             style="color:#9C5730">{{ t("Backup &amp; restore") }}</a>
-          <a href="/courses/{{ course.id }}"
-             class="text-xs font-semibold hover:underline"
-             style="color:var(--accent-deep)">{{ t("Open →") }}</a>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-{% elif not is_current %}
-{# A past semester with nothing in it is a fact, not a call to action — offering to map an
-   old semester from today's dashboard would create this semester's courses under last
-   semester's name. #}
-<div class="card p-10 text-center">
-  <p class="text-lg font-medium text-ink">{{ t("No courses in {sem}.", sem=semester_label) }}</p>
-  <p class="text-sm text-muted mt-1">
-    {{ t("MUSAI can only read the courses on your Moodle dashboard today, which is this
-          semester's.") }}
-  </p>
-  <a href="/" class="btn btn-clay mt-5">
-    {{ t("Back to {sem}", sem=semesters[0].name if semesters else t("now")) }}</a>
-</div>
-
+<ul class="grid gap-3">
+  {% for course in courses %}
+  {% set host = moodle_course_host(course) %}
+  <li>
+    <a href="/courses/{{ course.id }}" class="card course-card px-5 py-4">
+      <div class="min-w-0 break-words">
+        <span class="course-title block font-semibold text-ink">{{ course.subject }}</span>
+        <p class="text-sm text-muted">
+          {{ course.group_code }}
+          {% if course.cycle %} · {{ course.cycle }}{% endif %}
+          {% if faculty_names.get(course.id) %} · {{ faculty_names[course.id] }}{% endif %}
+        </p>
+        {% if host %}<p class="text-xs text-muted mt-1">{{ host_label(host) }}</p>{% endif %}
+      </div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
 {% else %}
-{# ── The first screen a new professor ever sees. ──────────────────────────────
-   Three states, and the difference between them is whether MUSAI *can* do the thing it is
-   offering. Offering a button that is going to fail is worse than explaining the setup. #}
-<div class="card p-10 max-w-2xl mx-auto text-center">
-  <p class="font-serif text-2xl font-semibold text-ink">
-    {{ t("No courses loaded for {sem} yet", sem=semester_label) }}
-  </p>
-
-  {% if not vault_ready %}
-  <p class="prose text-sm text-muted mt-3 leading-relaxed">
-    {{ t("MUSAI can read your courses straight from Moodle, but password storage is not set up
-          on this server yet, so it cannot sign in as you. That is a one-line fix in
-          <code>.env</code> — <a href='/settings'>Settings</a> explains it.") }}
-  </p>
-
-  {% elif not moodle_stored %}
-  <p class="prose text-sm text-muted mt-3 leading-relaxed">
-    {{ t("MUSAI reads your course list from <code>campusvirtual.uach.mx</code> — the same
-          dashboard you see when you sign in to Moodle. To do that it needs your Moodle
-          password, because Moodle has no other way to let an app act for you.") }}
-  </p>
-  <a href="/settings" class="btn btn-clay mt-5">{{ t("Add my Moodle password") }}</a>
-  <p class="text-[11px] text-muted mt-3">
-    {{ t("You choose whether it is stored. Nothing is written to any of your courses by
-          reading them.") }}
-  </p>
-
+<div class="card p-7 text-center">
+  {% if filters_active %}
+  <p class="font-medium text-ink">{{ t("No courses match these filters.") }}</p>
   {% else %}
-  <p class="prose text-sm text-muted mt-3 leading-relaxed">
-    {{ t("Load them from your Moodle dashboard. MUSAI signs in as <code>{user}</code>, reads
-          the courses listed there, and creates them here. It reads only — nothing is written
-          to any course.", user=professor.email.split('@')[0]) }}
-  </p>
-  <button class="btn btn-clay mt-5" hx-post="/courses/map"
-          hx-target="#map-work" hx-swap="innerHTML"
-          hx-on::after-request="window.scrollTo({top:0,behavior:'smooth'})">
-    {{ t("Load my courses from Moodle") }}
-  </button>
-  <p class="text-[11px] text-muted mt-3">{{ t("Takes about half a minute.") }}</p>
+  <p class="font-medium text-ink">{{ t("No courses in {sem}.", sem=semester_label) }}</p>
   {% endif %}
 </div>
 {% endif %}

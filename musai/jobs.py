@@ -31,7 +31,9 @@ from typing import Callable, Optional
 
 from sqlmodel import Session, select
 
+from musai import observability
 from musai.automation._log import describe_exception, logger as log
+from musai.config import settings
 from musai.db import engine
 from musai.models import JobRequest
 
@@ -39,6 +41,9 @@ MAP_COURSES = "map_courses"
 COURSE_BACKUP = "course_backup"
 COURSE_RESTORE = "course_restore"
 CREDENTIAL_CHECK = "credential_check"
+ACTIVITY_INVENTORY = "activity_inventory"
+ACTIVITY_ZERO_DRYRUN = "activity_zero_dryrun"
+ACTIVITY_ZERO_APPLY = "activity_zero_apply"
 
 TERMINAL = ("done", "failed")
 
@@ -47,6 +52,35 @@ TERMINAL = ("done", "failed")
 #: never as "failed": a restore whose worker vanished may well have completed on Moodle's side,
 #: and `feedback_timeout_is_not_failure` was paid for by exactly that inference.
 STALE_AFTER_S = 3600
+
+
+# Jobs run as threads of this process (PLAN §2), so a restart ends them without a word. A job
+# still marked pending or running that is not alive here, and has not progressed since this
+# process started (or for INTERRUPTED_AFTER_S), was cut off: it can be reviewed or resumed, never
+# silently retried. Exact for one instance; the pilot must run a single instance (task 15).
+_alive: set[int] = set()
+_alive_lock = threading.Lock()
+_PROCESS_STARTED = datetime.utcnow()
+INTERRUPTED_AFTER_S = 15 * 60
+
+
+def is_alive(job_id: int) -> bool:
+    with _alive_lock:
+        return job_id in _alive
+
+
+def interrupted(job: dict) -> bool:
+    """True for a job a restart (or a crash) cut off. See the comment above `_alive`."""
+    if job.get("status") not in ("pending", "running") or is_alive(job["id"]):
+        return False
+    stamp = (job.get("result") or {}).get("last_progress_at")
+    try:
+        last = datetime.fromisoformat(str(stamp).rstrip("Z")) if stamp else job.get("created_at")
+    except ValueError:
+        last = job.get("created_at")
+    if not isinstance(last, datetime):
+        return False
+    return last < _PROCESS_STARTED or (_now() - last).total_seconds() > INTERRUPTED_AFTER_S
 
 
 def _now() -> datetime:
@@ -63,23 +97,38 @@ def create(kind: str, *, owner: str, params: Optional[dict] = None) -> int:
         return job.id
 
 
-def update(job_id: int, **fields) -> None:
+def update(job_id: int, *, bind=None, **fields) -> None:
     """Append a step and/or merge result fields. Safe to call from the worker thread."""
-    with Session(engine) as sess:
+    with Session(bind if bind is not None else engine) as sess:
         job = sess.get(JobRequest, job_id)
         if not job:
             return
+        # A paused build ends as `failed` so it can be continued, but nothing went wrong.
+        failed = (fields.get("status") == "failed" and job.status != "failed"
+                  and not (fields.get("result") or {}).get("paused"))
+        kind = job.kind
         result = json.loads(job.result_json or "{}")
+        now = _now()
         steps = result.get("steps", [])
         if "step" in fields:
-            steps.append({"t": _now().strftime("%H:%M:%S"), "msg": fields.pop("step")})
+            steps.append({"t": now.strftime("%H:%M:%S"), "msg": fields.pop("step")})
         result["steps"] = steps
+        if "event" in fields:
+            result.setdefault("events", []).append({"at": now.isoformat(timespec="seconds") + "Z",
+                                                    **fields.pop("event")})
         result.update(fields.pop("result", {}))
+        result["last_progress_at"] = now.isoformat(timespec="seconds") + "Z"
+        if fields.get("status") == "running" or "release" not in result:
+            result["release"] = observability.identifier(settings.diagnostics_release, "unlabeled")
+            if observability.current_request_id():
+                result["request_id"] = observability.current_request_id()
         job.result_json = json.dumps(result, default=str)
         for k, v in fields.items():
             setattr(job, k, v)
         sess.add(job)
         sess.commit()
+    if failed:
+        observability.job_failed(job_id, kind)
 
 
 def _shape(job: JobRequest) -> dict:
@@ -134,7 +183,9 @@ def running_for(owner: str, kind: str, *, target: Optional[str] = None) -> Optio
     never lock a professor out of their own course forever.
     """
     for job in recent(owner=owner, kind=kind, limit=25):
-        if not job["running"] or job["stale"]:
+        # A job a restart cut off is not in flight either: no thread will ever finish it, and
+        # counting it would send every new request back to it until it turns stale (an hour).
+        if not job["running"] or job["stale"] or interrupted(job):
             continue
         if target is None or str(job["params"].get("target")) == str(target):
             return job
@@ -150,6 +201,14 @@ def start(kind: str, *, owner: str, params: Optional[dict] = None,
     than as success, because "the function returned" is not evidence that Moodle did anything.
     """
     job_id = create(kind, owner=owner, params=params)
+    launch(job_id, kind, owner=owner, params=params, work=work)
+    return job_id
+
+
+def launch(job_id: int, kind: str, *, owner: str, params: Optional[dict] = None,
+           work: Callable[[int], dict]) -> None:
+    """Run an existing job after its caller has reserved it in the database."""
+    request_id = observability.current_request_id()
 
     def runner() -> None:
         import time
@@ -189,9 +248,22 @@ def start(kind: str, *, owner: str, params: Optional[dict] = None,
             tb = traceback.format_exc()
             log.error(f"{kind} job {job_id} failed: {message}\n{tb}")
             update(job_id, status="failed", finished_at=_now(), step=f"ERROR: {message}",
-                   result={"ok": False, "error": message, "traceback": tb})
+                   result={"ok": False, "error": message, "traceback": tb,
+                           "diagnostics_error_code": type(e).__name__})
         finally:
             bill()
 
-    threading.Thread(target=runner, daemon=True, name=f"{kind}-{job_id}").start()
-    return job_id
+    def traced_runner():
+        from musai import audit
+
+        try:
+            with observability.trace_scope(request_id=request_id, job_id=job_id), audit.acting_as(owner):
+                runner()
+        finally:
+            with _alive_lock:
+                _alive.discard(job_id)
+
+    with _alive_lock:
+        _alive.add(job_id)
+
+    threading.Thread(target=traced_runner, daemon=True, name=f"{kind}-{job_id}").start()

@@ -27,11 +27,11 @@
 {% set failed = job.status == 'failed' and not refused %}
 {% set steps = r.steps or [] %}
 
-{% set state_color = '#4D7C4A' if job.status == 'done'
-                     else '#8B8992' if job.stale
+{% set state_color = 'var(--success)' if job.status == 'done'
+                     else 'var(--muted)' if job.stale
                      else 'var(--danger)' if failed
-                     else '#A16207' if refused
-                     else 'var(--accent)' %}
+                     else 'var(--warning)' if refused
+                     else 'var(--accent-deep)' %}
 
 <div class="card overflow-hidden" id="work-{{ job.id or 'x' }}"
      {% if running and job_id %}
@@ -45,35 +45,37 @@
     <span class="spin shrink-0"></span>
     {% else %}
     <span class="shrink-0 w-[1.05rem] h-[1.05rem] rounded-full flex items-center justify-center
-                 text-[10px] font-bold text-white" style="background:{{ state_color }}">
+                 text-[10px] font-bold" style="background:{{ state_color }};color:var(--accent-on)">
       {% if job.status == 'done' %}✓{% elif job.stale %}?{% else %}!{% endif %}
     </span>
     {% endif %}
 
     <span class="text-sm font-semibold text-ink">
-      {% if job.stale %}MUSAI lost track of this job
+      {% if job.stale %}{{ t('MUS+AI lost track of this job') }}
       {% elif running %}
-        {% if kind == 'map_courses' %}Reading your Moodle dashboard
-        {% elif kind == 'course_backup' %}Creating the backup
-        {% elif kind == 'restore_check' %}Checking what a restore would do
-        {% elif kind == 'course_restore' %}Restoring {{ job.params.group or 'the course' }}
-        {% elif kind == 'course_dates' %}Writing the dates
-        {% elif kind == 'credential_check' %}Signing in to check the password
-        {% else %}Working{% endif %}
+        {% if kind == 'map_courses' %}{{ t('Reading your Moodle dashboard') }}
+        {% elif kind == 'course_backup' %}{{ t('Creating the backup') }}
+        {% elif kind == 'restore_check' %}{{ t('Checking what a restore would do') }}
+        {% elif kind == 'course_restore' %}{{ t('Restoring {course}', course=job.params.group or t('the course')) }}
+        {% elif kind == 'course_dates' %}{{ t('Writing the dates') }}
+        {% elif kind == 'credential_check' %}{{ t("Checking sign-in…") }}
+        {% else %}{{ t('Working') }}{% endif %}
       {% elif job.status == 'done' %}
         {% if kind == 'map_courses' %}
-          {{ r.created }} course{{ '' if r.created == 1 else 's' }} added{% if r.unchanged %} · {{ r.unchanged }} already there{% endif %}
-        {% elif kind == 'course_backup' %}Backup ready
-        {% elif kind == 'restore_check' %}Safety check passed
-        {% elif kind == 'course_restore' %}Restored
-        {% elif kind == 'course_dates' %}Dates written
-        {% elif kind == 'credential_check' %}Password works — {{ r.tiles }} course{{ '' if r.tiles == 1 else 's' }} visible
-        {% else %}Done{% endif %}
+          {{ t('1 course added') if r.created == 1 else t('{count} courses added', count=r.created) }}{% if r.unchanged %} · {{ t('{count} already there', count=r.unchanged) }}{% endif %}
+        {% elif kind == 'course_backup' %}{{ t('Backup ready') }}
+        {% elif kind == 'restore_check' %}{{ t('Safety check passed') }}
+        {% elif kind == 'course_restore' %}{{ t('Restored') }}
+        {% elif kind == 'course_dates' %}{{ t('Dates written') }}
+        {% elif kind == 'credential_check' %}
+          {% if job.params.system == 'sega' %}{{ t("SEGA sign-in works") }}
+          {% else %}{{ t("Moodle sign-in works · {count} courses visible", count=r.tiles) }}{% endif %}
+        {% else %}{{ t('Done') }}{% endif %}
       {% elif refused %}
         {# 🔴 A refusal is not a failure. "Didn't work" over a deliberate refusal reads as a
            bug and invites a retry; what a refusal needs is an action. #}
-        MUSAI didn't do this — nothing was changed
-      {% else %}Didn't work{% endif %}
+        {{ t("MUS+AI didn't do this — nothing was changed") }}
+      {% else %}{{ t("Didn't work") }}{% endif %}
     </span>
 
     {# The real clock — and its WORDING has to match the state, or it says something false.
@@ -93,8 +95,8 @@
     {% if not refused %}
     <span class="ml-auto val text-muted shrink-0">
       {% if running %}{{ clock }}
-      {% elif job.stale %}started {{ clock }} ago
-      {% else %}took {{ clock }}{% endif %}
+      {% elif job.stale %}{{ t('started {time} ago', time=clock) }}
+      {% else %}{{ t('took {time}', time=clock) }}{% endif %}
     </span>
     {% endif %}
   </div>
@@ -102,12 +104,9 @@
   {# ── Lost track. Deliberately NOT a failure. ─────────────────────────────── #}
   {% if job.stale %}
   <div class="px-5 py-4 text-sm text-ink leading-relaxed">
-    MUSAI stopped following this job about {{ (job.age_s // 60) }} minutes ago — usually the app
-    was restarted, or the laptop slept, while it ran.
-    <strong>That does not tell you it failed.</strong> Moodle may well have finished.
+    {{ t('MUS+AI stopped following this job about {minutes} minutes ago. This usually happens if the app restarted or the computer went to sleep while it ran. <strong>That does not tell you it failed.</strong> Moodle may have finished.', minutes=job.age_s // 60) }}
     <span class="block mt-2 text-muted">
-      Open the course and look before running anything again. Re-running a restore on a job
-      that actually succeeded is what deletes a course.
+      {{ t('Open the course and check before retrying. Repeating a restore that already succeeded can delete course content.') }}
     </span>
   </div>
 
@@ -132,19 +131,18 @@
                  {% else %}text-muted{% endif %}">
         <span class="shrink-0 mt-[.15rem] w-4 text-center leading-none">
           {% if item.state == 'done' %}
-          <span style="color:#4D7C4A">✓</span>
+          <span style="color:var(--success)">✓</span>
           {% elif item.state == 'current' %}
           <span class="tick-current" style="color:var(--accent)">▸</span>
           {% elif item.state == 'skipped' %}
           {# Not a tick. MUSAI did not see this step, and inventing the evidence is the one
              thing this component must never do. #}
-          <span class="text-muted" title="MUSAI didn't see this step reported — usually a
-                       reworded message, not a failure">–</span>
+          <span class="text-muted" title="{{ t('MUS+AI did not record this step. The wording of the status message may have changed.') }}">–</span>
           {% else %}
           <span class="text-muted/60">○</span>
           {% endif %}
         </span>
-        <span>{{ item.label }}</span>
+        <span>{{ t(item.label) }}</span>
       </li>
       {% endfor %}
     </ul>
@@ -159,20 +157,20 @@
     <details class="group" {% if running or failed or not checklist %}open{% endif %}>
       <summary class="eyebrow cursor-pointer select-none list-none flex items-center gap-1.5">
         <span class="group-open:rotate-90 transition-transform inline-block">›</span>
-        Quick log <span class="font-normal normal-case tracking-normal">({{ steps|length }})</span>
+        {{ t('Quick log') }} <span class="font-normal normal-case tracking-normal">({{ steps|length }})</span>
       </summary>
       <ol class="mt-2 text-xs val space-y-1 max-h-48 overflow-y-auto pr-1">
         {% for s in steps | reverse %}
         <li class="flex gap-2 {% if 'ERROR' in s.msg or 'REFUSED' in s.msg %}text-ink font-semibold{% else %}text-muted{% endif %}
                    {% if loop.first %}log-new{% endif %}">
           <span style="opacity:.5" class="shrink-0">{{ s.t }}</span>
-          <span>{{ s.msg }}</span>
+          <span>{{ msg(s.msg) }}</span>
         </li>
         {% endfor %}
       </ol>
     </details>
     {% elif running %}
-    <p class="text-xs text-muted val">starting the browser…</p>
+    <p class="text-xs text-muted val">{{ t('starting the browser…') }}</p>
     {% endif %}
 
     {# The error, when it is not already the last thing in the log. #}
@@ -182,7 +180,7 @@
 
     {# ── The honest expectation, in words. ───────────────────────────────────── #}
     {% if running and duration %}
-    <p class="text-xs text-muted mt-3.5 pt-3 border-t border-line">{{ duration }}</p>
+    <p class="text-xs text-muted mt-3.5 pt-3 border-t border-line">{{ t(duration) }}</p>
     {% endif %}
   </div>
   {% endif %}
@@ -190,25 +188,24 @@
   {# ── The pre-flight verdict: what a restore is about to destroy ───────────── #}
   {% if kind == 'restore_check' and job.status == 'done' and pf %}
   <div class="border-t border-line">
-    <div class="px-5 py-3 text-xs leading-relaxed" style="background:#FEF3C7;color:#78350F">
-      <strong>Read this before continuing.</strong>
-      Restoring replaces everything in <strong>{{ pf.target_name }}</strong>.
+    <div class="px-5 py-3 text-xs leading-relaxed" style="background:var(--warning-tint);color:var(--warning)">
+      <strong>{{ t('Read this before continuing.') }}</strong>
+      {{ t('Restoring replaces everything in <strong>{course}</strong>.', course=pf.target_name) }}
       {% if pf.target_activities %}
-      Its <strong>{{ pf.target_activities }} activities</strong>
-      across {{ pf.target_sections }} sections will be <strong>deleted</strong> first.
+      {{ t('First, Moodle will <strong>delete {activities} activities</strong> across {sections} sections.', activities=pf.target_activities, sections=pf.target_sections) }}
       {% else %}
-      It is currently empty, so nothing is lost.
+      {{ t('The destination is empty. There is no content to delete.') }}
       {% endif %}
-      Enrolled students stay enrolled; their submissions and grades do not.
+      {{ t('Enrolled students keep their enrollment. Their submissions and grades are deleted.') }}
     </div>
     <dl class="grid grid-cols-2 gap-px text-xs" style="background:var(--line)">
-      <div class="bg-white px-5 py-3">
-        <dt class="text-muted">Restoring</dt>
+      <div class="bg-surface px-5 py-3">
+        <dt class="text-muted">{{ t('Restoring') }}</dt>
         <dd class="text-ink font-medium">{{ r.archive.fullname }}</dd>
-        <dd class="text-muted">{{ r.archive.activities }} activities · {{ r.archive.mb }} MB</dd>
+        <dd class="text-muted">{{ t('{activities} activities · {size} MB', activities=r.archive.activities, size=r.archive.mb) }}</dd>
       </div>
-      <div class="bg-white px-5 py-3">
-        <dt class="text-muted">Into</dt>
+      <div class="bg-surface px-5 py-3">
+        <dt class="text-muted">{{ t('Into') }}</dt>
         <dd class="text-ink font-medium">{{ pf.target_name }}</dd>
         <dd class="text-muted val">idc {{ pf.idc }}</dd>
       </div>
@@ -222,54 +219,76 @@
       {# 🔴 The gradebook guard. MUSAI holds grades for this course; a restore wipes them. #}
       <label class="flex items-center gap-2 text-xs text-ink w-full">
         <input type="checkbox" name="force" value="1" required class="rounded border-line" />
-        MUSAI holds <strong>{{ pf.grades_held }} grades</strong> for this course.
-        I have re-fetched them or accept losing them.
+        {{ t('MUS+AI holds <strong>{count} grades</strong> for this course. I have refreshed them or accept losing them.', count=pf.grades_held) }}
       </label>
       {% endif %}
       <button type="submit" class="btn btn-danger">
-        Replace {{ pf.target_activities }} activities — restore now
+        {{ t('Replace {count} activities — restore now', count=pf.target_activities) }}
       </button>
       <span class="text-[11px] text-muted">
-        About fifteen minutes for a 50 MB backup. You can close this tab.
+        {{ t('A 50 MB backup takes about fifteen minutes. You can close this tab.') }}
       </span>
     </form>
   </div>
   {% endif %}
 
+  {% if kind == 'map_courses' and r.source_results %}
+  <ul class="divide-y divide-line border-t border-line text-sm">
+    {% for source in r.source_results %}
+    <li class="px-5 py-3">
+      <p class="font-medium text-ink">{{ source.source }}</p>
+      {% if source.ok %}
+      <p class="text-muted">{{ t("{added} added · {updated} updated · {unchanged} unchanged",
+          added=source.created, updated=source.updated, unchanged=source.unchanged) }}</p>
+      {% else %}
+      <p class="text-ink">{{ source.error }}</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
   {# ── Terminal extras ──────────────────────────────────────────────────────── #}
   {% if not running and not refused and not job.stale %}
   {% set has_extras = r.download or r.course_url or (kind == 'course_restore' and job.status == 'done')
-                      or (kind == 'map_courses' and job.status == 'done' and r.created) %}
+                      or (kind == 'map_courses' and job.status == 'done') %}
   {% if has_extras %}
   <div class="px-5 py-4 border-t border-line flex flex-wrap gap-3 items-center text-xs">
     {% if r.download %}
-    <a href="{{ r.download }}" class="btn btn-accent">Download the .mbz</a>
+    <a href="{{ r.download }}" class="btn btn-accent">{{ t('Download the .mbz') }}</a>
     {% endif %}
     {% if r.file %}
     <span class="text-muted val">{{ (r.bytes / 1048576) | round(1) }} MB</span>
     {% endif %}
     {% if r.manifest and r.manifest.activities %}
-    <span class="text-muted">{{ r.manifest.activities }} activities ·
-      users={{ 'YES' if r.manifest.includes_users else 'no' }}</span>
+    <span class="text-muted">{{ t('{count} activities', count=r.manifest.activities) }} · {{ t('Includes user data') if r.manifest.includes_users else t('No user data') }}</span>
     {% endif %}
     {% if r.course_url %}
     <a href="{{ r.course_url }}" target="_blank" rel="noopener"
-       class="font-semibold" style="color:var(--accent-deep)">Open the course in Moodle ↗</a>
+       class="font-semibold" style="color:var(--accent-deep)">{{ t('Open the course in Moodle ↗') }}</a>
     {% endif %}
-    {% if kind == 'map_courses' and job.status == 'done' and r.created %}
-    <a href="/" class="btn btn-accent">See my courses</a>
+    {% if kind == 'map_courses' and job.status == 'done' %}
+    <a href="/?semester={{ r.semester|urlencode }}{% if r.source and r.source != 'campusvirtual.uach.mx' %}&amp;space={{ r.source|urlencode }}{% endif %}"
+       class="btn btn-accent">{{ t("See my courses") }}</a>
     {% endif %}
     {% if kind == 'course_restore' and job.status == 'done' %}
+    {% if r.activity_sync and r.activity_sync.status == 'synced' %}
+    <p class="w-full text-[11px] text-muted mt-1">{{ t('{n} Moodle items verified in the destination course', n=r.activity_sync.inventory_count) }}</p>
+    {% else %}
     {# 🔴 restore.py's own post-restore count is unreliable — it reported 0 for two of three
        restores that had each placed 79 activities. The page must not present it as the truth. #}
     <p class="w-full text-[11px] text-muted mt-1 leading-relaxed">
-      MUSAI counted <strong>{{ r.modules }}</strong> activities from the session that ran the
-      restore. <strong>That count has been wrong before</strong> — open the course and look
-      rather than re-running if it seems low.
+      {{ t('The restore session counted <strong>{count}</strong> activities. <strong>The count may be inaccurate.</strong> Open the course and check before retrying.', count=r.modules) }}
     </p>
+    {% endif %}
     {% endif %}
   </div>
   {% endif %}
+  {% endif %}
+  {% if r.activity_sync and (not running or job.stale) %}
+    <div class="px-5 pb-4">
+      {% with sync=r.activity_sync %}{% include 'activity_sync_status.html' %}{% endwith %}
+    </div>
   {% endif %}
 </div>
 

@@ -1,15 +1,15 @@
 ---
 id: build-content-with-ai
-title: Course Builder — describing content and having MUSAI write it
-summary: Describe what you want, MUSAI writes it and shows you exactly how it will look, then publishes it into a section you choose.
+title: Course Builder — describing content and having MUS+AI write it
+summary: Describe what you want, MUS+AI writes it and shows you exactly how it will look, then publishes it into a section you choose.
 applies_to: musai
-tab: Content
-keywords: builder, ai, generate, write, banner, block, publish, preview, lucky, course builder
+tab: Course Assistant
+keywords: builder, ai, generate, write, banner, block, publish, preview, course builder
 ---
 
-At `/courses/{course_id}/build`, reached from the Content tab and from the Overview tab.
+Open `/courses/{course_id}/build` from the Course Assistant or Overview tab when Course Builder is available.
 
-Describe the content you want in plain words — English or Spanish. MUSAI writes it, renders it
+Describe the content you want in plain words — English or Spanish. MUS+AI writes it, renders it
 exactly as it will appear, checks it is safe for Moodle to store, and then puts it in the
 section you pick.
 
@@ -18,10 +18,8 @@ section you pick.
 - **What do you want to add?** — a description, e.g. *un banner de bienvenida para el semestre
   agosto–diciembre 2026*.
 - **Where** — which section of the course it goes into.
-- **I'm feeling lucky** — skip the preview and publish in one shot.
-- **Publish for real** — without this checkbox, publishing fills in the Moodle form, screenshots
-  it, and stops before saving. With it, it saves.
-- **Generate**.
+- **Generate preview** — inspect the rendered content, then choose **Publish to Moodle** to save it.
+- **Generate and publish to Moodle** — generate the content and save it to the chosen section in one step.
 
 ## Preview first
 

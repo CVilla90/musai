@@ -3,6 +3,8 @@ fastapi==0.115.5
 uvicorn[standard]==0.32.1
 python-multipart==0.0.12
 jinja2==3.1.4
+# Assistant replies: CommonMark with raw HTML disabled and a constrained chart fence.
+markdown-it-py==3.0.0
 
 # Database
 sqlmodel==0.0.22
@@ -26,6 +28,8 @@ cryptography==49.0.0
 pandas==2.2.3
 openpyxl==3.1.5
 odfpy==1.4.1
+# Bounded local rendering of oversized scanned assignment PDFs.
+PyMuPDF==1.28.2
 
 # Browser automation (local runner only — Moodle/SEGA adapters)
 playwright==1.49.0

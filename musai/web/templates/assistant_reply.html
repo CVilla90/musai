@@ -1,22 +1,25 @@
+<div hidden data-history="{{ history_token|default('') }}" data-ok="{{ 'true' if result.ok else 'false' }}" data-trimmed="{{ 'true' if history_trimmed else 'false' }}"></div>
 <div class="flex justify-end">
-  <div class="max-w-[80%] rounded-2xl rounded-br-sm px-3.5 py-2 text-sm" style="background:#4F46E5;color:#fff">
+  <div class="assistant-question rounded-2xl rounded-br-sm px-3.5 py-2 text-sm" style="background:var(--brand-ink);color:var(--accent-on)">
     {{ q }}
   </div>
 </div>
 <div class="flex justify-start">
-  <div class="max-w-[85%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-sm bg-white border border-line">
-    <div class="whitespace-pre-wrap leading-relaxed text-ink">{{ result.answer }}</div>
+  <div class="assistant-bubble rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-sm bg-surface border border-line">
+    {# Model output is untrusted. `assistant_markdown` disables raw HTML and validates the
+       deliberately small `chart` fence before emitting server-rendered SVG. #}
+    <div class="assistant-markdown prose text-ink">{{ result.answer|assistant_markdown }}</div>
     {% if result.tools or result.usage %}
     <div class="mt-2 pt-2 border-t border-line flex flex-wrap items-center gap-1.5">
       {# ⚠️ `tool`, not `t`. `t` is the translator global, and a loop variable of that name
          shadows it for the whole block — every `t("…")` inside would call a string. #}
       {% for tool in result.tools %}
-      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded" style="background:#E0F5F1;color:#0F766E">⚙ {{ tool }}</span>
+      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded" style="background:var(--success-tint);color:var(--success)">⚙ {{ tool }}</span>
       {% endfor %}
       {% if result.usage %}
       {% set u = result.usage %}
       <span class="text-[10px] font-mono px-1.5 py-0.5 rounded ml-auto"
-            style="background:{% if u.tokens_pct >= 80 %}#FEE2E2;color:#B91C1C{% else %}#F1F5F9;color:#64748B{% endif %}"
+            style="background:{% if u.tokens_pct >= 80 %}var(--danger-tint);color:var(--danger){% else %}var(--line-soft);color:var(--muted){% endif %}"
             title="{{ t('Today: {req}/{req_cap} requests, {tok}/{tok_cap} tokens', req=u.requests, req_cap=u.requests_cap, tok=u.tokens, tok_cap=u.tokens_cap) }}">
         {{ t("{tok} tok · {pct}% of today", tok=u.tokens, pct=u.tokens_pct) }}
         {%- if u.estimated_usd is not none %} · ~${{ '%.4f'|format(u.estimated_usd) }}{% endif %}

@@ -27,6 +27,7 @@ from musai.automation.moodle_export import _find_tile, _login_campusvirtual, _op
 from musai.automation.credentials import resolve
 from musai.config import settings
 from musai.coursebuild.render import MARKER_PREFIX, find_marker
+from musai.audit import current_actor
 
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 
@@ -334,7 +335,7 @@ def publish_for_course(course, html: str, *, section: int = 0, dry_run: bool = T
         on_step=on_step,
     )
     with Session(engine) as sess:
-        audit_log(sess, "coursebuild_publish", actor="carlos",
+        audit_log(sess, "coursebuild_publish", actor=current_actor(),
                   target=f"course:{course.id} idc:{course.moodle_course_id} section:{section}",
                   env=course.moodle_env, dry_run=dry_run,
                   detail={k: v for k, v in result.items() if k != "steps"})

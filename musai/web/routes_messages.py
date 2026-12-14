@@ -1,99 +1,96 @@
-"""Messaging Hub — compose one message, preview it, send it to a group.
+"""Compose a message for selected students and review the delivery receipts."""
 
-The page is arranged around the one thing Moodle's own screen will not tell you: **who is
-about to receive this.** Moodle's compose page renders `Agregado nuevo receptor 1` — a count
-— and never a name list, so the recipient table here is not a convenience, it is the only
-place that information exists before the message is gone.
+from itertools import islice
+from uuid import uuid4
 
-`👓 Simulacro` walks the real path to Moodle's own *Vista previa* and stops. `✉️ Enviar`
-additionally requires the group code typed by hand.
-"""
-
-from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from itsdangerous import BadData, URLSafeSerializer
 from sqlmodel import Session
 
-from musai.automation.messaging import PURPOSES, MessagingRefused
+from musai.automation.messaging import MessagingRefused
 from musai.config import settings
 from musai.db import engine
 from musai.messaging import jobs, store
-from musai.models import Course
 from musai.web.app import templates
-from musai.web.deps import current_professor, my_course, owned_job
+from musai.web.deps import my_course, owned_course, owned_job
 
 router = APIRouter()
-
-PURPOSE_LABELS = [
-    ("bienvenida", "Bienvenida", "Criterio 2 de la evaluación docente"),
-    ("seguimiento", "Seguimiento", "Criterio 6 — se necesitan al menos dos"),
-    ("cierre", "Cierre de ciclo", "Criterio 9"),
-    ("aviso", "Aviso suelto", "No cuenta para la evaluación"),
-]
+HISTORY_LIMIT = 25
 
 
-def _context(request: Request, course: Course, **extra) -> dict:
-    with Session(engine, expire_on_commit=False) as sess:
+def _token_signer():
+    return URLSafeSerializer(settings.session_secret, salt="course-message")
+
+
+def _render(request, professor, course, *, error=None, body="", selected=()):
+    with Session(engine) as sess:
         students = store.enrolled_students(sess, course.id)
-        return {
-            "request": request, "course": course, "students": students,
-            "history": store.history(sess, course.id),
-            "rubric": store.rubric_counts(sess, course.id),
-            "purposes": PURPOSE_LABELS, "purpose_keys": PURPOSES,
-            # Shown so the send control can render disabled rather than looking armed.
-            "dry_run": settings.dry_run,
-            **extra,
-        }
+        history = list(islice(jobs.course_sends(sess, course.id, professor.email), HISTORY_LIMIT))
+        for batch in store.history(sess, course.id, HISTORY_LIMIT, deliveries_only=True):
+            history.append({
+                "created_at": batch.created_at, "status": "done" if batch.ok else "failed",
+                "params": {"body": batch.body, "recipients": [
+                    {"matricula": r.matricula, "full_name": r.full_name}
+                    for r in batch.recipients if r.included
+                ]},
+                "result": {"delivery_unknown": not batch.ok},
+            })
+    history.sort(key=lambda item: item["created_at"], reverse=True)
+    return templates.TemplateResponse(request=request, name="course_messages.html", context={
+        "course": course, "students": students, "history": history[:HISTORY_LIMIT],
+        "request_token": _token_signer().dumps([professor.id, course.id, uuid4().hex]),
+        "error": error, "body": body, "selected": set(selected),
+    }, status_code=400 if error else 200)
 
 
 @router.get("/courses/{course_id}/mensajes", response_class=HTMLResponse)
 def page(request: Request, course_id: int):
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
-    return templates.TemplateResponse("course_messages.html", _context(request, course))
+        professor, course = owned_course(request, sess, course_id)
+    return _render(request, professor, course)
 
 
 @router.post("/courses/{course_id}/mensajes/run", response_class=HTMLResponse)
-def run(request: Request, course_id: int,
-        action: str = Form(...), purpose: str = Form("aviso"), body: str = Form(""),
-        confirm: str = Form(""), only_me: str = Form(""), again: str = Form("")):
-    """Start a messaging job.
-
-    `action=send` without the typed group code does **not** silently downgrade to a dry run
-    the way the Cronograma's Aplicar does. There, the harmless fallback is right: a dry run
-    of a date change is useful on its own. Here it would teach the professor that the
-    confirmation box is decorative, and the next time it is filled in the message goes out.
-    So it refuses, loudly, and says what to type.
-    """
+def run(request: Request, course_id: int, request_token: str = Form(""),
+        body: str = Form(""), confirmed: str = Form(""), recipients: list[str] = Form([])):
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
-        owner = current_professor(request, sess).email
-
+        professor, course = owned_course(request, sess, course_id)
     try:
-        job_id = jobs.start(course_id, action, purpose=purpose, body=body,
-                            only_me=bool(only_me), confirm=confirm, again=bool(again),
-                            owner=owner)
+        professor_id, token_course_id, request_id = _token_signer().loads(request_token)
+    except (BadData, ValueError, TypeError):
+        raise HTTPException(403, "Reload Messages before sending.") from None
+    if (professor_id, token_course_id) != (professor.id, course.id):
+        raise HTTPException(403, "Reload Messages before sending.")
+    try:
+        job_id = jobs.start_selected(course_id, professor_id=professor.id, owner=professor.email,
+                                     request_id=request_id, confirmed=confirmed == "yes",
+                                     body=body, matriculas=recipients)
     except MessagingRefused as exc:
-        return templates.TemplateResponse("job_refused.html", {
-            "request": request, "course": course, "reason": str(exc),
-        })
+        return _render(request, professor, course, error=str(exc), body=body, selected=recipients)
+    return RedirectResponse(f"/courses/{course_id}/mensajes#message-{job_id}", status_code=303)
 
-    return templates.TemplateResponse("job_progress.html", {
-        "request": request, "course": course, "job": jobs.get_job(job_id), "job_id": job_id,
-    })
+
+@router.post("/courses/{course_id}/mensajes/inbox", response_class=HTMLResponse)
+def inbox(request: Request, course_id: int):
+    from musai.messaging.inbox import read_course_inbox
+
+    with Session(engine) as sess:
+        professor, _ = owned_course(request, sess, course_id)
+        professor_id = professor.id
+    try:
+        context = read_course_inbox(professor_id, course_id)
+    except MessagingRefused as exc:
+        context = {"error": str(exc)}
+    return templates.TemplateResponse(request=request, name="course_inbox.html", context=context,
+                                      headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/messaging-jobs/{job_id}", response_class=HTMLResponse)
 def poll(request: Request, job_id: int):
-    """Messaging jobs poll here rather than at `/jobs/{id}`, so a browser job from another
-    feature can never be rendered with this feature's labels."""
-    # 🔴 Scoped. A messaging job's result names the group, the recipient count and any
-    # refusal reason; `/messaging-jobs/7` is a small integer away from a colleague's send.
     job = owned_job(request, jobs.get_job(job_id))
-    course = None
-    with Session(engine, expire_on_commit=False) as sess:
-        cid = job.get("params", {}).get("course_id")
-        if cid:
-            course = my_course(request, sess, int(cid))
-    return templates.TemplateResponse("message_progress.html", {
-        "request": request, "course": course, "job": job, "job_id": job_id,
-    })
+    if job["kind"] != jobs.COURSE_SEND:
+        raise HTTPException(404, "No such delivery.")
+    with Session(engine) as sess:
+        my_course(request, sess, job["params"]["course_id"])
+    return templates.TemplateResponse(request=request, name="message_progress.html", context={"job": job})

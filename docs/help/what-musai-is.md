@@ -1,12 +1,12 @@
 ---
 id: what-musai-is
-title: What MUSAI is, and what it will not do
-summary: MUSAI drives Moodle and SEGA on your behalf, for your own courses only, and never confirms a grade.
+title: What MUS+AI is, and what it will not do
+summary: MUS+AI drives Moodle and SEGA on your behalf, for your own courses only, and never confirms a grade.
 applies_to: musai
 keywords: what is musai, overview, purpose, safe, rails, limits
 ---
 
-MUSAI is a cockpit for the work around your English courses at UACH. It signs in to Moodle as
+MUS+AI is a cockpit for the work around your English courses at UACH. It signs in to Moodle as
 you, reads what is there, and — when you tell it to — writes back. It also computes partial
 grades and prepares them for SEGA.
 
@@ -26,20 +26,20 @@ the things those two make you do one activity and one student at a time.
 
 ## Three things it will never do
 
-**It never clicks *Confirmar* in SEGA.** MUSAI only ever clicks *Guardar*. Saving a grade in
+**It never clicks *Confirmar* in SEGA.** MUS+AI only ever clicks *Guardar*. Saving a grade in
 SEGA is reversible; confirming it is not, and confirming is the moment a grade becomes the
 student's official record. That decision stays with you, in front of your own screen.
 
-**Every write starts as a dry run.** Anything that would change a live course runs in
-simulation first and tells you what it *would* have done. See the `dry-run` topic.
+**Save actions update Moodle.** Review the selected course and the details on screen before
+publishing content, applying dates, grading work, or sending messages.
 
-**It only ever touches your own courses.** Your account reaches the courses you own in MUSAI
+**It only ever touches your own courses.** Your account reaches the courses you own in MUS+AI
 and nothing else — not a colleague's group, not a colleague's students, not the assistant you
 are reading this from. See the `who-can-sign-in` topic.
 
 ## What it costs you
 
-Nothing to use. The AI features cost a small amount per question and MUSAI meters it — see the
+Nothing to use. The AI features cost a small amount per question and MUS+AI meters it — see the
 `usage-and-cost` topic.
 
 ## Where to start

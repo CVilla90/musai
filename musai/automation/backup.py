@@ -50,6 +50,7 @@ from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.credentials import CredentialsMissing, resolve
 from musai.automation.moodle_export import _find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host
 from musai.config import settings
+from musai.audit import current_actor
 
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "course_backups"
@@ -108,7 +109,11 @@ def inspect_mbz(path: str | Path) -> dict:
             out["course_id"] = orig.text.strip()
         out["fullname"] = (info.findtext("original_course_fullname") or "").strip() or None
         out["shortname"] = (info.findtext("original_course_shortname") or "").strip() or None
-        out["activities"] = len(info.findall(".//contents/activities/activity"))
+        out["backup_type"] = info.findtext("details/detail/type")
+        out["activity_items"] = [{"id": item.findtext("moduleid"), "module": item.findtext("modulename"),
+                                  "directory": item.findtext("directory")}
+                                 for item in info.findall("contents/activities/activity")]
+        out["activities"] = len(out["activity_items"])
 
     # The root-level settings are where "were users included?" is recorded, and it is a
     # *setting*, not a count — a backup with users enabled but no students enrolled still
@@ -509,7 +514,7 @@ def backup_for_course(course, *, dry_run: bool = True, headless: bool = True,
                            out_dir=out_dir, out_name=out_name, download=download,
                            group_label=course.group_code, on_step=on_step)
     with Session(engine) as sess:
-        audit_log(sess, "course_backup", actor="carlos",
+        audit_log(sess, "course_backup", actor=current_actor(),
                   target=f"course:{course.id} idc:{course.moodle_course_id}",
                   env=course.moodle_env, dry_run=dry_run,
                   detail={k: v for k, v in result.items() if k != "steps"})
@@ -559,8 +564,6 @@ def main() -> None:
         ap.error("--group or --idc is required (or --inspect)")
 
     dry_run = not args.apply
-    if not dry_run and settings.dry_run:
-        log.warning("Global DRY_RUN=true in .env, but --apply was passed for this one action.")
 
     try:
         if args.group:

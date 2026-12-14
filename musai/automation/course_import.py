@@ -55,6 +55,7 @@ from musai.automation.credentials import CredentialsMissing, resolve as resolve_
 from musai.automation.moodle_export import _login_campusvirtual, _shot
 from musai.automation.restore import subject_of
 from musai.config import settings
+from musai.audit import current_actor
 
 #: Ceiling for the copy itself. Generous next to the ~2 minutes this is expected to take —
 #: the cost of being wrong downwards is a browser closed mid-import, which `restore.py` learned
@@ -519,7 +520,7 @@ def audit_import(result: dict, *, env: str = "prod") -> None:
     if result.get("acting_for_another"):
         detail["on_behalf_of"] = result.get("as_user")
     with Session(engine) as sess:
-        audit_log(sess, "course_import", actor="carlos",
+        audit_log(sess, "course_import", actor=current_actor(),
                   target=f"idc:{result.get('target_idc')} ← idc:{result.get('source_idc')}",
                   env=env, dry_run=bool(result.get("dry_run", True)), detail=detail)
         sess.commit()
@@ -557,8 +558,6 @@ def main() -> None:                                           # pragma: no cover
         return
 
     dry_run = not args.apply
-    if not dry_run and settings.dry_run:
-        log.warning("Global DRY_RUN=true in .env, but --apply was passed for this one action.")
 
     res = import_course(source_idc=args.source, target_idc=args.target, dry_run=dry_run,
                         headless=args.headless, allow_merge=args.allow_merge,

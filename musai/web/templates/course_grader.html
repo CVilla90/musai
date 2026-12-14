@@ -1,0 +1,203 @@
+{% extends "course_base.html" %}
+{% from "chrome.html" import grading_nav, grading_moodle_link, grading_method, grading_category, grading_status, grading_setup_link with context %}
+{% set active_tab = 'grades' %}
+{% set tab_title = t('Grading') %}
+{% block feature %}grades{% endblock %}
+
+{% block head_extra %}
+{{ super() }}
+<style>
+  #grading-status-starting { display: none; }
+  #grading-status-starting.htmx-request { display: flex; }
+  #grading-status-starting.htmx-request + #grading-status-progress { display: none; }
+</style>
+{% endblock %}
+
+{% block course_content %}
+{{ grading_nav('grader') }}
+<section class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('Activity grader') }}</h2>
+    <a class="btn btn-ghost" href="/courses/{{ course.id }}/activities">{{ t('Activities & mapping') }}</a>
+  </div>
+  {% if job %}{% include "grader_run.html" %}{% endif %}
+  {% if selection %}
+  <div class="card-flat px-4 py-3 text-sm" role="status">
+    {% if selection.error %}{{ t('Use the exact names of activities from this course.') }}
+    {% elif selection.student %}{{ t('Selected student') }} <strong>{{ selection.student }}</strong>
+    {% else %}{{ t('Submitted work only') }}{% endif %}
+    <a class="ml-2 underline" href="/courses/{{ course.id }}">{{ t('Course Assistant') }}</a>
+  </div>
+  {% else %}
+  {% include 'activity_filters.html' %}
+  {% endif %}
+
+  {% if rows %}
+  {% set runnable = rows | rejectattr('action', 'in', ['mapping', 'moodle', 'gradebook']) | list %}
+  {% set drafts = runnable | selectattr('action', 'equalto', 'draft') | list %}
+  {% set status_checkable = rows | selectattr('status_checkable') | list %}
+  <form id="activity-grading" method="post" action="/courses/{{ course.id }}/grader/run" class="space-y-3">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm_grading" value="">
+    {% for key, value in filters.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    {% if selection %}
+    <input type="hidden" name="selection" value="{{ selection.ids | join(',') }}">
+    <input type="hidden" name="student" value="{{ selection.student }}">
+    {% else %}
+    <input type="hidden" name="visible_ids" value="{{ rows | map(attribute='activity.id') | join(',') }}">
+    {% endif %}
+    {% if runnable or (status_checkable and not selection) %}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      {% if status_checkable and not selection %}
+      <div>
+        <div class="flex items-center gap-2">
+          <button type="submit" name="run" value="check_status" class="btn btn-tint"
+                  id="grading-status-update" aria-describedby="grading-status-source"
+                  aria-controls="grading-status-progress"
+                  hx-post="/courses/{{ course.id }}/grader/run" hx-include="closest form"
+                  hx-vals='{"run":"check_status"}'
+                  hx-target="#grading-status-progress" hx-swap="outerHTML" hx-indicator="#grading-status-starting">
+            <span aria-hidden="true" class="text-base leading-none">↻</span> {{ t('Update status') }}
+          </button>
+          <span id="grading-status-source" class="text-xs text-muted">{{ t('Reads Moodle') }}</span>
+        </div>
+        <div class="mt-1 min-h-5 text-xs text-muted" role="status">
+          <p id="grading-status-starting" class="items-center gap-2">
+            <span class="spin" aria-hidden="true"></span>{{ t('Starting the status check…') }}
+          </p>
+          {% include "grading_status_progress.html" %}
+          <p id="grading-status-error" class="text-danger" hidden>{{ t('Could not load the status check. Try again.') }}</p>
+        </div>
+      </div>
+      {% endif %}
+      {% if runnable %}
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="submit" name="run" value="grade_selected" class="btn btn-accent" aria-describedby="grade-selected-summary"
+                data-confirm-title="{{ t('Grade {count} selected activities?', count=runnable|length) }}"
+                {% if drafts %}data-grading-gemini{% endif %}>
+          {{ t('Grade selected activities') }} ({{ runnable | length }})
+        </button>
+        <span id="grade-selected-summary" class="text-xs text-muted">
+          {{ t('Saves marks in Moodle and refreshes Gradebook.') }}
+          {% if drafts %}{{ t('Sends submitted work and criteria to Gemini.') }}{% endif %}
+        </span>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="card-flat divide-y divide-line">
+      {% for row in rows %}
+      {% set activity = row.activity %}
+      <article class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3" data-activity-id="{{ activity.id }}">
+        <div class="min-w-0">
+          <h3 class="break-words font-semibold text-ink">{{ activity.name }}
+            {% if activity.moodle_modname in ['assign', 'quiz'] or activity.ai_gradable %}
+              {{ grading_setup_link(activity, setup_return, row.action == 'draft' and row.method == 'review') }}
+            {% endif %}
+          </h3>
+          <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span class="chip chip-quiet">{{ grading_method(row.method) }}</span>
+            <span>{{ row.period or t('Unassigned') }}</span>
+            <span aria-hidden="true">·</span><span>{{ row.category_name or grading_category(row.category) }}</span>
+          </p>
+          {% include "grading_status_cell.html" %}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          {% if draft_jobs.get(activity.id|string) and (not job or draft_jobs[activity.id|string] != job.id) %}
+          <a class="btn btn-tint" href="/courses/{{ course.id }}/grader?{{ filters|urlencode }}&amp;job_id={{ draft_jobs[activity.id|string] }}">{{ t('Review saved drafts') }}</a>
+          {% endif %}
+          {% if row.action == 'mapping' %}
+          <a class="btn btn-ghost" href="/courses/{{ course.id }}/activities">{{ t('Review mapping') }}</a>
+          {% elif row.action == 'moodle' %}
+          {{ grading_moodle_link(activity, moodle_host) }}
+          {% elif row.action == 'gradebook' %}
+          <a class="btn btn-ghost" href="/courses/{{ course.id }}/grades?view=detailed">{{ t('Enter marks in Gradebook') }}</a>
+          {% elif row.action == 'draft' %}
+          <button class="btn btn-tint" type="submit" name="run" value="grade:{{ activity.id }}"
+                  data-confirm-title="{{ t('Grade {activity}?', activity=activity.name) }}" data-grading-gemini
+                  aria-describedby="grade-selected-summary">{{ t('Grade with Course Assistant') }}</button>
+          {% else %}
+          <button class="btn btn-ghost" type="submit" name="run" value="{{ activity.id }}">
+            {{ t('Check Moodle grades') }}
+          </button>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </form>
+  {% if runnable %}
+  <dialog id="confirm-live-grading" class="card p-5 w-[min(28rem,calc(100%-2rem))] text-ink bg-surface"
+          aria-labelledby="confirm-live-grading-title">
+    <h3 id="confirm-live-grading-title" class="text-lg font-semibold break-words"></h3>
+    <p class="mt-2 text-sm text-muted">{{ t('Saves marks in Moodle and refreshes Gradebook.') }}</p>
+    <p class="mt-1 text-sm text-muted" data-gemini-notice hidden>{{ t('Sends submitted work and criteria to Gemini.') }}</p>
+    <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-cancel-grading autofocus>{{ t('Cancel') }}</button>
+      <button type="button" class="btn btn-accent" data-approve-grading>{{ t('Confirm and grade') }}</button>
+    </div>
+  </dialog>
+  {% endif %}
+  {% elif not selection %}
+  <p class="card-flat px-4 py-3 text-sm text-muted">{{ t('No activities match this view. Import or update them in Activities.') }}</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block body_extra %}
+<script>
+  (() => {
+    const form = document.getElementById('activity-grading');
+    const dialog = document.getElementById('confirm-live-grading');
+    if (!form || !dialog) return;
+    const confirmation = form.elements.namedItem('confirm_grading');
+    let selected;
+    form.addEventListener('submit', event => {
+      const button = event.submitter;
+      if (!button?.hasAttribute('data-confirm-title') || confirmation.value === button.value) return;
+      event.preventDefault();
+      selected = button;
+      dialog.querySelector('h3').textContent = button.dataset.confirmTitle;
+      dialog.querySelector('[data-gemini-notice]').hidden = !button.hasAttribute('data-grading-gemini');
+      dialog.showModal();
+    });
+    dialog.querySelector('[data-cancel-grading]').addEventListener('click', () => dialog.close());
+    dialog.querySelector('[data-approve-grading]').addEventListener('click', () => {
+      confirmation.value = selected.value;
+      dialog.close();
+      form.requestSubmit(selected);
+      confirmation.value = '';
+    });
+  })();
+
+  (() => {
+    const button = document.getElementById('grading-status-update');
+    if (!button) return;
+    const progress = () => document.getElementById('grading-status-progress');
+    const error = document.getElementById('grading-status-error');
+    const syncButton = () => button.setAttribute('aria-disabled', String(!!progress()?.hasAttribute('data-running')));
+    syncButton();
+
+    document.body.addEventListener('htmx:beforeRequest', event => {
+      if (event.detail.elt !== button) return;
+      if (button.getAttribute('aria-disabled') === 'true') {
+        event.preventDefault();
+        return;
+      }
+      button.setAttribute('aria-disabled', 'true');
+      error.hidden = true;
+    });
+    document.body.addEventListener('htmx:afterSwap', syncButton);
+    for (const name of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
+      document.body.addEventListener(name, event => {
+        const sender = event.detail.elt;
+        if (sender !== button && sender !== progress()) return;
+        progress().removeAttribute('data-running');
+        progress().replaceChildren();
+        error.hidden = false;
+        syncButton();
+      });
+    }
+  })();
+</script>
+{% endblock %}

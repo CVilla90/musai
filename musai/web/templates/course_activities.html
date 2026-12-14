@@ -1,69 +1,104 @@
 {% extends "course_base.html" %}
+{% from "chrome.html" import grading_method, grading_category, grading_setup_link with context %}
 {% set active_tab = 'activities' %}
-{% set tab_title = 'Activities' %}
+{% set tab_title = t('Activities') %}
 {% block feature %}activities{% endblock %}
 
 {% block course_content %}
 
+<div id="activity-inventory" hx-get="{{ inventory_url }}"
+     hx-trigger="musai-activities-synced-{{ course.id }} from:body"
+     hx-select="#activity-inventory" hx-swap="outerHTML" hx-disinherit="hx-select hx-swap">
 <div class="flex items-end justify-between gap-4 flex-wrap mb-5">
   <div>
-    <h2 class="font-serif text-2xl font-semibold text-ink">Activities &amp; mapping</h2>
+    <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('Activities & mapping') }}</h2>
     <p class="text-sm text-muted mt-1 max-w-2xl leading-relaxed">
-      Which partial each activity counts towards, and what kind of work it is. Everything the
-      grade engine does starts here — an activity with no partial is left out of every
-      calculation, silently.
+      {{ t('Choose the grading period and category for each activity.') }}
     </p>
   </div>
   <div class="flex items-center gap-2">
-    {% if n_unmapped %}<span class="chip">{{ n_unmapped }} unassigned</span>
-    {% elif n_activities %}<span class="chip chip-quiet">all {{ n_activities }} assigned</span>
+    {% if partials %}
+    <button class="btn btn-accent" type="button" data-local-activity>{{ t('Add activity outside Moodle') }}</button>
     {% endif %}
-    {% if course.moodle_course_id %}
-    <button class="btn btn-ghost" hx-post="/courses/{{ course.id }}/activities/import"
+    {% if n_unmapped %}<span class="chip">{{ t('{count} unassigned', count=n_unmapped) }}</span>
+    {% elif n_activities %}<span class="chip chip-quiet">{{ t('All {count} assigned', count=n_activities) }}</span>
+    {% endif %}
+    {% if course.moodle_course_id and (not filtered or activities) %}
+    <button class="btn btn-ghost" hx-post="{{ refresh_url }}" hx-include="#visible-activities"
             hx-target="#activity-work" hx-swap="innerHTML">
-      {% if n_activities %}Re-read from Moodle{% else %}Import from Moodle{% endif %}
+      {% if n_activities %}{{ t('Re-read from Moodle') }}{% if filtered %} ({{ activities|length }}){% endif %}
+      {% else %}{{ t('Import from Moodle') }}{% endif %}
     </button>
     {% endif %}
   </div>
 </div>
 
+<dialog id="outside-moodle-activity" class="card p-5 w-[min(30rem,calc(100%-2rem))] text-ink bg-surface"
+        aria-labelledby="outside-moodle-title">
+  <h3 id="outside-moodle-title" class="font-serif text-xl font-semibold"
+      data-add="{{ t('Add activity outside Moodle') }}" data-edit="{{ t('Edit activity outside Moodle') }}"></h3>
+  <form method="post" action="/courses/{{ course.id }}/activities/outside-moodle" class="space-y-3 mt-3">
+    <input type="hidden" name="csrf" value="{{ gradebook_csrf }}">
+    <input type="hidden" name="activity_id" disabled>
+    <label class="block text-sm">{{ t('Activity name') }}
+      <input name="name" required maxlength="180" class="block w-full input">
+    </label>
+    <label class="block text-sm">{{ t('Grading period') }}
+      <select name="period" required class="block w-full input">
+        {% for period in partials %}<option value="{{ period.id }}">{{ period.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="block text-sm">{{ t('Category') }}
+      <select name="category" required class="block w-full input">
+        {% for cat in categories %}<option value="{{ cat }}">{{ custom_categories.get(cat) or grading_category(cat) }}</option>{% endfor %}
+      </select>
+    </label>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="block text-sm">{{ t('Activity weight (%)') }}
+        <input name="weight" type="number" min="0" max="100" step="0.01" class="block w-full input">
+      </label>
+      <label class="block text-sm">{{ t('Bonus points (maximum)') }}
+        <input name="bonus" type="number" min="0" max="10" step="0.01" class="block w-full input">
+      </label>
+    </div>
+    <p class="text-xs text-muted">{{ t('Leave weight blank to share the category weight. Use bonus points for extra credit.') }}</p>
+    <div class="flex justify-end gap-2">
+      <button class="btn btn-ghost" type="button" data-local-cancel>{{ t('Cancel') }}</button>
+      <button class="btn btn-accent" type="submit">{{ t('Save activity') }}</button>
+    </div>
+  </form>
+</dialog>
+
+<input type="hidden" id="visible-activities" name="visible_ids" value="{{ activities | map(attribute='id') | join(',') }}">
+{% if n_activities or filtered %}
+<div class="mb-5">{% include 'activity_filters.html' %}</div>
+{% endif %}
+
 {% if saved %}
 <div class="card p-3.5 mb-5 text-sm border-l-4" style="border-left-color:var(--accent)">
-  Mapping saved.
+  {{ t('Activity saved. Enter marks in the Gradebook.') if saved_activity else t('Mapping saved.') }}
 </div>
 {% endif %}
 
-<div id="activity-work" class="mb-5"></div>
+<div id="activity-work" class="mb-5" hx-preserve></div>
 
-{% if not partials %}
-{# 🔴 A tab that cannot work says why, in place, instead of rendering an empty table.
-   DESIGN_DIRECTION §3. An empty table looks like "there is nothing here"; this looks like
-   "here is the thing to fix". #}
-<div class="card p-8 text-center">
-  <p class="font-serif text-xl font-semibold text-ink">This course has no partials yet</p>
-  <p class="text-sm text-muted mt-2 max-w-lg mx-auto leading-relaxed">
-    An activity is mapped <em>to a partial</em>, so there is nothing to map to until the
-    course has its grading scheme. That scheme is per course — MUSAI never assumes English's
-    three partials.
-  </p>
-  <a href="/courses/{{ course.id }}/grades" class="btn btn-accent mt-5">See the grading scheme</a>
-</div>
+{% if identity_conflicts %}
+<details class="card p-4 mb-4 text-sm">
+  <summary class="cursor-pointer font-medium">{{ t('Activity names to review') }}</summary>
+  <ul class="mt-2 list-disc pl-5">
+    {% for name in identity_conflicts %}<li>{{ name }}</li>{% endfor %}
+  </ul>
+</details>
+{% endif %}
 
+{% if filtered and not activities %}
+<p class="card-flat px-4 py-3 text-sm text-muted">{{ t('No activities match this view.') }}</p>
 {% elif not activities %}
 <div class="card p-8 text-center">
-  <p class="font-serif text-xl font-semibold text-ink">No activities imported yet</p>
+  <p class="font-serif text-xl font-semibold text-ink">{{ t('No activities imported yet') }}</p>
   <p class="text-sm text-muted mt-2 max-w-lg mx-auto leading-relaxed">
-    MUSAI has this course's name and Moodle id, but not what is inside it. Importing opens each
-    tab once and reads the quizzes, assignments and forums it finds. It writes nothing to the
-    course, and the same read is what the Dates tab needs too.
+    {{ t('Import the quizzes, assignments, and forums from Moodle. The Dates tab uses the same inventory.') }}
   </p>
-  {% if course.moodle_course_id %}
-  <button class="btn btn-accent mt-5" hx-post="/courses/{{ course.id }}/activities/import"
-          hx-target="#activity-work" hx-swap="innerHTML">
-    Import from Moodle
-  </button>
-  <p class="text-[11px] text-muted mt-3">About a minute.</p>
-  {% endif %}
 </div>
 
 {% else %}
@@ -72,65 +107,80 @@
 {% if proposal_summary.confident %}
 <div class="card p-4 mb-5 border-l-4" style="border-left-color:var(--accent)">
   <p class="text-sm text-ink">
-    <strong>{{ proposal_summary.confident }} of {{ proposal_summary.total }} unassigned
-    activities are filled in below as a suggestion.</strong>
-    {% if proposal_summary.memory %}{{ proposal_summary.memory }} from how you mapped the same
-    activity in another course{% endif %}{% if proposal_summary.memory and proposal_summary.structure %};
-    {% endif %}{% if proposal_summary.structure %}{{ proposal_summary.structure }} from which tab
-    it sits in{% endif %}.
+    <strong>{{ t('{suggested} of {total} unassigned activities have suggestions below.', suggested=proposal_summary.confident, total=proposal_summary.total) }}</strong>
+    {% if proposal_summary.memory %}{{ t('{count} based on your assignments in other courses.', count=proposal_summary.memory) }}{% endif %}
+    {% if proposal_summary.structure %}{{ t('{count} based on their Moodle tabs.', count=proposal_summary.structure) }}{% endif %}
   </p>
   <p class="text-xs text-muted mt-1.5 leading-relaxed">
     {# 🔴 Said out loud, because it is the guarantee: nothing is saved until she saves it.
        A mapping decides how a grade is computed, so it stays a human decision. #}
-    Nothing is saved yet — check them and press <strong>Save mapping</strong>. Activities you
-    have already assigned were not touched.
+    {{ t('Review the suggestions and select <strong>Save mapping</strong> to apply them. Your existing assignments are preserved.') }}
   </p>
 </div>
 {% elif proposal_summary.total and not has_snapshot %}
 <div class="card p-4 mb-5 border-l-4" style="border-left-color:var(--accent)">
   <p class="text-sm text-ink">
-    MUSAI can suggest most of these, but it has not read this course's tabs yet — the tab an
-    activity sits in is how it works out which partial it belongs to.
+    {{ t('Read the course tabs so MUS+AI can suggest a grading period for each activity.') }}
   </p>
   {% if course.moodle_course_id %}
-  <button class="btn btn-accent mt-3" hx-post="/courses/{{ course.id }}/activities/import"
-          hx-target="#activity-work" hx-swap="innerHTML">Read the course</button>
+  <button class="btn btn-accent mt-3" hx-post="{{ refresh_url }}" hx-include="#visible-activities"
+          hx-target="#activity-work" hx-swap="innerHTML">{{ t('Read the course') }}</button>
   {% endif %}
 </div>
 {% endif %}
 
-<form method="post" action="/courses/{{ course.id }}/mapping" data-loading="Saving the mapping…">
-  <div class="card overflow-hidden mb-4">
+<form id="activity-mapping" method="post" action="{{ mapping_url }}" data-loading="{{ t('Saving the mapping…') }}">
+  <div class="card overflow-x-auto mb-4">
     <table class="w-full text-sm">
       <thead class="border-b border-line text-muted">
         <tr class="text-left">
-          <th class="px-5 py-2.5 font-semibold w-2/5">Activity</th>
-          <th class="px-5 py-2.5 font-semibold">Partial</th>
-          <th class="px-5 py-2.5 font-semibold">Category</th>
-          <th class="px-5 py-2.5 font-semibold">Why</th>
+          <th class="px-5 py-2.5 font-semibold w-2/5">{{ t('Activity') }}</th>
+          <th class="px-5 py-2.5 font-semibold">{{ t('Grading period') }}</th>
+          <th class="px-5 py-2.5 font-semibold">{{ t('Graded by') }}</th>
+          <th class="px-5 py-2.5 font-semibold">
+            {{ t('Category') }}
+            <a href="/courses/{{ course.id }}/weights" class="block text-xs font-normal underline">{{ t('Manage weights') }}</a>
+          </th>
+          <th class="px-5 py-2.5 font-semibold">{{ t('Notes') }}</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-line">
         {% for act in activities %}
         {% set p = proposals.get(act.id) %}
         {% set suggested = p and p.partial_id %}
+        {% set method = grading[act.id] %}
+        {% set suggested_period = method.period if act.partial_id is none else '' %}
+        {% set period_selected = act.partial_id is not none or suggested or suggested_period %}
         {# The rows that need a decision are tinted. On a 64-row table the professor's whole
            job is "deal with the ten", and hunting for them down a uniform list is the work
            this page exists to remove. #}
-        <tr class="hover:bg-paper/60"
+        <tr class="hover:bg-paper/60" data-activity-id="{{ act.id }}"
             {% if p %}style="background:var(--accent-tint)"{% endif %}>
           <td class="px-5 py-1.5 text-ink val">
             {{ act.name }}
-            {% if act.partial_id is none and not suggested %}
-            <span class="chip chip-quiet ml-1.5" style="font-size:.62rem">unassigned</span>
+            {% if act.moodle_modname in ['assign', 'quiz'] or act.ai_gradable %}
+            {{ grading_setup_link(act, inventory_url, method.method == 'review' and act.moodle_cmid) }}
+            {% endif %}
+            {% if act.id in gradebook_items %}
+            {% set item = gradebook_items[act.id] %}
+            <button class="chip chip-quiet ml-1" type="button" data-local-activity data-id="{{ act.id }}"
+                    data-name="{{ act.name }}" data-period="{{ act.partial_id or '' }}" data-category="{{ act.category }}"
+                    data-weight="{{ item.weight_pct if item.weight_pct is not none else '' }}"
+                    data-bonus="{{ item.bonus_points if item.bonus_points is not none else '' }}">
+              {{ t('Outside Moodle') }} · {{ t('Edit') }}
+            </button>
+            {% endif %}
+            {% if act.partial_id is none and not (suggested or suggested_period) %}
+            <span class="chip chip-quiet ml-1.5" style="font-size:.62rem">{{ t('unassigned') }}</span>
             {% endif %}
           </td>
           <td class="px-5 py-1.5">
             <select name="partial_{{ act.id }}"
-                    class="text-xs border rounded-md px-2 py-1 bg-white text-ink
+                    class="text-xs border rounded-md px-2 py-1 bg-surface text-ink
                            {% if suggested %}border-[color:var(--accent)]{% else %}border-line{% endif %}">
-              <option value="">— unassigned —</option>
-              {% for partial in partials %}
+              <option value="{{ 'unassigned' if period_selected or act.id in unassigned_ids else '' }}"
+                      {% if not period_selected %}selected{% endif %}>— {{ t('Unassigned') | lower }} —</option>
+              {% for partial in ordinary_partials %}
               {# The pre-fill. `act.partial_id` wins whenever it exists — a saved mapping is a
                  human decision and a suggestion must never quietly replace one. #}
               <option value="{{ partial.id }}"
@@ -139,18 +189,35 @@
                 {{ partial.name }}
               </option>
               {% endfor %}
+              {% for period, partial_id in special_options.items() %}
+              <option value="{{ period }}" data-special-period {% if period == suggested_period or (partial_id and act.partial_id == partial_id) %}selected{% endif %}>{{ period }}</option>
+              {% endfor %}
             </select>
           </td>
           <td class="px-5 py-1.5">
+            {% if act.id in gradebook_items %}
+            <span class="text-xs">{{ grading_method('instructor') }}</span>
+            {% else %}
+            <select name="grader_{{ act.id }}" aria-label="{{ t('Graded by') }} · {{ act.name }}"
+                    class="text-xs border border-line rounded-md px-2 py-1 bg-surface text-ink">
+              <option value="" {% if not method.override %}selected{% endif %}>
+                {% if method.detected == 'review' %}{{ t('Needs review') }}{% else %}{{ t('{method} (detected)', method=grading_method(method.detected)) }}{% endif %}
+              </option>
+              {% for value in grading_methods if value != 'review' or method.detected != 'review' or method.override == 'review' %}
+              <option value="{{ value }}" {% if method.override == value %}selected{% endif %}>{{ grading_method(value) }}</option>
+              {% endfor %}
+            </select>
+            {% endif %}
+          </td>
+          <td class="px-5 py-1.5">
+            {% set selected_category = act.category if act.partial_id or act.category == 'unassigned' or act.category in custom_categories
+                else (p.category if suggested and p.partial_id in legacy_periods else 'default') %}
             <select name="category_{{ act.id }}"
-                    class="text-xs border rounded-md px-2 py-1 bg-white text-ink
+                    class="text-xs border rounded-md px-2 py-1 bg-surface text-ink
                            {% if suggested %}border-[color:var(--accent)]{% else %}border-line{% endif %}">
               {% for cat in categories %}
-              <option value="{{ cat }}"
-                      {% if (act.partial_id is not none and act.category == cat)
-                            or (act.partial_id is none and suggested and p.category == cat)
-                            or (act.partial_id is none and not suggested and act.category == cat) %}selected{% endif %}>
-                {{ cat }}
+              <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>
+                {{ custom_categories.get(cat) or grading_category(cat) }}
               </option>
               {% endfor %}
             </select>
@@ -160,8 +227,10 @@
              the 10 unsettled ones — 64 lines of text carrying no information, drowning the
              handful that did. Silence is the correct rendering of "nothing to report". #}
           <td class="px-5 py-1.5 text-xs text-muted">
-            {% if act.partial_id is none and p and p.source %}
-            <span class="chip" style="font-size:.62rem">{{ p.source }}</span>
+            {% if suggested_period %}
+            <span class="text-muted">{{ t('Make-up exam section') }}</span>
+            {% elif act.partial_id is none and p and p.source %}
+            <span class="chip" style="font-size:.62rem">{{ t('Saved mapping') if p.source == 'memory' else t('Moodle tab') }}</span>
             <span class="ml-1">{{ p.why }}</span>
             {% elif act.partial_id is none and p and has_snapshot %}
             <span class="text-muted/70">{{ p.why }}</span>
@@ -172,8 +241,64 @@
       </tbody>
     </table>
   </div>
-  <button type="submit" class="btn btn-accent">Save mapping</button>
-  <span class="text-xs text-muted ml-3">Saved in MUSAI only — nothing is written to Moodle.</span>
+  <button type="submit" class="btn btn-accent">{{ t('Save mapping') }}</button>
+  <span class="text-xs text-muted ml-3">{{ t('Saved in MUS+AI only — nothing is written to Moodle.') }}</span>
 </form>
 {% endif %}
+</div>
+{% endblock %}
+
+{% block body_extra %}
+<script>
+  (() => {
+    const drafts = new WeakMap();
+
+    document.body.addEventListener('click', event => {
+      const button = event.target.closest('[data-local-activity]');
+      const dialog = document.getElementById('outside-moodle-activity');
+      if (!dialog) return;
+      if (event.target.closest('[data-local-cancel]')) dialog.close();
+      if (!button) return;
+      const form = dialog.querySelector('form');
+      form.reset();
+      const fields = form.elements;
+      fields.namedItem('activity_id').disabled = !button.dataset.id;
+      fields.namedItem('activity_id').value = button.dataset.id || '';
+      for (const key of ['name', 'period', 'category', 'weight', 'bonus']) {
+        if (button.dataset[key]) fields.namedItem(key).value = button.dataset[key];
+      }
+      const title = dialog.querySelector('h3');
+      title.textContent = button.dataset.id ? title.dataset.edit : title.dataset.add;
+      dialog.showModal();
+    });
+
+    document.body.addEventListener('htmx:beforeSwap', ({detail}) => {
+      if (!detail.shouldSwap || detail.target.id !== 'activity-inventory') return;
+      const mapping = document.getElementById('activity-mapping');
+      if (!mapping) return;
+      const edits = [];
+      for (const control of mapping.querySelectorAll('select')) {
+        const original = Array.from(control.options).find(option => option.defaultSelected) || control.options[0];
+        if (control.value !== original?.value) edits.push([control.name, control.value]);
+      }
+      const active = document.activeElement;
+      drafts.set(detail.xhr, {
+        edits, focused: active?.matches('#activity-mapping select') ? active.name : null,
+      });
+    });
+
+    document.body.addEventListener('htmx:afterSwap', ({detail}) => {
+      const draft = drafts.get(detail.xhr);
+      if (!draft) return;
+      drafts.delete(detail.xhr);
+      const mapping = document.getElementById('activity-mapping');
+      if (!mapping) return;
+      for (const [name, value] of draft.edits) {
+        const control = mapping.elements.namedItem(name);
+        if (control && Array.from(control.options).some(option => option.value === value)) control.value = value;
+      }
+      if (draft.focused) mapping.elements.namedItem(draft.focused)?.focus({preventScroll: true});
+    });
+  })();
+</script>
 {% endblock %}

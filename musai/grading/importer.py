@@ -82,7 +82,27 @@ def _is_timestamp(col: str) -> bool:
     return bool(_TIMESTAMP_HINT.search(col))
 
 
-def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones") -> pd.DataFrame:
+# Moodle names the export's sheet in the session language: "Calificaciones" in Spanish,
+# "Grades" in English. A course with a forced language, or a session switched by `lang=`,
+# produces the English name (found live on December 13, 2026, task 08).
+SHEET_NAMES = ("Calificaciones", "Grades")
+
+
+def _read_sheet(path: Path, sheet_name: str, *, engine=None):
+    names = pd.ExcelFile(path, engine=engine).sheet_names
+    if sheet_name not in names:
+        known = [name for name in SHEET_NAMES if name in names]
+        if known:
+            sheet_name = known[0]
+        elif len(names) == 1:
+            sheet_name = names[0]
+        else:
+            raise ValueError(f"The gradebook export has no '{sheet_name}' sheet.")
+    return pd.read_excel(path, sheet_name=sheet_name, engine=engine, header=None, dtype=object)
+
+
+def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones", *,
+                   activity_names: set[str] | None = None) -> pd.DataFrame:
     """Load a Moodle gradebook export and return a tidy DataFrame.
 
     Returns columns: matricula, activity, pct
@@ -95,10 +115,8 @@ def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones") ->
     if ext in (".csv", ".tsv"):
         sep = "\t" if ext == ".tsv" else ","
         raw = pd.read_csv(path, sep=sep, header=None, dtype=object)
-    elif ext in (".ods",):
-        raw = pd.read_excel(path, sheet_name=sheet_name, engine="odf", header=None, dtype=object)
-    elif ext in (".xlsx", ".xls"):
-        raw = pd.read_excel(path, sheet_name=sheet_name, header=None, dtype=object)
+    elif ext in (".ods", ".xlsx", ".xls"):
+        raw = _read_sheet(path, sheet_name, engine="odf" if ext == ".ods" else None)
     else:
         raise ValueError(f"Unsupported file type: {ext}")
 
@@ -128,11 +146,12 @@ def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones") ->
     # Identify activity columns: not identity, not total del curso, not timestamp
     # Prefer (Porcentaje) column if present; fall back to the single column.
     activity_cols: dict[str, str] = {}  # base_name → column with pct values
+    scoped_columns: dict[str, list[str]] = {}
     for c in cols:
         if _is_identity(c) or _is_total_course(c) or _is_timestamp(c):
             continue
         base = _base_name(c)
-        if not base:
+        if not base or (activity_names is not None and base not in activity_names):
             continue
         norm = _norm_col(c)
         is_pct = "(porcentaje)" in norm
@@ -140,8 +159,15 @@ def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones") ->
         is_letra = "(letra)" in norm
         if is_letra:
             continue  # discard letter-grade columns
+        if activity_names is not None and not is_real:
+            scoped_columns.setdefault(base, []).append(c)
         if is_pct or (base not in activity_cols and not is_real):
             activity_cols[base] = c
+
+    for base, matches in scoped_columns.items():
+        # A single column and its percentage variant can both belong to one Moodle item.
+        if len(set(matches)) != len(matches) or len({_VARIANT_SUFFIXES.sub("", col).strip() for col in matches}) != 1:
+            activity_cols.pop(base, None)
 
     # Build tidy output
     records = []

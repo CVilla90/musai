@@ -110,7 +110,7 @@ EMITTERS = {
     "course_restore": ["musai/automation/restore.py"],
     "course_dates": ["musai/coursedates/apply.py"],
     "credential_check": ["musai/mapping.py"],
-    "activity_import": ["musai/coursedates/discover.py", "musai/web/routes_course.py"],
+    "activity_import": ["musai/activitysync.py", "musai/coursedates/discover.py", "musai/web/routes_course.py"],
     "gradebook_import": ["musai/automation/moodle_export.py", "musai/web/routes_course.py"],
 }
 

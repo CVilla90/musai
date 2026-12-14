@@ -3,7 +3,7 @@ id: copy-a-course-faster
 title: Copying a course you teach into another course you teach
 summary: Moodle can copy course-to-course server-side in about two minutes with no file. It merges rather than replaces, so the target must be empty.
 applies_to: virtual3
-tab: Transfer
+tab: Management
 keywords: copy, import, duplicate, same subject, several groups, faster, two minutes, merge, import.php
 ---
 
@@ -15,7 +15,7 @@ there are two routes and they are very different.
 ## Backup and restore — about fifteen minutes
 
 Make a `.mbz` from the source, upload it to the target, wait for Moodle's queued job. This is
-what MUSAI's Transfer tab does, and it is the route that works even when the two courses belong
+what MUS+AI's Management tab does, and it is the route that works even when the two courses belong
 to different professors.
 
 **It wipes the target first.** Dangerous, but self-correcting: a wrong restore is one right
@@ -39,15 +39,15 @@ Only between two courses **you can edit**. Moodle offers the import screen based
 permissions at both ends, so this is the route for one professor with several groups of the
 same subject. It cannot copy into a colleague's course — that is backup and restore.
 
-## Status in MUSAI
+## Status in MUS+AI
 
-MUSAI has this lane built as a command-line tool, not yet as a button on the Transfer tab. It
+MUS+AI has this lane built as a command-line tool, not yet as a button on the Management tab. It
 is deliberately not wired to a button: past its first screen its steps have never been run
 against a live course, and a button would be one click away from an unverified sequence on a
 real group. It also has a read-only probe mode that walks the screens without submitting
 anything.
 
-Ask about it before using it — do not assume the Transfer tab does this.
+Ask about it before using it — do not assume the Management tab does this.
 
 ## One thing to check afterwards, whichever route you take
 

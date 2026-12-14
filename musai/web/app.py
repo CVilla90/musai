@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
@@ -173,6 +174,23 @@ app = FastAPI(
 auth_mod.install(app)
 
 
+#: A page that takes longer than this to answer is written to the hosting logs.
+SLOW_RESPONSE_S = 5.0
+_slow_log = logging.getLogger("uvicorn.error")
+
+
+def _log_if_slow(request: Request, elapsed: float) -> None:
+    """Name slow answers in the hosting logs: route pattern and seconds, no ids or query strings.
+
+    Added when the first cloud progress cards refreshed only every 20–30 seconds (December 13,
+    2026): a slow answer to a one-second poll means the whole server is short of CPU, not one
+    job. `/work-hold` is slow on purpose and is left out.
+    """
+    route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+    if elapsed >= SLOW_RESPONSE_S and route != "/work-hold":
+        _slow_log.warning("Slow response: %s %s took %.1f s", request.method, route, elapsed)
+
+
 @app.middleware("http")
 async def capture_http_errors(request: Request, call_next):
     started = monotonic()
@@ -193,6 +211,7 @@ async def capture_http_errors(request: Request, call_next):
             raise
         if response.status_code >= 500:
             await report(response.status_code)
+        _log_if_slow(request, monotonic() - started)
         response.headers["X-Request-ID"] = reference
         # Scheduled grading and late windows are checked after a signed-in request, at most once
         # a minute, while the database is already awake for that visit. The session is read

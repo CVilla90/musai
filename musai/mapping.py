@@ -324,6 +324,8 @@ def read_tiles(professor: Professor, *, source: str = PORTAL, headless: bool = T
         browser = p.chromium.launch(headless=headless)
         ctx = browser.new_context()
         page = ctx.new_page()
+        # Splits "the browser never started" from "Moodle never answered" in the job's own log.
+        step("Browser started — opening the Moodle sign-in page")
         try:
             if source != PORTAL:
                 origin = sign_in(page, host=source, identity=identity)

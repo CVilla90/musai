@@ -127,3 +127,22 @@ def test_the_hold_waits_while_the_job_runs_and_ends_when_it_finishes(client, mon
     elapsed = time.monotonic() - started
     assert r.json() == {"running": False}
     assert 0.7 <= elapsed < 5, elapsed
+
+
+def test_slow_answers_are_logged_by_route_but_the_hold_is_not(caplog):
+    from types import SimpleNamespace
+
+    from starlette.requests import Request
+
+    from musai.web.app import _log_if_slow
+
+    def request(path: str) -> Request:
+        return Request({"type": "http", "method": "GET", "path": "/x", "headers": [],
+                        "route": SimpleNamespace(path=path)})
+
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        _log_if_slow(request("/work/{job_id}"), 23.4)
+        _log_if_slow(request("/work-hold"), 25.0)
+        _log_if_slow(request("/settings"), 0.2)
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == ["Slow response: GET /work/{job_id} took 23.4 s"]

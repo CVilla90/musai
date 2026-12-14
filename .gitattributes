@@ -1,0 +1,12 @@
+# Store text with LF line endings, whatever the editor on Windows writes. Without this, files
+# flipped between CRLF and LF as different tools edited them, and every flip was a whole-file diff.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.mbz binary
+*.ods binary
+*.xlsx binary
+*.pdf binary

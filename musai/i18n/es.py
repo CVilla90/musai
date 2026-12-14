@@ -345,6 +345,8 @@ CATALOGUE: dict[str, str] = {
     "Sign out": "Cerrar sesión",
     "Working…": "Trabajando…",
     "— browser jobs can take a minute": "— las tareas con navegador pueden tardar un minuto",
+    "Keep this page open until it finishes. Closing it can pause the work.":
+        "Mantén esta página abierta hasta que termine. Si la cierras, el trabajo puede detenerse.",
     "Language": "Idioma",
     "MUS+AI in English or Spanish. Your choice is saved to your account, so it follows you to "
     "any computer you sign in from.":

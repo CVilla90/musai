@@ -338,6 +338,10 @@
     </div>
   </div>
 
+  {# Shown by the script below while a progress card on this page is still working. #}
+  <div id="keep-open" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 card px-4 py-2 text-sm text-ink"
+       role="status">{{ t("Keep this page open until it finishes. Closing it can pause the work.") }}</div>
+
   <script>
     (function () {
       {# The two strings a professor stares at while waiting. Handed to JS from the catalogue
@@ -386,6 +390,57 @@
       // Escape hatches — a stuck overlay must never trap the professor.
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideLoader(); });
       loader.addEventListener("click", (e) => { if (e.target === loader) hideLoader(); });
+    })();
+  </script>
+  <script>
+    (function () {
+      {# 🔴 Replit Autoscale gives the server CPU only while it is answering a request, and jobs
+         run on the server between the progress cards' quick polls. While any card on the page
+         is still polling, keep one long request open (`/work-hold`, answered when the jobs end
+         or after 25 s) so the job runs at full speed, show a note asking the professor to keep
+         the page open, and have the browser confirm before leaving. Every progress card polls
+         with an hx-trigger of "every …" or a "delay:" only while it is running;
+         tests/test_work_hold.py keeps it that way. #}
+      const POLLING = '[hx-trigger^="every "], [hx-trigger*="delay:"]';
+      const note = document.getElementById("keep-open");
+      let holding = false;
+
+      const working = () => document.querySelector(POLLING) !== null;
+      const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+      async function hold() {
+        if (holding) return;
+        holding = true;
+        try {
+          while (working()) {
+            let r;
+            try {
+              r = await fetch("/work-hold", { cache: "no-store", redirect: "manual" });
+            } catch (e) {
+              await pause(3000);   // a dropped connection: try again while the card still polls
+              continue;
+            }
+            if (!r.ok || !(await r.json()).running) break;
+          }
+        } catch (e) {
+          // An unreadable answer ends holding; the progress card keeps polling on its own.
+        } finally {
+          holding = false;
+        }
+      }
+
+      function refresh() {
+        note.classList.toggle("hidden", !working());
+        if (working()) hold();
+      }
+
+      document.body.addEventListener("htmx:afterSettle", refresh);
+      window.addEventListener("beforeunload", (e) => {
+        if (!working()) return;
+        e.preventDefault();
+        e.returnValue = "";   // browsers show their own "Leave site?" text
+      });
+      refresh();
     })();
   </script>
   {% block body_extra %}{% endblock %}

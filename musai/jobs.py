@@ -192,6 +192,16 @@ def running_for(owner: str, kind: str, *, target: Optional[str] = None) -> Optio
     return None
 
 
+def has_live_job(owner: str) -> bool:
+    """True while one of this professor's jobs is still in flight, from any job store.
+
+    Course, publishing and messaging jobs all keep their row here, so one look covers every
+    progress page. Stale and cut-off jobs do not count: nothing is working on them.
+    """
+    return any(job["running"] and not job["stale"] and not interrupted(job)
+               for job in recent(owner=owner, limit=10))
+
+
 def start(kind: str, *, owner: str, params: Optional[dict] = None,
           work: Callable[[int], dict]) -> int:
     """Create the row, run `work(job_id)` on a worker thread, return the id immediately.

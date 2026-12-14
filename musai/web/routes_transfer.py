@@ -13,12 +13,15 @@ else's group — and the action on the other end of these routes deletes course 
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlmodel import Session, select
 
 from musai import activitysync, checklists, jobs, mapping, transfer
@@ -104,6 +107,38 @@ def work_progress(request: Request, job_id: int):
         return HTMLResponse(
             '<div class="card p-5 text-sm text-muted">No such job.</div>', status_code=404)
     return _render_work(request, job, job_id=job_id)
+
+
+#: How long one hold request stays open, and how often it looks at the jobs table meanwhile.
+HOLD_SECONDS = 25
+HOLD_CHECK_SECONDS = 2
+
+
+def _signed_in_email(request: Request) -> str:
+    with Session(engine) as sess:
+        return current_professor(request, sess).email
+
+
+@router.get("/work-hold")
+async def hold_while_working(request: Request):
+    """Stay open while this professor has a job in flight, so the server keeps its CPU.
+
+    🔴 Replit Autoscale gives the machine CPU only while a request is being answered. Jobs run
+    on threads of this process, and the progress pages ask for news every one to three seconds
+    with requests that finish at once, so between them a browser job got almost no CPU: the
+    first cloud sign-in check sat at "Signing in…" for over five minutes (December 13, 2026).
+    While a progress page is showing, `base.html` keeps one of these open: it answers when the
+    professor's jobs are finished, or after `HOLD_SECONDS`, and the page asks again.
+
+    Answers `{"running": bool}`. Reads only the professor's own jobs and writes nothing.
+    """
+    email = await run_in_threadpool(_signed_in_email, request)
+    deadline = time.monotonic() + HOLD_SECONDS
+    while True:
+        running = await run_in_threadpool(jobs.has_live_job, email)
+        if not running or time.monotonic() >= deadline or await request.is_disconnected():
+            return JSONResponse({"running": running}, headers={"Cache-Control": "no-store"})
+        await asyncio.sleep(HOLD_CHECK_SECONDS)
 
 
 # ── mapping ───────────────────────────────────────────────────────────────────

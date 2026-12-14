@@ -20,7 +20,7 @@ from musai import access, i18n, metering, observability
 from musai.config import settings
 from musai.db import init_db, engine
 from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
-from musai.moodle_spaces import (CAPACITACION, PORTAL, course_host, development_access,
+from musai.moodle_spaces import (CAPACITACION, PORTAL, capacitacion_access, course_host,
                                  source_host, source_preferences)
 from musai.professors import courses_owned_by, semester_ids_with_courses
 from musai.version import LABEL as VERSION_LABEL
@@ -312,7 +312,7 @@ def save_cockpit_filters(request: Request, semester: str = Form(""), space: str 
         if intent == "clear":
             filters = dict.fromkeys(COCKPIT_FILTERS, "")
         if filters["space"] == PORTAL or (filters["space"] == CAPACITACION
-                                          and not development_access(professor)):
+                                          and not capacitacion_access(professor, sess)):
             filters["space"] = ""
         period = resolve_semester(sess, semester) if semester else None
         # A saved current-period view follows the calendar when the next period begins.
@@ -354,8 +354,9 @@ def _cockpit(request: Request, semester: str | None = None):
         # time on a fresh database still lands somewhere real. Existing rows are never rewritten.
         current = ensure_current_semester(sess)
         shown = resolve_semester(sess, semester) or current
+        capacitacion = capacitacion_access(prof, sess)
         courses = [course for course in courses_owned_by(sess, prof.id, semester_id=shown.id)
-                   if course.moodle_env != "staging" or development_access(prof)]
+                   if course.moodle_env != "staging" or capacitacion]
         enabled, _ = source_preferences(sess, prof)
         hosts = sorted((set(enabled) | {course_host(course) for course in courses}) - {"", PORTAL})
         from musai import professors as prof_store

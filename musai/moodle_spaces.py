@@ -25,8 +25,35 @@ def source_host(value: str | None) -> str:
 
 
 def development_access(professor: Professor) -> bool:
+    """The owner's local development workspace: Capacitación offered by default, plus the
+    Course Assistant's authoring pilot and the recovery simulation there."""
     return (settings.moodle_development_space_enabled and not settings.app_base_url
             and professor.email == settings.owner_email)
+
+
+def _saved_hosts(sess: Session, professor: Professor) -> list[str]:
+    saved = sess.get(ProfessorMoodleSources, professor.id) if professor.id else None
+    return saved.hosts.split() if saved else []
+
+
+def capacitacion_access(professor: Professor | None, sess: Session | None = None) -> bool:
+    """May this professor read and use Capacitación courses?
+
+    Capacitación is never offered by default outside the owner's development workspace, but any
+    professor may add it by hand in Settings → Moodle spaces (owner decision, December 14, 2026:
+    others may have courses there too). Having added it is what grants it; removing it hides
+    those courses again. The authoring pilot and the recovery simulation stay
+    `development_access`.
+    """
+    if professor is None:
+        return False
+    if development_access(professor):
+        return True
+    if sess is not None:
+        return CAPACITACION in _saved_hosts(sess, professor)
+    from musai.db import engine
+    with Session(engine) as own:
+        return CAPACITACION in _saved_hosts(own, professor)
 
 
 def course_host(course: Course) -> str:
@@ -45,6 +72,8 @@ def source_preferences(sess: Session, professor: Professor) -> tuple[list[str], 
     if development_access(professor):
         available.add(CAPACITACION)
         defaults.append(CAPACITACION)
+    elif saved and CAPACITACION in saved.hosts.split():
+        available.add(CAPACITACION)   # added by hand; never offered by default
     enabled = saved.hosts.split() if saved else defaults
     enabled = [host for host in enabled if source_host(host) == host
                and (host != CAPACITACION or CAPACITACION in available)]

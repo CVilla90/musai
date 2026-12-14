@@ -32,7 +32,7 @@ from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
 from musai.models import ProfessorCredential, ProfessorMoodleSources, Semester
-from musai.moodle_spaces import CAPACITACION, PORTAL, development_access, source_host, source_preferences
+from musai.moodle_spaces import CAPACITACION, PORTAL, source_host, source_preferences
 from musai.security import vault
 from musai.semesters import ensure_current_semester, resolve_semester
 from musai.web.deps import current_professor
@@ -140,8 +140,7 @@ def save_moodle_sources(request: Request, sources: list[str] = Form([]), add_hos
     with Session(engine) as sess:
         professor = current_professor(request, sess)
         if (mode not in ("portal", "direct") or (mode == "direct" and not direct)
-                or "" in direct or PORTAL in direct
-                or (CAPACITACION in direct and not development_access(professor))):
+                or "" in direct or PORTAL in direct):
             return _page(request, tab="moodle", semester=semester, moodle_selection=selection,
                          error="Choose at least one supported UACH Moodle space.")
         # Keep the direct checkboxes when the professor switches to the portal.

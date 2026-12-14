@@ -28,7 +28,7 @@ from typing import Optional
 from sqlmodel import Session, select
 
 from musai.models import Course, Partial, Professor
-from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, development_access, source_host
+from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, source_host
 from musai.semesters import ZoneInfo
 
 # The three partials an English course runs. Kept as the DEFAULT rather than the truth: a
@@ -311,8 +311,8 @@ def read_tiles(professor: Professor, *, source: str = PORTAL, headless: bool = T
             except Exception:
                 pass
 
-    if source == CAPACITACION and (professor is None or not development_access(professor)):
-        raise CredentialsMissing("Capacitacion is available only in the owner's development workspace.")
+    if source == CAPACITACION and not capacitacion_access(professor):
+        raise CredentialsMissing("Add capacitacion.uach.mx in Settings → Moodle spaces to use it.")
     identity = resolve_for_professor(professor, system="moodle")
     step(f"Signing in to {source} as {identity.username}…")
 

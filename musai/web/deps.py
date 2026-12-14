@@ -17,7 +17,7 @@ from fastapi import HTTPException, Request
 from sqlmodel import Session
 
 from musai.models import Course, Professor
-from musai.moodle_spaces import development_access
+from musai.moodle_spaces import capacitacion_access
 from musai.web import auth as auth_mod
 
 
@@ -59,7 +59,7 @@ def owned_course(request: Request, sess: Session, course_id: int, *,
     course = owns(sess, prof.id, course_id)
     if course is None:
         raise HTTPException(404, "No such course.")
-    if course.moodle_env == "staging" and not development_access(prof):
+    if course.moodle_env == "staging" and not capacitacion_access(prof, sess):
         raise HTTPException(404, "No such course.")
     if course.catalog_only and not allow_catalog:
         raise HTTPException(409, "This Moodle workflow is unavailable for the selected course.")

@@ -11,7 +11,7 @@ from musai.automation.credentials import CredentialsMissing, resolve_for_profess
 from musai.coursedates import store as dates_store
 from musai.coursedates.discover import read_course_structure
 from musai.models import Activity, Course, Professor
-from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, development_access, source_host
+from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, source_host
 
 _log = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ def read(course, professor, *, on_step, grading_targets=None):
     host = course_host(course)
     if course.catalog_only and not host:
         raise SyncError("The course's Moodle space is unavailable.")
-    if course.moodle_env == "staging" and not development_access(professor):
+    if course.moodle_env == "staging" and not capacitacion_access(professor):
         raise SyncError("The Capacitación workspace is unavailable.")
     if not course.moodle_course_id:
         raise SyncError("This course has no Moodle course ID. Refresh your courses first.")
@@ -92,7 +92,8 @@ def persist(engine, professor_id, sync, snapshot):
             Course.id == sync["course_id"], Course.professor_id == professor_id,
         ).with_for_update()).first()
         if (course is None or not matches(course, sync)
-                or (course.moodle_env == "staging" and not development_access(sess.get(Professor, professor_id)))):
+                or (course.moodle_env == "staging"
+                    and not capacitacion_access(sess.get(Professor, professor_id), sess))):
             raise SyncError("The selected course changed or is unavailable.")
         activity_ids = sync.get("activity_ids")
         previous = None

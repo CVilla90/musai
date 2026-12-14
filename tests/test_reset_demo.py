@@ -28,6 +28,12 @@ from pathlib import Path
 import pytest
 
 from musai import reset_demo
+from musai.config import settings
+
+# reset_demo refuses anything but SQLite by design (it is a mass DELETE), so these tests only
+# mean something on SQLite.
+pytestmark = pytest.mark.skipif(not settings.database_url.startswith("sqlite"),
+                                reason="reset_demo works only on the local SQLite file")
 
 ROOT = Path(__file__).resolve().parent.parent
 

@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from musai import scheduled_work
 from musai.coursedates import late_windows, scheduled_grading
 from musai.db import engine
-from musai.models import AppSetting, AuditLog, ScheduledGradingRun
+from musai.models import AppSetting, AuditLog, Partial, ScheduledGradingRun
 from tests.test_access_review import _unlocked_owner
 
 
@@ -42,7 +42,11 @@ def test_a_run_that_came_due_while_it_was_off_goes_to_review(monkeypatch, my_cou
     launched = []
     monkeypatch.setattr(scheduled_grading, "_launch", lambda run_id: launched.append(run_id))
     with Session(engine, expire_on_commit=False) as sess:
-        run = ScheduledGradingRun(course_id=course_id, partial_id=0, professor_id=professor_id, phase="original",
+        # A real partial: Postgres enforces the foreign key that SQLite lets a placeholder 0 through.
+        partial = Partial(course_id=course_id, name="Parcial 1", sega_evaluacion="PARCIAL 1")
+        sess.add(partial)
+        sess.flush()
+        run = ScheduledGradingRun(course_id=course_id, partial_id=partial.id, professor_id=professor_id, phase="original",
                                   due_at=datetime.utcnow() - timedelta(hours=3),
                                   original_deadline=datetime.utcnow() - timedelta(hours=3), scope={"activities": []})
         sess.add(run)

@@ -146,7 +146,7 @@ def _gate(info: dict) -> tuple[str | None, str | None]:
     🔴 Only `@uach.mx`, by the owner's instruction (2026-08-13) — **plus the exact addresses in
     `ADMIN_RECOVERY_EMAILS`, by his instruction of 2026-08-16.** That second instruction
     supersedes the first's "no allow-list, no exceptions", and the reason it had to is worth
-    keeping: the address the original rail protected is `owner@uach.mx`, which **the
+    keeping: the address the original rail protected is the owner's `@uach.mx` address, which **the
     university owns and MUSAI's author does not.** A gate with no way around it locks out the
     owner exactly as effectively as it locks out an attacker, and UACH resetting a staff mailbox
     is not an attack — it is Tuesday.

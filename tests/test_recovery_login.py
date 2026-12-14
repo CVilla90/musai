@@ -2,7 +2,7 @@
 
 The thing being protected here is unusual, so it is worth naming before the tests start.
 MUSAI's author owns the code, the cloud account and the AI key — but every row in the database
-hangs off `owner@uach.mx`, **an address UACH controls.** A password reset by central IT is
+hangs off the owner's `@uach.mx` address, **an address UACH controls.** A password reset by central IT is
 not an attack and would not look like one; it would just be a morning when the sign-in button
 stopped opening for the one person the app belongs to.
 
@@ -64,7 +64,7 @@ def test_a_recovery_alias_is_the_owner_not_a_new_user(listed):
     professor who owns nothing: sign-in succeeds, the cockpit is empty, and the owner has
     "recovered" into a blank app. The alias authenticates; the owner acts.
     """
-    user = auth._session_user(GMAIL, {"name": "Carlos", "picture": "p.jpg"})
+    user = auth._session_user(GMAIL, {"name": "Owner", "picture": "p.jpg"})
 
     assert user["email"] == OWNER, "the session identity must be the owner, not the alias"
     assert user["is_admin"] is True
@@ -131,7 +131,7 @@ def test_several_addresses_can_be_listed(monkeypatch):
 # Reaching the account chooser at all
 # ---------------------------------------------------------------------------
 #
-# 🔴 The bug that made every test above true and the feature still unusable, found by Carlos
+# 🔴 The bug that made every test above true and the feature still unusable, found by the owner
 # on 2026-08-16: the gate accepted his Gmail, and Google never offered it as a row to click.
 # `hd=uach.mx` on the authorize URL filters the account chooser. It is documented everywhere —
 # including in this file — as "only a UI hint, not a gate", which is true and was exactly the

@@ -29,90 +29,71 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-#: The people this project's operational notes name. Anyone added here must also be findable
-#: in the notes under the same spelling, or the guard drifts away from what it guards.
-#:
-#: ⚠️ First names only, matched on a word boundary — a surname would give false negatives on
-#: the possessive forms these comments actually use ("Colleague B's EGB3A").
-PRIVATE_NAMES = ("Carlos", "Colleague E", "Colleague F", "Colleague G", "Colleague H", "Colleague I")
+#: 🔴 The names and usernames to forbid live in an ignored file, never in the repository: a
+#: list of real people's names in a public test is the very leak it guards against (the
+#: December 8, 2026 publication review). One term per line. Where the file is absent (a fresh
+#: clone, CI), the identity checks skip visibly instead of passing silently.
+DENYLIST = ROOT / "private" / "source-identity-denylist.txt"
 
-#: Moodle usernames of real accounts. These are credentials-adjacent: `MOODLE_PWD_<USER>` is
-#: literally derived from them, so a username in shipped source is half of a login.
-PRIVATE_USERNAMES = ("owner", "colleague_a", "colleague_b", "colleague_c")
+#: Where the promise applies: everything that ships.
+SHIPPED = (("musai", (".py", ".html", ".md")), ("tests", (".py",)), ("docs/help", (".md",)), (".agents", (".md",)))
 
-_NAME_RX = re.compile(r"\b(" + "|".join(PRIVATE_NAMES) + r")\b")
-_USER_RX = re.compile(r"\b(" + "|".join(PRIVATE_USERNAMES) + r")\b", re.I)
-
-#: Where the promise applies: the shipped engine and its tests.
-SHIPPED_DIRS = ("musai", "tests")
-
-#: Lines that legitimately carry a name because they exist to FORBID it. Without this, the
-#: guards would be unable to name what they guard against.
-_GUARD_FILES = {"test_no_person_named_in_source.py", "test_help_docs.py"}
-
-#: 🔴 Two real exceptions, both about the OWNER's own recovery address, both load-bearing.
-#: `auth.py` and `test_recovery_login.py` name `owner@uach.mx` because the break-glass rail
-#: allow-lists that exact address — the string IS the security control, and replacing it with
-#: a placeholder would make the rail unreadable. The owner is not a third party here.
-_ADDRESS_EXCEPTIONS = {"musai/web/auth.py", "tests/test_recovery_login.py"}
+#: The one deliberate public credit: the founder's name on the About page and in the footer.
+_PUBLIC_CREDIT = re.compile(r'\{% set founder_name = "[^"]*" %\}')
 
 
-def _python_files():
-    for d in SHIPPED_DIRS:
-        for path in sorted((ROOT / d).rglob("*.py")):
-            if "__pycache__" in path.parts:
-                continue
-            yield path
+def identity_pattern(terms):
+    identities = sorted({term.strip() for term in terms if term.strip()}, key=len, reverse=True)
+    if not identities:
+        return re.compile(r"(?!)")
+    return re.compile(r"(?<![\w@])(?:" + "|".join(map(re.escape, identities)) + r")(?![\w@])")
 
 
-def _offences(rx, allow_addresses: bool):
-    out = []
-    for path in _python_files():
-        rel = path.relative_to(ROOT).as_posix()
-        if path.name in _GUARD_FILES:
-            continue
-        if allow_addresses and rel in _ADDRESS_EXCEPTIONS:
-            continue
-        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            m = rx.search(line)
-            if m:
-                out.append(f"{rel}:{i} names {m.group(0)!r} — use Colleague A/B/C")
-    return out
+def denylist_pattern():
+    if not DENYLIST.is_file():
+        pytest.skip("private/source-identity-denylist.txt is not on this machine")
+    return identity_pattern(DENYLIST.read_text(encoding="utf-8").splitlines())
 
 
-def test_no_shipped_source_names_a_real_person():
-    """The regression this file exists for: six occurrences across five files, suite green."""
-    assert not _offences(_NAME_RX, allow_addresses=True), "\n".join(
-        _offences(_NAME_RX, allow_addresses=True))
+def _shipped_files():
+    yield ROOT / "README.md"
+    for directory, suffixes in SHIPPED:
+        for path in sorted((ROOT / directory).rglob("*")):
+            if path.suffix in suffixes and "__pycache__" not in path.parts:
+                yield path
 
 
-def test_no_shipped_source_carries_a_real_moodle_username():
-    """A username is half a credential here — `credentials.resolve` reads
-    `MOODLE_PWD_<USERNAME>` straight out of `.env`."""
-    assert not _offences(_USER_RX, allow_addresses=True), "\n".join(
-        _offences(_USER_RX, allow_addresses=True))
+def test_no_shipped_file_names_a_real_person_or_account():
+    """Names, Moodle usernames and private addresses from the local denylist. A username is half
+    a credential here: `credentials.resolve` reads `MOODLE_PWD_<USERNAME>` out of `.env`."""
+    pattern = denylist_pattern()
+    hits = []
+    for path in _shipped_files():
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            found = pattern.search(_PUBLIC_CREDIT.sub("", line))
+            if found:
+                hits.append(f"{path.relative_to(ROOT).as_posix()}:{number} — use Colleague A/B/C or a placeholder")
+    assert not hits, "\n".join(hits)
+
+
+def test_the_pattern_catches_exact_names_and_addresses():
+    """The positive control: a guard is only worth having if it fires on what it looks for."""
+    pattern = identity_pattern(["Example Person", "example.owner@example.net", "xuser"])
+    assert pattern.search("# measured on Example Person's course")
+    assert pattern.search("mail example.owner@example.net.")
+    assert pattern.search("MOODLE_PWD for xuser")
+    assert not pattern.search("Example Personality")
+    assert not pattern.search("xexample.owner@example.net")
 
 
 def test_the_anonymisation_convention_is_actually_in_use():
-    """A guard that passes because nobody writes comments any more is not a guard. The
-    convention it protects must be visibly alive in the shipped source."""
-    hits = [p.relative_to(ROOT).as_posix() for p in _python_files()
+    """A guard that passes because nobody writes comments any more is not a guard."""
+    hits = [p.relative_to(ROOT).as_posix() for p in _shipped_files()
             if re.search(r"\bColleague [ABC]\b", p.read_text(encoding="utf-8"))]
     assert len(hits) >= 3, f"the Colleague A/B/C convention has all but vanished: {hits}"
 
 
 def test_the_readme_still_makes_the_promise_this_enforces():
-    """⚠️ If someone deletes the promise, this whole file becomes a rule nobody agreed to.
-    Then the test should be reconsidered — not silently kept enforcing a dead policy."""
+    """If someone deletes the promise, this file becomes a rule nobody agreed to."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "Student records, operational notes, and live course data stay private" in readme, (
-        "README no longer promises anonymity — decide deliberately whether these guards "
-        "still represent the project's intent before deleting them")
-
-
-@pytest.mark.parametrize("name", PRIVATE_NAMES)
-def test_the_pattern_would_actually_catch_each_name(name):
-    """The positive control. A guard is only worth having if it fires on the thing it is
-    looking for — `test_help_docs`'s version passed for a year without anyone checking that
-    its regex still matched."""
-    assert _NAME_RX.search(f"# measured on {name}'s EGB3A course")
+    assert "Student records, operational notes, and live course data stay private" in readme

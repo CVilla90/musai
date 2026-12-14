@@ -161,9 +161,10 @@ def test_the_corpus_does_not_leak_the_private_docs():
 
 def test_no_topic_names_a_person():
     """The corpus is read by colleagues. It describes the app, never who used it on what."""
-    named = re.compile(r"\b(Carlos|Colleague E|Colleague F|Colleague G|Colleague H)\b")
-    hits = [f"{t.id}.md: {named.search(t.body).group(0)}"
-            for t in CORPUS.values() if named.search(t.body)]
+    from tests.test_no_person_named_in_source import denylist_pattern
+
+    named = denylist_pattern()
+    hits = [f"{t.id}.md" for t in CORPUS.values() if named.search(t.body)]
     assert not hits, hits
 
 

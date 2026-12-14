@@ -362,6 +362,18 @@ CATALOGUE: dict[str, str] = {
     "Your {n} courses in {sem}.": "Tus {n} cursos en {sem}.",
     "Academic period": "Periodo académico",
     "Add a UACH Moodle host": "Agregar un sitio Moodle de la UACH",
+    "Add and save": "Agregar y guardar",
+    "Currently down. Choose individual spaces below.": "Fuera de servicio por ahora. Elige espacios individuales abajo.",
+    "Reset Moodle spaces": "Restablecer espacios Moodle",
+    "Your Moodle spaces go back to the presets: aulas1.uach.mx and virtual3.uach.mx.":
+        "Tus espacios Moodle vuelven a los predeterminados: aulas1.uach.mx y virtual3.uach.mx.",
+    "Spaces you added leave the list until you add them again.":
+        "Los espacios que agregaste salen de la lista hasta que los vuelvas a agregar.",
+    "Your courses, grades and passwords are not changed.": "Tus cursos, calificaciones y contraseñas no cambian.",
+    "Capacitación courses are hidden until you add capacitacion.uach.mx again.":
+        "Los cursos de Capacitación se ocultan hasta que vuelvas a agregar capacitacion.uach.mx.",
+    "Yes, reset my Moodle spaces": "Sí, restablecer mis espacios Moodle",
+    "Moodle spaces reset to the presets.": "Espacios Moodle restablecidos a los predeterminados.",
     "Accepted: aulas#, virtual#, capacitacion or capacitacion#, on .uach.mx.":
         "Se aceptan aulas#, virtual#, capacitacion o capacitacion#, en .uach.mx.",
     "Activity import is available. Refresh from Campus Virtual to enable the other course tools.":

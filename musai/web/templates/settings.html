@@ -29,7 +29,7 @@
 </div>
 
 {% if notice %}
-<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:var(--success)">{{ notice }}</div>
+<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:var(--success)">{{ msg(notice) }}</div>
 {% endif %}
 {% if error %}
 <div class="card p-4 mb-5 text-sm border-l-4 whitespace-pre-line"
@@ -158,6 +158,9 @@
       <span>
         <strong>{{ t("Campus Virtual · all indexed spaces") }}</strong>
         <span class="block text-muted">{{ moodle_portal }} · {{ period_name(moodle_current_period.name) }}</span>
+        {% if moodle_portal_down %}
+        <span class="block text-xs text-danger mt-0.5">{{ t("Currently down. Choose individual spaces below.") }}</span>
+        {% endif %}
       </span>
     </label>
     <label class="flex items-center gap-3 py-2 text-sm text-ink">
@@ -192,7 +195,7 @@
     </div>
   </fieldset>
   <div class="flex flex-wrap items-center gap-3 mt-4">
-    <button type="submit" name="intent" value="save" class="btn btn-ghost">{{ t("Save") }}</button>
+    <button type="submit" name="intent" value="save" class="btn btn-ghost">{{ t("Add and save") }}</button>
     {% if vault_ready and credentials.moodle.stored %}
     <button type="submit" name="intent" value="refresh" class="btn btn-clay">{{ t("Save and refresh courses") }}</button>
     {% elif vault_ready %}
@@ -202,6 +205,21 @@
     {% endif %}
   </div>
 </form>
+{# Two steps, like "Create a backup": a <details> that says what happens, not a confirm() dialog. #}
+<details class="max-w-2xl mt-4">
+  <summary class="btn btn-ghost cursor-pointer inline-flex list-none">{{ t("Reset Moodle spaces") }}</summary>
+  <form method="post" action="/settings/moodle/reset" class="mt-3 rounded-xl px-4 py-3 text-xs leading-relaxed border border-line">
+    <p class="text-ink">{{ t("Your Moodle spaces go back to the presets: aulas1.uach.mx and virtual3.uach.mx.") }}</p>
+    <ul class="mt-2 space-y-1 text-muted">
+      <li>· {{ t("Spaces you added leave the list until you add them again.") }}</li>
+      <li>· {{ t("Your courses, grades and passwords are not changed.") }}</li>
+      {% if not moodle_development %}
+        <li>· {{ t("Capacitación courses are hidden until you add capacitacion.uach.mx again.") }}</li>
+      {% endif %}
+    </ul>
+    <button type="submit" class="btn btn-clay mt-3">{{ t("Yes, reset my Moodle spaces") }}</button>
+  </form>
+</details>
 {% if moodle_refresh %}
 <div id="moodle-refresh" class="max-w-2xl mt-5" aria-live="polite">
   {% with job=moodle_refresh.job, job_id=moodle_refresh.job_id, kind=moodle_refresh.kind,

@@ -32,7 +32,7 @@ from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
 from musai.models import ProfessorCredential, ProfessorMoodleSources, Semester
-from musai.moodle_spaces import CAPACITACION, PORTAL, source_host, source_preferences
+from musai.moodle_spaces import CAPACITACION, PORTAL, development_access, source_host, source_preferences
 from musai.security import vault
 from musai.semesters import ensure_current_semester, resolve_semester
 from musai.web.deps import current_professor
@@ -100,6 +100,8 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "moodle_mode": mode,
             "moodle_checked": checked,
             "moodle_portal": PORTAL,
+            "moodle_portal_down": settings.moodle_portal_down,
+            "moodle_development": development_access(prof),
             "moodle_periods": periods,
             "moodle_period": shown_period,
             "moodle_current_period": current,
@@ -172,6 +174,23 @@ def save_moodle_sources(request: Request, sources: list[str] = Form([]), add_hos
                                       [PORTAL] if mode == "portal" else direct)
         target += f"&refresh_job={job_id}#moodle-refresh"
     return RedirectResponse(target, status_code=303)
+
+
+@router.post("/settings/moodle/reset")
+def reset_moodle_sources(request: Request):
+    """Forget this professor's saved Moodle spaces: back to the presets (aulas1, virtual3).
+
+    Only the saved choice goes. Courses, their data and passwords stay; Capacitación courses
+    are hidden until capacitacion.uach.mx is added again (`capacitacion_access`).
+    """
+    with Session(engine) as sess:
+        professor = current_professor(request, sess)
+        record = sess.get(ProfessorMoodleSources, professor.id)
+        if record is not None:
+            sess.delete(record)
+            sess.commit()
+    notice = i18n.translate("Moodle spaces reset to the presets.", current_language(request))
+    return RedirectResponse(f"/settings?tab=moodle&notice={_q(notice)}", status_code=303)
 
 
 @router.post("/settings/passwords/{system}")

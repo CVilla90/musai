@@ -2,14 +2,17 @@
 
 import re
 
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from musai.config import settings
 from musai.models import Course, Professor, ProfessorMoodleSources
 
 PORTAL = "campusvirtual.uach.mx"
 CAPACITACION = "capacitacion.uach.mx"
-KNOWN_SOURCES = (PORTAL, "virtual3.uach.mx", "aulas1.uach.mx", "aulas2.uach.mx")
+# The presets (owner decision, December 14, 2026): aulas1 and virtual3, ticked; the Campus Virtual
+# portal, offered but never ticked by default (`settings.moodle_portal_down`). Professors add
+# their own spaces; nothing else is offered until they do.
+KNOWN_SOURCES = (PORTAL, "aulas1.uach.mx", "virtual3.uach.mx")
 DEFAULT_SOURCES = ("aulas1.uach.mx", "virtual3.uach.mx")
 # Spaces a professor may add by hand (owner decision, December 14, 2026): aulas#, virtual# and
 # a numbered capacitacion#. A numbered Capacitación is an ordinary Moodle space, like aulas#;
@@ -29,8 +32,9 @@ def source_host(value: str | None) -> str:
 
 
 def development_access(professor: Professor) -> bool:
-    """The owner's local development workspace: Capacitación offered by default, plus the
-    Course Assistant's authoring pilot and the recovery simulation there."""
+    """The owner's local development workspace: Capacitación listed in Settings (not ticked)
+    and its courses shown, plus the Course Assistant's authoring pilot and the recovery
+    simulation there."""
     return (settings.moodle_development_space_enabled and not settings.app_base_url
             and professor.email == settings.owner_email)
 
@@ -67,15 +71,17 @@ def course_host(course: Course) -> str:
 
 
 def source_preferences(sess: Session, professor: Professor) -> tuple[list[str], list[str]]:
+    """`(enabled, available)`: the spaces this professor refreshes from, and the ones listed.
+
+    Until a professor saves a choice (or after they reset it), the presets: aulas1 and virtual3.
+    Spaces they added are listed while saved. Capacitación is never ticked by default, not even
+    in the owner's development workspace, where it is still listed.
+    """
     saved = sess.get(ProfessorMoodleSources, professor.id)
-    observed = sess.exec(select(Course.moodle_server).where(Course.professor_id == professor.id))
-    direct_hosts = {source_host(host) for host in observed} - {"", PORTAL, CAPACITACION}
-    # The most common professor spaces (owner decision, December 13, 2026); the portal is one click away.
-    defaults = sorted(direct_hosts) or list(DEFAULT_SOURCES)
-    available = set(KNOWN_SOURCES) | direct_hosts
+    defaults = list(DEFAULT_SOURCES)
+    available = set(KNOWN_SOURCES)
     if development_access(professor):
         available.add(CAPACITACION)
-        defaults.append(CAPACITACION)
     elif saved and CAPACITACION in saved.hosts.split():
         available.add(CAPACITACION)   # added by hand; never offered by default
     enabled = saved.hosts.split() if saved else defaults

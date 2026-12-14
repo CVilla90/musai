@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     # confirmations. COURSE_AUTHORING=false switches it off everywhere except the owner's
     # local Capacitación space (December 13, 2026).
     course_authoring: bool = True
+    # Campus Virtual's portal (campusvirtual.uach.mx) is down (December 14, 2026). Settings still
+    # lists it, unticked, with a note; MOODLE_PORTAL_DOWN=false removes the note when it is back.
+    moodle_portal_down: bool = True
 
     # WhatsApp / Meta (SUSAI)
     whatsapp_verify_token: str = ""

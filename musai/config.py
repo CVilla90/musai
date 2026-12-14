@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     # (musai.coursedates.late_windows.maybe_check_on_request). An always-on runner may turn it on.
     background_loop: bool = False
 
+    # Extra Chromium flags for every browser MUS+AI launches, space-separated. Empty locally.
+    # The cloud sets CHROMIUM_ARGS="--disable-gpu": its servers have no graphics hardware, and
+    # Chromium spent minutes retrying a GPU process that could not start (December 14, 2026).
+    # Applied by musai.automation.browser_flags.install().
+    chromium_args: str = ""
+
     # Approved professors may create and change content in their own courses on a Moodle host
     # (aulas#, virtual#) through the Course Assistant: new content is hidden, removals take two
     # confirmations. COURSE_AUTHORING=false switches it off everywhere except the owner's

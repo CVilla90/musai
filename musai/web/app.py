@@ -149,6 +149,10 @@ async def lifespan(app: FastAPI):
     # On local dev (SQLite): creates all tables on startup.
     # On Replit Postgres: Alembic migration handles it; init_db is a no-op.
     init_db()
+    # Extra Chromium flags (CHROMIUM_ARGS) for every browser job; none locally.
+    from musai.automation import browser_flags
+    if extra := browser_flags.install():
+        logging.getLogger("uvicorn.error").info("Chromium launches with extra flags: %s", " ".join(extra))
     # The once-a-minute loop kept the database awake between visits (task 06). By default the
     # same checks run after signed-in requests instead; see the middleware below.
     late_monitor = None

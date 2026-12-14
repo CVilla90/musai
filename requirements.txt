@@ -41,6 +41,12 @@ google-genai==1.58.0
 
 # HTTP client (testing, Meta API calls)
 httpx==0.28.1
+# Indirect dependencies pinned at versions without known advisories. Left unpinned, an
+# environment keeps whatever it installed first, and Replit's publish scan blocked anyio 4.9.0
+# and certifi 2026.7.22 (December 13, 2026); pyasn1 comes in through google-auth.
+anyio==4.16.0
+certifi==2026.11.20
+pyasn1==0.6.5
 
 # Testing
 pytest==9.2.0

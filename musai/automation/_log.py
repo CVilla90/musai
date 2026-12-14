@@ -3,6 +3,8 @@ sega_grade_uploader / moodle_suite tools (step / success / warn / error)."""
 
 from __future__ import annotations
 
+import re
+
 
 class Logger:
     COLORS = {
@@ -60,3 +62,23 @@ def describe_exception(exc: BaseException) -> str:
     """
     text = str(exc).strip()
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
+_CALL_LOG = re.compile(r"\s*(?:=+\s*)?Call log:.*", re.S)
+_QUERY = re.compile(r"(https?://[^\s?\"']+)\?[^\s\"']*")
+_SESSKEY = re.compile(r"(sesskey[\"']?\s*[=:]\s*[\"']?)[A-Za-z0-9]+", re.I)
+
+
+def safe_summary(exc: BaseException, limit: int = 300) -> str:
+    """One line about a browser failure that is safe to write to the server log.
+
+    The professor sees a generic message, because a Playwright error can carry Moodle's session
+    key; without this line nobody can tell a browser that never started from a host that refused
+    the connection (December 13, 2026: the first cloud runs failed with only "Error" to go on).
+    Drops Playwright's call log and every URL query string, masks any session key that is left,
+    and keeps the first ``limit`` characters.
+    """
+    text = _CALL_LOG.sub("", describe_exception(exc))
+    text = _SESSKEY.sub(r"\1[hidden]", _QUERY.sub(r"\1?[query hidden]", text))
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"

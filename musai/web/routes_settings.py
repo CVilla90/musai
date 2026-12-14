@@ -18,6 +18,8 @@ What the design does with that:
 
 from __future__ import annotations
 
+import logging
+
 from datetime import datetime
 
 from fastapi import APIRouter, Form, Request
@@ -26,6 +28,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 
 from musai import i18n, jobs, metering, professors as prof_store
+from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
 from musai.models import ProfessorCredential, ProfessorMoodleSources, Semester
@@ -36,6 +39,8 @@ from musai.web.deps import current_professor
 from musai.web.language import current as current_language
 
 router = APIRouter(tags=["settings"])
+# Same logger the rest of the app writes to, so these lines reach the hosting logs.
+_browser_log = logging.getLogger("uvicorn.error")
 
 #: Settings tabs, in nav order. A tab not listed here cannot be reached by URL — `_page`
 #: falls back to the first — so a typo in a link lands on a real page instead of a blank one.
@@ -247,7 +252,8 @@ def _check_moodle(job_id: int, professor_id: int, email: str, *, source: str = P
 
     try:
         tiles = read_tiles(prof, source=source, headless=True, on_step=step)
-    except Exception:
+    except Exception as exc:
+        _browser_log.warning("Moodle sign-in check failed on %s: %s", source, safe_summary(exc))
         with Session(engine) as sess:
             prof_store.mark_used(sess, professor_id, prof_store.MOODLE, ok=False)
         return {"ok": False, "error": f"Could not sign in to {source} with the saved Moodle login."}

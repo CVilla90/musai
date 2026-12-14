@@ -13,6 +13,8 @@ else's group — and the action on the other end of these routes deletes course 
 
 from __future__ import annotations
 
+import logging
+
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -20,6 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlmodel import Session, select
 
 from musai import activitysync, checklists, jobs, mapping, transfer
+from musai.automation._log import safe_summary
 from musai.automation.credentials import CredentialsMissing
 from musai.db import engine
 from musai.models import Course, Professor, Semester
@@ -29,6 +32,8 @@ from musai.semesters import ensure_current_semester, resolve_semester, semester_
 from musai.web.deps import current_professor, owned_course
 
 router = APIRouter(tags=["transfer"])
+# Same logger the rest of the app writes to, so these lines reach the hosting logs.
+_browser_log = logging.getLogger("uvicorn.error")
 
 
 def _templates():
@@ -173,6 +178,7 @@ def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: s
         # Playwright errors can contain the AJAX session key. Store the selected host and a
         # safe error type, and give the professor one action to take.
         step(f"{source}: {type(exc).__name__}")
+        _browser_log.warning("Course read failed on %s: %s", source, safe_summary(exc))
         return {"ok": False, "error": f"Could not read {source}. Check the Moodle space "
                 "and your saved sign-in in Settings. Your saved courses are still here."}
 

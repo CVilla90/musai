@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     ai_daily_tokens_admin: int = 1_500_000
     # A Course Assistant proposal in a real course sends about 13,000 input tokens (the course
     # outline and its activity list), so 50,000 allowed only ~4 requests a day (measured December
-    # 13, 2026). 600,000 is ~45 proposals, at most ~$0.06 a day on flash-lite; the one-time
+    # 13, 2026). 600,000 is ~45 proposals, about $0.20 a day on flash-lite; the one-time
     # pilot credit (metering) still caps the total.
     ai_daily_tokens_user: int = 600_000
     ai_daily_requests_admin: int = 400

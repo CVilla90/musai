@@ -1,0 +1,31 @@
+modules = ["web", "python-3.11"]
+[nix]
+channel = "stable-25_05"
+packages = ["alsa-lib", "at-spi2-atk", "at-spi2-core", "atk", "cairo", "cups", "dbus", "expat", "fontconfig", "freetype", "glib", "gtk3", "libdrm", "libgbm", "libxkbcommon", "mesa", "nspr", "nss", "pango", "xorg.libX11", "xorg.libXcomposite", "xorg.libXdamage", "xorg.libXext", "xorg.libXfixes", "xorg.libXrandr", "xorg.libXrender", "xorg.libXScrnSaver", "xorg.libXtst", "xorg.libxcb", "xorg.libxshmfence"]
+[agent]
+expertMode = true
+[deployment]
+deploymentTarget = "vm"
+run = ["bash", "-lc", "export PATH=\"$PWD/.pythonlibs/bin:$PATH\" && export DATABASE_URL_READONLY=\"$DATABASE_URL\" && export PLAYWRIGHT_BROWSERS_PATH=\"$PWD/.cache/ms-playwright\" && exec uvicorn musai.web.app:app --host 0.0.0.0 --port 5000"]
+build = ["bash", "-lc", "export PLAYWRIGHT_BROWSERS_PATH=\"$PWD/.cache/ms-playwright\" && python -m pip install --prefix \"$PWD/.pythonlibs\" --ignore-installed -r requirements.txt && python -m playwright install chromium"]
+[workflows]
+runButton = "Project"
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Start application"
+[[workflows.workflow]]
+name = "Start application"
+author = "agent"
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "bash -lc 'export DATABASE_URL_READONLY=\"$DATABASE_URL\" && alembic upgrade head && exec uvicorn musai.web.app:app --host 0.0.0.0 --port 5000'"
+waitForPort = 5000
+[workflows.workflow.metadata]
+outputType = "webview"
+[[ports]]
+localPort = 5000
+externalPort = 80

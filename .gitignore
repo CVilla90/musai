@@ -149,3 +149,11 @@ storage_state*.json
 # ── OS / editor ──────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+
+# ── Replit workspace ─────────────────────────────────────────────────────────
+# Installed packages and the Playwright Chromium the publish build downloads.
+.pythonlibs/
+.cache/
+.local/
+.upm/
+.config/

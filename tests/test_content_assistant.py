@@ -1210,3 +1210,29 @@ def test_a_warm_course_goes_straight_to_gemini_and_a_write_drops_it(pilot, monke
     read = next(e for e in job["result"]["events"] if e["event"] == "moodle_snapshot_read")
     assert read["cached"] is False and len(opened) == 3  # the write dropped the copy
     assert job["result"]["error"] == "A tab with that name already exists. Choose a different name."
+
+
+def test_repeated_titles_in_a_tab_are_numbered_instead_of_refused():
+    """December 14: "two labels that both say my name" stopped with a title error the professor
+    never chose. MUS+AI still tells items apart by title, so repeats get a number."""
+    snapshot = {**authoring_snapshot(), "introduction_authoring": True,
+                "activities": [{"id": "21", "name": "Ana López", "module": "label", "section": "8902"}]}
+    colorful = {"kind": "label", "name": "Ana López", "section": "abc", "description": "Ana López",
+                "background_color": "#FFE066", "text_color": "#3A0CA3", "accent_color": "#F72585"}
+    black = {**colorful, "background_color": "#000000", "text_color": "#FFFFFF", "accent_color": "#FFFFFF"}
+    forum = {"kind": "forum", "name": "Ana López", "section": "abc", "description": "Say hi"}
+
+    def plan(*items):
+        return content_agent.validated(json.dumps({"message": "Ready", "actions": list(items)}), snapshot, hidden=True)
+
+    first = plan(colorful, black, forum)
+    assert [a.name for a in first.actions] == ["Ana López", "Ana López (2)", "Ana López"]
+    assert first.notes == [content_agent.TITLES_NUMBERED]
+    # A label already in Moodle with that title counts too; other tabs do not.
+    there = plan({**colorful, "section": "Elsewhere"}, {**black, "section": "Elsewhere"})
+    assert [a.name for a in there.actions] == ["Ana López (2)", "Ana López (3)"]
+    assert plan(colorful).notes == []
+    # An existing quiz keeps its own clear refusal.
+    quiz = {**QUIZ, "name": "First quiz", "section": "abc"}
+    with pytest.raises(content_agent.ReviewError, match="already has a quiz with that name"):
+        plan(quiz)

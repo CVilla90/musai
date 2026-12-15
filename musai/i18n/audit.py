@@ -215,7 +215,8 @@ def python_strings() -> set[str]:
     out |= job_messages()
     from musai.coursebuild import content_agent
     out.add(content_agent.InvalidProposal.MESSAGE)
-    out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)  # raised through super().__init__, which the scan skips
+    out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)
+    out.add(content_agent.TITLES_NUMBERED)  # raised through super().__init__, which the scan skips
     for module in (activitymap, gradebook_changes, gradebook_prompt, gradebook_workbook, hub, plan,
                    routes_course, routes_dates, routes_gradebook, routes_grader, routes_settings):
         for call in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):

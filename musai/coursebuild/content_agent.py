@@ -157,6 +157,8 @@ The only actions are:
   existing section reference, with a student-facing plain-text description. Create
   each tab before its activities, preserving the professor's requested order.
   Label: name is the short heading shown on the label, never empty.
+  Give every new item in a tab its own name, even when several show the same text, for
+  example "Ana López · colorful" and "Ana López · black".
   Introductions: a professor or course introduction can go in any tab. If its tab is not
   the course's first tab, keep the requested tab and add one short sentence to message
   recommending the first tab, where students look first. Write the professor's own
@@ -510,6 +512,7 @@ class Proposal(BaseModel):
     notes: list[str] = Field(default_factory=list, max_length=4)
 
 
+TITLES_NUMBERED = "Items with the same title in one tab are numbered, so MUS+AI can tell them apart."
 FIRST_TAB_TIP = "Students usually open the first tab first. Consider putting your introduction there."
 _INTRODUCTION = re.compile(r"\b(?:introduc\w*|meet your (?:professor|teacher)|i am your (?:professor|teacher)|"
                            r"presentaci\w*|soy (?:tu|su) (?:profesora?|maestr[oa]))", re.I)
@@ -835,14 +838,24 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
                 raise ReviewError("That Moodle tab is hidden. Select Hide new content from students to add content there.")
             action.section = section["name"]
             action.section_id = section["id"]
-            section_name, activity_name = action.section.casefold(), action.name.casefold()
-            title = (section_name, action.kind, activity_name)
-            if title in new_titles or (action.kind == "quiz" and any(
-                quiz["section"] == section["id"] and quiz["name"].casefold() == activity_name
-                for quiz in snapshot["quizzes"]
-            )):
-                raise ReviewError("Use a different title for each activity of the same type in a tab.")
-            new_titles.add(title)
+            section_name = action.section.casefold()
+            if action.kind == "quiz" and any(quiz["section"] == section["id"] and quiz["name"].casefold() == action.name.casefold()
+                                             for quiz in snapshot["quizzes"]):
+                raise ReviewError("This tab already has a quiz with that name. Give the new quiz another name, or ask to change the existing quiz.")
+            # MUS+AI tells new items apart by title (to verify them, and to resume after an
+            # interruption), so a repeated title in one tab gets a number instead of a refusal.
+            taken = {name for tab, kind, name in new_titles if tab == section_name and kind == action.kind}
+            module = {"assignment": "assign"}.get(action.kind, action.kind)
+            taken |= {clean(item["name"]).casefold() for item in snapshot.get("activities", [])
+                      if item.get("section") == section["id"] and item.get("module") == module}
+            if action.name.casefold() in taken:
+                base, number = action.name[:190].rstrip(), 2
+                while f"{base} ({number})".casefold() in taken:
+                    number += 1
+                action.name = f"{base} ({number})"
+                if TITLES_NUMBERED not in proposal.notes:
+                    proposal.notes.append(TITLES_NUMBERED)
+            new_titles.add((section_name, action.kind, action.name.casefold()))
             if syllabus_build:
                 if section["id"] is not None:
                     raise ReviewError("Syllabus activities must go in newly created sections.")

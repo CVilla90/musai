@@ -152,6 +152,37 @@ def test_resource_colors_render_inline_and_reject_arbitrary_css():
         content_agent.Action.model_validate({**fields, "description_style": {"text": "#000; color:red"}})
 
 
+def test_gemini_flat_label_colors_reach_the_rendered_label():
+    """Gemini dropped the nested description_style object, so every label rendered in the default green."""
+    from pydantic import ValidationError
+
+    item = content_agent.SCHEMA["properties"]["actions"]["items"]
+    assert "description_style" not in item["properties"]
+    assert set(content_agent.COLOR_FIELDS) <= set(item["required"])
+
+    fields = {"kind": "label", "name": "Hello, Jorge!", "section": "section:901", "description": "**Hello, Jorge!**"}
+    black = content_agent.Action.model_validate({
+        **fields, "background_color": "#000000", "text_color": "FFFFFF", "accent_color": "#f0a",
+    })
+    assert black.description_style == {"background": "#000000", "text": "#FFFFFF", "accent": "#ff00aa"}
+    html = content_lesson.render_description(black)
+    assert "background:#000000" in html and "#edf6f2" not in html and "#b8d2c8" not in html
+    assert '<strong style="color:#FFFFFF">Hello, Jorge!</strong>' in html
+
+    plain = content_agent.Action.model_validate({**fields, "background_color": "", "text_color": "", "accent_color": ""})
+    assert plain.description_style == {}
+    assert "background:#edf6f2" in content_lesson.render_description(plain)
+
+    tab = content_agent.Action.model_validate({"kind": "section", "name": "Week 1", "section": "", "description": "",
+                                               "background_color": "#000000", "text_color": "", "accent_color": ""})
+    assert tab.description_style == {}
+    with pytest.raises(ValidationError):
+        content_agent.Action.model_validate({**fields, "background_color": "black"})
+
+    branch_schema = content_agent.activity_prompt(("label",))[1]["properties"]["actions"]["items"]
+    assert set(content_agent.COLOR_FIELDS) <= set(branch_schema["required"])
+
+
 def test_recent_requests_are_bounded_to_this_course_and_professor(pilot, monkeypatch):
     client, engine, (professor_id, course_id, other_course), writes, _ = pilot
     owner = settings.owner_email

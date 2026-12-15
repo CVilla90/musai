@@ -36,6 +36,35 @@ REMOVALS = ("remove_quiz", "remove")
 QUESTION_TYPES = ("multichoice", "truefalse", "match", "shortanswer", "essay")
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 DescriptionStyle = dict[Literal["background", "text", "accent"], HexColor]
+#: Gemini fills the colors as flat strings. Offered as a nested description_style object, it
+#: omitted the whole object every time, even for "black background", so every label came out in
+#: the default green. fold_colors() turns the flat fields back into description_style.
+COLOR_FIELDS = {"background_color": "background", "text_color": "text", "accent_color": "accent"}
+
+
+def fold_colors(data, styled_kinds):
+    """Move Gemini's flat *_color strings into description_style; blank means no color.
+
+    Colors on a kind without a styled description (a tab, a quiz) are dropped, not refused.
+    """
+    if not isinstance(data, dict) or not any(key in data for key in COLOR_FIELDS):
+        return data
+    data = dict(data)
+    if data.get("kind") not in styled_kinds:
+        for field in COLOR_FIELDS:
+            data.pop(field, None)
+        return data
+    style = dict(data.get("description_style") or {})
+    for field, key in COLOR_FIELDS.items():
+        value = (data.pop(field, None) or "").strip()
+        if re.fullmatch(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}", value):
+            value = "#" + value
+        if re.fullmatch(r"#[0-9a-fA-F]{3}", value):
+            value = "#" + "".join(ch * 2 for ch in value[1:])
+        if value:
+            style[key] = value
+    data["description_style"] = style
+    return data
 
 # Gemini constrains the JSON shape. The application validates lengths, dates and dependencies.
 # Encoding those constraints in the nested Gemini schema makes the decoder reject the request.
@@ -43,7 +72,9 @@ SCHEMA = {
     "type": "OBJECT", "required": ["message", "actions"], "properties": {
         "message": {"type": "STRING"},
         "actions": {"type": "ARRAY", "items": {
-            "type": "OBJECT", "required": ["kind", "name"], "properties": {
+            # Required keys may be left blank. Left optional, Gemini skipped the colors even after
+            # announcing "a colorful label", and with only the colors required it skipped section.
+            "type": "OBJECT", "required": ["kind", "name", "section", "description", *COLOR_FIELDS], "properties": {
                 "kind": {"type": "STRING", "enum": ["format", "section", "quiz", "restore_activity", *EXISTING_ACTIONS, *LESSON_ACTIONS]},
                 "name": {"type": "STRING"}, "format": {"type": "STRING", "enum": list(FORMATS)},
                 "section": {"type": "STRING"}, "target": {"type": "STRING"}, "before": {"type": "STRING"},
@@ -52,9 +83,7 @@ SCHEMA = {
                 "limit_minutes": {"type": "INTEGER"}, "attempts": {"type": "INTEGER"},
                 "first": {"type": "BOOLEAN"}, "portrait": {"type": "BOOLEAN"},
                 "description": {"type": "STRING"},
-                "description_style": {"type": "OBJECT", "properties": {
-                    "background": {"type": "STRING"}, "text": {"type": "STRING"}, "accent": {"type": "STRING"},
-                }},
+                **{field: {"type": "STRING"} for field in COLOR_FIELDS},
                 "description_layout": {"type": "STRING", "enum": ["card", "callout", "banner"]},
                 "chapters": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["title", "body"],
                     "properties": {"title": {"type": "STRING"}, "body": {"type": "STRING"}}}},
@@ -93,6 +122,7 @@ Return a reviewable proposal for the professor's current course. The only action
   earlier in this proposal. Use the exact new tab name or Introduction's
   existing section reference, with a student-facing plain-text description. Create
   each tab before its activities, preserving the professor's requested order.
+  Label: name is the short heading shown on the label, never empty.
   Label: set portrait:true only for a requested mock professor picture. The photo and
   fictional contact card use Professor Elena Torres. For this label, write only her
   first-person welcome in the description. The application adds the portrait and contact
@@ -111,10 +141,16 @@ Return a reviewable proposal for the professor's current course. The only action
   Design: Moodle drops style blocks, classes and scripts and keeps only inline style
   attributes, so the application renders the design for you. Choose description_layout
   ("card" for a calm panel, "callout" for a tip, warning or deadline, "banner" for a title
-  strip in the accent color) and description_style with six-digit hex colors: background for
-  the panel, text for the foreground, accent for the border or strip. Keep text on its
-  background at a contrast of at least 4.5:1, use one accent per course, and prefer calm
-  tints (for example #EEF4FF with #1D4ED8). Never write HTML or CSS in content fields. If a
+  strip in the accent color) and six-digit hex colors: background_color for the panel,
+  text_color for the foreground, accent_color for the border or strip, each with its #.
+  A request that names a color or says colorful, colors, bright, vivid, colorido or de
+  colores REQUIRES all three color fields on that resource; never leave them empty then.
+  Use named colors exactly (black background with white text = #000000 and #FFFFFF), and
+  for "colorful" a vivid background with a contrasting accent, different for each
+  resource that asks for it. Without any color request, prefer calm tints (for example
+  #EEF4FF with #1D4ED8) and one accent per course. Keep text on its background at a
+  contrast of at least 4.5:1. For requested bold text use **bold**. Leave the color
+  fields empty for other action kinds. Never write HTML or CSS in content fields. If a
   requested effect or an edit to an existing resource is unsupported, say so instead.
 - quiz: create a quiz inside a named section. Put the
   existing section's reference (for example "section:123") in action.section. For a
@@ -285,6 +321,9 @@ class Action(BaseModel):
     items: list[Chapter] = Field(default_factory=list, max_length=5)
     external_url: str | None = Field(default=None, max_length=2048)
 
+    _fold_colors = model_validator(mode="before")(
+        classmethod(lambda cls, data: fold_colors(data, (*LESSON_ACTIONS, "page"))))
+
     def settings_only(self):
         return (self.kind == "edit_quiz" and not (self.name or self.questions)
                 and bool(self.opens or self.closes or self.limit_minutes or self.attempts is not None))
@@ -443,7 +482,7 @@ def activity_prompt(branches):
         selected["external_url"] = {"type": "STRING"}
     selected["kind"] = {"type": "STRING", "enum": list(allowed)}
     required = ["kind", "name", "section", "description"]
-    required.extend(field for field in ("items", "chapters", "options", "criteria", "questions")
+    required.extend(field for field in ("items", "chapters", "options", "criteria", "questions", *COLOR_FIELDS)
                     if field in selected)
     schema = {**SCHEMA, "properties": {**SCHEMA["properties"], "actions": {
         "type": "ARRAY", "items": {"type": "OBJECT", "required": required, "properties": selected},

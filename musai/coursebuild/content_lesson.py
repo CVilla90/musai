@@ -118,10 +118,10 @@ def render_description(action, portrait_url=None):
     accent = palette.get("accent")
     border = f"border-left:4px solid {accent};" if accent else ""
     return (
-        '<section style="padding:clamp(1rem,3vw,2rem);border:1px solid #b8d2c8;border-radius:1rem;'
+        f'<section style="padding:clamp(1rem,3vw,2rem);border:1px solid {accent or "#b8d2c8"};border-radius:1rem;'
         f'{border}background:{background};color:{text_color or "#19372e"};max-width:64rem;">'
         '<div style="display:flex;flex-wrap:wrap;gap:1.2rem;align-items:flex-start;">' + photo + (
-            f'<div style="flex:1 1 17rem;min-width:0;color:#19372e;overflow-wrap:anywhere;">'
+            f'<div style="flex:1 1 17rem;min-width:0;color:{text_color or "#19372e"};overflow-wrap:anywhere;">'
             f'<h2 style="margin:0 0 .75rem;font-size:1.75rem;color:{text_color or "#19372e"};">{escape(action.name)}</h2>'
             f'<div style="color:{text_color or "#28433d"};line-height:1.55;">{body}{contact}</div></div></div></section>'
         )

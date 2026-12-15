@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from musai.ai import gemini
 from musai.coursebuild.content_agent import (
-    Chapter, Criterion, DescriptionStyle, Question, ReviewError, SCHEMA as CONTENT_SCHEMA, SYLLABUS_RESOURCES, SyllabusProposal,
+    COLOR_FIELDS, Chapter, Criterion, DescriptionStyle, Question, ReviewError, SCHEMA as CONTENT_SCHEMA,
+    SYLLABUS_RESOURCES, SyllabusProposal, fold_colors,
 )
 
 MAX_FILE = 8 * 1024 * 1024
@@ -52,6 +53,8 @@ class Task(BaseModel):
     chapters: list[Chapter] = Field(default_factory=list, max_length=6)
     criteria: list[Criterion] = Field(default_factory=list, max_length=8)
     options: list[str] = Field(default_factory=list, max_length=5)
+
+    _fold_colors = model_validator(mode="before")(classmethod(lambda cls, data: fold_colors(data, SYLLABUS_RESOURCES)))
 
     @model_validator(mode="after")
     def match_details(self):
@@ -124,7 +127,7 @@ AI_SCHEMA = {
                     "properties": {"kind": {"type": "STRING", "enum": [
                         "page", "file", "url", "book", "forum", "assignment", "choice", "quiz", "review",
                     ]}, "title": _STRING, "description": _STRING,
-                        **{key: _DETAIL_SCHEMAS[key] for key in ("description_style", "questions", "chapters", "criteria", "options")}},
+                        **{key: _DETAIL_SCHEMAS[key] for key in (*COLOR_FIELDS, "questions", "chapters", "criteria", "options")}},
                 },
             }},
         }},
@@ -138,8 +141,8 @@ Use dates only when present in the syllabus. Put missing facts and assumptions i
 Default to 2–3 varied activities per section. Keep titles under 120 characters and objectives concise.
 For each activity, put the actual learner-facing material or instructions in description.
 Write descriptions and book chapters in plain text. For requested styling of a page, book,
-forum, assignment, or choice description, set description_style with six-digit hex colors
-for background, text, and accent. Moodle may strip style blocks and external stylesheets.
+forum, assignment, or choice description, set six-digit hex colors in background_color,
+text_color, and accent_color, following any colors the professor names. Moodle may strip style blocks and external stylesheets.
 The app puts the styling in inline HTML style attributes on the actual content elements.
 For a quiz, draft 2–3 complete questions unless the professor asks for a different count.
 For multiple choice include 3–4 plausible choices and a zero-based correct choice index.

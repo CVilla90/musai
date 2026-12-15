@@ -1,5 +1,6 @@
 import json
 import time
+from datetime import datetime, timedelta
 from contextlib import contextmanager
 from copy import deepcopy
 from types import SimpleNamespace
@@ -1107,3 +1108,66 @@ def test_quiz_removal_requires_two_separate_confirmations(pilot, monkeypatch):
     wait(settings.owner_email)
     client.post(review_url, data={**data, "decision": "confirm_remove"})
     assert writes == [("remove_quiz", "12")]
+
+
+def test_the_chat_remembers_this_conversation_and_answers_in_place(pilot, monkeypatch):
+    client, _, (professor_id, course_id, other_course), _, _ = pilot
+    owner = settings.owner_email
+    payloads = []
+    replies = iter([
+        {"message": "Here is a welcome tab.", "memo": "Proposed a Welcome tab.",
+         "actions": [{"kind": "section", "name": "Welcome"}]},
+        {"message": "Sure, which red?", "memo": "Asked which red the welcome label should use.", "actions": []},
+        {"message": "Done thinking.", "memo": "Talked about the label colour.", "actions": []},
+        {"message": "New topic.", "memo": "", "actions": []},
+    ])
+
+    def generate(**kwargs):
+        payloads.append(json.loads(kwargs["contents"]))
+        return gemini.AiResult(ok=True, text=json.dumps(next(replies)))
+
+    monkeypatch.setattr(routes_content.gemini, "generate", generate)
+    csrf = routes_content._csrf(professor_id, course_id)
+    propose = f"/courses/{course_id}/content-assistant/propose"
+    fragment = {"X-MUSAI-Fragment": "turn"}
+
+    first = client.post(propose, data={"prompt": "Welcome my students", "csrf": csrf}, headers=fragment)
+    first_id = wait(owner)["id"]
+    # The chat posts with fetch and follows the redirect: it gets the new turn's card, not a page.
+    assert first.headers["X-MUSAI-Turn"] == "1" and "<html" not in first.text
+    assert 'id="content-proposal"' in first.text
+    assert payloads[0]["conversation"] == []
+
+    client.post(propose, data={"prompt": "Make that tab red", "csrf": csrf})
+    wait(owner)
+    memory = payloads[1]["conversation"]
+    assert memory == [{"outcome": 'proposed, not yet approved: section "Welcome"',
+                       "professor": "Welcome my students", "assistant": "Here is a welcome tab."}]
+
+    client.post(propose, data={"prompt": "Crimson", "csrf": csrf})
+    wait(owner)
+    older, latest = payloads[2]["conversation"]
+    assert older == {"outcome": 'proposed, not yet approved: section "Welcome"', "memo": "Proposed a Welcome tab."}
+    assert latest["professor"] == "Make that tab red" and latest["outcome"] == "answered without changes"
+
+    page = client.get(f"/courses/{course_id}/workspace/content")
+    turns = [turn["params"]["prompt"] for turn in page.context["thread"]]
+    assert turns == ["Welcome my students", "Make that tab red"]
+    assert page.text.count("data-turn-id=") == 3 and "Not approved yet" in page.text
+
+    client.post(propose, data={"prompt": "Something else", "csrf": csrf, "new_conversation": "true"})
+    restarted = wait(owner)["id"]
+    assert payloads[3]["conversation"] == []
+    fresh = client.get(f"/courses/{course_id}/workspace/content")
+    assert fresh.context["thread"] == [] and fresh.text.count("data-turn-id=") == 1
+
+    # Older or other-course turns never join the conversation.
+    with Session(routes_content.engine) as sess:
+        sess.add(JobRequest(kind=routes_content.KIND, status="done", requested_by=owner,
+                            params_json=json.dumps({"target": other_course, "prompt": "Other course"})))
+        stale = sess.get(JobRequest, first_id)
+        stale.created_at = datetime.utcnow() - timedelta(days=1)
+        sess.add(stale)
+        sess.commit()
+    earlier = content_history.thread(owner, course_id, before_id=restarted)
+    assert [turn["params"]["prompt"] for turn in earlier] == ["Make that tab red", "Crimson"]

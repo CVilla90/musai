@@ -102,8 +102,9 @@ def test_syllabus_upload_defaults_to_local_and_requires_explicit_ai_opt_in(my_co
         waiting = client.get(response.headers["location"])
         assert 'name="file"' in waiting.text and "Attach your syllabus" in waiting.text
         assert waiting.template.name == "course_workspace.html"
-        return {"csrf": re.findall(r'name="csrf" value="([^"]+)"', waiting.text)[-1],
-                "plan_id": re.search(r'name="plan_id" value="([^"]+)"', waiting.text)[1]}
+        upload = next(form for form in re.findall(r"<form\b.*?</form>", waiting.text, re.S) if 'name="plan_id"' in form)
+        return {"csrf": re.search(r'name="csrf" value="([^"]+)"', upload)[1],
+                "plan_id": re.search(r'name="plan_id" value="([^"]+)"', upload)[1]}
 
     data = request_file()
     file = {"file": ("syllabus.md", MINI_SYLLABUS.encode(), "text/markdown")}

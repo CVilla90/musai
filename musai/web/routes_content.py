@@ -24,7 +24,8 @@ from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
 from musai.config import settings
 from musai.coursebuild import (
-    activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_lesson,
+    activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_history,
+    content_lesson,
     content_moodle, content_resume, syllabus,
 )
 from musai.coursedates.discover import snapshot_from_editor
@@ -242,14 +243,15 @@ def preferences(request: Request, course_id: int, csrf: str = Form(...),
 @router.post("/propose")
 def propose(request: Request, course_id: int, prompt: str = Form(..., max_length=syllabus.MAX_TEXT),
             csrf: str = Form(...), hidden: bool = Form(False), auto_approve: bool = Form(False),
-            picture: UploadFile | None = File(None)):
+            picture: UploadFile | None = File(None), new_conversation: bool = Form(False)):
     prompt = prompt.replace("\r\n", "\n").strip()
     if not prompt:
         raise HTTPException(422, "Describe what you want to create.")
     upload = picture if picture is not None and picture.filename else None
     if upload is not None:
         # A picture means new course content: skip the dates, Gradebook, grading and syllabus readers.
-        return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload)
+        return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload,
+                                new_conversation=new_conversation)
     from musai.coursedates.editor import assistant_request
     date_request = assistant_request(prompt)
     if date_request:
@@ -292,10 +294,11 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
             raise HTTPException(403, "Reload Course Assistant and try again.")
         instruction, source = pasted if pasted else (prompt, "")
         return routes_syllabus.request_upload(request, professor, course, instruction, pasted_text=source)
-    return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve)
+    return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve,
+                            new_conversation=new_conversation)
 
 
-def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload=None):
+def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload=None, *, new_conversation=False):
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = _scope(request, sess, course_id, csrf)
         if authoring_enabled(professor, course):
@@ -306,6 +309,8 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
             hidden, auto_approve = True, False
     params = {"target": course_id, "prompt": prompt, "hidden": hidden,
               "auto_approve": auto_approve, "language": current(request)}
+    if new_conversation:
+        params["new_conversation"] = True
     if upload is not None:
         # A picture the professor can fix fails inside the request, where its message is shown.
         try:
@@ -538,7 +543,9 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
                                      language=params["language"], prompt=params["prompt"],
                                      course_name=f"{course.subject} · {course.moodle_fullname or course.group_code}",
                                      moodle_space=course_host(course), allow_authoring=allow_authoring,
-                                     picture=params.get("picture"))
+                                     picture=params.get("picture"),
+                                     conversation=[] if params.get("new_conversation") else
+                                     content_history.memory(actor, course.id, job_id))
     system, schema = content_agent.SYSTEM, content_agent.SCHEMA
     if pilot:
         request = json.loads(contents)

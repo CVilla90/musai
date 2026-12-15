@@ -189,6 +189,8 @@ def course_workspace(request: Request, course_id: int, area: str, proposal: int 
                 snapshot = dates_store.snapshot(sess, course_id)
                 content["sections"] = snapshot["sections"] if snapshot else []
             active = content.get("plan_job") or content.get("content_job")
+            content["thread"] = [] if active and active["params"].get("new_conversation") else content_history.thread(
+                professor.email, course_id, before_id=active["id"] if active else None)
             content["recent_requests"] = content_history.recent(
                 sess, owner=professor.email, course_id=course_id,
                 current_id=active["id"] if active else 0,
@@ -199,6 +201,13 @@ def course_workspace(request: Request, course_id: int, area: str, proposal: int 
         elif area == "management" and routes_content.enabled(professor, course):
             content["activity_backups"] = routes_content.recent_activity_backups(professor, course)
     syllabus_error = getattr(request.state, "syllabus_error", None)
+    if (area == "content" and request.headers.get("x-musai-fragment") == "turn" and not syllabus_error
+            and (content.get("plan_job") or content.get("content_job"))):
+        # The Course Assistant chat posted with fetch and followed the redirect here: answer with
+        # the new turn's card alone, so the page updates in place instead of reloading.
+        return templates.TemplateResponse(request, "content_turn.html", {
+            "request": request, "course": course, "area": area, **content,
+        }, headers={"Cache-Control": "private, no-store", "X-MUSAI-Turn": "1"})
     return templates.TemplateResponse(request, "course_workspace.html", {
         "request": request,
         "course": course,

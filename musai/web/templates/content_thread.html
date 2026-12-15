@@ -1,0 +1,64 @@
+{# Course Assistant chat: the professor's bubble and a compact reply for an earlier turn. #}
+{% macro user_bubble(job) -%}
+  <div class="chat-bubble chat-bubble--user">
+    {% if job.params.picture %}
+    <img class="chat-bubble-picture" src="{{ assistant_url }}/{{ job.id }}/picture" alt="{{ t('Your picture') }}"
+         width="{{ job.params.picture.width }}" height="{{ job.params.picture.height }}" loading="lazy">
+    {% endif %}
+    <p class="chat-bubble-text">{{ job.params.prompt }}</p>
+    <button type="button" class="chat-reuse" data-edit-saved-prompt data-prompt="{{ job.params.prompt }}"
+            title="{{ t('Reuse prompt') }}" aria-label="{{ t('Reuse prompt') }}">
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>
+    </button>
+  </div>
+{%- endmacro %}
+
+{% macro turn_reply(job) -%}
+  {% set home = '/courses/' ~ course.id ~ '/workspace/content' %}
+  {% set result = job.result or {} %}
+  {% set proposal = result.proposal %}
+  {% set actions = proposal.actions if proposal else [] %}
+  {% set kinds = {'format': t('Change course format'), 'section': t('Create tab'), 'quiz': t('Create quiz'),
+      'move_quiz': t('Move quiz'), 'edit_quiz': t('Edit quiz'), 'rename_tab': t('Rename tab'),
+      'remove_quiz': t('Remove quiz'), 'move_tab': t('Move tab'), 'label': t('Create label'),
+      'forum': t('Create forum'), 'book': t('Create book'), 'assignment': t('Create homework'),
+      'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'), 'page': t('Create page'),
+      'hide': t('Hide from students'), 'show': t('Show to students'), 'remove': t('Remove')} %}
+  {% if job.kind == 'syllabus_plan' %}
+    {% set state = 'plan' %}
+  {% elif result.error and not result.completed %}
+    {% set state = 'error' %}
+  {% elif result.decision == 'decline' %}
+    {% set state = 'declined' %}
+  {% elif result.completed %}
+    {% set state = 'success' %}
+  {% elif actions %}
+    {% set state = 'pending' %}
+  {% else %}
+    {% set state = 'answer' %}
+  {% endif %}
+  <div class="chat-bubble chat-bubble--assistant" data-state="{{ state }}">
+    {% if state == 'plan' %}
+      <a class="text-sm underline" href="{{ home }}?plan={{ job.id }}#syllabus-workflow">{{ t('Open the syllabus plan') }}</a>
+    {% elif state == 'error' %}
+      <p class="text-sm">{{ msg(result.error) }}</p>
+    {% elif state == 'answer' %}
+      <p class="text-sm">{{ proposal.message if proposal else t('No changes were proposed.') }}</p>
+    {% else %}
+      <p class="chat-bubble-status text-sm font-medium">
+        {% if state == 'success' %}<span aria-hidden="true">✓</span> {{ t('Changes verified in Moodle') }}
+        {% elif state == 'declined' %}{{ t('You declined this proposal.') }}
+        {% else %}<a class="underline" href="{{ home }}?proposal={{ job.id }}#content-proposal">{{ t('Not approved yet') }}</a>{% endif %}
+      </p>
+      <ul class="chat-bubble-items text-sm">
+        {% for action in actions[:6] %}
+        <li>{{ kinds.get(action.kind, action.kind) }} · <strong>{{ action.name or (action.affected | map(attribute='name') | join(', ')) }}</strong>
+          {%- if action.section %} <span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}</li>
+        {% endfor %}
+        {% if actions | length > 6 %}<li class="text-muted">+{{ actions | length - 6 }}</li>{% endif %}
+      </ul>
+    {% endif %}
+  </div>
+{%- endmacro %}

@@ -36,6 +36,7 @@
 {% set state = 'paused' if result.paused and not content_job.running else 'error' if content_job.stale or (not content_job.running and not result.ok)
               else 'working' if content_job.running else 'success' if result.completed else 'review' %}
 {% set reviewing = actions and not result.decision and state == 'review' %}
+{% set answer = state == 'review' and proposal and not proposal.actions and not result.syllabus_plan_id %}
 {% macro step_name(action) -%}
   {%- if action.kind == 'format' -%}
     {{ formats[action.format] }}
@@ -58,7 +59,7 @@
   {% endif %}
 {% endmacro %}
 <section class="card content-status-card p-5 sm:p-6" id="content-proposal" aria-labelledby="content-proposal-title"
-    data-state="{{ state }}" data-job-id="{{ content_job.id }}"
+    data-state="{{ state }}" data-job-id="{{ content_job.id }}"{% if answer %} data-answer{% endif %}
     {% if content_job.running and not content_job.stale %}
     data-status-url="{{ assistant_url }}/{{ content_job.id }}" aria-busy="true"
     {% endif %}>
@@ -129,8 +130,8 @@
   <h3 id="content-proposal-title" class="font-serif text-xl font-semibold text-ink">{{ t('Review proposal') }}</h3>
   {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
   {% elif proposal %}
-  <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('Update your request') }}</h3>
-  <p class="mt-2 text-sm text-ink">{{ proposal.message }}</p>
+  <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Update your request') }}</h3>
+  <p class="{{ '' if answer else 'mt-2 text-sm ' }}text-ink">{{ proposal.message }}</p>
   {% endif %}
 
   {% if actions | length > 1 %}

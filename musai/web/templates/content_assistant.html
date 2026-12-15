@@ -1,29 +1,60 @@
-{% set last_prompt = (plan_job or content_job).params.prompt | default('') if plan_job or content_job else '' %}
-{% set retry = content_job and ((content_job.result.error and not (content_job.result.completed or content_job.result.check_moodle))
-                    or content_job.result.decision == 'decline'
-                    or (content_job.result.proposal and not content_job.result.proposal.actions)) %}
+{% from "content_thread.html" import user_bubble, turn_reply with context %}
+{% set active_job = plan_job or content_job %}
+{% set last_prompt = active_job.params.prompt | default('') if active_job else '' %}
+{% set retry = content_job and content_job.result.error and not (content_job.result.completed or content_job.result.check_moodle) %}
 {% set automatic = content_authoring and hidden and auto_approve %}
-<div class="content-workflow{% if content_job or plan_job %} content-workflow--with-request{% endif %}">
-  <section class="content-composer" aria-labelledby="content-assistant-title">
-    <header class="content-intro">
-      <p class="eyebrow mb-1.5">{{ t('MUS+AI Course Assistant') }}</p>
-      <h2 id="content-assistant-title" class="font-serif font-semibold text-ink">
-        {{ t('What would you like to do in this course?') }}
-      </h2>
+{% set talking = active_job or thread %}
+<div class="content-workflow chat{% if talking %} chat--talking content-workflow--with-request{% endif %}" id="content-chat">
+  <header class="chat-head">
+    <p class="eyebrow">{{ t('MUS+AI Course Assistant') }}</p>
+    <button type="button" class="btn btn-ghost chat-new min-h-9 text-sm" data-chat-new {% if not talking %}hidden{% endif %}>
+      <span aria-hidden="true">＋</span> {{ t('New conversation') }}
+    </button>
+  </header>
+  <section class="chat-empty" data-chat-empty aria-labelledby="content-assistant-title" {% if talking %}hidden{% endif %}>
+    <h2 id="content-assistant-title" class="font-serif font-semibold text-ink">
+      {{ t('What would you like to do in this course?') }}
+    </h2>
       <p id="content-prompt-hint" class="text-sm text-muted mt-2">
         {% if content_authoring %}{{ t('Ask to create tabs or activities, hide, show or remove them, update an activity, or back up or restore a quiz.') }}
         {% elif content_moodle_ready %}{{ t('Ask to change a quiz’s dates, time limit, or number of attempts.') }}{% endif %}
         {{ t('Paste a syllabus here or ask to attach a file.') }}
         {% if content_authoring %}{{ t('Attach a picture to put it in a label or activity, such as your photo in an introduction.') }}{% endif %}
       </p>
-    </header>
+    {% if content_authoring %}
+    <div class="chat-suggestions" role="list">
+      {% for idea in [t('Create a welcome label in the first tab with my photo'),
+                      t('Add a five-question quiz on greetings to Week 1'),
+                      t('Create a forum where students introduce themselves'),
+                      t('Hide the last tab from students')] %}
+      <button type="button" class="chat-suggestion" role="listitem" data-chat-suggestion>{{ idea }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  <ol class="chat-thread" id="content-thread" aria-label="{{ t('Conversation') }}">
+    {% for turn in thread or [] %}
+    <li class="chat-turn" data-turn-id="{{ turn.id }}">{{ user_bubble(turn) }}{{ turn_reply(turn) }}</li>
+    {% endfor %}
+    {% if active_job %}
+    <li class="chat-turn chat-turn--current" data-turn-id="{{ active_job.id }}">
+      {% if last_prompt %}{{ user_bubble(active_job) }}{% endif %}
+      <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
+        {% if plan_job %}{% include "syllabus_status.html" %}
+        {% else %}{% include "content_assistant_status.html" %}{% endif %}
+      </div>
+    </li>
+    {% endif %}
+  </ol>
+  <section class="content-composer chat-composer" aria-label="{{ t('Message the Course Assistant') }}">
     <form id="content-prompt-form" action="{{ assistant_url }}/propose" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="new_conversation" value="" data-chat-new-conversation>
       <div class="card content-composer-field">
         <textarea id="content-prompt" name="prompt" rows="3" required maxlength="{{ content_input_limit }}"
                   class="content-prompt text-base text-ink"
                   placeholder="{{ t('Describe what you want to create or change…') }}"
-                  aria-labelledby="content-assistant-title"
+                  aria-label="{{ t('Message the Course Assistant') }}"
                   aria-describedby="content-prompt-hint content-prompt-count">{{ last_prompt if retry else '' }}</textarea>
         <div class="content-composer-toolbar">
           {% if content_authoring %}
@@ -57,7 +88,7 @@
           </label>
           {% endif %}
           <button class="btn btn-accent content-send min-h-11" type="submit"
-                  aria-keyshortcuts="Control+Enter Meta+Enter" title="{{ t('Submit with Ctrl or ⌘ + Enter') }}">
+                  aria-keyshortcuts="Enter" title="{{ t('Send with Enter · new line with Shift + Enter') }}">
             <span id="content-submit-label" data-review="{{ t('Show proposal') }}" data-send="{{ t('Send request') }}">
               {{ t('Send request') if automatic else t('Show proposal') }}
             </span>
@@ -95,6 +126,15 @@
           </div>
         </details>
         {% endif %}
+        <details class="content-options">
+          <summary class="text-sm font-medium text-ink-soft">{{ t('Update the Gradebook') }}</summary>
+          <div class="card-flat content-option-panel space-y-3">
+            <p class="text-sm text-muted">{{ t('Upload a workbook or ask to add an activity and record marks for this group.') }}</p>
+            <a href="/courses/{{ course.id }}/grades/upload" class="btn btn-ghost">{{ t('Upload Gradebook workbook') }}</a>
+            <p class="text-xs text-muted">{{ t('Example Gradebook request') }}</p>
+            <code class="block text-xs break-words">{{ t('Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100') }}</code>
+          </div>
+        </details>
         <span role="status" class="text-sm text-muted" data-content-submitting hidden>
           <span class="spin inline-block align-middle" aria-hidden="true"></span>
           {{ t('Preparing your proposal…') }}
@@ -106,43 +146,26 @@
       </div>
       <p id="content-preference-error" class="mt-2 text-sm text-danger" role="status" hidden>{{ t('Could not save your preferences. You can try again by requesting a proposal.') }}</p>
     </form>
-    <details class="content-options mt-2">
-      <summary class="text-sm font-medium text-ink-soft">{{ t('Update the Gradebook') }}</summary>
-      <div class="card-flat content-option-panel space-y-3">
-        <p class="text-sm text-muted">{{ t('Upload a workbook or ask to add an activity and record marks for this group.') }}</p>
-        <a href="/courses/{{ course.id }}/grades/upload" class="btn btn-ghost">{{ t('Upload Gradebook workbook') }}</a>
-        <p class="text-xs text-muted">{{ t('Example Gradebook request') }}</p>
-        <code class="block text-xs break-words">{{ t('Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100') }}</code>
-      </div>
-    </details>
-    {% if recent_requests %}
-    <details class="content-options mt-2">
-      <summary class="text-sm font-medium text-ink-soft">{{ t('Recent requests') }}</summary>
-      <ul class="card-flat divide-y divide-line px-3">
-        {% for saved in recent_requests %}
-        {% set suffix = '?plan=' ~ saved.id ~ '#syllabus-workflow' if saved.kind == 'syllabus_plan'
-                        else '?proposal=' ~ saved.id ~ '#content-proposal' %}
-        <li class="flex items-start justify-between gap-3 py-2">
-          <a class="min-w-0 self-center break-words text-sm text-ink underline"
-             data-saved-prompt href="/courses/{{ course.id }}/workspace/content{{ suffix }}">{{ saved.prompt }}</a>
-          <button class="btn btn-ghost min-h-9 shrink-0 text-xs" type="button"
-                  data-edit-saved-prompt>{{ t('Reuse prompt') }}</button>
-        </li>
-        {% endfor %}
-      </ul>
-    </details>
-    {% endif %}
   </section>
   <p id="content-announcement" class="sr-only" aria-live="polite"></p>
-  {% if content_job or plan_job %}
-  <div class="content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="0">
-    {% if last_prompt and not retry %}
-    <p class="content-request text-sm text-ink"><span class="sr-only">{{ t('Your request') }} </span>{{ last_prompt }}</p>
-    {% endif %}
-    {% if plan_job %}{% include "syllabus_status.html" %}
-    {% else %}{% include "content_assistant_status.html" %}{% endif %}
-  </div>
-  {% endif %}
+  <template id="chat-pending-template">
+    <li class="chat-turn chat-turn--current chat-enter">
+      <div class="chat-bubble chat-bubble--user">
+        <img class="chat-bubble-picture" alt="{{ t('Your picture') }}" hidden>
+        <p class="chat-bubble-text"></p>
+      </div>
+      <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
+        <div class="chat-thinking" role="status">
+          <span class="chat-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>{{ t('Reading your course…') }}</span>
+        </div>
+      </div>
+    </li>
+  </template>
+  <template id="chat-error-template">
+    <div class="chat-bubble chat-bubble--assistant" data-state="error"><p class="text-sm" data-chat-error-text></p></div>
+  </template>
+  <span hidden data-chat-generic-error>{{ t('The request could not be sent. Check your connection and try again.') }}</span>
 </div>
 <script>
   (() => {
@@ -168,6 +191,187 @@
     } catch {}
     let saves = Promise.resolve();
     let sending = false;
+    const chat = (() => {
+      const root = document.getElementById('content-chat');
+      const thread = document.getElementById('content-thread');
+      const empty = root.querySelector('[data-chat-empty]');
+      const newButton = root.querySelector('[data-chat-new]');
+      const newField = form.querySelector('[data-chat-new-conversation]');
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const courseKey = 'musai-chat-cleared:' + form.action;
+      // Like modern chats: a new turn scrolls to the top of the view and its reply grows below it.
+      const reveal = (turn, instant) => turn?.scrollIntoView({block: 'start', behavior: instant || reduced ? 'auto' : 'smooth'});
+      const transition = async (update) => {
+        if (document.startViewTransition && !reduced) {
+          await document.startViewTransition(update).updateCallbackDone;
+        } else {
+          update();
+        }
+      };
+      const setTalking = (talking) => {
+        root.classList.toggle('chat--talking', talking);
+        empty.hidden = talking;
+        newButton.hidden = !talking;
+      };
+      // "New conversation": the thread leaves now; the next request tells the server to start fresh.
+      const startOver = () => {
+        newField.value = 'true';
+        thread.querySelectorAll('.chat-turn').forEach(turn => turn.remove());
+        setTalking(false);
+        prompt.focus();
+      };
+      newButton.addEventListener('click', () => {
+        const last = thread.querySelector('.chat-turn:last-child')?.dataset.turnId;
+        try { sessionStorage.setItem(courseKey, last || ''); } catch {}
+        transition(startOver);
+      });
+      try {
+        const cleared = sessionStorage.getItem(courseKey);
+        const last = thread.querySelector('.chat-turn:last-child')?.dataset.turnId;
+        if (cleared !== null && cleared === (last || '')) startOver();
+        else sessionStorage.removeItem(courseKey);
+      } catch {}
+
+      const genericError = root.querySelector('[data-chat-generic-error]').textContent.trim();
+      async function post(target, body) {
+        const response = await fetch(target, {method: 'POST', body, headers: {'X-MUSAI-Fragment': 'turn'}});
+        if (response.headers.get('X-MUSAI-Turn')) return response.text();
+        const type = response.headers.get('content-type') || '';
+        if (type.includes('text/html')) {
+          // Another MUS+AI page answered (dates, Gradebook, grading): open it as a normal page.
+          if (response.redirected) {
+            location.assign(response.url);
+          } else {
+            const page = await response.text();
+            document.open();
+            document.write(page);
+            document.close();
+          }
+          return null;
+        }
+        let message = genericError;
+        try { message = (await response.json()).detail || message; } catch {}
+        throw new Error(message);
+      }
+      const showError = (place, message) => {
+        const bubble = document.getElementById('chat-error-template').content.firstElementChild.cloneNode(true);
+        bubble.querySelector('[data-chat-error-text]').textContent = message;
+        place.replaceChildren(bubble);
+      };
+      // An earlier card keeps its content but gives up the ids that belong to the turn being followed.
+      const retire = (card) => {
+        if (!card) return;
+        const title = card.querySelector('#content-proposal-title');
+        if (title) title.id = `content-proposal-title-${card.dataset.jobId}`;
+        card.setAttribute('aria-labelledby', `content-proposal-title-${card.dataset.jobId}`);
+        card.removeAttribute('id');
+      };
+      const placeCard = async (reply, html) => {
+        await transition(() => {
+          reply.innerHTML = html;
+          window.htmx?.process(reply);
+        });
+        const card = reply.querySelector('.content-status-card');
+        if (card && !card.dataset.statusUrl) {
+          announcement.textContent = (card.hasAttribute('data-answer') ? card.querySelector('p') : card.querySelector('h3'))
+            ?.textContent.trim() || '';
+        }
+        syncSubmit();
+        poll();
+      };
+
+      async function send(event) {
+        const data = new FormData(form);
+        const text = prompt.value.trim();
+        const picture = form.querySelector('[data-content-picture]')?.files[0];
+        const turn = document.getElementById('chat-pending-template').content.firstElementChild.cloneNode(true);
+        turn.querySelector('.chat-bubble-text').textContent = text;
+        if (picture) {
+          const image = turn.querySelector('.chat-bubble-picture');
+          image.src = URL.createObjectURL(picture);
+          image.hidden = false;
+        }
+        thread.querySelectorAll('.chat-turn--current').forEach(old => old.classList.remove('chat-turn--current'));
+        retire(document.getElementById('content-proposal'));
+        setTalking(true);
+        await transition(() => thread.append(turn));
+        reveal(turn);
+        prompt.value = '';
+        form.querySelector('[data-content-picture-clear]')?.click();
+        syncSubmit();
+        const reply = turn.querySelector('.chat-reply');
+        try {
+          const html = await post(form.action, data);
+          newField.value = '';
+          try { sessionStorage.removeItem(courseKey); } catch {}
+          if (html !== null) await placeCard(reply, html);
+        } catch (error) {
+          showError(reply, error.message);
+          prompt.value = text;
+          syncSubmit();
+        }
+      }
+
+      async function act(event) {
+        const card = event.target.closest('.chat-reply');
+        const keepOpen = card.querySelector('[data-content-workflow]')?.open;
+        const turn = card.closest('.chat-turn');
+        if (!turn.classList.contains('chat-turn--current')) {
+          // An earlier proposal approved after a newer request: it becomes the turn the page follows.
+          thread.querySelectorAll('.chat-turn--current').forEach(other => other.classList.remove('chat-turn--current'));
+          const followed = document.getElementById('content-proposal');
+          if (followed && !card.contains(followed)) retire(followed);
+          turn.classList.add('chat-turn--current');
+        }
+        const data = new FormData(event.target);
+        if (event.submitter?.name) data.set(event.submitter.name, event.submitter.value);
+        event.submitter?.setAttribute('aria-disabled', 'true');
+        const pending = event.target.querySelector('[data-content-submitting]');
+        if (pending) pending.hidden = false;
+        try {
+          const html = await post(event.target.action, data);
+          if (html !== null) await placeCard(card, html);
+          const details = card.querySelector('[data-content-workflow]');
+          if (details && keepOpen) details.open = true;
+        } catch (error) {
+          event.submitter?.removeAttribute('aria-disabled');
+          if (pending) pending.hidden = true;
+          const note = document.createElement('p');
+          note.className = 'chat-action-error';
+          note.setAttribute('role', 'status');
+          note.textContent = error.message;
+          event.target.after(note);
+        }
+      }
+
+      // Registered before the page's other submit listeners, so a handled form stops here.
+      document.addEventListener('submit', (event) => {
+        const target = event.target;
+        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit]')
+          && target.closest('#content-thread .chat-reply'));
+        if (!handled || !window.fetch || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (sending) return;
+        sending = true;
+        (target === form ? send(event) : act(event)).finally(() => { sending = false; syncSubmit(); });
+      });
+      if (thread.children.length && !location.hash.startsWith('#syllabus-task-')) {
+        requestAnimationFrame(() => reveal(thread.querySelector('.chat-turn--current') || thread.lastElementChild, true));
+      }
+      // Settings panels close on Escape or a click elsewhere, like menus.
+      const options = [...form.querySelectorAll('.content-options')];
+      document.addEventListener('click', (event) => {
+        options.forEach(panel => { if (panel.open && !panel.contains(event.target)) panel.open = false; });
+      });
+      form.addEventListener('keydown', (event) => {
+        const panel = event.target.closest('.content-options[open]');
+        if (event.key !== 'Escape' || !panel) return;
+        panel.open = false;
+        panel.querySelector('summary').focus();
+      });
+      return {transition};
+    })();
     if (location.hash.startsWith('#syllabus-task-')) {
       const edited = document.getElementById(location.hash.slice(1));
       for (let panel = edited?.closest('details'); panel; panel = panel.parentElement.closest('details')) {
@@ -231,16 +435,22 @@
         if (event.dataTransfer.files.length && usePicture(event.dataTransfer.files)) event.preventDefault();
       });
     }
-    document.querySelectorAll('[data-edit-saved-prompt]').forEach(button => {
-      button.addEventListener('click', () => {
-        prompt.value = button.closest('li').querySelector('[data-saved-prompt]').textContent;
-        prompt.focus();
-        prompt.setSelectionRange(prompt.value.length, prompt.value.length);
-        syncSubmit();
-      });
+    const fillPrompt = (text) => {
+      prompt.value = text;
+      prompt.focus();
+      prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+      syncSubmit();
+    };
+    document.addEventListener('click', (event) => {
+      const reuse = event.target.closest('[data-edit-saved-prompt]');
+      if (reuse) fillPrompt(reuse.dataset.prompt);
+      const idea = event.target.closest('[data-chat-suggestion]');
+      if (idea) fillPrompt(idea.textContent.trim());
     });
+    const touchKeyboard = matchMedia('(pointer: coarse)').matches;
     prompt.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || submit.disabled) return;
+      if (event.key !== 'Enter' || event.isComposing || event.shiftKey || submit.disabled) return;
+      if (touchKeyboard && !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       form.requestSubmit(submit);
     });
@@ -342,17 +552,22 @@
       syncSubmit();
     });
 
+    let pollTimer = null;
     function poll() {
       const card = document.getElementById('content-proposal');
+      clearTimeout(pollTimer);
       if (!card?.dataset.statusUrl) return;
-      setTimeout(async () => {
+      pollTimer = setTimeout(async () => {
         try {
           const response = await fetch(card.dataset.statusUrl, {cache: 'no-store'});
           if (!response.ok || response.redirected) throw new Error();
           const html = await response.text();
           const details = card.querySelector('[data-content-workflow]');
           const keepFocus = card.contains(document.activeElement);
-          card.outerHTML = html;
+          const before = card.dataset.state;
+          const swap = () => { card.outerHTML = html; };
+          const nextState = /data-state="([a-z]+)"/.exec(html)?.[1];
+          if (nextState && nextState !== before) await chat.transition(swap); else swap();
           const status = document.getElementById('content-proposal');
           if (status) window.htmx?.process(status);
           const updatedDetails = status?.querySelector('[data-content-workflow]');
@@ -365,8 +580,9 @@
           if (keepFocus) updatedDetails?.querySelector('summary').focus({preventScroll: true});
           syncSubmit();
           if (status && !status.dataset.statusUrl) {
-            announcement.textContent = status.querySelector('h3').textContent.trim();
+            announcement.textContent = status.querySelector('h3')?.textContent.trim() || '';
           }
+
         } catch {
           card.querySelector('[data-content-connection]').hidden = false;
         }

@@ -355,9 +355,13 @@ def test_a_picture_travels_from_the_request_to_the_label(pilot, monkeypatch, tmp
 
     # Not a picture: the request fails with the reason, before Gemini is asked.
     seen.clear()
-    client.post(url + "/propose", data=data, files={"picture": ("notes.pdf", b"%PDF-1.7", "application/pdf")})
+    client.post(url + "/propose", data=data, files={"picture": ("photo.png", b"not a picture", "image/png")})
     refused = wait(settings.owner_email, status="failed")
     assert "JPG, PNG, WebP or GIF" in refused["result"]["error"] and seen == []
+    # A PDF in the picture field is a file, and a damaged one is refused the same way.
+    client.post(url + "/propose", data=data, files={"picture": ("notes.pdf", b"%PDF-1.7", "application/pdf")})
+    refused = wait(settings.owner_email, status="failed")
+    assert "PDF could not be opened" in refused["result"]["error"] and seen == []
 
 
 def test_preview_approval_and_followup_quiz(pilot):

@@ -19,7 +19,7 @@
         {% if content_authoring %}{{ t('Ask to create tabs or activities, hide, show or remove them, update an activity, or back up or restore a quiz.') }}
         {% elif content_moodle_ready %}{{ t('Ask to change a quiz’s dates, time limit, or number of attempts.') }}{% endif %}
         {{ t('Paste a syllabus here or ask to attach a file.') }}
-        {% if content_authoring %}{{ t('Attach a picture to put it in a label or activity, such as your photo in an introduction.') }}{% endif %}
+        {% if content_authoring %}{{ t('Attach a picture or a file (PDF, Word, Excel, PowerPoint, text): the Assistant can read it to create content, or post it in a tab.') }}{% endif %}
       </p>
     {% if content_authoring %}
     <div class="chat-suggestions" role="list">
@@ -56,6 +56,9 @@
                   placeholder="{{ t('Describe what you want to create or change…') }}"
                   aria-label="{{ t('Message the Course Assistant') }}"
                   aria-describedby="content-prompt-hint content-prompt-count">{{ last_prompt if retry else '' }}</textarea>
+        {% if content_authoring %}
+        <ul class="content-attachments" data-content-attachments aria-label="{{ t('Attachments') }}" hidden></ul>
+        {% endif %}
         <div class="content-composer-toolbar">
           {% if content_authoring %}
           <div class="flex flex-wrap items-center gap-1.5" aria-live="polite">
@@ -71,20 +74,13 @@
           {% endif %}
           <div class="ml-auto flex items-center gap-1.5">
           {% if content_authoring %}
-          <span class="chip chip-quiet content-picture-chip" data-content-picture-chip hidden>
-            <img data-content-picture-preview alt="" width="24" height="24">
-            <span class="content-picture-name" data-content-picture-name></span>
-            <button type="button" class="content-picture-clear" data-content-picture-clear
-                    aria-label="{{ t('Remove the picture') }}" title="{{ t('Remove the picture') }}">×</button>
-          </span>
-          <label class="btn btn-ghost content-attach min-h-11" title="{{ t('Attach a picture') }}">
-            <input type="file" name="picture" class="sr-only" data-content-picture
-                   accept="image/jpeg,image/png,image/webp,image/gif">
+          <label class="btn btn-ghost content-attach min-h-11" title="{{ t('Attach pictures or files') }}">
+            <input type="file" name="files" multiple class="sr-only" data-content-attach
+                   accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx,.md,.txt,.csv">
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="9" cy="10" r="1.8"></circle>
-              <path d="m21 16-5.2-5.2a1.5 1.5 0 0 0-2.1 0L5 19.5"></path></svg>
-            <span class="sr-only">{{ t('Attach a picture') }}</span>
+              <path d="m21.4 11.6-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6l8.1-8.1"></path></svg>
+            <span class="sr-only">{{ t('Attach pictures or files') }}</span>
           </label>
           {% endif %}
           <button class="btn btn-accent content-send min-h-11" type="submit"
@@ -98,7 +94,13 @@
         </div>
       </div>
       {% if content_authoring %}
-      <p class="mt-2 text-sm text-danger" role="status" data-content-picture-error hidden>{{ t('The picture is larger than 10 MB. Choose a smaller one.') }}</p>
+      <p class="mt-2 text-sm text-danger" role="status" data-content-attach-error hidden
+         data-big-picture="{{ t('The picture is larger than 10 MB. Choose a smaller one.') }}"
+         data-big-file="{{ t('The file is larger than 20 MB. Choose a smaller one.') }}"
+         data-too-many="{{ t('Attach up to five files per request.') }}"
+         data-old-office="{{ t('Save older Word, Excel or PowerPoint files in the current format (.docx, .xlsx or .pptx) and attach them again.') }}"
+         data-wrong-type="{{ t('Attach a PDF, Word, Excel, PowerPoint, Markdown, text or CSV file.') }}"
+         data-remove="{{ t('Remove attachment') }}"></p>
       {% endif %}
       <div class="content-composer-footer">
         {% if content_authoring %}
@@ -152,6 +154,7 @@
     <li class="chat-turn chat-turn--current chat-enter">
       <div class="chat-bubble chat-bubble--user">
         <img class="chat-bubble-picture" alt="{{ t('Your picture') }}" hidden>
+        <ul class="chat-bubble-files" hidden></ul>
         <p class="chat-bubble-text"></p>
       </div>
       <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
@@ -191,6 +194,121 @@
     } catch {}
     let saves = Promise.resolve();
     let sending = false;
+    // One attach button for pictures and files. A picture goes in a label or activity; files are read
+    // or posted as they are. The browser's own list is rebuilt from `chosen`, so files add up.
+    const attachments = (() => {
+      const input = form.querySelector('[data-content-attach]');
+      const pictureName = /\.(jpe?g|png|webp|gif)$/i;
+      const fileName = /\.(pdf|docx|xlsx|pptx|md|txt|csv)$/i;
+      const isPicture = (file) => pictureName.test(file.name) || (file.type.startsWith('image/') && !fileName.test(file.name));
+      const fileChip = (name, href) => {
+        const item = document.createElement('li');
+        const link = document.createElement(href ? 'a' : 'span');
+        link.className = 'chat-file';
+        if (href) { link.href = href; link.download = name; }
+        const type = document.createElement('span');
+        type.className = 'chat-file-type';
+        type.textContent = (name.split('.').pop() || '').toUpperCase();
+        const label = document.createElement('span');
+        label.className = 'chat-file-name';
+        label.textContent = name;
+        link.append(type, label);
+        item.append(link);
+        return item;
+      };
+      if (!input) return {list: () => [], add() {}, clear() {}, isPicture, fileChip};
+      const list = form.querySelector('[data-content-attachments]');
+      const problem = form.querySelector('[data-content-attach-error]');
+      let chosen = [];
+      let previews = [];
+      const sync = () => {
+        const transfer = new DataTransfer();
+        chosen.forEach(file => transfer.items.add(file));
+        input.files = transfer.files;
+        previews.forEach(url => URL.revokeObjectURL(url));
+        previews = [];
+        list.replaceChildren(...chosen.map(file => {
+          const chip = document.createElement('li');
+          chip.classList.add('chip', 'chip-quiet', 'content-attachment');
+          if (isPicture(file)) {
+            const image = document.createElement('img');
+            image.alt = '';
+            image.src = URL.createObjectURL(file);
+            previews.push(image.src);
+            chip.append(image);
+          } else {
+            const type = document.createElement('span');
+            type.className = 'chat-file-type';
+            type.textContent = (file.name.split('.').pop() || '').toUpperCase();
+            chip.append(type);
+          }
+          const name = document.createElement('span');
+          name.className = 'content-attachment-name';
+          name.textContent = file.name;
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'content-attachment-clear';
+          remove.textContent = '×';
+          remove.title = `${problem.dataset.remove} ${file.name}`;
+          remove.setAttribute('aria-label', remove.title);
+          remove.addEventListener('click', () => {
+            chosen = chosen.filter(other => other !== file);
+            sync();
+            prompt.focus();
+          });
+          chip.append(name, remove);
+          return chip;
+        }));
+        list.hidden = !chosen.length;
+      };
+      const add = (files) => {
+        let message = '';
+        for (const file of files) {
+          const picture = isPicture(file);
+          if (!picture && !fileName.test(file.name)) {
+            message = /\.(doc|xls|ppt)$/i.test(file.name) ? problem.dataset.oldOffice : problem.dataset.wrongType;
+            continue;
+          }
+          if (file.size > (picture ? 10 : 20) * 1024 * 1024) {
+            message = picture ? problem.dataset.bigPicture : problem.dataset.bigFile;
+            continue;
+          }
+          if (chosen.some(other => other.name === file.name && other.size === file.size)) continue;
+          if (picture) {
+            chosen = chosen.filter(other => !isPicture(other));  // one picture per request: the newest stays
+          } else if (chosen.filter(other => !isPicture(other)).length >= 5) {
+            message = problem.dataset.tooMany;
+            continue;
+          }
+          chosen.push(file);
+        }
+        problem.textContent = message;
+        problem.hidden = !message;
+        sync();
+      };
+      const clear = () => {
+        chosen = [];
+        problem.hidden = true;
+        sync();
+      };
+      input.addEventListener('change', () => add([...input.files].filter(file => !chosen.includes(file))));
+      prompt.addEventListener('paste', event => {
+        const data = event.clipboardData;
+        // Text copied from Word also carries a picture of itself: text wins.
+        if (!data?.files.length || data.types.includes('text/plain')) return;
+        event.preventDefault();
+        add([...data.files]);
+      });
+      form.addEventListener('dragover', event => {
+        if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+      });
+      form.addEventListener('drop', event => {
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        add([...event.dataTransfer.files]);
+      });
+      return {list: () => [...chosen], add, clear, isPicture, fileChip};
+    })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
       const thread = document.getElementById('content-thread');
@@ -298,7 +416,8 @@
       async function send(event) {
         const data = new FormData(form);
         const text = prompt.value.trim();
-        const picture = form.querySelector('[data-content-picture]')?.files[0];
+        const attached = attachments.list();
+        const picture = attached.find(attachments.isPicture);
         const turn = document.getElementById('chat-pending-template').content.firstElementChild.cloneNode(true);
         turn.querySelector('.chat-bubble-text').textContent = text;
         if (picture) {
@@ -306,13 +425,19 @@
           image.src = URL.createObjectURL(picture);
           image.hidden = false;
         }
+        const files = attached.filter(file => !attachments.isPicture(file));
+        if (files.length) {
+          const list = turn.querySelector('.chat-bubble-files');
+          list.replaceChildren(...files.map(file => attachments.fileChip(file.name)));
+          list.hidden = false;
+        }
         thread.querySelectorAll('.chat-turn--current').forEach(old => old.classList.remove('chat-turn--current'));
         retire(document.getElementById('content-proposal'));
         setTalking(true);
         await transition(() => thread.append(turn));
         reveal(turn);
         prompt.value = '';
-        form.querySelector('[data-content-picture-clear]')?.click();
+        attachments.clear();
         syncSubmit();
         const reply = turn.querySelector('.chat-reply');
         try {
@@ -323,6 +448,7 @@
         } catch (error) {
           showError(reply, error.message);
           prompt.value = text;
+          attachments.add(attached);
           syncSubmit();
         }
       }
@@ -404,54 +530,6 @@
     }
     prompt.addEventListener('input', syncSubmit);
 
-    const pictureInput = form.querySelector('[data-content-picture]');
-    if (pictureInput) {
-      const chip = form.querySelector('[data-content-picture-chip]');
-      const preview = form.querySelector('[data-content-picture-preview]');
-      const pictureError = form.querySelector('[data-content-picture-error]');
-      let previewUrl = null;
-      const showPicture = () => {
-        const file = pictureInput.files[0];
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = null;
-        pictureError.hidden = true;
-        if (file && file.size > 10 * 1024 * 1024) {
-          pictureInput.value = '';
-          pictureError.hidden = false;
-        }
-        const kept = pictureInput.files[0];
-        chip.hidden = !kept;
-        if (kept) {
-          previewUrl = URL.createObjectURL(kept);
-          preview.src = previewUrl;
-          form.querySelector('[data-content-picture-name]').textContent = kept.name;
-        }
-      };
-      const usePicture = (files) => {
-        const image = [...files].find(file => file.type.startsWith('image/'));
-        if (!image) return false;
-        const chosen = new DataTransfer();
-        chosen.items.add(image);
-        pictureInput.files = chosen.files;
-        showPicture();
-        return true;
-      };
-      pictureInput.addEventListener('change', showPicture);
-      form.querySelector('[data-content-picture-clear]').addEventListener('click', () => {
-        pictureInput.value = '';
-        showPicture();
-        prompt.focus();
-      });
-      prompt.addEventListener('paste', event => {
-        if (usePicture(event.clipboardData?.files || [])) event.preventDefault();
-      });
-      form.addEventListener('dragover', event => {
-        if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-      });
-      form.addEventListener('drop', event => {
-        if (event.dataTransfer.files.length && usePicture(event.dataTransfer.files)) event.preventDefault();
-      });
-    }
     const fillPrompt = (text) => {
       prompt.value = text;
       prompt.focus();

@@ -37,7 +37,7 @@ def _redirect(course_id, job_id=None):
     return RedirectResponse(path, status_code=303, headers=_PRIVATE)
 
 
-def request_upload(request, professor, course, prompt, *, pasted_text=""):
+def request_upload(request, professor, course, prompt, *, pasted_text="", error=None):
     prompt = prompt or "Plan this course from the pasted syllabus."
     with Session(engine, expire_on_commit=False) as sess:
         job = JobRequest(kind=KIND, requested_by=professor.email, status="done",
@@ -45,8 +45,8 @@ def request_upload(request, professor, course, prompt, *, pasted_text=""):
                          result_json=json.dumps({"needs_file": True}))
         sess.add(job)
         sess.commit()
-    if pasted_text:
-        return _intake(request, course.id, job.id, pasted_text=pasted_text)
+    if pasted_text or error:
+        return _intake(request, course.id, job.id, error, pasted_text=pasted_text or None)
     return _redirect(course.id, job.id)
 
 

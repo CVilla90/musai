@@ -10,6 +10,7 @@ from datetime import datetime
 from secrets import token_hex
 from threading import Lock
 from time import monotonic, time
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
@@ -283,15 +284,22 @@ def warm(request: Request, course_id: int, csrf: str = Form(...)):
 @router.post("/propose")
 def propose(request: Request, course_id: int, prompt: str = Form(..., max_length=syllabus.MAX_TEXT),
             csrf: str = Form(...), hidden: bool = Form(False), auto_approve: bool = Form(False),
-            picture: UploadFile | None = File(None), new_conversation: bool = Form(False)):
+            picture: UploadFile | None = File(None), files: list[UploadFile] | None = File(None),
+            new_conversation: bool = Form(False)):
     prompt = prompt.replace("\r\n", "\n").strip()
     if not prompt:
         raise HTTPException(422, "Describe what you want to create.")
-    upload = picture if picture is not None and picture.filename else None
-    if upload is not None:
-        # A picture means new course content: skip the dates, Gradebook, grading and syllabus readers.
-        return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload,
-                                new_conversation=new_conversation)
+    # The composer has one attach button: a picture among its files travels as the picture.
+    uploads = [upload for upload in (picture, *(files or [])) if upload is not None and upload.filename]
+    pictures = [u for u in uploads if attachments.is_picture(u.filename, u.content_type)]
+    documents = [u for u in uploads if u not in pictures]
+    if pictures or documents:
+        if documents and syllabus.plans_from_file(prompt):
+            return _plan_from_files(request, course_id, prompt, csrf, documents)
+        # An attachment means course content: skip the dates, Gradebook, grading and syllabus readers.
+        return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve,
+                                pictures[0] if pictures else None, documents=documents,
+                                extra_pictures=len(pictures) > 1, new_conversation=new_conversation)
     from musai.coursedates.editor import assistant_request
     date_request = assistant_request(prompt)
     if date_request:
@@ -338,7 +346,45 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
                             new_conversation=new_conversation)
 
 
-def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload=None, *, new_conversation=False):
+def _save_documents(professor_id, uploads):
+    """Store a request's files. A file the professor can fix fails inside the request, with its message."""
+    if len(uploads) > attachments.MAX_DOCUMENTS:
+        raise attachments.FileRefused("Attach up to five files per request.")
+    saved = []
+    for upload in uploads:
+        try:
+            saved.append(attachments.save_document(professor_id, upload.filename or "",
+                                                   upload.file.read(attachments.MAX_DOCUMENT + 1)))
+        finally:
+            upload.file.close()
+    return saved
+
+
+def _plan_from_files(request, course_id, prompt, csrf, uploads):
+    """A syllabus attached in the chat opens the syllabus planner with its text, ready to review."""
+    from musai.web import routes_syllabus
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+    if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+        raise HTTPException(403, "Reload Course Assistant and try again.")
+    try:
+        saved = _save_documents(professor.id, uploads)
+        text = "\n\n".join(attachments.document_text(professor.id, document) for document in saved).strip()
+    except attachments.FileRefused as exc:
+        return routes_syllabus.request_upload(request, professor, course, prompt, error=str(exc))
+    if len(text) > syllabus.MAX_TEXT:
+        return routes_syllabus.request_upload(request, professor, course, prompt,
+                                              error="The syllabus has too much text. Trim it to 48,000 characters.")
+    if not text:
+        return routes_syllabus.request_upload(
+            request, professor, course, prompt,
+            error="This file has no readable text. For a scanned PDF, use a text export.")
+    return routes_syllabus.request_upload(request, professor, course, prompt, pasted_text=text)
+
+
+def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload=None, *, documents=(),
+                     extra_pictures=False, new_conversation=False):
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = _scope(request, sess, course_id, csrf)
         if authoring_enabled(professor, course):
@@ -354,10 +400,17 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
     if upload is not None:
         # A picture the professor can fix fails inside the request, where its message is shown.
         try:
+            if extra_pictures:
+                raise attachments.PictureRefused("Attach one picture per request.")
             params["picture"] = attachments.save(professor.id, upload.filename or "",
                                                  upload.file.read(attachments.MAX_UPLOAD + 1))
         except attachments.PictureRefused as exc:
             params["picture_error"] = str(exc)
+    if documents:
+        try:
+            params["documents"] = _save_documents(professor.id, list(documents))
+        except attachments.FileRefused as exc:
+            params["file_error"] = str(exc)
     with _start_lock:
         running = jobs.running_for(professor.email, KIND, target=str(course_id))
         if running:
@@ -391,6 +444,24 @@ def attached_picture(request: Request, course_id: int, job_id: int):
     except attachments.PictureRefused:
         raise HTTPException(404, "This request has no picture.") from None
     return Response(blob, media_type=picture["mime"], headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/{job_id}/files/{number}")
+def attached_file(request: Request, course_id: int, job_id: int, number: int):
+    """One of the files attached to this professor's request, as they sent it."""
+    with Session(engine) as sess:
+        professor, _course = _scope(request, sess, course_id)
+        documents = _job(professor.email, course_id, job_id)["params"].get("documents") or []
+    if not 1 <= number <= len(documents):
+        raise HTTPException(404, "This request has no such file.")
+    document = documents[number - 1]
+    try:
+        blob = attachments.load_document(professor.id, document)
+    except attachments.FileRefused:
+        raise HTTPException(404, "This request has no such file.") from None
+    return Response(blob, media_type=document["mime"], headers={
+        "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(document['name'])}"})
 
 
 @router.get("/{job_id}/activity-backup")
@@ -576,14 +647,15 @@ def _target(professor_id, course_id):
         return professor, course
 
 
-def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring, activity_branches=()):
+def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring, activity_branches=(),
+                     documents=(), files=None):
     pilot = allow_authoring and snapshot.get("introduction_authoring", False)
     profile = content_agent.PILOT_PROFILE if pilot else content_agent.PROFILE
     contents = content_agent.context(snapshot, subject=course.subject, hidden=params["hidden"],
                                      language=params["language"], prompt=params["prompt"],
                                      course_name=f"{course.subject} · {course.moodle_fullname or course.group_code}",
                                      moodle_space=course_host(course), allow_authoring=allow_authoring,
-                                     picture=params.get("picture"),
+                                     picture=params.get("picture"), files=files,
                                      conversation=[] if params.get("new_conversation") else
                                      content_history.memory(actor, course.id, job_id))
     system, schema = content_agent.SYSTEM, content_agent.SCHEMA
@@ -595,6 +667,8 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
             for key in ("activities_for_backup", "quizzes", "formats_available", "pilot_tab"):
                 request.pop(key, None)
         contents = json.dumps(request, ensure_ascii=False)
+    if documents:
+        system, schema = content_agent.with_files(system, schema)
     for attempt in (1, 2):
         ai_started = monotonic()
         result = gemini.generate(system=system, profile=profile, response_schema=schema, contents=contents)
@@ -612,7 +686,7 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
         try:
             proposal = content_agent.validated(result.text, snapshot, hidden=params["hidden"],
                                                allow_authoring=allow_authoring, activity_branches=activity_branches,
-                                               picture=params.get("picture"))
+                                               picture=params.get("picture"), documents=list(documents))
             if any(action.external_url and action.external_url not in params["prompt"] for action in proposal.actions):
                 raise content_agent.ReviewError("Include the exact HTTPS URL to add as a Moodle resource.")
             return proposal
@@ -630,6 +704,34 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
             contents = json.dumps(request, ensure_ascii=False)
 
 
+def _conversation_files(professor, course, job_id, params):
+    """The files Gemini reads: this request's, then those attached earlier in this conversation.
+
+    A follow-up such as "now make a quiz from it" needs the file sent two turns ago. Earlier files
+    whose stored copy is gone are left out; at most MAX_DOCUMENTS, newest first.
+    """
+    current = list(params.get("documents") or [])
+    earlier = [] if params.get("new_conversation") else content_history.documents(professor.email, course.id, job_id)
+    seen = {document["sha256"] for document in current}
+    kept = []
+    for document in earlier:
+        if document["sha256"] in seen or len(current) + len(kept) >= attachments.MAX_DOCUMENTS:
+            continue
+        try:
+            attachments.document_text(professor.id, document)
+        except attachments.FileRefused:
+            continue
+        seen.add(document["sha256"])
+        kept.append(document)
+    documents = current + kept
+    if not documents:
+        return [], None
+    try:
+        return documents, attachments.documents_for_prompt(professor.id, documents, earlier=len(kept))
+    except attachments.FileRefused as exc:
+        raise content_agent.ReviewError(str(exc)) from None
+
+
 def _propose(job_id, professor_id, params):
     started = monotonic()
     try:
@@ -640,6 +742,9 @@ def _propose(job_id, professor_id, params):
             sess.commit()
         if params.get("picture_error"):
             raise content_agent.ReviewError(params["picture_error"])
+        if params.get("file_error"):
+            raise content_agent.ReviewError(params["file_error"])
+        documents, files = _conversation_files(professor, course, job_id, params)
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
             raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
@@ -680,7 +785,8 @@ def _propose(job_id, professor_id, params):
             if not cached:
                 content_snapshots.put(snapshot_key, snapshot, chooser)
             proposal = _generate_review(job_id, course, actor, params, snapshot,
-                                        allow_authoring=allow_authoring, activity_branches=branches)
+                                        allow_authoring=allow_authoring, activity_branches=branches,
+                                        documents=documents, files=files)
             _refuse_graded_removal(course, proposal)
             settings_version = None
             if len(proposal.actions) == 1 and proposal.actions[0].settings_only():
@@ -692,6 +798,8 @@ def _propose(job_id, professor_id, params):
                   "moodle_host": host, "settings_version": settings_version,
                   "current_format": snapshot["format"], "section_zero_above_tabs": snapshot.get("section_zero_above_tabs"),
                   "picture": params.get("picture")}
+        if documents:
+            review["documents"] = documents
         if branches:
             review["activity_branches"] = list(branches)
         if params["auto_approve"] and content_agent.eligible_for_auto_approval(proposal, hidden=params["hidden"]):
@@ -826,13 +934,15 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     raise content_agent.ReviewError("The Moodle course changed. Request a new proposal.")
                 proposal = content_agent.validated(json.dumps(review["proposal"]), snapshot, hidden=hidden,
                                                    allow_authoring=allow_authoring, syllabus_build=syllabus_build,
-                                                   activity_branches=branches, picture=review.get("picture"))
+                                                   activity_branches=branches, picture=review.get("picture"),
+                                                   documents=review.get("documents"))
             if branches:
                 available = site.activity_chooser()
                 if (not hidden or not snapshot.get("introduction_authoring")
                         or not set(branches) <= activity_catalog.BRANCHES.keys()
                         or any(activity_catalog.MODULES[kind] not in available for kind in branches)
-                        or any(action.kind not in ("section", *branches) for action in proposal.actions)):
+                        or any(action.kind not in ("section", *branches) and not action.files
+                               for action in proposal.actions)):
                     raise content_agent.ReviewError("The reviewed activity types are no longer available here.")
             picture = review.get("picture")
             picture_blob = None
@@ -840,6 +950,13 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 try:
                     picture_blob = attachments.load(professor_id, picture or {})
                 except attachments.PictureRefused as exc:
+                    raise content_agent.ReviewError(str(exc)) from None
+            shared = []
+            if any(a.files for a in proposal.actions):
+                try:
+                    shared = [(document, attachments.load_document(professor_id, document))
+                              for document in review.get("documents") or []]
+                except attachments.FileRefused as exc:
                     raise content_agent.ReviewError(str(exc)) from None
             if review["decision"] == "auto" and not content_agent.eligible_for_auto_approval(proposal, hidden=hidden):
                 raise content_agent.ReviewError("These changes need your approval.")
@@ -907,6 +1024,8 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 elif operation in branches and operation == "page":
                     saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True,
                                                     **pictured)
+                elif action.files:
+                    saved = content_activities.create(site, action, progress=progress, documents=shared)
                 elif operation in branches and operation in activity_catalog.EXTENDED_KINDS:
                     saved = content_activities.create(site, action, progress=progress)
                 elif operation in content_agent.LESSON_ACTIONS:

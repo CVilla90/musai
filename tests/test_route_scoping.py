@@ -43,7 +43,7 @@ EXEMPT: dict[str, str] = {}
 #: anything is looked up, so a real id would weaken it, not strengthen it.
 FILLER = {"partial_id": "987654", "job_id": "987654", "student_id": "987654",
           "activity_id": "987654", "section": "0", "name": "2026-2",
-          "topic_index": "0", "task_index": "0"}
+          "topic_index": "0", "task_index": "0", "number": "1"}
 
 #: Plausible values for required form fields, so a POST actually **reaches its handler**.
 #:

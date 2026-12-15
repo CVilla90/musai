@@ -5,6 +5,14 @@
     <img class="chat-bubble-picture" src="{{ assistant_url }}/{{ job.id }}/picture" alt="{{ t('Your picture') }}"
          width="{{ job.params.picture.width }}" height="{{ job.params.picture.height }}" loading="lazy">
     {% endif %}
+    {% if job.params.documents %}
+    <ul class="chat-bubble-files">
+      {% for document in job.params.documents %}
+      <li><a class="chat-file" href="{{ assistant_url }}/{{ job.id }}/files/{{ loop.index }}" download="{{ document.name }}">
+        <span class="chat-file-type">{{ document.ext[1:] | upper }}</span><span class="chat-file-name">{{ document.name }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     <p class="chat-bubble-text">{{ job.params.prompt }}</p>
     <button type="button" class="chat-reuse" data-edit-saved-prompt data-prompt="{{ job.params.prompt }}"
             title="{{ t('Reuse prompt') }}" aria-label="{{ t('Reuse prompt') }}">
@@ -25,7 +33,8 @@
       'remove_quiz': t('Remove quiz'), 'move_tab': t('Move tab'), 'label': t('Create label'),
       'forum': t('Create forum'), 'book': t('Create book'), 'assignment': t('Create homework'),
       'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'), 'page': t('Create page'),
-      'hide': t('Hide from students'), 'show': t('Show to students'), 'remove': t('Remove')} %}
+      'hide': t('Hide from students'), 'show': t('Show to students'), 'remove': t('Remove'),
+      'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
   {% if job.kind == 'syllabus_plan' %}
     {% set state = 'plan' %}
   {% elif result.error and not result.completed %}

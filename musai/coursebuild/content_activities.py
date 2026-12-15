@@ -4,7 +4,8 @@ import json
 import re
 from html import escape, unescape
 from io import BytesIO
-from urllib.parse import urlencode, urlsplit
+from pathlib import PurePosixPath
+from urllib.parse import unquote, urlencode, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from musai.coursebuild import activity_catalog, content_activity_details, content_lesson
@@ -70,7 +71,24 @@ def _package(action):
     return output.getvalue()
 
 
-def _files(action):
+def shared_files(action, documents):
+    """The professor's attached files a File or Folder shares: (name, MIME type, bytes), names made unique."""
+    files, taken = [], set()
+    for number in action.files:
+        document, blob = documents[number - 1]
+        name = document["name"]
+        stem, suffix = PurePosixPath(name).stem, PurePosixPath(name).suffix
+        count = 2
+        while name.casefold() in taken:
+            name, count = f"{stem} ({count}){suffix}", count + 1
+        taken.add(name.casefold())
+        files.append((name, document["mime"], blob))
+    return files
+
+
+def _files(action, documents=()):
+    if action.files:
+        return shared_files(action, documents)
     if action.kind in ("resource", "folder"):
         files = []
         for number, item in enumerate(action.items, start=1):
@@ -102,9 +120,11 @@ def _upload(site, config, env, item_id, asset):
     name, mime, blob = asset
     repos = [key for key, value in config["repositories"].items() if value["type"] == "upload"]
     require(len(repos) == 1, "Moodle did not offer its upload repository.")
-    extension = "." + name.rsplit(".", 1)[1]
+    extension = "." + name.rsplit(".", 1)[1].lower()
     accepted = config.get("accepted_types", [])
     require(not accepted or extension in accepted or "*" in accepted, "Moodle does not accept this file type.")
+    limit = int(config.get("maxbytes") or 0)
+    require(limit <= 0 or len(blob) <= limit, "The file is larger than this Moodle site accepts. Attach a smaller one.")
     values = {"action": "upload", "repo_id": repos[0], "ctx_id": str(config["context"]["id"]),
               "env": env, "sesskey": site.key, "client_id": config["client_id"], "itemid": item_id,
               "savepath": "/", "title": name, "accepted_types[]": extension if accepted else "*",
@@ -114,7 +134,7 @@ def _upload(site, config, env, item_id, asset):
     result = site.request("/repository/repository_ajax.php", method="POST", multipart=values).json()
     draft_url = result.get("url") or ""
     require(not result.get("error") and draft_url.startswith(site.origin + "/draftfile.php/")
-            and urlsplit(draft_url).path.endswith(f"/{item_id}/{name}")
+            and unquote(urlsplit(draft_url).path).endswith(f"/{item_id}/{name}")
             and site.request(draft_url).body() == blob, "Moodle could not verify the uploaded draft file.")
     return draft_url
 
@@ -139,7 +159,8 @@ def _settings(action):
     return fields
 
 
-def create(site, action, *, progress):
+def create(site, action, *, progress, documents=()):
+    """Create one activity of the extended kinds. `documents`: the attached files as (description, bytes)."""
     require((getattr(site, "authoring", False) or (site.origin == f"https://{CAPACITACION}"
                                                     and site.course_id == PILOT_COURSE))
             and action.kind in activity_catalog.EXTENDED_KINDS - {"page"},
@@ -175,7 +196,7 @@ def create(site, action, *, progress):
         draft = form["data"].get(draft_field, "")
         config, env = _picker(response.text(), draft, draft_field, site.course_id)
         require(draft.isdecimal() and int(draft) > 0 and config, "Moodle did not provide the required file picker.")
-        uploads = [(asset, _upload(site, config, env, draft, asset)) for asset in _files(action)]
+        uploads = [(asset, _upload(site, config, env, draft, asset)) for asset in _files(action, documents)]
     site.submit(MODULE_FORM, form, fields, "submitbutton2", omit=content_lesson.inactive_completion_fields(form))
     existing = {str(cm["id"]) for cm in state["cm"]}
     added = [cm for cm in site.state()["cm"] if str(cm["id"]) not in existing and cm["module"] == module

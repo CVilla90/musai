@@ -175,6 +175,21 @@ def wants_syllabus(prompt: str) -> bool:
         rf"\b(?:my|this|the|mi|este|have an?|tengo un)\s+(?:{syllabus})\b)", text))
 
 
+def plans_from_file(prompt: str) -> bool:
+    """With a file attached in the chat: is this a request for the syllabus planner?
+
+    Narrower than wants_syllabus: "upload this PDF to Week 3" shares a file, and "a quiz on the
+    topics in this PDF" is one activity. Only a request that names a syllabus, or asks to plan
+    the course, goes to the planner.
+    """
+    if not wants_syllabus(prompt):
+        return False
+    text = _normalized(prompt)
+    syllabus = r"syllabus|syllabi|temario|programa (?:del curso|de estudios|de la materia|de la asignatura)|plan de estudios"
+    return bool(re.search(rf"\b(?:{syllabus})\b", text) or re.search(
+        r"\b(?:plan|planear|planea|organize|organiza)\b[^.!?;\n]{0,40}\b(?:course|curso)\b", text))
+
+
 def pasted_syllabus(text: str) -> tuple[str, str] | None:
     lines = text.splitlines()
     if len(lines) < 2:

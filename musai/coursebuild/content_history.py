@@ -99,3 +99,16 @@ def memory(owner: str, course_id: int, current_id: int) -> list[dict]:
             entry["memo"] = _clip(proposal.get("memo") or job["params"].get("prompt"), 300)
         out.append(entry)
     return out
+
+
+def documents(owner: str, course_id: int, current_id: int) -> list[dict]:
+    """Files attached in the earlier turns Gemini remembers, newest first, each once."""
+    turns = [job for job in thread(owner, course_id, before_id=current_id, limit=MEMORY_TURNS)
+             if job["kind"] == CONTENT_KIND]
+    out, seen = [], set()
+    for job in reversed(turns):
+        for document in job["params"].get("documents") or []:
+            if document.get("sha256") not in seen:
+                seen.add(document.get("sha256"))
+                out.append(document)
+    return out

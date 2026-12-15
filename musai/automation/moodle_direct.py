@@ -96,13 +96,18 @@ def open_page(page, url: str, *, origin: str):
     return response
 
 
-def _reuse(page, origin: str, key) -> bool:
+#: Resource types a `lean` session never downloads: nothing MUS+AI reads depends on them.
+_HEAVY = frozenset({"image", "media", "font"})
+
+
+def _reuse(page, origin: str, key, landing: str | None = None) -> bool:
     cookies = _cached_cookies(key)
     if not cookies:
         return False
     try:
         page.context.add_cookies(cookies)
-        open_page(page, origin + "/my/courses.php", origin=origin)
+        # Checking the session on the page the caller opens next saves a whole page load.
+        open_page(page, landing or origin + "/my/courses.php", origin=origin)
         if page.locator(_SIGNED_IN).count():
             _touch(key)
             stats["reused"] += 1
@@ -119,13 +124,25 @@ def _reuse(page, origin: str, key) -> bool:
     return False
 
 
-def sign_in(page, *, host: str, identity, fresh: bool = False) -> str:
+def sign_in(page, *, host: str, identity, fresh: bool = False, landing: str | None = None,
+            lean: bool = False) -> str:
+    """Sign in, or reuse this account's session. With `landing`, a reused session is checked on
+    that page of the same space and the page stays open there. `lean` skips images, media and
+    fonts, which only cost time to a reader that never looks at them."""
     origin = origin_for(host)
-    # Leave other UACH spaces untouched even if this site redirects or uses shared assets.
-    page.route("**/*", lambda route: route.continue_()
-               if route.request.url.startswith(origin + "/") else route.abort())
+    if landing is not None and not landing.startswith(origin + "/"):
+        raise MoodleSourceError("The selected Moodle page is unavailable.")
+
+    def guard(route):
+        # Leave other UACH spaces untouched even if this site redirects or uses shared assets.
+        request = route.request
+        if not request.url.startswith(origin + "/") or (lean and request.resource_type in _HEAVY):
+            return route.abort()
+        return route.continue_()
+
+    page.route("**/*", guard)
     key = _key(host, identity)
-    if not fresh and _reuse(page, origin, key):
+    if not fresh and _reuse(page, origin, key, landing):
         return origin
     login = origin + "/login/index.php"
     open_page(page, login, origin=origin)
@@ -180,10 +197,16 @@ def enrolled_courses(page, *, origin: str) -> list[dict]:
         offset = next_offset
 
 
-def open_course(page, *, host: str, idc: str, identity, fresh: bool = False) -> str:
-    origin = sign_in(page, host=host, identity=identity, fresh=fresh)
-    open_page(page, f"{origin}/course/view.php?id={int(idc)}", origin=origin)
+def _at_course(page, idc: str) -> bool:
     url = urlsplit(page.url)
-    if url.path != "/course/view.php" or parse_qs(url.query).get("id") != [str(int(idc))]:
+    return url.path == "/course/view.php" and parse_qs(url.query).get("id") == [str(int(idc))]
+
+
+def open_course(page, *, host: str, idc: str, identity, fresh: bool = False, lean: bool = False) -> str:
+    course = f"{origin_for(host)}/course/view.php?id={int(idc)}"
+    origin = sign_in(page, host=host, identity=identity, fresh=fresh, landing=course, lean=lean)
+    if not _at_course(page, idc):
+        open_page(page, course, origin=origin)
+    if not _at_course(page, idc):
         raise MoodleSourceError("Moodle did not open the selected course.")
     return origin

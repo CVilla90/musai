@@ -77,6 +77,7 @@ class Page:
 
     def goto(self, url, **_kw):
         self.url = url
+        self.visits = getattr(self, "visits", []) + [url]
         return Response()
 
     def _post(self, url, form=None, **_kw):
@@ -90,7 +91,8 @@ class Page:
         if "logintoken" in selector:
             return Locator(int(self.url == ORIGIN + "/login/index.php"), action=ORIGIN + "/login/index.php")
         if "logout.php" in selector:
-            return Locator(int(signed and self.url == ORIGIN + "/my/courses.php"))
+            return Locator(int(signed and self.url.split("?")[0] in (ORIGIN + "/my/courses.php",
+                                                                     ORIGIN + "/course/view.php")))
         return Locator(0)
 
 
@@ -185,3 +187,26 @@ def test_saving_or_deleting_a_credential_ends_the_cached_session(server):
     professors._forget_sessions("profesor.a")
     md.sign_in(Page(server), host=HOST, identity=who())
     assert server.logins == 2
+
+
+def test_a_reused_session_is_checked_on_the_course_page_itself(server):
+    """One page load instead of two: the course page proves the session and stays open."""
+    md.open_course(Page(server), host=HOST, idc="162", identity=who())
+    page = Page(server)
+    assert md.open_course(page, host=HOST, idc="162", identity=who()) == ORIGIN
+    assert page.visits == [ORIGIN + "/course/view.php?id=162"]
+    assert server.logins == 1 and md.stats["reused"] == 1
+
+
+def test_a_lean_session_skips_images_fonts_and_media(server):
+    page = Page(server)
+    handlers = []
+    page.route = lambda _pattern, handler: handlers.append(handler)
+    md.sign_in(page, host=HOST, identity=who(), lean=True)
+    outcomes = []
+    for url, kind in ((ORIGIN + "/theme/image.php/logo", "image"), (ORIGIN + "/theme/font.php/x", "font"),
+                      (ORIGIN + "/course/view.php?id=1", "document"), ("https://cdn.example/x.js", "script")):
+        route = SimpleNamespace(request=SimpleNamespace(url=url, resource_type=kind),
+                                abort=lambda: outcomes.append("abort"), continue_=lambda: outcomes.append("go"))
+        handlers[0](route)
+    assert outcomes == ["abort", "abort", "go", "abort"]

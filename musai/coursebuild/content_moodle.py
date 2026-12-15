@@ -185,7 +185,7 @@ def connect(course_id: int, identity, *, host=CAPACITACION):
         browser = playwright.chromium.launch(headless=True)
         try:
             page = browser.new_page()
-            origin = open_course(page, host=host, idc=str(course_id), identity=identity)
+            origin = open_course(page, host=host, idc=str(course_id), identity=identity, lean=True)
             key = page.evaluate("window.M?.cfg?.sesskey")
             require(key, "Moodle did not provide an editing session.")
             yield ContentMoodle(page, origin, course_id, key)

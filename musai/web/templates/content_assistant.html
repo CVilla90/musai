@@ -232,6 +232,21 @@
         else sessionStorage.removeItem(courseKey);
       } catch {}
 
+      // Read the course in the background while the professor types, so sending goes straight to
+      // Gemini. The server skips the read when its copy is fresh; this only limits the requests.
+      let warmedAt = 0;
+      const warm = () => {
+        if (Date.now() - warmedAt < 45000 || document.hidden) return;
+        warmedAt = Date.now();
+        fetch(form.action.replace(/\/propose$/, '/warm'), {
+          method: 'POST', body: new URLSearchParams({csrf: form.elements.csrf.value}), keepalive: true,
+        }).catch(() => {});
+      };
+      warm();
+      prompt.addEventListener('focus', warm);
+      prompt.addEventListener('input', warm);
+      document.addEventListener('visibilitychange', warm);
+
       const genericError = root.querySelector('[data-chat-generic-error]').textContent.trim();
       async function post(target, body) {
         const response = await fetch(target, {method: 'POST', body, headers: {'X-MUSAI-Fragment': 'turn'}});
@@ -370,7 +385,9 @@
         panel.open = false;
         panel.querySelector('summary').focus();
       });
-      return {transition};
+      // A write makes the server drop its copy of the course: read it again for the next request.
+      const rewarm = () => { warmedAt = 0; warm(); };
+      return {transition, rewarm};
     })();
     if (location.hash.startsWith('#syllabus-task-')) {
       const edited = document.getElementById(location.hash.slice(1));
@@ -581,13 +598,14 @@
           syncSubmit();
           if (status && !status.dataset.statusUrl) {
             announcement.textContent = status.querySelector('h3')?.textContent.trim() || '';
+            if (status.dataset.state === 'success') chat.rewarm();
           }
 
         } catch {
           card.querySelector('[data-content-connection]').hidden = false;
         }
         poll();
-      }, 1200);
+      }, 800);
     }
     poll();
 

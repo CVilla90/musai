@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 from datetime import datetime, timedelta
 from contextlib import contextmanager
@@ -1171,3 +1172,41 @@ def test_the_chat_remembers_this_conversation_and_answers_in_place(pilot, monkey
         sess.commit()
     earlier = content_history.thread(owner, course_id, before_id=restarted)
     assert [turn["params"]["prompt"] for turn in earlier] == ["Make that tab red", "Crimson"]
+
+
+def test_a_warm_course_goes_straight_to_gemini_and_a_write_drops_it(pilot, monkeypatch):
+    from musai.coursebuild import content_snapshots
+
+    client, _, (professor_id, course_id, _), writes, _ = pilot
+    owner = settings.owner_email
+    opened = []
+    real_connect = routes_content.content_moodle.connect
+
+    def counting(*args, **kwargs):
+        opened.append(threading.current_thread().name)
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(routes_content.content_moodle, "connect", counting)
+    csrf = routes_content._csrf(professor_id, course_id)
+    assistant = f"/courses/{course_id}/content-assistant"
+    assert client.post(f"{assistant}/warm", data={"csrf": csrf}).status_code == 204
+    assert client.post(f"{assistant}/warm", data={"csrf": "wrong"}).status_code == 403
+    deadline = time.monotonic() + 5
+    while content_snapshots.stats.get("warmed", 0) < 1 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert opened == ["musai-assistant-warm"]
+
+    client.post(f"{assistant}/propose", data={"prompt": "Make a new tab called abc", "csrf": csrf})
+    job = wait(owner)
+    read = next(e for e in job["result"]["events"] if e["event"] == "moodle_snapshot_read")
+    assert read["cached"] is True and len(opened) == 1  # no Moodle round trip before Gemini
+
+    client.post(f"{assistant}/{job['id']}/review", data={"decision": "approve", "csrf": csrf})
+    wait(owner)
+    assert writes and len(opened) == 2  # approving always reads the live course
+    # The fake Gemini proposes "abc" again: the fresh read sees the tab the approval just created.
+    client.post(f"{assistant}/propose", data={"prompt": "Make a new tab called abc again", "csrf": csrf})
+    job = wait(owner, status="failed")
+    read = next(e for e in job["result"]["events"] if e["event"] == "moodle_snapshot_read")
+    assert read["cached"] is False and len(opened) == 3  # the write dropped the copy
+    assert job["result"]["error"] == "A tab with that name already exists. Choose a different name."

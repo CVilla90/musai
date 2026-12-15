@@ -153,16 +153,20 @@ def _no_due_work_threads(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_shared_moodle_sessions():
-    """Each test starts and ends with an empty Moodle session cache (`moodle_direct.forget`).
+    """Each test starts and ends with empty Moodle session and course caches (`moodle_direct.forget`,
+    `content_snapshots.forget`).
 
     The cache lives for the whole process, so without this a cookie stored by one test's fake
     sign-in would be offered to the next test's page.
     """
     from musai.automation import moodle_direct
+    from musai.coursebuild import content_snapshots
 
     moodle_direct.forget()
+    content_snapshots.forget()
     yield
     moodle_direct.forget()
+    content_snapshots.forget()
 
 
 @pytest.fixture(autouse=True)

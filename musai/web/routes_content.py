@@ -1,9 +1,11 @@
 """Review and approve Course Assistant actions for the open Moodle course."""
 
+import functools
 import hashlib
 import hmac
 import json
 import logging
+from contextlib import ExitStack
 from datetime import datetime
 from secrets import token_hex
 from threading import Lock
@@ -25,7 +27,7 @@ from musai.automation.restore import RestoreAborted
 from musai.config import settings
 from musai.coursebuild import (
     activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_history,
-    content_lesson,
+    content_lesson, content_snapshots,
     content_moodle, content_resume, syllabus,
 )
 from musai.coursedates.discover import snapshot_from_editor
@@ -144,6 +146,34 @@ def _scope(request, sess, course_id, csrf=None, *, authoring=False):
     return professor, course
 
 
+def _snapshot_key(professor, course):
+    return content_snapshots.key(professor.email, course.id, course_host(course),
+                                 authoring=authoring_enabled(professor, course), pilot=owner_pilot(professor, course))
+
+
+def _read_course(professor, course):
+    """Read the course for the cache: what a proposal starts from, and the activity chooser."""
+    allow_authoring = authoring_enabled(professor, course)
+    with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor),
+                                host=course_host(course)) as site:
+        site.authoring = allow_authoring
+        site.pilot_allowed = owner_pilot(professor, course)
+        snapshot = site.snapshot()
+        chooser = site.activity_chooser() if allow_authoring and snapshot.get("introduction_authoring") else None
+    return snapshot, chooser
+
+
+def _drops_course_copies(apply):
+    """Writes make the cached course stale: drop it when the write ends, however it ends."""
+    @functools.wraps(apply)
+    def run(job_id, professor_id, course_id, *args, **kwargs):
+        try:
+            return apply(job_id, professor_id, course_id, *args, **kwargs)
+        finally:
+            content_snapshots.forget(course_id)
+    return run
+
+
 def _save_preferences(sess, professor_id, hidden, auto_approve):
     insert = sqlite_insert if sess.get_bind().dialect.name == "sqlite" else pg_insert
     values = {"hidden": hidden, "auto_approve": auto_approve}
@@ -237,6 +267,16 @@ def preferences(request: Request, course_id: int, csrf: str = Form(...),
     with Session(engine) as sess:
         professor, _ = _scope(request, sess, course_id, csrf, authoring=True)
         _save_preferences(sess, professor.id, hidden, auto_approve)
+    return Response(status_code=204)
+
+
+@router.post("/warm", status_code=204)
+def warm(request: Request, course_id: int, csrf: str = Form(...)):
+    """Read the course in the background while the professor types. Read-only; idempotent."""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = _scope(request, sess, course_id, csrf)
+        sess.expunge_all()
+    content_snapshots.warm(_snapshot_key(professor, course), lambda: _read_course(professor, course))
     return Response(status_code=204)
 
 
@@ -607,27 +647,44 @@ def _propose(job_id, professor_id, params):
               message="Reading the current Moodle course…")
         host = course_host(course)
         allow_authoring = authoring_enabled(professor, course)
-        with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
-            site.on_event = lambda event, **detail: trace(job_id, event, **detail)
-            site.authoring = allow_authoring
-            site.pilot_allowed = owner_pilot(professor, course)
-            snapshot = site.snapshot()
+        snapshot_key = _snapshot_key(professor, course)
+        with ExitStack() as opened:
+            site = None
+
+            def live():
+                # Moodle opens only when the cached course is missing or a step needs the live site.
+                nonlocal site
+                if site is None:
+                    site = opened.enter_context(content_moodle.connect(
+                        int(course.moodle_course_id), resolve_for_professor(professor), host=host))
+                    site.on_event = lambda event, **detail: trace(job_id, event, **detail)
+                    site.authoring = allow_authoring
+                    site.pilot_allowed = owner_pilot(professor, course)
+                return site
+
+            cached = content_snapshots.get(snapshot_key)
+            snapshot = cached["snapshot"] if cached else live().snapshot()
+            chooser = cached["chooser"] if cached else None
             trace(job_id, "moodle_snapshot_read", sections=len(snapshot["sections"]),
-                  quizzes=len(snapshot["quizzes"]), format=snapshot["format"], message="Preparing your proposal…")
+                  quizzes=len(snapshot["quizzes"]), format=snapshot["format"], cached=bool(cached),
+                  age_s=cached["age_s"] if cached else 0, message="Preparing your proposal…")
             branches = ()
             if allow_authoring and snapshot.get("introduction_authoring") and params["hidden"]:
                 branches = activity_catalog.authoring_branches(params["prompt"])
                 if branches:
-                    available = site.activity_chooser()
+                    available = chooser if chooser is not None else live().activity_chooser()
+                    chooser = available
                     if any(activity_catalog.MODULES[kind] not in available for kind in branches):
                         raise content_agent.ReviewError("This Moodle site doesn't offer that activity type, so it can't be added here. Choose another type, or ask your Moodle administrator to turn it on.")
                     trace(job_id, "activity_branches_loaded", branches=list(branches))
+            if not cached:
+                content_snapshots.put(snapshot_key, snapshot, chooser)
             proposal = _generate_review(job_id, course, actor, params, snapshot,
                                         allow_authoring=allow_authoring, activity_branches=branches)
             _refuse_graded_removal(course, proposal)
             settings_version = None
             if len(proposal.actions) == 1 and proposal.actions[0].settings_only():
-                settings_version = site.preview_quiz_settings(proposal.actions[0])
+                settings_version = live().preview_quiz_settings(proposal.actions[0])
         trace(job_id, "proposal_validated", actions=[action.kind for action in proposal.actions],
               elapsed_ms=round((monotonic() - started) * 1000))
         review = {"proposal": proposal.model_dump(mode="json"), "hidden": params["hidden"],
@@ -650,6 +707,7 @@ def _propose(job_id, professor_id, params):
         return {"ok": False, "error": "Moodle did not respond. Try preparing the proposal again."}
 
 
+@_drops_course_copies
 def _apply_restore(job_id, professor_id, course_id, review, path):
     wrote = False
 
@@ -706,6 +764,7 @@ def _apply_restore(job_id, professor_id, course_id, review, path):
         path.unlink(missing_ok=True)
 
 
+@_drops_course_copies
 def _apply(job_id, professor_id, course_id, review, *, continuing=False):
     completed = list(review.get("completed", [])) if continuing else []
     checkpoint = review.get("checkpoint") if continuing else None

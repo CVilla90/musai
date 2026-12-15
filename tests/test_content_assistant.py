@@ -307,6 +307,57 @@ def test_edited_syllabus_builds_once_with_hidden_content(pilot, monkeypatch):
     assert client.post(edit_url, data={**data, "revision": 2}).status_code == 409
 
 
+def test_a_picture_travels_from_the_request_to_the_label(pilot, monkeypatch, tmp_path):
+    import io
+    from PIL import Image
+    from musai.coursebuild import attachments
+
+    client, _, (professor_id, course_id, _), writes, current = pilot
+    current["sections"].append({"id": "77", "number": 3, "name": "Week 3", "visible": False, "modules": []})
+    current["introduction_authoring"] = True
+    monkeypatch.setattr(attachments, "ROOT", tmp_path)
+    seen = []
+
+    def generate(**kwargs):
+        seen.append(json.loads(kwargs["contents"]))
+        label = {"kind": "label", "name": "Meet your professor", "section": "section:77",
+                 "description": "Hi! I'm your English teacher.", "image": True, "image_alt": "Photo of the professor"}
+        return gemini.AiResult(ok=True, text=json.dumps({"message": "Ready", "actions": [label]}))
+
+    received = []
+    monkeypatch.setattr(routes_content.gemini, "generate", generate)
+    monkeypatch.setattr(routes_content.content_lesson, "resource",
+                        lambda site, action, **kw: received.append((action, kw)) or
+                        {"id": "900", "name": action.name, "hidden": True, "section_id": "77", "chapters": []})
+    raw = io.BytesIO()
+    Image.new("RGB", (40, 60), "#cc3366").save(raw, "PNG")
+    url = f"/courses/{course_id}/content-assistant"
+    data = {"csrf": routes_content._csrf(professor_id, course_id), "hidden": "true",
+            # A request that would otherwise go to the Gradebook reader: the picture keeps it here.
+            "prompt": "Gradebook: create a label introducing me with my photo in Week 3"}
+    sent = client.post(url + "/propose", data=data, files={"picture": ("Mi Foto.png", raw.getvalue(), "image/png")})
+    assert sent.status_code == 200
+    draft = wait(settings.owner_email)
+    assert seen[0]["attached_picture"] == {"attached": True, "shape": "portrait"}
+    assert draft["result"]["picture"]["name"] == "mi-foto.jpg"
+    assert draft["result"]["proposal"]["actions"][0]["image"] is True
+    assert "With your picture" in client.get(f"{url}/{draft['id']}").text
+    thumbnail = client.get(f"{url}/{draft['id']}/picture")
+    assert thumbnail.status_code == 200 and thumbnail.headers["content-type"] == "image/jpeg"
+    assert thumbnail.headers["cache-control"].startswith("private")
+    client.post(f"{url}/{draft['id']}/review", data={**data, "decision": "approve"})
+    wait(settings.owner_email)
+    action, kw = received[0]
+    assert action.image and kw["picture"]["name"] == "mi-foto.jpg"
+    assert kw["picture_blob"] == attachments.load(professor_id, kw["picture"])
+
+    # Not a picture: the request fails with the reason, before Gemini is asked.
+    seen.clear()
+    client.post(url + "/propose", data=data, files={"picture": ("notes.pdf", b"%PDF-1.7", "application/pdf")})
+    refused = wait(settings.owner_email, status="failed")
+    assert "JPG, PNG, WebP or GIF" in refused["result"]["error"] and seen == []
+
+
 def test_preview_approval_and_followup_quiz(pilot):
     client, engine, (professor_id, course_id, prod_id), writes, _ = pilot
     url = f"/courses/{course_id}/content-assistant"
@@ -652,7 +703,7 @@ def test_mixed_quiz_produces_type_specific_moodle_fields():
     assert fields[2]["answer[1]"] == "Hey" and fields[2]["fraction[1]"] == "1.0"
     assert fields[3]["responseformat"] == "plain" and fields[3]["attachments"] == "0"
     assert fields[4]["shuffleanswers"] == "1" and fields[4]["fraction[0]"] == "1.0"
-    with pytest.raises(content_agent.ReviewError, match="pilot tab"):
+    with pytest.raises(content_agent.ReviewError, match="test tab for now"):
         parse({**action, "section": "section:8902"})
 
 
@@ -734,7 +785,7 @@ def test_quiz_catalog_and_settings_without_pilot_tab(format_name):
     assert content_moodle.timing_fields({"controls": {"attempts": ["0", "1"]}}, action) == {"attempts": "0"}
     with pytest.raises(MoodleSourceError, match="requested number of attempts"):
         content_moodle.timing_fields({"controls": {"attempts": ["1"]}}, action)
-    with pytest.raises(content_agent.ReviewError, match="one quiz"):
+    with pytest.raises(content_agent.ReviewError, match="only change a quiz's dates"):
         validate(kind="remove_quiz", target="quiz:13")
 
 
@@ -841,7 +892,8 @@ def lesson_actions():
                 {"criterion": "Use a suitable greeting", "points": 40}]
     return [
         {"kind": "section", "name": "Introduction", "first": True},
-        {**intro, "kind": "label", "name": "Meet your professor", "portrait": True},
+        {**intro, "kind": "label", "name": "Meet your professor", "image": True,
+         "image_alt": "Photo of Professor Ana López"},
         {**intro, "kind": "forum", "name": "Introduce yourself - forum", "closes": "2027-02-08T20:00", "criteria": criteria},
         {**intro, "kind": "book", "name": "How to introduce yourself", "chapters": [
             {"title": "A model", "body": "Hi! I’m Rosa."}, {"title": "Practise", "body": "Try it with a partner."},
@@ -852,33 +904,111 @@ def lesson_actions():
     ]
 
 
+PICTURE = {"sha256": "a" * 64, "name": "ana-lopez.jpg", "mime": "image/jpeg", "width": 800, "height": 1000,
+           "bytes": 1234}
+
+
 def test_introduction_lesson_is_one_manual_proposal_bound_to_the_new_tab():
-    snapshot = {**authoring_snapshot(), "introduction_authoring": True, "pilot_course": True}
+    snapshot = {**authoring_snapshot(), "introduction_authoring": True}
     actions = lesson_actions()
-    plan = content_agent.validated(json.dumps({"message": "Ready", "actions": actions}), snapshot, hidden=True)
+    plan = content_agent.validated(json.dumps({"message": "Ready", "actions": actions}), snapshot, hidden=True,
+                                   picture=PICTURE)
     assert len(plan.actions) == 6 and plan.actions[0].first
     assert all(a.section == "Introduction" and a.section_id is None for a in plan.actions[1:])
+    assert [a.image for a in plan.actions] == [False, True, False, False, False, False]
     assert not content_agent.eligible_for_auto_approval(plan, hidden=True)
-    assert content_agent.validated(plan.model_dump_json(), snapshot, hidden=True) == plan
-    with pytest.raises(content_agent.ReviewError, match="First-tab placement"):
-        content_agent.validated(plan.model_dump_json(), {**snapshot, "introduction_authoring": False}, hidden=True)
-    # The sample portrait stays in the Capacitación pilot's Introduction; other resources go in any tab.
-    with pytest.raises(content_agent.ReviewError, match="sample professor portrait"):
-        parse({**actions[1], "section": "abc"}, snapshot)
-    with pytest.raises(content_agent.ReviewError, match="sample professor portrait"):
-        content_agent.validated(json.dumps({"message": "Ready", "actions": actions}),
-                                {**snapshot, "pilot_course": False}, hidden=True)
+    assert content_agent.validated(plan.model_dump_json(), snapshot, hidden=True, picture=PICTURE) == plan
+    with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
+        content_agent.validated(plan.model_dump_json(), {**snapshot, "introduction_authoring": False}, hidden=True,
+                                picture=PICTURE)
+    # Any tab, any course with editing on: the introduction is no longer tied to the pilot.
+    def intro_in(tab):
+        return content_agent.validated(json.dumps({"message": "Ready", "actions": [{**actions[1], "section": tab}]}),
+                                       snapshot, hidden=True, picture=PICTURE)
+
+    first, later = intro_in("abc"), intro_in("Elsewhere")
+    assert first.actions[0].section_id == "8901" and first.actions[0].image and first.notes == []
+    assert later.actions[0].section_id == "8902" and later.notes == [content_agent.FIRST_TAB_TIP]
+    assert plan.notes == []  # a new Introduction tab placed first
     assert parse({**actions[2], "section": "abc"}, snapshot).actions[0].section_id == "8901"
-    with pytest.raises(content_agent.ReviewError, match="not available in this course"):
+    with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
         parse({**actions[2], "section": "abc"}, {**snapshot, "introduction_authoring": False})
+    with pytest.raises(content_agent.ReviewError, match="Only a new tab named"):
+        parse({"kind": "section", "name": "Welcome", "first": True}, snapshot)
+
+
+def test_attached_picture_goes_in_exactly_one_resource():
+    snapshot = {**authoring_snapshot(), "introduction_authoring": True}
+    label = {"kind": "label", "name": "Welcome", "section": "abc", "description": "Hi, I'm Ana."}
+    forum = {"kind": "forum", "name": "Say hello", "section": "abc", "description": "Introduce yourself."}
+
+    def plan(*items, picture=PICTURE):
+        return content_agent.validated(json.dumps({"message": "Ready", "actions": list(items)}), snapshot,
+                                       hidden=True, picture=picture)
+
+    # Gemini forgot the flag: one candidate gets it; two need the professor to say which.
+    assert plan(label).actions[0].image
+    with pytest.raises(content_agent.ReviewError, match="Say which item"):
+        plan(label, forum)
+    assert [a.image for a in plan({**label, "image": True}, {**forum, "image": True}).actions] == [True, False]
+    with pytest.raises(content_agent.ReviewError, match="no picture attached"):
+        plan({**label, "image": True}, picture=None)
+    with pytest.raises(content_agent.ReviewError, match="A picture can go in"):
+        plan({"kind": "section", "name": "Week 9"})
+    # On a tab the flag is dropped rather than refused.
+    tab = content_agent.Action.model_validate({"kind": "section", "name": "Week 9", "image": True, "image_alt": "x"})
+    assert not tab.image and tab.image_alt is None
+    # A question back to the professor keeps the picture for the next turn.
+    assert content_agent.validated(json.dumps({"message": "Which tab?", "actions": []}), snapshot,
+                                   hidden=True, picture=PICTURE).actions == []
+    context = json.loads(content_agent.context(snapshot, subject="English I", hidden=True, language="en",
+                                               prompt="Use my photo", picture=PICTURE))
+    assert context["attached_picture"] == {"attached": True, "shape": "portrait"}
+    assert "a" * 64 not in json.dumps(context) and "ana-lopez" not in json.dumps(context)
+    # Blank optional fields from Gemini mean "not set", except unlimited attempts on a quiz.
+    forum = content_agent.Action.model_validate({"kind": "forum", "name": "Hi", "section": "abc", "description": "x",
+                                                 "opens": "", "closes": "", "limit_minutes": 0, "attempts": 0})
+    assert forum.opens is None and forum.closes is None and forum.limit_minutes is None and forum.attempts is None
+    assert content_agent.Action.model_validate({**QUIZ, "attempts": 0}).attempts == 0
+
+
+def test_attachments_strip_metadata_and_refuse_what_is_not_a_picture(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    from musai.coursebuild import attachments
+
+    monkeypatch.setattr(attachments, "ROOT", tmp_path)
+    photo = Image.new("RGB", (3000, 2000), "#3366cc")
+    exif = Image.Exif()
+    exif[0x8825] = {2: (25, 30, 0)}  # GPS latitude
+    exif[0x0112] = 6  # rotated: should come out upright (portrait)
+    raw = io.BytesIO()
+    photo.save(raw, "JPEG", exif=exif)
+    saved = attachments.save(7, "Foto Perfil Ñandú.JPG", raw.getvalue())
+    assert saved["name"] == "foto-perfil-nandu.jpg" and saved["mime"] == "image/jpeg"
+    assert (saved["width"], saved["height"]) == (1067, 1600)
+    blob = attachments.load(7, saved)
+    with Image.open(io.BytesIO(blob)) as cleaned:
+        assert not cleaned.getexif()
+    with pytest.raises(attachments.PictureRefused, match="JPG, PNG"):
+        attachments.save(7, "notes.pdf", b"%PDF-1.7 not a picture")
+    with pytest.raises(attachments.PictureRefused, match="empty"):
+        attachments.save(7, "x.png", b"")
+    with pytest.raises(attachments.PictureRefused, match="no longer available"):
+        attachments.load(8, saved)
 
 
 def test_resource_preview_escapes_ai_text_and_validates_rubric():
     actions = lesson_actions()
-    mock = content_agent.Action.model_validate({**actions[1], "description": "Hello <script>f()</script> & welcome."})
-    html = content_lesson.render_description(mock, "https://capacitacion.uach.mx/draftfile.php/1/user/draft/2/portrait.png")
+    intro = content_agent.Action.model_validate({**actions[1], "description": "Hello <script>f()</script> & welcome."})
+    shown = {"url": "https://capacitacion.uach.mx/draftfile.php/1/user/draft/2/ana-lopez.jpg",
+             "alt": content_lesson.picture_alt(intro), "width": 800, "height": 1000}
+    html = content_lesson.render_description(intro, shown)
     assert "&lt;script&gt;" in html and "<script>" not in html
-    assert 'style="' in html and "elena.torres@example.org" in html and "alt=" in html
+    assert 'alt="Photo of Professor Ana López"' in html and 'width="800" height="1000"' in html
+    assert "example.org" not in html and "Elena" not in html
+    forum_with_photo = content_lesson.render_description(content_agent.Action.model_validate(actions[2]), shown)
+    assert forum_with_photo.index("<img") < forum_with_photo.index("Example text.")
     forum = content_agent.Action.model_validate(actions[2])
     assert "60 points" in content_lesson.render_description(forum)
     with pytest.raises(content_agent.ReviewError):
@@ -924,6 +1054,35 @@ def test_resource_checks_the_approved_tab_id_before_opening_a_form():
     with pytest.raises(MoodleSourceError, match="approved tab"):
         content_lesson.resource(moodle, action, hidden=True, progress=lambda _: None)
     assert len(requested) == 1
+
+
+def test_picture_upload_uses_the_editor_picker_for_its_own_file_type():
+    origin = "https://capacitacion.uach.mx"
+    picker = {"defaultlicense": "allrightsreserved", "itemid": 555, "env": "editor", "client_id": "c1",
+              "context": {"id": 77, "instanceid": "162"}, "accepted_types": [".gif", ".jpg", ".jpeg", ".png"],
+              "repositories": {"4": {"type": "upload"}, "5": {"type": "recent"}}, "maxbytes": 2000000,
+              "areamaxbytes": -1}
+    page = SimpleNamespace(text=lambda: f"<script>M.init({json.dumps(picker)});</script>")
+    blob = b"\xff\xd8 a cleaned jpeg"
+    picture = {**PICTURE, "bytes": len(blob)}
+    sent = []
+
+    def request(path, method="GET", multipart=None):
+        if method == "POST":
+            sent.append(multipart)
+            return SimpleNamespace(json=lambda: {"url": f"{origin}/draftfile.php/9/user/draft/555/ana-lopez.jpg"})
+        return SimpleNamespace(body=lambda: blob)
+
+    site = SimpleNamespace(course_id="162", origin=origin, key="sess", request=request, event=lambda *a, **k: None)
+    url = content_lesson.upload_picture(site, page, {"data": {"introeditor[itemid]": "555"}}, picture, blob)
+    assert url.endswith("/555/ana-lopez.jpg")
+    assert sent[0]["accepted_types[]"] == ".jpg" and sent[0]["repo_id"] == "4"
+    assert sent[0]["repo_upload_file"] == {"name": "ana-lopez.jpg", "mimeType": "image/jpeg", "buffer": blob}
+    # A Moodle editor that does not take this file type refuses before uploading anything.
+    picker["accepted_types"] = [".png"]
+    with pytest.raises(MoodleSourceError, match="did not offer a picture upload"):
+        content_lesson.upload_picture(site, page, {"data": {"introeditor[itemid]": "555"}}, picture, blob)
+    assert len(sent) == 1
 
 
 def test_quiz_removal_requires_two_separate_confirmations(pilot, monkeypatch):

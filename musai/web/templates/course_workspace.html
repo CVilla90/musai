@@ -118,6 +118,19 @@
   .content-composer-toolbar { padding-inline-start: .25rem; }
   .content-send { margin-inline-start: auto; border-radius: 999px; padding-inline: 1rem; }
   .content-send span[aria-hidden] { font-size: 1rem; line-height: 1; }
+  .content-attach { border-radius: 999px; padding-inline: .7rem; color: var(--ink-soft, inherit); }
+  .content-attach:has(input:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+  .content-picture-chip { display: inline-flex; align-items: center; gap: .4rem; max-width: 14rem;
+                          padding-block: .2rem; animation: content-picture-in .18s ease-out; }
+  .content-picture-chip img { width: 1.5rem; height: 1.5rem; object-fit: cover; border-radius: .35rem; }
+  .content-picture-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .content-picture-clear { min-width: 1.5rem; min-height: 1.5rem; border-radius: 999px; line-height: 1; }
+  .content-picture-clear:hover { background: rgba(0, 0, 0, .08); }
+  .content-picture-preview { display: inline-flex; align-items: center; gap: .6rem; margin-top: .6rem; }
+  .content-picture-preview img { width: 4rem; height: 4rem; object-fit: cover; border-radius: .75rem;
+                                 box-shadow: 0 1px 3px rgba(0, 0, 0, .12); animation: content-picture-in .2s ease-out; }
+  @keyframes content-picture-in { from { opacity: 0; transform: translateY(4px) scale(.96); } }
+  @media (prefers-reduced-motion: reduce) { .content-picture-chip { animation: none; } }
   .content-composer #content-visibility[data-visible="true"] { background: var(--warning-tint); color: var(--warning); }
   .content-composer [hidden] { display: none; }
   .activity-restore-picker {

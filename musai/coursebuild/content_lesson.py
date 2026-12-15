@@ -4,13 +4,11 @@ import hashlib
 import json
 import re
 from html import escape, unescape
-from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from musai.coursebuild.content_agent import INTRO_TITLE, PILOT_COURSE, clean
 from musai.coursebuild.content_moodle import COURSE_FORM, MODULE_FORM, _KEEP_COURSE_FIELDS, date_fields, require
 
-PORTRAIT = Path(__file__).with_name("assets") / "introduction-professor.png"
 BOOK_FORM = "/mod/book/edit.php"
 RESOURCE_TYPES = {"label": "label", "forum": "forum", "book": "book", "assignment": "assign", "choice": "choice",
                   "page": "page"}
@@ -72,7 +70,19 @@ def contrasting_text(background):
     return "#000000" if luminance >= .179 else "#ffffff"
 
 
-def render_description(action, portrait_url=None):
+def picture_alt(action):
+    return action.image_alt or action.name or "Picture"
+
+
+def _picture(picture, style):
+    """The professor's picture as one <img>. picture: {"url", "alt", "width", "height"}."""
+    if not picture:
+        return ""
+    return (f'<img src="{escape(picture["url"], quote=True)}" alt="{escape(picture["alt"], quote=True)}" '
+            f'width="{int(picture["width"])}" height="{int(picture["height"])}" style="{style}">')
+
+
+def render_description(action, picture=None):
     body = plain_paragraphs(action.description)
     if action.criteria:
         criteria = "".join(f"<li><strong>{item.points} points</strong> — {escape(item.criterion)}</li>"
@@ -86,6 +96,9 @@ def render_description(action, portrait_url=None):
     if text_color:
         body = re.sub(r"<(p|h3|li|strong)>", rf'<\1 style="color:{text_color}">', body)
     if action.kind != "label":
+        if picture:
+            body = ('<div style="margin:0 0 1rem;">' + _picture(
+                picture, "display:block;max-width:100%;height:auto;border-radius:.75rem;") + "</div>" + body)
         layout = action.description_layout
         if not palette and not layout:
             return body
@@ -103,17 +116,7 @@ def render_description(action, portrait_url=None):
         border = f'border-left:4px solid {accent};' if accent else ""
         return f'<div style="padding:1rem;{background}{border}">{body}</div>'
 
-    photo = ""
-    contact = ""
-    if portrait_url:
-        photo = (f'<img src="{escape(portrait_url, quote=True)}" alt="Portrait of fictional professor Elena Torres" '
-                 'width="160" height="160" style="width:10rem;height:10rem;border-radius:50%;object-fit:cover;flex:none;">')
-        contact_color = text_color or "#28433d"
-        link_color = text_color or "#18574c"
-        contact = (f'<p style="color:{contact_color};margin:.7rem 0 0;">'
-                   f'<strong style="color:{contact_color};">Mock contact</strong><br>'
-                   f'<a href="mailto:elena.torres@example.org" style="color:{link_color};">elena.torres@example.org</a>'
-                   '<br>Course questions and office hours via Moodle Messages.</p>')
+    photo = _picture(picture, "width:min(14rem,100%);height:auto;border-radius:1rem;flex:none;")
     background = palette.get("background", "#edf6f2")
     accent = palette.get("accent")
     border = f"border-left:4px solid {accent};" if accent else ""
@@ -123,7 +126,7 @@ def render_description(action, portrait_url=None):
         '<div style="display:flex;flex-wrap:wrap;gap:1.2rem;align-items:flex-start;">' + photo + (
             f'<div style="flex:1 1 17rem;min-width:0;color:{text_color or "#19372e"};overflow-wrap:anywhere;">'
             f'<h2 style="margin:0 0 .75rem;font-size:1.75rem;color:{text_color or "#19372e"};">{escape(action.name)}</h2>'
-            f'<div style="color:{text_color or "#28433d"};line-height:1.55;">{body}{contact}</div></div></div></section>'
+            f'<div style="color:{text_color or "#28433d"};line-height:1.55;">{body}</div></div></div></section>'
         )
     )
 
@@ -177,7 +180,7 @@ def move_first(site, section_id):
     return {"id": section_id, "name": INTRO_TITLE, "first": True}
 
 
-def portrait_picker(html, item_id, course_id):
+def picture_picker(html, item_id, course_id, extension):
     decoder = json.JSONDecoder()
     for loc in re.finditer(r'\{"defaultlicense"', html):
         try:
@@ -186,33 +189,35 @@ def portrait_picker(html, item_id, course_id):
             continue
         if (str(config.get("itemid")) == item_id and config.get("env") == "editor"
                 and str(config.get("context", {}).get("instanceid")) == course_id
-                and ".png" in config.get("accepted_types", [])):
+                and (extension in config.get("accepted_types", []) or "*" in config.get("accepted_types", []))):
             return config
     return None
 
 
-def upload_portrait(site, response, form):
-    require(PORTRAIT.is_file(), "The mock professor portrait is missing from this installation.")
+def upload_picture(site, response, form, picture, blob):
+    """Put the professor's picture in this form's editor draft area; returns its draft URL."""
     item_id = form["data"].get("introeditor[itemid]")
-    config = portrait_picker(response.text(), item_id, site.course_id)
-    require(config, "Moodle did not provide an image picker for this label.")
+    filename = picture["name"]
+    extension = "." + filename.rsplit(".", 1)[-1]
+    config = picture_picker(response.text(), item_id, site.course_id, extension)
+    require(config, "Moodle did not offer a picture upload for this item.")
     repos = [key for key, value in config["repositories"].items() if value["type"] == "upload"]
     require(len(repos) == 1, "Moodle did not offer its file upload repository.")
-    blob = PORTRAIT.read_bytes()
-    filename = PORTRAIT.name
+    require(len(blob) <= int(config["maxbytes"]) or int(config["maxbytes"]) <= 0,
+            "The picture is larger than this Moodle site accepts. Attach a smaller one.")
     fields = {"action": "upload", "repo_id": repos[0], "ctx_id": str(config["context"]["id"]),
               "env": "editor", "sesskey": site.key, "client_id": config["client_id"], "itemid": item_id,
-              "savepath": "/", "title": filename, "accepted_types[]": ".png", "maxbytes": str(config["maxbytes"]),
+              "savepath": "/", "title": filename, "accepted_types[]": extension, "maxbytes": str(config["maxbytes"]),
               "areamaxbytes": str(config["areamaxbytes"]), "license": config["defaultlicense"],
-              "author": "MUS+A-I demo", "repo_upload_file": {"name": filename, "mimeType": "image/png", "buffer": blob}}
+              "author": "MUS+AI", "repo_upload_file": {"name": filename, "mimeType": picture["mime"], "buffer": blob}}
     upload = site.request("/repository/repository_ajax.php", method="POST", multipart=fields).json()
     url = upload.get("url", "")
     path = urlsplit(url).path
     require(not upload.get("error") and url.startswith(site.origin + "/draftfile.php/") and
-            path.endswith(f"/{item_id}/{filename}"), "Moodle did not confirm the portrait upload.")
-    require(site.request(url).body() == blob, "The Moodle draft portrait did not match the uploaded file.")
-    site.event("label_portrait_uploaded", bytes=len(blob), sha256=hashlib.sha256(blob).hexdigest())
-    return url, blob
+            path.endswith(f"/{item_id}/{filename}"), "Moodle did not confirm the picture upload.")
+    require(site.request(url).body() == blob, "The picture Moodle stored did not match the attached one.")
+    site.event("resource_picture_uploaded", bytes=len(blob), sha256=hashlib.sha256(blob).hexdigest())
+    return url
 
 
 def resource_fields(form, action, html, *, syllabus_build=False):
@@ -321,7 +326,7 @@ def verify_book_order(site, cmid, items, chapter_ids):
     site.event("book_order_verified", book_id=cmid, chapter_ids=chapter_ids)
 
 
-def resource(site, action, *, hidden, progress, syllabus_build=False):
+def resource(site, action, *, hidden, progress, syllabus_build=False, picture=None, picture_blob=None):
     if syllabus_build:
         require(_authoring(site) and hidden, "A syllabus build creates hidden activities only.")
     else:
@@ -344,8 +349,12 @@ def resource(site, action, *, hidden, progress, syllabus_build=False):
     response = site.request(path)
     target = {"course": site.course_id, "section": number, "modulename": module}
     form = site.form(path, {**target, "update": "0"}, response=response)
-    draft, portrait = upload_portrait(site, response, form) if action.portrait else (None, None)
-    html = render_description(action, draft)
+    shown = None
+    if action.image:
+        require(picture and picture_blob, "The attached picture is no longer available. Attach it again.")
+        shown = {"url": upload_picture(site, response, form, picture, picture_blob), "alt": picture_alt(action),
+                 "width": picture["width"], "height": picture["height"]}
+    html = render_description(action, shown)
     fields = resource_fields(form, action, html, syllabus_build=syllabus_build)
     site.submit(MODULE_FORM, form, fields, "submitbutton2", omit=inactive_completion_fields(form))
     current = site.state()
@@ -366,13 +375,14 @@ def resource(site, action, *, hidden, progress, syllabus_build=False):
     for field in rich_fields[1:]:
         if field in fields:
             verify_description(site, html, saved.get(field, ""), check_colors=bool(action.description_style))
-    if portrait:
-        require(len(details["images"]) == 1 and details["images"][0]["alt"] == "Portrait of fictional professor Elena Torres",
-                "Moodle did not keep the portrait and its alternative text.")
+    if shown:
+        require(len(details["images"]) == 1 and details["images"][0]["alt"] == shown["alt"],
+                "Moodle did not keep the picture and its description.")
         display_url = details["images"][0]["src"] or ""
-        require(display_url.startswith(site.origin + "/draftfile.php/") and urlsplit(display_url).path.endswith("/" + PORTRAIT.name)
-                and site.request(display_url).body() == portrait, "Moodle could not verify its stored portrait.")
-        site.event("label_portrait_verified", resource_id=cmid, bytes=len(portrait))
+        require(display_url.startswith(site.origin + "/draftfile.php/")
+                and urlsplit(display_url).path.endswith("/" + picture["name"])
+                and site.request(display_url).body() == picture_blob, "Moodle could not verify the stored picture.")
+        site.event("resource_picture_verified", resource_id=cmid, bytes=len(picture_blob))
     book_chapters = chapters(site, cmid, action.chapters, progress=progress) if module == "book" else []
     if not hidden:
         site.ajax("core_courseformat_update_course", action="cm_show", ids=[int(cmid)])

@@ -18,6 +18,13 @@
 {% macro tone(kind) -%}{{ tones.get(kind, 'create') }}{%- endmacro %}
 {% set resource_links = {'forum': 'forum', 'book': 'book', 'assignment': 'assign', 'choice': 'choice', 'page': 'page'} %}
 {% set catalog = content_activity_catalog | default({}) %}
+{% macro picture_preview(action) -%}
+  <figure class="content-picture-preview">
+    <img src="{{ assistant_url }}/{{ content_job.id }}/picture" alt="{{ action.image_alt or '' }}"
+         width="{{ content_job.params.picture.width }}" height="{{ content_job.params.picture.height }}" loading="lazy">
+    <figcaption class="text-xs text-muted">{{ t('With your picture') }}</figcaption>
+  </figure>
+{%- endmacro %}
 {% macro action_label(kind) -%}
   {{- labels.get(kind) or (catalog[kind].title if kind in catalog else kind) -}}
 {%- endmacro %}
@@ -120,6 +127,7 @@
   {% if result.decision == 'auto' %}<p class="mt-2 text-sm text-muted">{{ t('Applied using auto-approval for hidden drafts.') }}</p>{% endif %}
   {% elif proposal and proposal.actions %}
   <h3 id="content-proposal-title" class="font-serif text-xl font-semibold text-ink">{{ t('Review proposal') }}</h3>
+  {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
   {% elif proposal %}
   <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('Update your request') }}</h3>
   <p class="mt-2 text-sm text-ink">{{ proposal.message }}</p>
@@ -136,6 +144,7 @@
   {% elif reviewing %}
     <p class="mt-2 text-sm text-ink">{{ action_label(actions[0].kind) }} · <strong>{{ step_name(actions[0]) }}</strong></p>
     {% if actions[0].section %}<p class="mt-1 text-sm text-muted">{{ t('Tab') }} “{{ actions[0].section }}”</p>{% endif %}
+    {% if actions[0].image %}{{ picture_preview(actions[0]) }}{% endif %}
     {% if actions[0].kind == 'edit_quiz' %}{{ quiz_settings(actions[0]) }}{% endif %}
     {% if actions[0].kind in catalog or actions[0].kind == 'section' %}
     <p class="mt-1 text-sm text-muted">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</p>
@@ -273,10 +282,10 @@
       {% if (action.kind in catalog and action.kind != 'quiz') or action.kind in ('label', 'forum', 'book', 'assignment', 'choice', 'page') %}
       <p class="mt-2 text-muted">
         {{ t('Tab') }} “{{ action.section }}”
-        {% if action.portrait %}· {{ t('Mock professor portrait and contact card') }}{% endif %}
         {% if action.chapters %}· {{ t('Chapters') }} {{ action.chapters|length }}{% endif %}
         {% if action.criteria %}· {{ t('Graded out of 100') }}{% endif %}
       </p>
+      {% if action.image %}{{ picture_preview(action) }}{% endif %}
       {% if action.opens or action.closes %}
       <ul class="mt-1 text-muted">
         {% if action.opens %}<li>{{ t('Opens') }} {{ action.opens | replace('T', ' ') | truncate(16, True, '') }} ({{ content_timezone }})</li>{% endif %}

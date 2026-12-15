@@ -299,7 +299,7 @@ class ContentMoodle:
         return {
             "format": form["data"]["format"], "formats": sorted(set(options) & FORMATS.keys()),
             "introduction_authoring": authoring,
-            # The pilot's demo extras (the mock portrait, the pilot tab) stay in Capacitación.
+            # The pilot's demo extras (the pilot tab) stay in Capacitación.
             "pilot_course": authoring_pilot,
             "restore_available": authoring,
             "activities": [{"id": str(cm["id"]), "name": clean(unescape(cm["name"])), "module": cm["module"],

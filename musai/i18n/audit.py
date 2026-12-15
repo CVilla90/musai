@@ -213,6 +213,9 @@ def python_strings() -> set[str]:
     out |= set(gradebook_workbook.MARK_LABELS.values())
     out.add(inbox.UNAVAILABLE)
     out |= job_messages()
+    from musai.coursebuild import content_agent
+    out.add(content_agent.InvalidProposal.MESSAGE)
+    out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)  # raised through super().__init__, which the scan skips
     for module in (activitymap, gradebook_changes, gradebook_prompt, gradebook_workbook, hub, plan,
                    routes_course, routes_dates, routes_gradebook, routes_grader, routes_settings):
         for call in ast.walk(ast.parse(Path(module.__file__).read_text(encoding="utf-8"))):
@@ -236,9 +239,10 @@ JOB_MESSAGE_MODULES = (
     "musai/coursebuild/activity_restore.py", "musai/coursebuild/activity_backup.py",
     "musai/web/routes_content.py", "musai/web/routes_syllabus.py",
     "musai/grading/mapping_changes.py", "musai/grading/mapping_prompt.py",
+    "musai/coursebuild/attachments.py",
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
-                  "HTTPException", "MappingError", "progress", "_unique"}
+                  "HTTPException", "MappingError", "progress", "_unique", "PictureRefused"}
 #: Elsewhere, only these calls' `error=` reach a page: the Course Assistant's mapping review.
 _ERROR_PAGES = {"musai/web/routes_course.py": {"_mapping_page"}}
 

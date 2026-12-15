@@ -94,8 +94,8 @@ def authoring_branches(prompt):
     selected = matches(prompt)
     if not selected:
         return ()
-    # Keep legacy quiz editing, restore, and the Introduction portrait workflow intact.
-    if re.search(r"\b(?:restore|import|move|rename|remove|edit|backup|portrait|format)\b", prompt, re.I):
+    # Keep legacy quiz editing and restore intact.
+    if re.search(r"\b(?:restore|import|move|rename|remove|edit|backup|format)\b", prompt, re.I):
         return ()
     if set(selected) & EXTENDED_KINDS or "moodle activity & resource lab" in prompt.casefold():
         return selected

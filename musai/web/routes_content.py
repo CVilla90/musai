@@ -24,7 +24,7 @@ from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
 from musai.config import settings
 from musai.coursebuild import (
-    activity_backup, activity_catalog, activity_restore, content_activities, content_agent, content_lesson,
+    activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_lesson,
     content_moodle, content_resume, syllabus,
 )
 from musai.coursedates.discover import snapshot_from_editor
@@ -241,10 +241,15 @@ def preferences(request: Request, course_id: int, csrf: str = Form(...),
 
 @router.post("/propose")
 def propose(request: Request, course_id: int, prompt: str = Form(..., max_length=syllabus.MAX_TEXT),
-            csrf: str = Form(...), hidden: bool = Form(False), auto_approve: bool = Form(False)):
+            csrf: str = Form(...), hidden: bool = Form(False), auto_approve: bool = Form(False),
+            picture: UploadFile | None = File(None)):
     prompt = prompt.replace("\r\n", "\n").strip()
     if not prompt:
         raise HTTPException(422, "Describe what you want to create.")
+    upload = picture if picture is not None and picture.filename else None
+    if upload is not None:
+        # A picture means new course content: skip the dates, Gradebook, grading and syllabus readers.
+        return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload)
     from musai.coursedates.editor import assistant_request
     date_request = assistant_request(prompt)
     if date_request:
@@ -287,6 +292,10 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
             raise HTTPException(403, "Reload Course Assistant and try again.")
         instruction, source = pasted if pasted else (prompt, "")
         return routes_syllabus.request_upload(request, professor, course, instruction, pasted_text=source)
+    return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve)
+
+
+def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upload=None):
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = _scope(request, sess, course_id, csrf)
         if authoring_enabled(professor, course):
@@ -295,12 +304,19 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
             _save_preferences(sess, professor.id, hidden, auto_approve)
         else:
             hidden, auto_approve = True, False
+    params = {"target": course_id, "prompt": prompt, "hidden": hidden,
+              "auto_approve": auto_approve, "language": current(request)}
+    if upload is not None:
+        # A picture the professor can fix fails inside the request, where its message is shown.
+        try:
+            params["picture"] = attachments.save(professor.id, upload.filename or "",
+                                                 upload.file.read(attachments.MAX_UPLOAD + 1))
+        except attachments.PictureRefused as exc:
+            params["picture_error"] = str(exc)
     with _start_lock:
         running = jobs.running_for(professor.email, KIND, target=str(course_id))
         if running:
             return _redirect(course_id, running["id"])
-        params = {"target": course_id, "prompt": prompt, "hidden": hidden,
-                  "auto_approve": auto_approve, "language": current(request)}
         job_id = jobs.start(KIND, owner=professor.email, params=params,
                             work=lambda job_id: _propose(job_id, professor.id, params))
     return _redirect(course_id, job_id)
@@ -317,6 +333,19 @@ def status(request: Request, course_id: int, job_id: int):
     return templates.TemplateResponse(request, "content_assistant_status.html", {
         "request": request, "course": course, "content_job": job, **values,
     })
+
+
+@router.get("/{job_id}/picture")
+def attached_picture(request: Request, course_id: int, job_id: int):
+    """The cleaned picture attached to one of this professor's requests, for its proposal card."""
+    with Session(engine) as sess:
+        professor, _course = _scope(request, sess, course_id)
+        picture = _job(professor.email, course_id, job_id)["params"].get("picture")
+    try:
+        blob = attachments.load(professor.id, picture or {})
+    except attachments.PictureRefused:
+        raise HTTPException(404, "This request has no picture.") from None
+    return Response(blob, media_type=picture["mime"], headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/{job_id}/activity-backup")
@@ -508,7 +537,8 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
     contents = content_agent.context(snapshot, subject=course.subject, hidden=params["hidden"],
                                      language=params["language"], prompt=params["prompt"],
                                      course_name=f"{course.subject} · {course.moodle_fullname or course.group_code}",
-                                     moodle_space=course_host(course), allow_authoring=allow_authoring)
+                                     moodle_space=course_host(course), allow_authoring=allow_authoring,
+                                     picture=params.get("picture"))
     system, schema = content_agent.SYSTEM, content_agent.SCHEMA
     if pilot:
         request = json.loads(contents)
@@ -534,7 +564,8 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
             raise content_agent.ReviewError("Gemini could not prepare a proposal. Try again in a moment.")
         try:
             proposal = content_agent.validated(result.text, snapshot, hidden=params["hidden"],
-                                               allow_authoring=allow_authoring, activity_branches=activity_branches)
+                                               allow_authoring=allow_authoring, activity_branches=activity_branches,
+                                               picture=params.get("picture"))
             if any(action.external_url and action.external_url not in params["prompt"] for action in proposal.actions):
                 raise content_agent.ReviewError("Include the exact HTTPS URL to add as a Moodle resource.")
             return proposal
@@ -560,6 +591,8 @@ def _propose(job_id, professor_id, params):
         with Session(engine) as sess:
             allowed, reason = budget.check(sess, actor, is_admin=access.is_owner(actor))
             sess.commit()
+        if params.get("picture_error"):
+            raise content_agent.ReviewError(params["picture_error"])
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
             raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
@@ -580,7 +613,7 @@ def _propose(job_id, professor_id, params):
                 if branches:
                     available = site.activity_chooser()
                     if any(activity_catalog.MODULES[kind] not in available for kind in branches):
-                        raise content_agent.ReviewError("A requested activity type is unavailable in this Moodle course.")
+                        raise content_agent.ReviewError("This Moodle site doesn't offer that activity type, so it can't be added here. Choose another type, or ask your Moodle administrator to turn it on.")
                     trace(job_id, "activity_branches_loaded", branches=list(branches))
             proposal = _generate_review(job_id, course, actor, params, snapshot,
                                         allow_authoring=allow_authoring, activity_branches=branches)
@@ -593,7 +626,8 @@ def _propose(job_id, professor_id, params):
         review = {"proposal": proposal.model_dump(mode="json"), "hidden": params["hidden"],
                   "before": content_agent.fingerprint(snapshot), "moodle_id": str(course.moodle_course_id),
                   "moodle_host": host, "settings_version": settings_version,
-                  "current_format": snapshot["format"], "section_zero_above_tabs": snapshot.get("section_zero_above_tabs")}
+                  "current_format": snapshot["format"], "section_zero_above_tabs": snapshot.get("section_zero_above_tabs"),
+                  "picture": params.get("picture")}
         if branches:
             review["activity_branches"] = list(branches)
         if params["auto_approve"] and content_agent.eligible_for_auto_approval(proposal, hidden=params["hidden"]):
@@ -623,7 +657,7 @@ def _apply_restore(job_id, professor_id, course_id, review, path):
 
     try:
         professor, course = _target(professor_id, course_id)
-        content_moodle.require(authoring_enabled(professor, course), "Restoring a quiz is not available in this course.")
+        content_moodle.require(authoring_enabled(professor, course), "Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
         _require_review_target(course, review)
         metadata = review["restore_file"]
         with path.open("rb") as archive:
@@ -726,7 +760,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     raise content_agent.ReviewError("The Moodle course changed. Request a new proposal.")
                 proposal = content_agent.validated(json.dumps(review["proposal"]), snapshot, hidden=hidden,
                                                    allow_authoring=allow_authoring, syllabus_build=syllabus_build,
-                                                   activity_branches=branches)
+                                                   activity_branches=branches, picture=review.get("picture"))
             if branches:
                 available = site.activity_chooser()
                 if (not hidden or not snapshot.get("introduction_authoring")
@@ -734,8 +768,13 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                         or any(activity_catalog.MODULES[kind] not in available for kind in branches)
                         or any(action.kind not in ("section", *branches) for action in proposal.actions)):
                     raise content_agent.ReviewError("The reviewed activity types are no longer available here.")
-            if any(a.portrait for a in proposal.actions) and not content_lesson.PORTRAIT.is_file():
-                raise content_agent.ReviewError("The mock professor portrait is missing from this installation.")
+            picture = review.get("picture")
+            picture_blob = None
+            if any(a.image for a in proposal.actions):
+                try:
+                    picture_blob = attachments.load(professor_id, picture or {})
+                except attachments.PictureRefused as exc:
+                    raise content_agent.ReviewError(str(exc)) from None
             if review["decision"] == "auto" and not content_agent.eligible_for_auto_approval(proposal, hidden=hidden):
                 raise content_agent.ReviewError("These changes need your approval.")
             if any(a.kind in content_agent.REMOVALS for a in proposal.actions) and not (
@@ -785,6 +824,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                                "hide": "Hiding it from students…", "show": "Showing it to students…",
                                "remove": "Removing it from Moodle…"
                                }.get(operation, "Creating the Moodle activity…"))
+                pictured = {"picture": picture, "picture_blob": picture_blob} if action.image else {}
                 if action.kind == "format":
                     saved = site.format(action.format)
                 elif action.kind == "section":
@@ -799,11 +839,13 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 elif syllabus_build and operation in content_agent.SYLLABUS_RESOURCES:
                     saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True)
                 elif operation in branches and operation == "page":
-                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True)
+                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True,
+                                                    **pictured)
                 elif operation in branches and operation in activity_catalog.EXTENDED_KINDS:
                     saved = content_activities.create(site, action, progress=progress)
                 elif operation in content_agent.LESSON_ACTIONS:
-                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress)
+                    saved = content_lesson.resource(site, action, hidden=hidden, progress=progress,
+                                                    **pictured)
                 elif operation in ("hide", "show"):
                     saved = site.set_visibility(action)
                 elif operation == "remove":

@@ -90,11 +90,11 @@ def test_remove_takes_an_activity_or_an_empty_tab_and_needs_authoring():
     assert _one({"kind": "remove", "target": "section:52"}).actions[0].affected[0]["type"] == "section"
     with pytest.raises(content_agent.ReviewError, match="empty tab"):
         _one({"kind": "remove", "target": "section:51"})
-    with pytest.raises(content_agent.ReviewError, match="one action"):
+    with pytest.raises(content_agent.ReviewError, match="one at a time"):
         content_agent.validated(json.dumps({"message": "Ready", "actions": [
             {"kind": "remove", "target": "activity:3"}, {"kind": "hide", "target": "activity:2"},
         ]}), SNAPSHOT, hidden=True)
-    with pytest.raises(content_agent.ReviewError, match="not available"):
+    with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
         _one({"kind": "remove", "target": "activity:3"}, {**SNAPSHOT, "introduction_authoring": False})
     assert content_agent.TONES["remove"] == "remove" and "remove" in content_agent.REMOVALS
     assert content_agent.TONES["hide"] == content_agent.TONES["show"] == "change"
@@ -228,7 +228,7 @@ def test_description_layouts_use_inline_styles(layout, needle):
 
 
 def test_quiz_restores_need_authoring():
-    with pytest.raises(content_agent.ReviewError, match="not available in this course"):
+    with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
         _one({"kind": "restore_activity", "name": "Coffee"}, {**SNAPSHOT, "restore_available": False})
 
 

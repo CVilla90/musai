@@ -40,6 +40,9 @@ DescriptionStyle = dict[Literal["background", "text", "accent"], HexColor]
 #: omitted the whole object every time, even for "black background", so every label came out in
 #: the default green. fold_colors() turns the flat fields back into description_style.
 COLOR_FIELDS = {"background_color": "background", "text_color": "text", "accent_color": "accent"}
+#: More colors for a multicolor request: the panel becomes a gradient from the background through
+#: these. Three colors could not say "very colorful" (December 14: it came out yellow with a red accent).
+GRADIENT_FIELD = "gradient_colors"
 #: The professor's attached picture can go in these; on any other kind the flag is dropped.
 PICTURE_KINDS = (*LESSON_ACTIONS, "page")
 PICTURE_FIELDS = ("image", "image_alt")
@@ -47,28 +50,39 @@ PICTURE_FIELDS = ("image", "image_alt")
 FILE_KINDS = ("resource", "folder")
 
 
+def _hex(value):
+    """Gemini's color string as #rrggbb: adds a missing # and expands #rgb; blank stays blank."""
+    value = str(value or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}", value):
+        value = "#" + value
+    if re.fullmatch(r"#[0-9a-fA-F]{3}", value):
+        value = "#" + "".join(ch * 2 for ch in value[1:])
+    return value
+
+
 def fold_colors(data, styled_kinds):
     """Move Gemini's flat *_color strings into description_style; blank means no color.
 
     Colors on a kind without a styled description (a tab, a quiz) are dropped, not refused.
+    gradient_colors becomes description_gradient the same way.
     """
-    if not isinstance(data, dict) or not any(key in data for key in COLOR_FIELDS):
+    if not isinstance(data, dict) or not any(key in data for key in (*COLOR_FIELDS, GRADIENT_FIELD)):
         return data
     data = dict(data)
     if data.get("kind") not in styled_kinds:
-        for field in COLOR_FIELDS:
+        for field in (*COLOR_FIELDS, GRADIENT_FIELD):
             data.pop(field, None)
         return data
     style = dict(data.get("description_style") or {})
     for field, key in COLOR_FIELDS.items():
-        value = (data.pop(field, None) or "").strip()
-        if re.fullmatch(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}", value):
-            value = "#" + value
-        if re.fullmatch(r"#[0-9a-fA-F]{3}", value):
-            value = "#" + "".join(ch * 2 for ch in value[1:])
+        value = _hex(data.pop(field, None))
         if value:
             style[key] = value
     data["description_style"] = style
+    if GRADIENT_FIELD in data:
+        gradient = [color for color in map(_hex, data.pop(GRADIENT_FIELD) or []) if color]
+        if gradient:
+            data["description_gradient"] = gradient[:4]
     return data
 
 
@@ -88,9 +102,13 @@ def fold_blanks(data):
 
 
 def fold_picture(data):
-    """Gemini answers image/image_alt on every action; keep them only where a picture can go."""
-    if isinstance(data, dict) and data.get("kind") not in PICTURE_KINDS and any(key in data for key in PICTURE_FIELDS):
-        data = {key: value for key, value in data.items() if key not in PICTURE_FIELDS}
+    """Gemini answers image/image_alt on every action; keep them only where a picture can go.
+
+    The introduction flag goes the same way: only a label, page or activity introduces anyone.
+    """
+    if isinstance(data, dict) and data.get("kind") not in PICTURE_KINDS and any(
+            key in data for key in (*PICTURE_FIELDS, "introduction")):
+        data = {key: value for key, value in data.items() if key not in (*PICTURE_FIELDS, "introduction")}
     return data
 
 
@@ -123,7 +141,8 @@ SCHEMA = {
         "actions": {"type": "ARRAY", "items": {
             # Required keys may be left blank. Left optional, Gemini skipped the colors even after
             # announcing "a colorful label", and with only the colors required it skipped section.
-            "type": "OBJECT", "required": ["kind", "name", "section", "description", *COLOR_FIELDS, *PICTURE_FIELDS],
+            "type": "OBJECT", "required": ["kind", "name", "section", "description", *COLOR_FIELDS, GRADIENT_FIELD,
+                                           *PICTURE_FIELDS],
             "properties": {
                 "kind": {"type": "STRING", "enum": ["format", "section", "quiz", "restore_activity", *EXISTING_ACTIONS, *LESSON_ACTIONS]},
                 "name": {"type": "STRING"}, "format": {"type": "STRING", "enum": list(FORMATS)},
@@ -132,8 +151,10 @@ SCHEMA = {
                 "opens": {"type": "STRING"}, "closes": {"type": "STRING"},
                 "limit_minutes": {"type": "INTEGER"}, "attempts": {"type": "INTEGER"},
                 "first": {"type": "BOOLEAN"}, "image": {"type": "BOOLEAN"}, "image_alt": {"type": "STRING"},
+                "introduction": {"type": "BOOLEAN"},
                 "description": {"type": "STRING"},
                 **{field: {"type": "STRING"} for field in COLOR_FIELDS},
+                GRADIENT_FIELD: {"type": "ARRAY", "items": {"type": "STRING"}},
                 "description_layout": {"type": "STRING", "enum": ["card", "callout", "banner"]},
                 "chapters": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["title", "body"],
                     "properties": {"title": {"type": "STRING"}, "body": {"type": "STRING"}}}},
@@ -187,6 +208,7 @@ The only actions are:
   the course's first tab, keep the requested tab and add one short sentence to message
   recommending the first tab, where students look first. Write the professor's own
   introduction in first person with the details they give; never invent names or contacts.
+  Set introduction:true on the item that introduces the professor or the course.
   Pictures: attached_picture describes a picture the professor attached to this request.
   When it is present, set image:true on the one label, forum, book, assignment, choice or
   page that should show it (their photo goes in their introduction), and write image_alt,
@@ -209,9 +231,13 @@ The only actions are:
   a block of "1. " lines for ordered steps, and **bold** for a few key words.
   Design: Moodle drops style blocks, classes and scripts and keeps only inline style
   attributes, so the application renders the design for you. Choose description_layout
-  ("card" for a calm panel, "callout" for a tip, warning or deadline, "banner" for a title
-  strip in the accent color) and six-digit hex colors: background_color for the panel,
-  text_color for the foreground, accent_color for the border or strip, each with its #.
+  ("card" for a calm panel, "callout" for a compact tip, warning or deadline box, "banner"
+  for a title strip in the accent color; labels use it too) and six-digit hex colors:
+  background_color for the panel, text_color for the foreground, accent_color for the
+  border or strip, each with its #. For a rainbow, multicolor, gradient or "very colorful"
+  request, also list 2 to 4 more vivid colors in gradient_colors: the panel becomes a
+  gradient from background_color through them and the application keeps the text
+  readable. Otherwise gradient_colors is [].
   A request that names a color or says colorful, colors, bright, vivid, colorido or de
   colores REQUIRES all three color fields on that resource; never leave them empty then.
   Use named colors exactly (black background with white text = #000000 and #FFFFFF), and
@@ -271,6 +297,8 @@ and an empty name otherwise. Use action.section for a quiz's destination and act
 a format change. Omit the other fields when they do not apply. Generate the real
 quiz questions and choices.
 Default to 5 questions, multiple choice with 4 distinct choices, and shuffled answers.
+Outside the pilot tab every question is multichoice: write a true/false item as multichoice
+with the two choices True and False.
 Honor requested counts from 1 to 20. For multichoice use choices (2 to 5) and correct
 (zero-based index). For truefalse use truth (boolean). For match use pairs (3 distinct
 left/right pairs unless the professor requests 4 to 6). For shortanswer use choices as
@@ -301,10 +329,13 @@ class ReviewError(RuntimeError):
 class InvalidProposal(ReviewError):
     MESSAGE = "I couldn't turn that into a complete plan. Try again, naming the tab and what to create or change."
 
-    def __init__(self, error: ValidationError):
-        super().__init__(self.MESSAGE)
-        self.issues = [{"field": ".".join(map(str, item["loc"])), "type": item["type"], "message": item["msg"]}
-                       for item in error.errors(include_input=False, include_url=False)]
+    def __init__(self, error: ValidationError | None = None, *, issues: list[dict] | None = None,
+                 message: str | None = None):
+        # `issues` go back to Gemini on the one retry; `message` is what the professor reads if it fails again.
+        super().__init__(message or self.MESSAGE)
+        self.issues = issues if issues is not None else [
+            {"field": ".".join(map(str, item["loc"])), "type": item["type"], "message": item["msg"]}
+            for item in error.errors(include_input=False, include_url=False)]
 
 
 def clean(text: str) -> str:
@@ -382,10 +413,13 @@ class Action(BaseModel):
     before: str | None = Field(default=None, max_length=255)
     affected: list[dict[str, str]] = Field(default_factory=list)
     first: bool = False
+    #: Gemini's flag for an item that introduces the professor or the course (the first-tab tip).
+    introduction: bool = False
     image: bool = False
     image_alt: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
     description_style: DescriptionStyle = Field(default_factory=dict)
+    description_gradient: list[HexColor] = Field(default_factory=list, max_length=4)
     description_layout: Literal["card", "callout", "banner"] | None = None
     chapters: list[Chapter] = Field(default_factory=list, max_length=6)
     criteria: list[Criterion] = Field(default_factory=list, max_length=8)
@@ -431,7 +465,7 @@ class Action(BaseModel):
         if self.description and not (syllabus_build and self.kind == "quiz"):
             # Gemini describes quizzes and tabs it was not asked to describe; nothing would show it.
             self.description = None
-        if (self.image or self.description_style or self.description_layout
+        if (self.image or self.description_style or self.description_gradient or self.description_layout
                 or self.chapters or self.criteria or self.options):
             raise ValueError("Unexpected lesson fields")
         if self.first and self.kind not in ("section", "move_tab"):
@@ -475,7 +509,8 @@ class Action(BaseModel):
         if not all((self.name, self.section, self.description)) or any((
             self.format, self.target, self.before, self.questions, self.opens, self.closes,
             self.limit_minutes, self.attempts is not None, self.first, self.image,
-            self.description_style, self.description_layout, self.chapters, self.criteria, self.options,
+            self.description_style, self.description_gradient, self.description_layout, self.chapters,
+            self.criteria, self.options,
         )):
             raise ValueError("Incomplete or inconsistent activity")
         if self.kind == "url":
@@ -564,7 +599,9 @@ def _first_tab_tip(proposal, snapshot):
     first_id = next((s["id"] for s in snapshot["sections"] if numbers and int(s["number"]) == min(numbers)), None)
     new_first = {a.name.casefold() for a in proposal.actions if a.kind == "section" and a.first}
     for action in proposal.actions:
-        if action.kind != "label" or not (action.image or _INTRODUCTION.search(f"{action.name} {action.description}")):
+        if action.kind not in PICTURE_KINDS or not (
+                action.introduction or (action.kind == "label" and (
+                    action.image or _INTRODUCTION.search(f"{action.name} {action.description}")))):
             continue
         in_first = (action.section_id == first_id if action.section_id else
                     action.section.casefold() in new_first or not numbers)
@@ -625,7 +662,7 @@ def activity_prompt(branches):
     selected["kind"] = {"type": "STRING", "enum": list(allowed)}
     required = ["kind", "name", "section", "description"]
     required.extend(field for field in ("items", "chapters", "options", "criteria", "questions", *COLOR_FIELDS,
-                                        *PICTURE_FIELDS)
+                                        GRADIENT_FIELD, *PICTURE_FIELDS)
                     if field in selected)
     schema = {**SCHEMA, "properties": {**SCHEMA["properties"], "actions": {
         "type": "ARRAY", "items": {"type": "OBJECT", "required": required, "properties": selected},
@@ -943,16 +980,39 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
             elif action.kind in LESSON_ACTIONS and action.kind not in activity_branches:
                 if not snapshot.get("introduction_authoring"):
                     raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
-            if any(q.type != "multichoice" for q in action.questions) and (
-                not snapshot.get("pilot") or action.section_id != PILOT_SECTION
-            ):
-                raise ReviewError("Quizzes that mix question types can be created only in the Capacitación test tab for now. Use multiple-choice questions here, or ask for the quiz in that tab.")
+            if action.questions and (not snapshot.get("pilot") or action.section_id != PILOT_SECTION):
+                _multiple_choice_only(action, index=proposal.actions.index(action))
         finished.append(action)
     proposal.actions = finished
     _first_tab_tip(proposal, snapshot)
     if kinds and not finished:
         proposal.message = "The course already uses that format."
     return proposal
+
+
+_SPANISH = re.compile(r"[¿¡ñáéíóú]|\b(?:el|la|los|las|es|son|del|una?|qué|cuál|verdadero|falso)\b", re.I)
+
+
+def _multiple_choice_only(action, *, index):
+    """Outside the Capacitación test tab a quiz holds multiple-choice questions only.
+
+    Gemini still writes a true/false question now and then (2 of about 14 live runs, December 15).
+    That one converts without loss: a multiple-choice question with the two choices. Any other
+    type goes back to Gemini once with the reason, then reaches the professor as a plain refusal.
+    """
+    for question in action.questions:
+        if question.type == "truefalse":
+            yes, no = ("Verdadero", "Falso") if _SPANISH.search(question.text) else ("True", "False")
+            question.type, question.choices, question.correct = "multichoice", [yes, no], 0 if question.truth else 1
+            question.truth = None
+    other = sorted({question.type for question in action.questions if question.type != "multichoice"})
+    if other:
+        raise InvalidProposal(
+            issues=[{"field": f"actions.{index}.questions", "type": "question_type",
+                     "message": f"This tab takes only multiple-choice questions; rewrite the {', '.join(other)} "
+                                "questions as multichoice with 2 to 5 choices and one correct answer"}],
+            message="Quizzes that mix question types can be created only in the Capacitación test tab for now. "
+                    "Use multiple-choice questions here, or ask for the quiz in that tab.")
 
 
 def _place_picture(proposal, picture):
@@ -987,6 +1047,26 @@ def _check_files(proposal, documents):
                           "and send the request again.")
     if any(number > len(documents) for number in shared):
         raise ReviewError("The plan named a file that isn't attached. Ask again, saying which file to share.")
+
+
+#: Actions that only add something new. Checked again against the live course at approval, they
+#: do not depend on what else changed there; edits, moves and removals do.
+CREATIONS = frozenset(("section", "quiz", *LESSON_ACTIONS, *activity_catalog.BRANCHES))
+
+
+#: What a hand edit in Moodle changes. Anything else (the format, editing rights, the pilot tab)
+#: still asks for a new proposal.
+CONTENT_KEYS = frozenset(("activities", "backup_activities", "sections", "quizzes"))
+
+
+def creates_only(proposal: dict) -> bool:
+    actions = proposal.get("actions") or []
+    return bool(actions) and all(action.get("kind") in CREATIONS and not action.get("first") for action in actions)
+
+
+def settings_fingerprint(snapshot: dict) -> str:
+    """The fingerprint of everything but tabs and activities: what must not change under a proposal."""
+    return fingerprint({key: value for key, value in snapshot.items() if key not in CONTENT_KEYS})
 
 
 def eligible_for_auto_approval(proposal: Proposal, *, hidden: bool) -> bool:

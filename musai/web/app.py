@@ -149,6 +149,9 @@ async def lifespan(app: FastAPI):
     # On local dev (SQLite): creates all tables on startup.
     # On Replit Postgres: Alembic migration handles it; init_db is a no-op.
     init_db()
+    # Course Assistant attachments are working material, deleted a day after they arrive.
+    from musai.coursebuild import attachments
+    attachments.sweep_now_and_then()
     # Extra Chromium flags (CHROMIUM_ARGS) for every browser job; none locally.
     from musai.automation import browser_flags
     if extra := browser_flags.install():

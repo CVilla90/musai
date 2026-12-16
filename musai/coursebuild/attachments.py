@@ -8,14 +8,21 @@ only that description, never the original bytes or the professor's file path.
 Files (PDF, Word, Excel, PowerPoint, Markdown, text, CSV) are kept byte for byte, because the
 professor may ask to post them in the course as they are. Their text is read once, when they
 arrive, and stored next to them: Gemini reads that text, never the file itself.
+
+MUS+AI is not storage (owner, December 15, 2026). Attachments are working material for one
+conversation and its approvals, and are deleted RETENTION after they arrive (`sweep`). Professors
+keep their own copies; anything that must last lives in Moodle.
 """
 
 import hashlib
 import io
+import os
 import re
+import time
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from threading import Lock
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
@@ -52,6 +59,11 @@ _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+#: A conversation lasts 12 hours (content_history.WINDOW); a day leaves time to approve its proposals.
+RETENTION = timedelta(hours=24)
+_SWEEP_EVERY_S = 600
+_sweep_lock = Lock()
+_last_sweep = None
 
 
 class AttachmentRefused(ValueError):
@@ -73,6 +85,49 @@ def _stem(filename: str) -> str:
 
 def _folder(professor_id: int) -> Path:
     return ROOT / str(int(professor_id))
+
+
+def _store(path: Path, blob: bytes) -> None:
+    """Write once by hash; the same file sent again only restarts its retention clock."""
+    if path.is_file():
+        os.utime(path)
+        return
+    partial = path.with_name(path.name + ".part")
+    partial.write_bytes(blob)
+    partial.replace(path)
+
+
+def sweep(now: float | None = None) -> int:
+    """Delete every attachment that arrived more than RETENTION ago. Returns how many files went."""
+    cutoff = (time.time() if now is None else now) - RETENTION.total_seconds()
+    removed = 0
+    if not ROOT.is_dir():
+        return 0
+    for folder in ROOT.iterdir():
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            try:
+                if path.is_file() and path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    removed += 1
+            except OSError:
+                continue  # in use or already gone: the next sweep tries again
+        try:
+            folder.rmdir()  # only succeeds when empty
+        except OSError:
+            pass
+    return removed
+
+
+def sweep_now_and_then() -> None:
+    """Sweep at most every _SWEEP_EVERY_S seconds: called on uploads and page visits, cheap otherwise."""
+    global _last_sweep
+    with _sweep_lock:
+        if _last_sweep is not None and time.monotonic() - _last_sweep < _SWEEP_EVERY_S:
+            return
+        _last_sweep = time.monotonic()
+    sweep()
 
 
 def save(professor_id: int, filename: str, data: bytes) -> dict:
@@ -108,11 +163,8 @@ def save(professor_id: int, filename: str, data: bytes) -> dict:
     ext = _TYPES[mime]
     folder = _folder(professor_id)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{digest}{ext}"
-    if not path.is_file():
-        partial = path.with_suffix(ext + ".part")
-        partial.write_bytes(blob)
-        partial.replace(path)
+    _store(folder / f"{digest}{ext}", blob)
+    sweep_now_and_then()
     return {"sha256": digest, "name": f"{_stem(filename)}{ext}", "mime": mime,
             "width": width, "height": height, "bytes": len(blob)}
 
@@ -334,12 +386,9 @@ def save_document(professor_id: int, filename: str, data: bytes) -> dict:
     digest = hashlib.sha256(data).hexdigest()
     folder = _folder(professor_id)
     folder.mkdir(parents=True, exist_ok=True)
-    for path, blob in ((folder / f"{digest}{extension}", data),
-                       (folder / f"{digest}{extension}.txt", text.encode("utf-8"))):
-        if not path.is_file():
-            partial = path.with_name(path.name + ".part")
-            partial.write_bytes(blob)
-            partial.replace(path)
+    _store(folder / f"{digest}{extension}", data)
+    _store(folder / f"{digest}{extension}.txt", text.encode("utf-8"))
+    sweep_now_and_then()
     mime, kind = DOCUMENTS[extension]
     described = {"sha256": digest, "name": _file_name(filename, extension), "ext": extension, "mime": mime,
                  "kind": kind, "bytes": len(data), "chars": len(text)}

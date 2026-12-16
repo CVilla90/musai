@@ -4,7 +4,7 @@ title: Course Assistant — create, show, hide and remove content by asking
 summary: Ask in plain words. The Course Assistant proposes the change, you approve it, MUS+AI writes it to your Moodle course and reads it back. New content in a live course always starts hidden.
 applies_to: musai
 tab: Course Assistant
-keywords: course assistant, create, activity, tab, hide, show, remove, delete, design, colors, label, forum, book, homework, poll, page, crear, ocultar, mostrar, eliminar
+keywords: course assistant, create, activity, tab, hide, show, remove, delete, design, colors, label, forum, book, homework, poll, page, crear, ocultar, mostrar, eliminar, attach, picture, file, pdf, word, excel, gradient, adjuntar, imagen, archivo
 ---
 
 The Course Assistant is the prompt box on each course's first tab. Write what you want, in
@@ -48,5 +48,21 @@ Nothing reaches Moodle before you approve it. The button colour tells you what k
 ## Design
 
 Moodle keeps only inline styles, so the Assistant designs for you. Ask for a colour, a callout
-for a tip or deadline, or a banner title. In the text it understands subheadings, bullet
-lists, numbered steps and **bold**. It never writes raw HTML.
+for a tip or deadline, or a banner title; labels take all three. Ask for *very colourful* or a
+rainbow and the panel becomes a gradient. When no text colour reads well on every colour of it,
+the words sit on a white panel inside the gradient. In the text it understands subheadings,
+bullet lists, numbered steps and **bold**. It never writes raw HTML.
+
+## Pictures and files
+
+Use the paperclip, or paste or drop, to attach one picture (up to 10 MB) and up to five files
+(PDF, Word, Excel, PowerPoint, Markdown, text or CSV, up to 20 MB each).
+
+- **A picture** goes into the label, page or activity you ask for. The Assistant never sees
+  the picture itself.
+- **A file** is read for context (*make a quiz from this reading*) or posted as it is: one
+  file as a File, several as a Folder, always hidden first. Later messages in the same
+  conversation can still use it.
+- **Reuse prompt** brings back that message's own picture and files.
+- MUS+AI is not storage: attachments are deleted a day after you send them. Keep your own
+  copies; what you post lives in Moodle.

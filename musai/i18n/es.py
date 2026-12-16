@@ -1861,6 +1861,7 @@ CATALOGUE: dict[str, str] = {
     "The PDF could not be opened. Export a fresh copy and attach it again.": "No se pudo abrir el PDF. Exporta una copia nueva y adjúntala de nuevo.",
     "The file is not plain text. Attach a PDF, Word, Excel, PowerPoint, Markdown, text or CSV file.": "El archivo no es texto simple. Adjunta un archivo PDF, Word, Excel, PowerPoint, Markdown, de texto o CSV.",
     "An attached file is no longer available. Attach it again.": "Un archivo adjunto ya no está disponible. Adjúntalo de nuevo.",
+    "The course changed in Moodle since the proposal; the new items still fit.": "El curso cambió en Moodle después de la propuesta; los elementos nuevos siguen siendo válidos.",
     "This request has no file attached. Attach it with the paperclip button and send the request again.": "Esta solicitud no tiene un archivo adjunto. Adjúntalo con el botón del clip y envía la solicitud de nuevo.",
     "The plan named a file that isn't attached. Ask again, saying which file to share.": "El plan mencionó un archivo que no está adjunto. Pídelo de nuevo e indica qué archivo compartir.",
     "The file is larger than this Moodle site accepts. Attach a smaller one.": "El archivo es más grande de lo que acepta este sitio de Moodle. Adjunta uno más pequeño.",

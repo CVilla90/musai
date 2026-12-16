@@ -100,7 +100,8 @@
          data-too-many="{{ t('Attach up to five files per request.') }}"
          data-old-office="{{ t('Save older Word, Excel or PowerPoint files in the current format (.docx, .xlsx or .pptx) and attach them again.') }}"
          data-wrong-type="{{ t('Attach a PDF, Word, Excel, PowerPoint, Markdown, text or CSV file.') }}"
-         data-remove="{{ t('Remove attachment') }}"></p>
+         data-remove="{{ t('Remove attachment') }}"
+         data-gone="{{ t('An attached file is no longer available. Attach it again.') }}"></p>
       {% endif %}
       <div class="content-composer-footer">
         {% if content_authoring %}
@@ -216,7 +217,7 @@
         item.append(link);
         return item;
       };
-      if (!input) return {list: () => [], add() {}, clear() {}, isPicture, fileChip};
+      if (!input) return {list: () => [], add() {}, clear() {}, reattach() {}, isPicture, fileChip};
       const list = form.querySelector('[data-content-attachments]');
       const problem = form.querySelector('[data-content-attach-error]');
       let chosen = [];
@@ -307,7 +308,26 @@
         event.preventDefault();
         add([...event.dataTransfer.files]);
       });
-      return {list: () => [...chosen], add, clear, isPicture, fileChip};
+      // Reusing a prompt brings back that turn's own attachments, never the ones left in the composer.
+      const reattach = async (bubble) => {
+        clear();
+        const sources = [...bubble.querySelectorAll('img.chat-bubble-picture'), ...bubble.querySelectorAll('a.chat-file[href]')];
+        const files = await Promise.all(sources.map(async (source) => {
+          try {
+            const response = await fetch(source.src || source.href, {credentials: 'same-origin'});
+            if (!response.ok) return null;
+            const blob = await response.blob();
+            const name = source.download || `picture.${(blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`;
+            return new File([blob], name, {type: blob.type});
+          } catch { return null; }
+        }));
+        add(files.filter(Boolean));
+        if (files.includes(null)) {
+          problem.textContent = problem.dataset.gone;
+          problem.hidden = false;
+        }
+      };
+      return {list: () => [...chosen], add, clear, reattach, isPicture, fileChip};
     })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
@@ -538,7 +558,10 @@
     };
     document.addEventListener('click', (event) => {
       const reuse = event.target.closest('[data-edit-saved-prompt]');
-      if (reuse) fillPrompt(reuse.dataset.prompt);
+      if (reuse) {
+        fillPrompt(reuse.dataset.prompt);
+        attachments.reattach(reuse.closest('.chat-bubble'));
+      }
       const idea = event.target.closest('[data-chat-suggestion]');
       if (idea) fillPrompt(idea.textContent.trim());
     });

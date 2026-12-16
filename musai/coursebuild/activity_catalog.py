@@ -58,9 +58,11 @@ BRANCHES = {
                     "Provide one item with a title and teaching text. MUS+AI builds a one-SCO SCORM 1.2 ZIP "
                     "with a completion control.", ("scorm",)),
     "label": Branch("Text and media area", "label", "Place text inline on the tab",
-                    ("background_color", "text_color", "accent_color"),
+                    ("background_color", "text_color", "accent_color", "gradient_colors", "description_layout"),
                     "Write a short inline heading and text. When the professor names colors or asks for a colorful look, "
-                    "set background_color, text_color and accent_color as six-digit hex colors.", ("label", "etiqueta")),
+                    "set background_color, text_color and accent_color as six-digit hex colors; for a multicolor or "
+                    "rainbow look add 2 to 4 more in gradient_colors, otherwise leave it []. description_layout: card, "
+                    "callout (a compact tip box) or banner (a title strip).", ("label", "etiqueta")),
     "url": Branch("URL", "url", "Link to an HTTPS resource", ("external_url",),
                   "Use the HTTPS URL explicitly supplied by the professor. Ask for it when absent.", ("link", "enlace")),
     "wiki": Branch("Wiki", "wiki", "Co-edit a reference page", ("items",),

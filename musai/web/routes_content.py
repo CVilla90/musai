@@ -278,6 +278,7 @@ def warm(request: Request, course_id: int, csrf: str = Form(...)):
         professor, course = _scope(request, sess, course_id, csrf)
         sess.expunge_all()
     content_snapshots.warm(_snapshot_key(professor, course), lambda: _read_course(professor, course))
+    attachments.sweep_now_and_then()
     return Response(status_code=204)
 
 
@@ -795,6 +796,7 @@ def _propose(job_id, professor_id, params):
               elapsed_ms=round((monotonic() - started) * 1000))
         review = {"proposal": proposal.model_dump(mode="json"), "hidden": params["hidden"],
                   "before": content_agent.fingerprint(snapshot), "moodle_id": str(course.moodle_course_id),
+                  "course_settings": content_agent.settings_fingerprint(snapshot),
                   "moodle_host": host, "settings_version": settings_version,
                   "current_format": snapshot["format"], "section_zero_above_tabs": snapshot.get("section_zero_above_tabs"),
                   "picture": params.get("picture")}
@@ -930,12 +932,22 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                           moodle_object_id=adopted["id"], result={"completed": completed, "checkpoint": checkpoint},
                           message="Found the tab MUS+AI added before it stopped.")
             else:
-                if not syllabus_build and fingerprint != review["before"]:
+                changed = not syllabus_build and fingerprint != review["before"]
+                if changed and not (content_agent.creates_only(review["proposal"])
+                                    and review.get("course_settings") == content_agent.settings_fingerprint(snapshot)):
                     raise content_agent.ReviewError("The Moodle course changed. Request a new proposal.")
                 proposal = content_agent.validated(json.dumps(review["proposal"]), snapshot, hidden=hidden,
                                                    allow_authoring=allow_authoring, syllabus_build=syllabus_build,
                                                    activity_branches=branches, picture=review.get("picture"),
                                                    documents=review.get("documents"))
+                if changed:
+                    # The proposal may come from the course copy of task 18, or the professor changed
+                    # something by hand meanwhile. New items that still check out exactly the same
+                    # against the live course go ahead; anything else needs a fresh proposal.
+                    if proposal.model_dump(mode="json")["actions"] != review["proposal"]["actions"]:
+                        raise content_agent.ReviewError("The Moodle course changed. Request a new proposal.")
+                    trace(job_id, "course_changed_elsewhere",
+                          message="The course changed in Moodle since the proposal; the new items still fit.")
             if branches:
                 available = site.activity_chooser()
                 if (not hidden or not snapshot.get("introduction_authoring")

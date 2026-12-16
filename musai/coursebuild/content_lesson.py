@@ -18,7 +18,8 @@ _MARKUP = """html => {
     return {images: [...doc.querySelectorAll('img')].map(img => ({src: img.getAttribute('src'), alt: img.alt})),
         styled: doc.querySelectorAll('[style]').length,
         colors: [...doc.querySelectorAll('[style]')]
-            .map(node => [node.style.backgroundColor, node.style.color, node.style.borderLeftColor])
+            .map(node => [node.style.backgroundColor, node.style.color, node.style.borderLeftColor,
+                          node.style.backgroundImage])
             .filter(colors => colors.some(Boolean)),
         parts: [...doc.querySelectorAll('h2,h3,p,li')].map(node => node.textContent.trim()).filter(Boolean)};
 }"""
@@ -63,11 +64,39 @@ def plain_paragraphs(text):
     return "".join(blocks)
 
 
-def contrasting_text(background):
-    rgb = [int(background[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+def _luminance(color):
+    rgb = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
     linear = [value / 12.92 if value <= .04045 else ((value + .055) / 1.055) ** 2.4 for value in rgb]
-    luminance = sum(channel * weight for channel, weight in zip(linear, (.2126, .7152, .0722)))
-    return "#000000" if luminance >= .179 else "#ffffff"
+    return sum(channel * weight for channel, weight in zip(linear, (.2126, .7152, .0722)))
+
+
+def contrasting_text(background):
+    return "#000000" if _luminance(background) >= .179 else "#ffffff"
+
+
+def contrast(first, second):
+    lighter, darker = sorted((_luminance(first), _luminance(second)), reverse=True)
+    return (lighter + .05) / (darker + .05)
+
+
+def readable_on(colors, preferred=None):
+    """A text color with 4.5:1 contrast on every one of `colors` (preferred first), or None."""
+    for candidate in ([preferred] if preferred else []) + ["#000000", "#ffffff"]:
+        if all(contrast(candidate, color) >= 4.5 for color in colors):
+            return candidate
+    return None
+
+
+def _fill(colors, *, shorthand=False):
+    """Inline CSS for a solid color, or a gradient through several (the first stays as a fallback color).
+
+    Labels have always written a solid color as the `background:` shorthand; that form is kept.
+    """
+    if len(colors) > 1:
+        return f"background-color:{colors[0]};background-image:linear-gradient(135deg,{','.join(colors)});"
+    if not colors:
+        return ""
+    return f"background:{colors[0]};" if shorthand else f"background-color:{colors[0]};"
 
 
 def picture_alt(action):
@@ -95,14 +124,22 @@ def render_description(action, picture=None):
         text_color = contrasting_text(palette["background"])
     if text_color:
         body = re.sub(r"<(p|h3|li|strong)>", rf'<\1 style="color:{text_color}">', body)
+    gradient = list(getattr(action, "description_gradient", None) or [])
     if action.kind != "label":
         if picture:
             body = ('<div style="margin:0 0 1rem;">' + _picture(
                 picture, "display:block;max-width:100%;height:auto;border-radius:.75rem;") + "</div>" + body)
         layout = action.description_layout
-        if not palette and not layout:
+        if not palette and not layout and not gradient:
             return body
-        background = f'background-color:{palette["background"]};' if "background" in palette else ""
+        stops = ([palette["background"]] if "background" in palette else []) + gradient
+        if gradient:
+            ink = readable_on(stops, text_color)
+            body = _recolor(body, ink or "#1F2937")
+            if not ink:
+                # Text that no color reads well on every stop sits on a light panel inside the gradient.
+                body = f'<div style="padding:1rem;border-radius:.6rem;background-color:#FFFFFF;">{body}</div>'
+        background = _fill(stops)
         accent = palette.get("accent")
         if layout == "banner":
             strip = accent or "#1D4ED8"
@@ -115,18 +152,73 @@ def render_description(action, picture=None):
                     f'border-left:6px solid {edge};">{body}</div>')
         border = f'border-left:4px solid {accent};' if accent else ""
         return f'<div style="padding:1rem;{background}{border}">{body}</div>'
+    return _label(action, body, picture, palette, text_color, gradient)
 
-    photo = _picture(picture, "width:min(14rem,100%);height:auto;border-radius:1rem;flex:none;")
-    background = palette.get("background", "#edf6f2")
+
+def _recolor(body, ink):
+    """Set one text color on every paragraph, subheading, list item and bold run."""
+    body = re.sub(r'<(p|h3|li|strong) style="color:[^"]*">', r"<\1>", body)
+    return re.sub(r"<(p|h3|li|strong)>", rf'<\1 style="color:{ink}">', body)
+
+
+def _label(action, body, picture, palette, text_color, gradient):
+    """A label is the whole design on the tab: a card (the default), a compact callout, or a banner.
+
+    With gradient colors the panel runs through them. When no text color reads at 4.5:1 on every
+    stop, the words sit on a white panel inside the gradient, so "very colorful" stays legible.
+    """
+    layout = action.description_layout or "card"
     accent = palette.get("accent")
+    stops = [palette.get("background", "#edf6f2")] + gradient
+    ink = text_color or "#19372e"
+    panel = ""
+    if gradient:
+        on_gradient = readable_on(stops, text_color)
+        if on_gradient:
+            ink = on_gradient
+        else:
+            ink = text_color if text_color and contrast(text_color, "#ffffff") >= 4.5 else "#1F2937"
+            panel = "background-color:#FFFFFF;border-radius:.75rem;padding:clamp(.8rem,2.5vw,1.25rem);"
+    body = _recolor(body, ink)
+    title = escape(action.name)
+    if layout == "banner":
+        strip_stops = [accent or stops[0]] + gradient
+        strip_ink = readable_on(strip_stops) or ("#000000" if contrast("#000000", strip_stops[0]) >= contrast("#ffffff", strip_stops[0]) else "#ffffff")
+        if not readable_on(strip_stops):
+            strip_stops = strip_stops[:1]  # a title no color reads on every stop gets the solid strip
+        photo = _picture(picture, "width:min(12rem,100%);height:auto;border-radius:.75rem;flex:none;")
+        return (
+            f'<section style="border:1px solid {accent or "#b8d2c8"};border-radius:1rem;overflow:hidden;max-width:64rem;">'
+            f'<h2 style="margin:0;padding:.8rem 1.2rem;font-size:1.5rem;{_fill(strip_stops, shorthand=True)}color:{strip_ink};">{title}</h2>'
+            f'<div style="padding:clamp(1rem,3vw,1.5rem);{_fill(stops, shorthand=True)}">'
+            f'<div style="display:flex;flex-wrap:wrap;gap:1.2rem;align-items:flex-start;{panel}">{photo}'
+            f'<div style="flex:1 1 17rem;min-width:0;color:{ink};line-height:1.55;overflow-wrap:anywhere;">{body}</div>'
+            '</div></div></section>'
+        )
+    if layout == "callout":
+        edge = accent or "#B45309"
+        callout_stops = stops if (gradient or "background" in palette) else ["#FFF8EB"]
+        if not (gradient or text_color or "background" in palette):
+            ink = "#3D2A05"
+            body = _recolor(body, ink)
+        photo = _picture(picture, "width:min(7rem,100%);height:auto;border-radius:.6rem;flex:none;")
+        return (
+            f'<section style="padding:.9rem 1.1rem;border-radius:.6rem;border-left:6px solid {edge};'
+            f'{_fill(callout_stops, shorthand=True)}max-width:64rem;">'
+            f'<div style="display:flex;flex-wrap:wrap;gap:.9rem;align-items:flex-start;{panel}">{photo}'
+            f'<div style="flex:1 1 14rem;min-width:0;color:{ink};overflow-wrap:anywhere;">'
+            f'<h3 style="margin:0 0 .4rem;font-size:1.15rem;color:{ink};">{title}</h3>'
+            f'<div style="color:{ink};line-height:1.5;">{body}</div></div></div></section>'
+        )
+    photo = _picture(picture, "width:min(14rem,100%);height:auto;border-radius:1rem;flex:none;")
     border = f"border-left:4px solid {accent};" if accent else ""
     return (
         f'<section style="padding:clamp(1rem,3vw,2rem);border:1px solid {accent or "#b8d2c8"};border-radius:1rem;'
-        f'{border}background:{background};color:{text_color or "#19372e"};max-width:64rem;">'
-        '<div style="display:flex;flex-wrap:wrap;gap:1.2rem;align-items:flex-start;">' + photo + (
-            f'<div style="flex:1 1 17rem;min-width:0;color:{text_color or "#19372e"};overflow-wrap:anywhere;">'
-            f'<h2 style="margin:0 0 .75rem;font-size:1.75rem;color:{text_color or "#19372e"};">{escape(action.name)}</h2>'
-            f'<div style="color:{text_color or "#28433d"};line-height:1.55;">{body}</div></div></div></section>'
+        f'{border}{_fill(stops, shorthand=True)}color:{ink};max-width:64rem;">'
+        f'<div style="display:flex;flex-wrap:wrap;gap:1.2rem;align-items:flex-start;{panel}">' + photo + (
+            f'<div style="flex:1 1 17rem;min-width:0;color:{ink};overflow-wrap:anywhere;">'
+            f'<h2 style="margin:0 0 .75rem;font-size:1.75rem;color:{ink};">{title}</h2>'
+            f'<div style="color:{ink};line-height:1.55;">{body}</div></div></div></section>'
         )
     )
 
@@ -370,11 +462,11 @@ def resource(site, action, *, hidden, progress, syllabus_build=False, picture=No
     if mismatches:
         site.event("lesson_resource_verification_failed", resource_id=cmid, mismatched_fields=mismatches)
         require(False, "Moodle could not verify the saved resource settings.")
-    details = verify_description(site, html, saved["introeditor[text]"], label=module == "label",
-                                 check_colors=bool(action.description_style))
+    styled = bool(action.description_style or action.description_gradient)
+    details = verify_description(site, html, saved["introeditor[text]"], label=module == "label", check_colors=styled)
     for field in rich_fields[1:]:
         if field in fields:
-            verify_description(site, html, saved.get(field, ""), check_colors=bool(action.description_style))
+            verify_description(site, html, saved.get(field, ""), check_colors=styled)
     if shown:
         require(len(details["images"]) == 1 and details["images"][0]["alt"] == shown["alt"],
                 "Moodle did not keep the picture and its description.")

@@ -63,19 +63,13 @@ def create_job(course_id: int, html: str, section: int, dry_run: bool,
 
 
 def get_job(job_id: int) -> dict | None:
+    """The publish job in the shape every job reader returns, `running`, `stale` and `age_s`
+    included, so a publish cut off by a restart stops polling like any other job."""
     with Session(engine) as sess:
         job = sess.get(JobRequest, job_id)
         if not job:
             return None
-        return {
-            "id": job.id,
-            "status": job.status,
-            "owner": job.requested_by,
-            "created_at": job.created_at,
-            "finished_at": job.finished_at,
-            "result": json.loads(job.result_json or "{}"),
-            "params": json.loads(job.params_json or "{}"),
-        }
+        return jobs.as_dict(job)
 
 
 def _run(job_id: int, course_id: int, html: str, section: int, dry_run: bool,

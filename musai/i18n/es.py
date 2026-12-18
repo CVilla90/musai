@@ -1455,7 +1455,7 @@ CATALOGUE: dict[str, str] = {
     "A fresh Moodle read verified <strong>{verified} of {total}</strong> intended grades as zero.": "Una nueva consulta de Moodle verificó <strong>{verified} de {total}</strong> calificaciones previstas en 0.",
     "A second or two per activity, so a minute or three for a full course.": "Uno o dos segundos por actividad. El curso completo tarda de uno a tres minutos.",
     "AI today: {used}/{limit} tok": "IA hoy: {used}/{limit} tok",
-    "About fifteen minutes for a 50 MB backup, longer for a big one. You can close this tab — it keeps running.": "Unos quince minutos para un respaldo de 50 MB. Si es más grande, tardará más. Puedes cerrar esta pestaña mientras continúa.",
+    "About fifteen minutes for a 50 MB backup, longer for a big one. Keep this page open until it finishes.": "Unos quince minutos para un respaldo de 50 MB. Si es más grande, tardará más. Mantén esta página abierta hasta que termine.",
     "About thirty seconds. Nothing is written.": "Alrededor de treinta segundos. Esta revisión no guarda cambios.",
     "About you": "Sobre ti",
     "Add a grading period so you can assign activities and calculate grades.": "Agrega un periodo de evaluación para asignar actividades y calcular calificaciones.",

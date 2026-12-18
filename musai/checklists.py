@@ -45,8 +45,10 @@ DURATION = {
     "map_courses": "Usually about half a minute per Moodle space.",
     "course_backup": "Usually under a minute.",
     "restore_check": "About thirty seconds. Nothing is written.",
+    # Not "you can close this tab": while a job runs the page keeps `/work-hold` open and asks
+    # the professor to stay (base.html), so the estimate must not say the opposite.
     "course_restore": "About fifteen minutes for a 50 MB backup, longer for a big one. "
-                      "You can close this tab — it keeps running.",
+                      "Keep this page open until it finishes.",
     "course_dates": "A second or two per activity, so a minute or three for a full course.",
     "credential_check": "A few seconds.",
     "activity_import": "Usually a few seconds. Some Moodle formats need more time to read all sections.",

@@ -11,14 +11,18 @@ CONTENT_KIND = "content_assistant"
 SYLLABUS_KIND = "syllabus_plan"
 
 
-def recent(sess: Session, *, owner: str, course_id: int, current_id: int = 0,
-           include_content: bool = True) -> list[dict]:
+def _fields(sess: Session):
+    """`(target, prompt)` read from a job's params, in this database's JSON dialect."""
     if sess.get_bind().dialect.name == "postgresql":
         params = cast(JobRequest.params_json, JSON)
-        target, prompt = params["target"].as_integer(), params["prompt"].as_string()
-    else:
-        target = func.json_extract(JobRequest.params_json, "$.target")
-        prompt = func.json_extract(JobRequest.params_json, "$.prompt")
+        return params["target"].as_integer(), params["prompt"].as_string()
+    return (func.json_extract(JobRequest.params_json, "$.target"),
+            func.json_extract(JobRequest.params_json, "$.prompt"))
+
+
+def recent(sess: Session, *, owner: str, course_id: int, current_id: int = 0,
+           include_content: bool = True) -> list[dict]:
+    target, prompt = _fields(sess)
 
     kinds = (CONTENT_KIND, SYLLABUS_KIND) if include_content else (SYLLABUS_KIND,)
     rows = sess.exec(select(JobRequest.id, JobRequest.kind, prompt).where(
@@ -52,6 +56,65 @@ def thread(owner: str, course_id: int, *, before_id: int | None = None, limit: i
         if job["params"].get("new_conversation") or len(turns) == limit:
             break
     return turns[::-1]
+
+
+#: Turns per "Earlier messages" batch.
+HISTORY_PAGE = 10
+
+
+def _turns_query(sess: Session, owner: str, course_id: int):
+    target, _prompt = _fields(sess)
+    return (JobRequest.requested_by == owner, JobRequest.kind.in_((CONTENT_KIND, SYLLABUS_KIND)),
+            target == course_id)
+
+
+def history(sess: Session, *, owner: str, course_id: int, before: int | None,
+            limit: int = HISTORY_PAGE) -> tuple[list[dict], int | None]:
+    """This professor's turns in this course with ids below `before` (all when `None`), oldest first.
+
+    Not bounded by the 12-hour window or by "new conversation": these are records to read,
+    shown on demand. What Gemini remembers stays `memory()`, which is unchanged. Returns the
+    turns and the cursor for the batch before them (`None` at the start of the history).
+    """
+    from musai import jobs
+
+    conditions = list(_turns_query(sess, owner, course_id))
+    if before is not None:
+        conditions.append(JobRequest.id < before)
+    rows = sess.exec(select(JobRequest).where(*conditions)
+                     .order_by(JobRequest.id.desc()).limit(limit + 1)).all()
+    turns = [jobs.as_dict(row) for row in reversed(rows[:limit])]
+    return turns, (turns[0]["id"] if len(rows) > limit else None)
+
+
+def history_before(sess: Session, *, owner: str, course_id: int, shown: list[int]) -> int | None:
+    """The first "Earlier messages" cursor: below the oldest turn on screen, or below everything
+    when nothing is on screen. `None` when there is nothing older to show."""
+    floor = min(shown) if shown else None
+    conditions = list(_turns_query(sess, owner, course_id))
+    if floor is not None:
+        conditions.append(JobRequest.id < floor)
+    newest_older = sess.exec(select(func.max(JobRequest.id)).where(*conditions)).one()
+    if newest_older is None:
+        return None
+    return floor if floor is not None else newest_older + 1
+
+
+def mark_attachments(professor_id: int, turns: list[dict]) -> list[dict]:
+    """Say on each turn whether its picture and files are still stored (they go after a day).
+
+    Sets `picture_available` on the turn and `available` on each `params.documents` entry.
+    """
+    from musai.coursebuild import attachments
+
+    for turn in turns:
+        if not turn:
+            continue
+        params = turn.get("params") or {}
+        turn["picture_available"] = attachments.picture_available(professor_id, params.get("picture"))
+        for document in params.get("documents") or []:
+            document["available"] = attachments.document_available(professor_id, document)
+    return turns
 
 
 def _clip(text, limit):

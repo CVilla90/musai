@@ -1,0 +1,19 @@
+{#
+  Earlier Course Assistant turns for "Earlier messages" (GET …/content-assistant/history?before=<turn id>).
+
+  Backend contract (Claude, December 17, 2026), for Codex to restyle around:
+  - Turns come oldest first. The root's `data-history-before` is the cursor for the next, older
+    batch, and is empty at the start of this course's history (also in `X-MUSAI-History-Before`).
+  - Each `li.chat-turn` carries `data-turn-id` (the stable job id) and `data-new-conversation` on
+    a turn that started a new conversation, where a divider belongs.
+  - These are finished records: no polling attributes, and loading them never changes what
+    Gemini remembers.
+  - `turn.picture_available` and each `document.available` say whether the attachment is still
+    stored (attachments go after a day). Expired ones should show their name without a link.
+#}
+{% from "content_thread.html" import user_bubble, turn_reply with context %}
+<ol class="chat-history-batch" data-history-batch data-history-before="{{ history_before or '' }}">
+  {% for turn in turns %}
+  <li class="chat-turn" data-turn-id="{{ turn.id }}"{% if turn.params.new_conversation %} data-new-conversation{% endif %}>{{ user_bubble(turn) }}{{ turn_reply(turn) }}</li>
+  {% endfor %}
+</ol>

@@ -151,6 +151,11 @@ def _shape(job: JobRequest) -> dict:
     }
 
 
+def as_dict(job: JobRequest) -> dict:
+    """A `JobRequest` row in the shape every other job reader returns."""
+    return _shape(job)
+
+
 def get(job_id: int, *, owner: str) -> Optional[dict]:
     """One job, **only if `owner` started it**. `None` covers both "no such job" and "not yours".
 

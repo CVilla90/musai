@@ -196,6 +196,13 @@ def course_workspace(request: Request, course_id: int, area: str, proposal: int 
                 current_id=active["id"] if active else 0,
                 include_content=content["content_moodle_ready"],
             )
+            # "Earlier messages": the cursor below what is on screen (None: nothing older, or no
+            # Assistant here), and whether each shown turn's picture and files are still stored.
+            shown = [turn["id"] for turn in content["thread"]] + ([active["id"]] if active else [])
+            content["history_before"] = content_history.history_before(
+                sess, owner=professor.email, course_id=course_id, shown=shown,
+            ) if content["content_moodle_ready"] else None
+            content_history.mark_attachments(professor.id, content["thread"] + ([active] if active else []))
         elif area == "grading" and routes_recovery.simulation_available(professor, course):
             content["recovery_simulation_url"] = f"/courses/{course_id}/recovery/simulation"
         elif area == "management" and routes_content.enabled(professor, course):

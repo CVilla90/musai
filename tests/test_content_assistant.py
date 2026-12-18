@@ -1240,3 +1240,99 @@ def test_repeated_titles_in_a_tab_are_numbered_instead_of_refused():
     quiz = {**QUIZ, "name": "First quiz", "section": "abc"}
     with pytest.raises(content_agent.ReviewError, match="already has a quiz with that name"):
         plan(quiz)
+
+
+# ── "Earlier messages": the read-only history behind the chat (asked by Codex for 22C) ─────
+def _turn(engine, owner, target, prompt, *, kind=routes_content.KIND, age=timedelta(0), **params):
+    with Session(engine) as sess:
+        row = JobRequest(kind=kind, status="done", requested_by=owner,
+                         created_at=datetime.utcnow() - age,
+                         params_json=json.dumps({"target": target, "prompt": prompt, **params}))
+        sess.add(row)
+        sess.commit()
+        return row.id
+
+
+def test_earlier_messages_page_back_oldest_first_and_stop_at_the_start(pilot):
+    client, engine, (_, course_id, prod_id), _, _ = pilot
+    owner = settings.owner_email
+    ids = [_turn(engine, owner, course_id, f"Turn {n}", age=timedelta(days=3),
+                 **({"new_conversation": True} if n == 5 else {})) for n in range(1, 24)]
+    _turn(engine, owner, prod_id, "Other course")
+    _turn(engine, "colleague@uach.mx", course_id, "Another professor")
+    _turn(engine, owner, course_id, "Not a chat turn", kind="date_change")
+    history = f"/courses/{course_id}/content-assistant/history"
+
+    def page(before):
+        response = client.get(history, params={"before": before})
+        assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+        prompts = [turn["params"]["prompt"] for turn in response.context["turns"]]
+        return response, prompts
+
+    first, prompts = page(ids[-1] + 100)
+    assert prompts == [f"Turn {n}" for n in range(14, 24)]
+    assert first.headers["X-MUSAI-History-Before"] == str(ids[13])
+    assert f'data-history-before="{ids[13]}"' in first.text
+    assert first.text.count('class="chat-turn"') == 10 and "hx-trigger" not in first.text
+
+    second, prompts = page(ids[13])
+    assert prompts == [f"Turn {n}" for n in range(4, 14)]
+    assert f'data-turn-id="{ids[4]}" data-new-conversation' in second.text
+
+    last, prompts = page(ids[3])
+    assert prompts == ["Turn 1", "Turn 2", "Turn 3"]
+    assert last.headers["X-MUSAI-History-Before"] == "" and 'data-history-before=""' in last.text
+    for text in (first.text, second.text, last.text):
+        assert "Other course" not in text and "Another professor" not in text and "Not a chat turn" not in text
+
+
+def test_earlier_messages_need_the_owner_and_a_real_cursor(pilot, sign_in):
+    client, engine, (_, course_id, _), _, _ = pilot
+    _turn(engine, settings.owner_email, course_id, "Mine")
+    history = f"/courses/{course_id}/content-assistant/history"
+    assert client.get(history, params={"before": 0}).status_code == 422
+    newest = client.get(history)  # no cursor: start from the newest turn
+    assert newest.status_code == 200 and [t["params"]["prompt"] for t in newest.context["turns"]] == ["Mine"]
+    stranger = sign_in(TestClient(app), email="colleague@uach.mx", name="Colleague A")
+    assert stranger.get(history, params={"before": 10_000}).status_code == 404
+    signed_out = TestClient(app, follow_redirects=False)
+    assert signed_out.get(history, params={"before": 10_000}).status_code in (303, 307, 401)
+
+
+def test_the_first_page_carries_a_cursor_only_when_something_older_exists(pilot):
+    client, engine, (_, course_id, _), _, _ = pilot
+    owner = settings.owner_email
+    workspace = f"/courses/{course_id}/workspace/content"
+    assert client.get(workspace).context["history_before"] is None
+
+    older = _turn(engine, owner, course_id, "Two days ago", age=timedelta(days=2))
+    latest = _turn(engine, owner, course_id, "Yesterday", age=timedelta(days=1))
+    # The newest turn is the page's current card; the 12-hour thread holds nothing older.
+    page = client.get(workspace)
+    assert page.context["content_job"]["id"] == latest and page.context["thread"] == []
+    assert page.context["history_before"] == latest
+
+    with Session(engine) as sess:
+        assert content_history.history_before(sess, owner=owner, course_id=course_id, shown=[older]) is None
+        assert content_history.history_before(sess, owner=owner, course_id=course_id, shown=[]) == latest + 1
+
+
+def test_earlier_turns_say_which_attachments_are_still_stored(pilot, tmp_path, monkeypatch):
+    from musai.coursebuild import attachments
+
+    client, engine, (professor_id, course_id, _), _, _ = pilot
+    monkeypatch.setattr(attachments, "ROOT", tmp_path / "assistant")
+    kept, gone = "b" * 64, "c" * 64
+    folder = tmp_path / "assistant" / str(professor_id)
+    folder.mkdir(parents=True)
+    (folder / f"{kept}.pdf").write_bytes(b"%PDF-1.4")
+    documents = [{"sha256": kept, "ext": ".pdf", "name": "Kept.pdf", "mime": "application/pdf"},
+                 {"sha256": gone, "ext": ".txt", "name": "Gone.txt", "mime": "text/plain"}]
+    picture = {"sha256": "a" * 64, "mime": "image/png", "width": 4, "height": 4}
+    turn = _turn(engine, settings.owner_email, course_id, "With files", age=timedelta(days=2),
+                 documents=documents, picture=picture)
+    response = client.get(f"/courses/{course_id}/content-assistant/history", params={"before": turn + 1})
+    [shown] = response.context["turns"]
+    assert shown["picture_available"] is False
+    assert [document["available"] for document in shown["params"]["documents"]] == [True, False]
+    assert "Kept.pdf" in response.text and "Gone.txt" in response.text

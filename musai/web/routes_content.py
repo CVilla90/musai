@@ -12,7 +12,7 @@ from threading import Lock
 from time import monotonic, time
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from playwright.sync_api import Error as BrowserError
 from sqlalchemy import update
@@ -419,6 +419,28 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
         job_id = jobs.start(KIND, owner=professor.email, params=params,
                             work=lambda job_id: _propose(job_id, professor.id, params))
     return _redirect(course_id, job_id)
+
+
+@router.get("/history")
+def earlier_turns(request: Request, course_id: int, before: int | None = Query(None, ge=1)):
+    """Older turns of this professor in this course, oldest first, for "Earlier messages".
+
+    Read-only. Without `before` it starts from the newest turn. The next cursor rides on the
+    fragment's root (`data-history-before`) and in the `X-MUSAI-History-Before` header, empty at
+    the start of the history. `before` is optional so the ownership check always runs first
+    (`test_route_scoping`). Declared before `/{job_id}`, which would otherwise claim the path.
+    """
+    from musai.web.app import templates
+
+    with Session(engine) as sess:
+        professor, course = _scope(request, sess, course_id)
+        values = context(sess, professor, course)
+        turns, cursor = content_history.history(sess, owner=professor.email, course_id=course_id,
+                                                before=before)
+    content_history.mark_attachments(professor.id, turns)
+    return templates.TemplateResponse(request, "content_history.html", {
+        "request": request, "course": course, "turns": turns, "history_before": cursor, **values,
+    }, headers={"Cache-Control": "private, no-store", "X-MUSAI-History-Before": str(cursor or "")})
 
 
 @router.get("/{job_id}")

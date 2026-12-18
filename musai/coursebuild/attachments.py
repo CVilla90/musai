@@ -405,6 +405,22 @@ def _document_path(professor_id: int, document: dict, suffix: str = "") -> Path:
     return _folder(professor_id) / f"{digest}{extension}{suffix}"
 
 
+def picture_available(professor_id: int, picture: dict | None) -> bool:
+    """Is this picture still stored? A cheap check for the chat; `load` still verifies the hash."""
+    digest = str((picture or {}).get("sha256") or "")
+    ext = _TYPES.get(str((picture or {}).get("mime") or ""))
+    return bool(re.fullmatch(r"[0-9a-f]{64}", digest) and ext
+                and (_folder(professor_id) / f"{digest}{ext}").is_file())
+
+
+def document_available(professor_id: int, document: dict) -> bool:
+    """Is this file still stored? A cheap check for the chat; `load_document` verifies the hash."""
+    try:
+        return _document_path(professor_id, document).is_file()
+    except FileRefused:
+        return False
+
+
 def load_document(professor_id: int, document: dict) -> bytes:
     """The stored bytes of a file description, checked against its hash."""
     try:

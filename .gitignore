@@ -130,6 +130,9 @@ screenshots/
 *.png
 !musai/coursebuild/assets/introduction-professor.png
 !musai/web/assets/app-icon-*.png
+# The interface's own pictures (served by /assets/ui/).
+!/musai/web/assets/ui/**/*.png
+!/musai/web/assets/ui/**/*.jpg
 downloads/
 .musai-cache/
 *.log

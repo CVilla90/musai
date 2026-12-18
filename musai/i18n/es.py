@@ -872,6 +872,8 @@ CATALOGUE: dict[str, str] = {
         "MUS+AI lee tu libro de calificaciones de Moodle, calcula cada parcial y lo guarda en "
         "SEGA. Acceso para profesores, sólo @uach.mx.",
     "Professor console": "Consola del profesor",
+    # The landing subtitle: the "U" is University, not UACH (decided December 13, 2026).
+    "Moodle · University · Suite + AI": "Moodle · Universidad · Suite + AI",
     "Every course you teach, on <em>one console</em>.":
         "Todos los cursos que das, en <em>una sola consola</em>.",
     "Manage your Moodle courses and prepare grades for SEGA. "

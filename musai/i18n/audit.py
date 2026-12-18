@@ -69,13 +69,11 @@ _CONFIRM = re.compile(r"""confirm\(\s*'(?P<v>[^']*)'""", re.S)
 #: because they are what Moodle and SEGA call the thing.
 NEUTRAL: frozenset[str] = frozenset({
     "MUSAI", "MUS+AI", "SUSAI", "Moodle", "SEGA", "UACH", "Gemini", "Google", "WhatsApp", "Playwright",
-    "Moodle · UACH · AI", "MUSAI — Cockpit", "Moodle · campusvirtual.uach.mx",
+    "MUSAI — Cockpit", "Moodle · campusvirtual.uach.mx",
     "SEGA · sega.uach.mx", "campusvirtual.uach.mx", "sega.uach.mx", "virtual3", "aulas1", "aulas4.uach.mx",
     "Parcial 1", "Parcial 2", "Examen Final Ordinario", "Cronograma", "idc", "cmid",
     "DRY-RUN", "LIVE", "AI", "OK", "id", "URL", ".env", "CREDENTIAL_KEY", "GEMINI_API_KEY",
     "SESSION_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "tok", "vCPU", "GiB", "MB",
-    # The landing page subtitle.
-    "Moodle · UACH · Suite + AI",
 })
 
 #: Must contain a run of at least two letters to be prose at all. `—`, `·`, `↗`, `%`, `0s` and

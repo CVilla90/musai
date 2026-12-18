@@ -38,6 +38,7 @@ FOUNDER_PORTRAIT = Path(__file__).parent / "assets" / "founder-portrait.jpg"
 BRAND_NAME = "MUS+AI"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.globals["brand_name"] = BRAND_NAME
+templates.env.globals["ui_asset"] = pwa.ui_asset
 templates.env.globals["grade_pill_style"] = grade_pill_style
 templates.env.globals["grade_colors"] = grade_colors
 # Every template can ask who is signed in without each route passing it down.
@@ -173,7 +174,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=BRAND_NAME,
-    description="Moodle UACH Suite + AI — Professor Cockpit",
+    description="Moodle University Suite + AI — Professor Cockpit",
     lifespan=lifespan,
 )
 

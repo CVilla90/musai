@@ -582,7 +582,12 @@ def _gradebook_freshness(course: Course, students: int = 0) -> dict:
 def grades_page(request: Request, course_id: int, view: str = "summary"):
     """The professor's course Gradebook and its existing grading tools."""
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id, allow_catalog=view != "tools")
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if course.catalog_only:
+            # A catalog-only course's Grades tab opens its grading workspace, so only a typed URL
+            # lands here, where "Refresh from Moodle" and the tools menu answered a silent 409.
+            # Send it where the tab goes.
+            return RedirectResponse(f"/courses/{course_id}/workspace/grading", status_code=303)
         state = _course_state(sess, course)
         freshness = _gradebook_freshness(course, state["students"])
         if view != "tools":

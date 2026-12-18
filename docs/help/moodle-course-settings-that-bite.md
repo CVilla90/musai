@@ -7,7 +7,7 @@ tab: Course Assistant
 keywords: filter, autolink, auto-link, activity names, heading, link, colour, unreadable, filtro, published content looks wrong
 ---
 
-This topic is about **Campus Virtual (Moodle 3.3)**, the host your courses are on.
+This topic is about **Campus Virtual** (`virtual3.uach.mx`, Moodle 4.5), the host your courses are on.
 
 ## What Moodle stores is not what Moodle shows
 

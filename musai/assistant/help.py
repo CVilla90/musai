@@ -18,11 +18,13 @@ Four things this module exists to get right.
    assistant at them would hand back, one question at a time, precisely what was kept out of
    the public repo. `docs/help/` is a separate corpus, written to be read by its subject.
 
-2. 🔴 **Topics are filtered to the professor's own Moodle.** `virtual3.uach.mx` is Moodle 3.3
-   and `aulas1.uach.mx` is 4.5 — different UIs, different menus. A procedure that is right for
-   4.5 and wrong for 3.3, delivered confidently, is worse than no answer: the professor follows
-   it and finds a menu that does not exist. Every topic declares `applies_to`, and `index()`
-   filters it against the hosts that professor's courses actually live on.
+2. 🔴 **Topics are filtered to the professor's own Moodle.** UACH's Moodles are separate
+   installations. They all run 4.5 since virtual3 was upgraded from 3.3 (checked December 18,
+   2026), but each keeps its own settings, filters, plugins and theme: a fact about one site
+   (virtual3's activity-name filter is on by default) is not a fact about another. Every topic
+   declares `applies_to`, and `index()` filters it against the hosts that professor's courses
+   actually live on. A procedure for one Moodle version delivered to another is worse than no
+   answer: the professor follows it and finds a menu that does not exist.
 
 3. 🔴 **`read()` returns the body verbatim.** For a gradebook question a wrong answer is a
    number the professor can sanity-check. For "how do I do X" a confident wrong answer sends
@@ -53,14 +55,17 @@ HELP_DIR = Path(__file__).resolve().parents[2] / "docs" / "help"
 #: `Course.moodle_server` stores. `musai` is the third value `applies_to` accepts: a topic about
 #: MUSAI's own screens is true regardless of which Moodle sits behind them.
 #:
-#: ⚠️ The versions are what was measured on each host, not what UACH publishes. `aulas1` was
-#: confirmed 4.5 during the Enfermería pilot; the two hosts are different installations, not
-#: one site with two names.
+#: ⚠️ The versions are what was measured on each host, not what UACH publishes: read from each
+#: site's public `UPGRADING.md` on December 18, 2026 (virtual3 4.5.5, aulas1 4.5.9, Capacitación
+#: 4.5.11). virtual3 was Moodle 3.3 until its upgrade; topics written then were checked for
+#: steps that changed. The hosts are different installations, not one site with several names.
 MOODLE_HOSTS = {
-    "virtual3": {"host": "virtual3.uach.mx", "version": "3.3",
-                 "label": "Campus Virtual (Moodle 3.3)"},
+    "virtual3": {"host": "virtual3.uach.mx", "version": "4.5",
+                 "label": "Campus Virtual (Moodle 4.5)"},
     "aulas1": {"host": "aulas1.uach.mx", "version": "4.5",
                "label": "Aulas Virtuales (Moodle 4.5)"},
+    "capacitacion": {"host": "capacitacion.uach.mx", "version": "4.5",
+                     "label": "Capacitación (Moodle 4.5)"},
 }
 
 APPLIES_ANY = "musai"
@@ -203,5 +208,5 @@ def read(topic_id: str) -> dict:
 
 
 def host_label(slug: str) -> str:
-    """`virtual3` → `Campus Virtual (Moodle 3.3)`. The slug alone means nothing to a professor."""
+    """`virtual3` → `Campus Virtual (Moodle 4.5)`. The slug alone means nothing to a professor."""
     return MOODLE_HOSTS.get(slug, {}).get("label", slug)

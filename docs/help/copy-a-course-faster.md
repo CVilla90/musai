@@ -7,7 +7,7 @@ tab: Management
 keywords: copy, import, duplicate, same subject, several groups, faster, two minutes, merge, import.php
 ---
 
-This topic is about **Campus Virtual (Moodle 3.3)**.
+This topic is about **Campus Virtual** (`virtual3.uach.mx`, Moodle 4.5).
 
 If you teach several groups of the same subject and want them all to have the same content,
 there are two routes and they are very different.

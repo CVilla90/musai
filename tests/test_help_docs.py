@@ -173,10 +173,12 @@ def test_no_topic_names_a_person():
 # ---------------------------------------------------------------------------
 
 def test_a_procedure_for_one_moodle_is_not_offered_for_the_other():
-    """🔴 The reason `applies_to` exists. virtual3 is Moodle 3.3, aulas1 is 4.5.
+    """🔴 The reason `applies_to` exists. UACH's Moodles are separate installations: all 4.5
+    since December 2026, but each with its own settings, filters and plugins.
 
-    A 4.5 procedure delivered confidently to a 3.3 professor sends them looking for a menu that
-    does not exist — and they cannot tell whether they misread it or it was wrong.
+    A fact about one site delivered confidently to a professor on another (a filter that is on
+    there and off here, a menu that one theme moves) sends them looking for something that is
+    not there, and they cannot tell whether they misread it or it was wrong.
     """
     virtual3 = {t["id"] for t in H.index({"virtual3"})}
     aulas1 = {t["id"] for t in H.index({"aulas1"})}
@@ -203,12 +205,11 @@ def test_an_unmapped_professor_gets_the_whole_index_not_an_empty_one():
 def test_the_two_hosts_get_different_indexes():
     """If both hosts saw the same list, `applies_to` would be decoration.
 
-    Note which way round this is. The corpus today has Moodle 3.3 procedures and **no 4.5
-    ones**, so a `virtual3` professor sees everything and an `aulas1` professor sees strictly
-    less. That asymmetry is honest rather than an oversight: nobody has measured a 4.5 screen
-    for this project, and writing one from general Moodle knowledge is the exact thing the
-    corpus forbids the assistant from doing. An `aulas1` professor gets "no topic covers that",
-    which is true.
+    Note which way round this is. The corpus today has topics about Campus Virtual's own settings
+    and none about Aulas Virtuales', so a `virtual3` professor sees everything and an `aulas1`
+    professor sees strictly less. That asymmetry is honest rather than an oversight: a fact about
+    one site is not written for another from general Moodle knowledge. An `aulas1` professor gets
+    "no topic covers that", which is true.
     """
     virtual3 = {t["id"] for t in H.index({"virtual3"})}
     aulas1 = {t["id"] for t in H.index({"aulas1"})}

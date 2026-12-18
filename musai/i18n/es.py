@@ -873,7 +873,7 @@ CATALOGUE: dict[str, str] = {
         "SEGA. Acceso para profesores, sólo @uach.mx.",
     "Professor console": "Consola del profesor",
     # The landing subtitle: the "U" is University, not UACH (decided December 13, 2026).
-    "Moodle · University · Suite + AI": "Moodle · Universidad · Suite + AI",
+    "Moodle · University · System + AI": "Moodle · Universidad · Sistema + AI",
     "Every course you teach, on <em>one console</em>.":
         "Todos los cursos que das, en <em>una sola consola</em>.",
     "Manage your Moodle courses and prepare grades for SEGA. "

@@ -176,7 +176,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=BRAND_NAME,
-    description="Moodle University Suite + AI — Professor Cockpit",
+    description="Moodle University System + AI — Professor Cockpit",
     lifespan=lifespan,
 )
 

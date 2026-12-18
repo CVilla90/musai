@@ -125,8 +125,8 @@ def test_the_landing_subtitle_says_university_in_both_languages():
 
     client = TestClient(app, follow_redirects=False)
     english = client.get("/lang/en", follow_redirects=True).text
-    assert "Moodle · University · Suite + AI" in english
+    assert "Moodle · University · System + AI" in english
     assert "Moodle · UACH · Suite" not in english
     spanish = client.get("/lang/es", follow_redirects=True).text
-    assert "Moodle · Universidad · Suite + AI" in spanish
-    assert app.description == "Moodle University Suite + AI — Professor Cockpit"
+    assert "Moodle · Universidad · Sistema + AI" in spanish
+    assert app.description == "Moodle University System + AI — Professor Cockpit"

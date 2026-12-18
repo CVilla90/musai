@@ -5,44 +5,37 @@
 
 {% block course_content %}
 
+<div class="course-overview">
+<header class="overview-head">
+  <h2>{{ t("Overview") }}</h2>
+  <details class="overview-faculty">
+    <summary>
+      {{ t("Faculty or school") }}{% if faculty_name %} · {{ faculty_name }}{% endif %}
+      {{ icon('down') }}
+    </summary>
+    <form method="post" action="/courses/{{ course.id }}/faculty">
+      <label>
+        {{ t("Faculty or school") }}
+        <input type="text" name="faculty" maxlength="150" value="{{ faculty_name }}"
+               class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+      </label>
+      <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
+    </form>
+  </details>
+</header>
+
 {% if course.catalog_only %}
 <section class="card p-5 mb-5 course-area-intro" data-feature="content">
   <h2 class="font-serif text-xl font-semibold text-ink">{{ t("Plan or create course content") }}</h2>
   <a href="/courses/{{ course.id }}" class="btn btn-accent mt-3">{{ t("Open Course Assistant") }}</a>
 </section>
 {% endif %}
-<details class="card p-4 mb-5">
-  <summary class="cursor-pointer text-sm font-medium text-ink">
-    {{ t("Faculty or school") }}{% if faculty_name %} · {{ faculty_name }}{% endif %}
-  </summary>
-  <form method="post" action="/courses/{{ course.id }}/faculty" class="mt-3 flex flex-wrap items-end gap-3">
-    <label class="block text-sm">
-      <span class="block mb-1">{{ t("Faculty or school") }}</span>
-      <input type="text" name="faculty" maxlength="150" value="{{ faculty_name }}"
-             class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
-    </label>
-    <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
-  </form>
-</details>
 {% if not course.catalog_only %}
-{#
-  What MUSAI holds about this course, and what it is missing.
-
-  The order is deliberate: the numbers first, then **the one thing to do next**. A dashboard
-  that lists five equally-weighted options is a dashboard nobody acts on, and a professor
-  opening a course at 7am has one question — "what do I still have to do here?"
-#}
-
-{#
-  🔴 The Students tile used to read "enrolled in MUSAI" with no date and no link. 1-LED-A showed
-  10 while the live course held 30-something, and nothing on screen could have said the number was
-  two months old — MUSAI's enrolment comes only from a gradebook export (`grading/ingest.py`),
-  never from the participants page. It now carries its own age and links to where it is refreshed.
-#}
-<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-7">
+{# Enrolment comes from a gradebook export. Keep its age and the link to refresh together. #}
+<div class="overview-totals">
   {% for label, value, note, href, stale in [
       (t('Activities'), n_activities,
-       t('{count} unassigned', count=n_unmapped) if n_unmapped else t('all assigned'),
+       t('{count} unassigned', count=n_unmapped) if n_unmapped or not n_activities else t('all assigned'),
        '/courses/' ~ course.id ~ '/activities', false),
       (t('Partials'), n_partials, t('grading scheme'), '/courses/' ~ course.id ~ '/grades', false),
       (t('Students'), students,
@@ -52,48 +45,41 @@
       (t('Grades computed'), n_graded, t('partial grades stored'),
        '/courses/' ~ course.id ~ '/grades', false),
   ] %}
-  {% if href %}<a href="{{ href }}" class="card p-4 block hover:border-line transition">
-  {% else %}<div class="card p-4">{% endif %}
-    <p class="eyebrow">{{ label }}</p>
-    <p class="font-serif text-3xl font-semibold text-ink mt-1 leading-none">{{ value }}</p>
-    <p class="text-xs text-muted mt-1.5">
-      {{ note }}
-      {# The one warning on this row. A stale student count is the number most likely to be
-         acted on while wrong — it decides who a message reaches. #}
-      {% if stale %}
-      <span class="ml-0.5" style="color:var(--danger)" title="{{ t('{count} days old', count=gradebook_age_days) }}">⚠</span>
-      {% endif %}
-    </p>
-  {% if href %}</a>{% else %}</div>{% endif %}
+  <a href="{{ href }}">
+    <p>{{ label }}</p>
+    <strong>{{ value }}</strong>
+    {% if stale %}
+    <small class="text-danger">{{ note }} · {{ t('{count} days old', count=gradebook_age_days) }}</small>
+    {% else %}
+    <small>{{ note }}</small>
+    {% endif %}
+  </a>
   {% endfor %}
 </div>
 
-{# ── What to do next. ONE suggestion, chosen in `routes_course.next_step()`. ───
-   Deliberately not a list of five things: a screen that weights every option equally is a
-   screen nobody acts on, and the steps genuinely depend on each other in order. #}
 {% if next_step %}
-<div class="card p-5 mb-7 border-l-4" style="border-left-color:var(--accent)">
+<div class="overview-step">
   <p class="eyebrow">{{ t('Next') }}</p>
   <h2 class="font-serif text-xl font-semibold text-ink mt-1">{{ next_step.title }}</h2>
   <p class="text-sm text-muted mt-1.5 leading-relaxed max-w-2xl">{{ next_step.body }}</p>
   <a href="{{ next_step.href }}" class="btn btn-accent mt-4">{{ next_step.label }}</a>
 </div>
 {% else %}
-<div class="card p-5 mb-7 border-l-4" style="border-left-color:var(--accent)">
+<div class="overview-step">
   <p class="eyebrow">{{ t('Ready') }}</p>
   <h2 class="font-serif text-xl font-semibold text-ink mt-1">
     {{ t('Everything MUS+AI needs for {course} is in place', course=course.group_code) }}
   </h2>
   <p class="text-sm text-muted mt-1.5 leading-relaxed max-w-2xl">
-    {{ t('All {activities} activities are assigned across {periods} grading periods. The other tabs use these assignments.', activities=n_activities, periods=n_partials) }}
+    {{ t('All {activities} activities are assigned across {periods} grading periods.', activities=n_activities, periods=n_partials) }}
   </p>
 </div>
 {% endif %}
 
 {# ── The partials, as a compact table rather than a row of cards. ──────────── #}
 {% if partials %}
-<h2 class="eyebrow mb-3">{{ t('Grading scheme') }}</h2>
-<div class="card overflow-hidden mb-7">
+<h2 class="overview-section" id="grading-scheme">{{ t('Grading scheme') }}</h2>
+<div class="overview-scheme" role="region" aria-labelledby="grading-scheme" tabindex="0">
   <table class="w-full text-sm">
     <thead class="border-b border-line text-muted text-left">
       <tr>
@@ -124,7 +110,7 @@
 </div>
 {% endif %}
 
-<h2 class="eyebrow mb-3">{{ t('Also here') }}</h2>
+<h2 class="overview-section">{{ t('Also here') }}</h2>
 <div class="flex flex-wrap gap-2">
   <a href="/courses/{{ course.id }}/export.xlsx" class="btn btn-ghost">
     {{ t('Evidence sheet (.xlsx)') }}
@@ -132,4 +118,5 @@
   <a href="/courses/{{ course.id }}/build" class="btn btn-ghost">{{ t('Course Builder') }}</a>
 </div>
 {% endif %}
+</div>
 {% endblock %}

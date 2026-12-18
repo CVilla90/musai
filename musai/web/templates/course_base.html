@@ -1,101 +1,6 @@
-{#
-  The course workspace — one course, several jobs to do on it.
+{% extends "workspace_shell.html" %}
 
-  Every page about a single course extends THIS, not `base.html`, so the tab strip and the
-  course's identity are structural rather than something each template remembers to include.
-  That is the point of DESIGN_DIRECTION §3: **a professor must never have to guess which course
-  a destructive button belongs to.** The Restore button lives two tabs away from a colleague's
-  group code, and "which course am I on?" cannot be a question the page leaves open.
-
-  A page supplies:
-    {% block feature %}       one of the accent keys — colours the current tab and the buttons
-    {% set active_tab = ... } which tab is lit  (set in the child, before the blocks)
-    {% block course_content %}
-#}
-{% extends "base.html" %}
-
-{% block head_extra %}
-<style>
-  .course-context {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: .75rem 1.5rem;
-  }
-  .course-context-identity { min-width: 0; overflow-wrap: anywhere; }
-  .course-context h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.15; }
-  .course-context-title, .course-context-meta, .course-context-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: .35rem .65rem;
-  }
-  .course-context-meta { margin-top: .35rem; }
-  .course-context-group { font-size: .8125rem; }
-  .course-context-actions a { display: inline-flex; align-items: center; min-height: 2.5rem; }
-  main.course-page { max-width: 88rem; padding-block: 1.25rem; }
-  @media (max-width: 640px) {
-    main.course-page { padding-inline: 1rem; }
-    .course-context { gap: .3rem; }
-  }
-  .course-workspace-tabs { flex-wrap: wrap; overflow: visible; gap: .35rem; margin-top: .75rem; }
-  .course-workspace-tabs .tab {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    margin-bottom: .4rem;
-    padding: .5rem .75rem;
-    border: 1px solid transparent;
-    border-radius: .6rem;
-    color: var(--ink-soft);
-  }
-  .course-workspace-tabs .tab:hover,
-  .course-workspace-tabs .tab[aria-current="page"] {
-    background: var(--accent-tint);
-    color: var(--accent-deep);
-  }
-  .course-workspace-tabs .tab[aria-current="page"] {
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-    border-bottom-color: var(--accent);
-  }
-  .course-workspace-tabs .tab-dot {
-    position: absolute;
-    inset-block-start: .35rem;
-    inset-inline-end: .35rem;
-    margin: 0;
-  }
-  .course-tab-content { padding-top: 1.25rem; }
-  @media (min-width: 64rem) and (min-height: 45rem) {
-    body:has(> main.course-page) {
-      display: flex;
-      flex-direction: column;
-      height: 100dvh;
-    }
-    body:has(> main.course-page) > .app-nav,
-    .course-page > :is(.course-context, .course-workspace-tabs) { flex: none; }
-    main.course-page {
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-      width: 100%;
-      min-height: 0;
-    }
-    .course-tab-content {
-      flex: 1;
-      min-height: 0;
-      overflow: auto;
-      overscroll-behavior: contain;
-      scrollbar-width: thin;
-      margin-inline: -.5rem;
-      padding-inline: .5rem;
-      padding-bottom: .75rem;
-    }
-  }
-</style>
-{% endblock %}
-
-{# The tab keys match active_tab. Keep them stable across languages. #}
+{# Stable keys shared by course pages and the help corpus. #}
 {% set TABS = [
   ('content',    t('Course Assistant'), '/courses/' ~ course.id,                'content'),
   ('overview',   t('Overview'),   '/courses/' ~ course.id ~ '/overview', 'courses'),
@@ -110,56 +15,91 @@
 {% block title %}{{ course.group_code }}{% if tab_title %} · {{ tab_title }}{% endif %} · {% endblock %}
 {% block main_classes %}{{ ' course-page' }}{% endblock %}
 
-{% block content %}
-
-{% set host = moodle_course_host(course) %}
-<header class="course-context">
-  <div class="course-context-identity">
-    <div class="course-context-title">
-      <h1 class="font-serif font-semibold text-ink">{{ course.subject or course.group_code }}</h1>
-      {% if course.subject and course.subject != course.group_code %}
-      <span class="chip chip-quiet course-context-group">{{ t('Group') }} <span class="font-semibold text-ink">{{ course.group_code }}</span></span>
-      {% endif %}
-    </div>
-    <div class="course-context-meta text-sm text-muted">
-      {% if host %}<span class="font-medium text-ink">{{ host }}</span>{% endif %}
-      {% if course.moodle_env == 'staging' %}<span class="chip chip-quiet">{{ t("Development space") }}</span>{% endif %}
-      {% if course.cycle %}<span class="chip chip-quiet">{{ course.cycle }}</span>{% endif %}
-      {% if course.moodle_course_id %}
-      <span class="val text-muted" title="{{ t('Moodle course id') }}">idc {{ course.moodle_course_id }}</span>
-      {% else %}
-      <span class="chip chip-danger">{{ t("No Moodle id — re-map from the cockpit") }}</span>
-      {% endif %}
-    </div>
-    {% if course.moodle_fullname and course.moodle_fullname not in (course.subject, course.group_code) %}
-    <p class="text-xs text-muted mt-1">{{ t("Moodle calls it {name}", name=course.moodle_fullname) }}</p>
-    {% endif %}
-    {% if course.needs_portal_mapping %}
-    <p class="text-sm text-muted mt-1">{{ t("Activity import is available. Refresh from Campus Virtual to enable the other course tools.") }}</p>
-    {% endif %}
-  </div>
-  <div class="course-context-actions">
-    <a href="/" class="text-xs text-muted hover:text-ink px-2">{{ t("← All courses") }}</a>
-    {% if course.moodle_course_id and host %}
-    <a href="https://{{ host }}/course/view.php?id={{ course.moodle_course_id|urlencode }}"
-       target="_blank" rel="noopener" class="btn btn-ghost">
-      {{ t("Open in Moodle ↗") }}
-    </a>
-    {% endif %}
-  </div>
-</header>
-
-{# ── Level 2 nav: what am I doing to this course? ──────────────────────────── #}
-<nav class="tabs course-workspace-tabs" aria-label="{{ t('Course sections') }}">
+{% block course_links %}
+{% set gradebook = not course.catalog_only and request.url.path.startswith('/courses/' ~ course.id ~ '/grades') %}
+<nav class="course-tools" aria-label="{{ t('Course sections') }}">
   {% for key, label, href, accent in TABS if not course.catalog_only or key != 'messages' %}
-  <a href="{{ href }}" class="tab" data-feature="{{ accent }}"
-     {% if key == active_tab %}aria-current="page"{% endif %}>
-    {{ label }}{% if tab_badges and tab_badges.get(key) %}<span class="tab-dot"
-       title="{{ tab_badges[key] }}"></span>{% endif %}
+  {% if key == 'overview' %}<p class="menu-caption">{{ t('Course tools') }}</p>{% endif %}
+  <a href="{{ href }}" class="menu-link" data-feature="{{ accent }}"
+     {% if key == active_tab and not gradebook %}aria-current="page"{% endif %}>
+    {{ icon(key) }} {{ label }}
+    {% if tab_badges and tab_badges.get(key) %}
+    {% set badge = tab_badges[key] %}
+    {% if key == 'activities' %}
+      {% set badge = t('1 activity is not assigned to a partial') if n_unmapped == 1 else
+                     t('{count} activities are not assigned to a partial', count=n_unmapped) if n_unmapped else
+                     t('Some activities have no grading period.') %}
+    {% endif %}
+    <span class="tab-dot" title="{{ badge }}"><span class="sr-only">{{ badge }}</span></span>
+    {% endif %}
   </a>
+  {% if key == 'grades' and not course.catalog_only %}
+  <a href="/courses/{{ course.id }}/grades" class="menu-link" data-feature="grades"
+     {% if gradebook %}aria-current="page"{% endif %}>
+    {{ icon('gradebook') }} {{ t('Gradebook') }}
+  </a>
+  {% endif %}
   {% endfor %}
 </nav>
+{% endblock %}
 
+{% block course_identity %}
+{% set choices = course_choices() %}
+{% set host = moodle_course_host(course) %}
+<details class="course-switch">
+  <summary title="{{ t('Switch course') }}">
+    <h1>
+      {{ icon('courses') }}
+      <span>
+        <span class="sr-only">{{ t('Switch course') }} · </span>
+        {{ course.subject or course.group_code }}
+        {% if course.subject and course.subject != course.group_code %}
+        <span class="course-group"><span class="sr-only">{{ t('Group') }}</span> {{ course.group_code }}</span>
+        {% endif %}
+      </span>
+      {{ icon('down') }}
+    </h1>
+  </summary>
+  <nav class="workspace-panel" aria-label="{{ t('Switch course') }}">
+    <a href="/" class="menu-link">{{ t("← All courses") }}</a>
+    {% if course.cycle %}<p>{{ course.cycle }}</p>{% endif %}
+    {% if course.moodle_fullname and course.moodle_fullname not in (course.subject, course.group_code) %}
+    <p>{{ t("Moodle calls it {name}", name=course.moodle_fullname) }}</p>
+    {% endif %}
+    {% if course.moodle_course_id and host %}
+    <a class="menu-link moodle-link" href="https://{{ host }}/course/view.php?id={{ course.moodle_course_id|urlencode }}"
+       target="_blank" rel="noopener">{{ t("Open in Moodle ↗") }}</a>
+    {% endif %}
+    {% if choices %}
+    <p class="menu-caption">{{ choices[0].semester_label }}</p>
+    {% for choice in choices %}
+    <a class="menu-link" href="{{ choice.url }}"{% if choice.id == course.id %} aria-current="true"{% endif %}>
+      <span>
+        {{ choice.subject }} · {{ choice.group_code }}
+        {% if choice.moodle_space %}<small>{{ choice.moodle_space }}</small>{% endif %}
+      </span>
+      {% if choice.id == course.id %}{{ icon('check') }}{% endif %}
+    </a>
+    {% endfor %}
+    {% endif %}
+  </nav>
+</details>
+<div class="course-meta">
+  {% if choices and choices[0].semester_label %}<span>{{ choices[0].semester_label }}</span>{% endif %}
+  {% if host %}<span>{{ host }}</span>{% endif %}
+  {% if course.moodle_env == 'staging' %}<strong>{{ t("Development space") }}</strong>{% endif %}
+  {% if course.moodle_course_id %}
+  <span class="val" title="{{ t('Moodle course id') }}">idc {{ course.moodle_course_id }}</span>
+  {% else %}
+  <span class="chip chip-danger">{{ t("No Moodle id — re-map from the cockpit") }}</span>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% if course.needs_portal_mapping %}
+<p class="text-sm text-muted mb-4">{{ t("Activity import is available. Refresh from Campus Virtual to enable the other course tools.") }}</p>
+{% endif %}
 <div class="course-tab-content" role="region" aria-label="{{ t('Course section content') }}" tabindex="0">
   {% block course_content %}{% endblock %}
 </div>

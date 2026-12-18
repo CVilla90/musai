@@ -1,50 +1,6 @@
-{% extends "base.html" %}
+{% extends "workspace_shell.html" %}
 {% block title %}{{ t("Cockpit") }} · {% endblock %}
-
-{% block head_extra %}
-<style>
-  .course-filters { border-color: color-mix(in srgb, var(--accent) 20%, var(--line)); }
-  .course-filter-toggle {
-    cursor: pointer;
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--accent-tint) 60%, var(--surface));
-    color: var(--accent-deep);
-  }
-  .course-filters[open] .course-filter-toggle {
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-  }
-  .course-filter-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .course-filter-apply, .course-filter-clear { min-height: 2.75rem; padding-inline: 1rem; }
-
-  .course-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
-  }
-  .course-card::after {
-    content: "";
-    flex: none;
-    width: .45rem;
-    height: .45rem;
-    border: solid var(--muted);
-    border-width: 0 2px 2px 0;
-    transform: rotate(-45deg);
-  }
-  .course-card:is(:hover, :focus-visible) {
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-    box-shadow: 0 4px 16px -8px rgba(35, 35, 55, .28);
-  }
-  .course-card:focus-visible { border-radius: var(--radius); }
-  .course-card:is(:hover, :focus-visible) .course-title { text-decoration: underline; }
-
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .course-card:hover { transform: translateY(-1px); }
-  }
-</style>
-{% endblock %}
+{% block main_classes %}{{ ' course-list' }}{% endblock %}
 
 {% macro host_label(host) %}
   {% if host == development_host %}{{ t("Capacitación · Development") }}{% else %}{{ host }}{% endif %}
@@ -52,9 +8,9 @@
 
 {% block content %}
 {% set control = "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" %}
-<header class="mb-5 flex flex-wrap items-start justify-between gap-3">
+<header class="course-list-head">
   <div>
-    <h1 class="font-serif text-3xl font-semibold text-ink">{{ t("Cockpit") }}</h1>
+    <h1>{{ t("My courses") }}</h1>
     <p class="mt-1 text-sm text-muted">
       {% if courses|length == 1 %}
         {{ t("Your course in {sem}.", sem=semester_label) }}
@@ -70,7 +26,7 @@
     <form method="post" action="/settings/moodle" title="{{ refresh_sources | join(', ') }}">
       {% for host in refresh_sources %}<input type="hidden" name="sources" value="{{ host }}">{% endfor %}
       <input type="hidden" name="semester" value="{{ semester.name }}">
-      <button type="submit" name="intent" value="refresh" class="btn btn-clay">{{ t("Save and refresh courses") }}</button>
+      <button type="submit" name="intent" value="refresh" class="btn btn-accent">{{ t("Save and refresh courses") }}</button>
     </form>
     {% endif %}
     <a href="/settings?tab=moodle&amp;semester={{ semester.name|urlencode }}"
@@ -78,18 +34,19 @@
   </div>
 </header>
 
-<details class="card-flat course-filters mb-4">
-  <summary class="course-filter-toggle px-4 py-3 text-sm font-semibold">
-    {{ t("Filters") }}
+<details class="course-filters">
+  <summary class="course-filter-toggle">
+    {{ icon("weights") }} {{ t("Filters") }}
     {% if filters_active %}
     <span class="ml-2 font-normal text-muted">({{ filters.values()|select|list|length }})</span>
     {% endif %}
     {% if filters.space %}
     <span class="ml-2 font-medium">{{ host_label(filters.space) }}</span>
     {% endif %}
+    {{ icon("down") }}
   </summary>
-  <form method="post" action="/cockpit/filters"
-        class="border-t border-line p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:items-end">
+  <form id="course-filters" method="post" action="/cockpit/filters"
+        class="filter-form">
     <label class="block text-sm">
       <span class="block font-medium mb-1">{{ t("Moodle space") }}</span>
       <select name="space" class="{{ control }}">
@@ -144,30 +101,38 @@
 </details>
 
 {% if courses %}
-<ul class="grid gap-3">
+<ul class="course-grid">
   {% for course in courses %}
   {% set host = moodle_course_host(course) %}
   <li>
-    <a href="/courses/{{ course.id }}" class="card course-card px-5 py-4">
-      <div class="min-w-0 break-words">
-        <span class="course-title block font-semibold text-ink">{{ course.subject }}</span>
-        <p class="text-sm text-muted">
-          {{ course.group_code }}
-          {% if course.cycle %} · {{ course.cycle }}{% endif %}
-          {% if faculty_names.get(course.id) %} · {{ faculty_names[course.id] }}{% endif %}
-        </p>
-        {% if host %}<p class="text-xs text-muted mt-1">{{ host_label(host) }}</p>{% endif %}
+    <a href="/courses/{{ course.id }}" class="course-card">
+      <div class="course-card-title">
+        <span class="course-code">{{ course.group_code }}</span>
+        {{ icon("next") }}
       </div>
+      <strong>{{ course.subject }}</strong>
+      {% if course.cycle or faculty_names.get(course.id) %}
+      <p>{{ [course.cycle, faculty_names.get(course.id)] | select | join(" · ") }}</p>
+      {% endif %}
+      {% if host %}
+      <span class="course-host{% if host == development_host %} development{% endif %}">
+        {{ icon("courses") }} {{ host_label(host) }}
+      </span>
+      {% endif %}
     </a>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<div class="card p-7 text-center">
+<div class="course-empty">
+  {{ icon("courses") }}
   {% if filters_active %}
-  <p class="font-medium text-ink">{{ t("No courses match these filters.") }}</p>
+  <p>{{ t("No courses match these filters.") }}</p>
+  <button type="submit" form="course-filters" name="intent" value="clear" class="btn btn-tint">
+    {{ t("Clear filters") }}
+  </button>
   {% else %}
-  <p class="font-medium text-ink">{{ t("No courses in {sem}.", sem=semester_label) }}</p>
+  <p>{{ t("No courses in {sem}.", sem=semester_label) }}</p>
   {% endif %}
 </div>
 {% endif %}

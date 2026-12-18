@@ -1,5 +1,39 @@
 {% set founder_name = "Carlos Villa" %}
 
+{% macro usage_badge() -%}
+  {% set meter = usage_meter(request) %}
+  {% if meter %}
+  {# Green, then yellow, red and black as the one-time pilot usage runs down. No amounts:
+     the owner decided professors see a share, not dollars (December 13, 2026). #}
+  <a href="/settings?tab=usage" class="chip {{ 'chip-empty' if meter.state == 'empty' else 'chip-danger' if meter.state == 'low' else 'chip-warning' if meter.pct_left < 25 else 'chip-ok' }} hover:opacity-80 transition"
+     title="{{ t('Your MUS+AI usage') }}">
+    {% if meter.state == 'empty' %}{{ t("No usage available") }}{% else %}{{ t("{pct}% usage available", pct=meter.pct_left) }}{% endif %}
+  </a>
+  {% endif %}
+{%- endmacro %}
+
+{% macro avatar(me) -%}
+  {% if me.picture %}
+  <img src="{{ me.picture }}" alt="" referrerpolicy="no-referrer"
+       class="w-7 h-7 rounded-full border border-line object-cover" />
+  {% else %}
+  <span class="w-7 h-7 rounded-full border border-line text-[11px] font-semibold
+               flex items-center justify-center"
+        style="background:var(--accent-tint);color:var(--accent-deep)">
+    {{ me.email[0]|upper }}
+  </span>
+  {% endif %}
+{%- endmacro %}
+
+{% macro language_links() -%}
+  {% for code in LANGUAGES %}
+  <a href="/lang/{{ code }}?next={{ request.url.path | urlencode }}"
+     title="{{ LANGUAGE_NAMES[code] }}" hreflang="{{ code }}"
+     class="uppercase tracking-wide {% if lang() == code %}font-bold text-ink{% else %}hover:text-ink{% endif %}"
+     >{{ code }}</a>{% if not loop.last %}<span class="opacity-40">·</span>{% endif %}
+  {% endfor %}
+{%- endmacro %}
+
 {% macro creator_footer() -%}
 <footer class="site-footer">
   {{ t('Created by ~ <a href="/about">{name}</a>, 2026', name=founder_name) }} · <span class="site-version">{{ app_version }}</span>

@@ -409,6 +409,13 @@ CATALOGUE: dict[str, str] = {
 
     # ── the course workspace shell ───────────────────────────────────────────────────────
     "← All courses": "← Todos los cursos",
+    "Menu": "Menú",
+    "Hide menu": "Ocultar menú",
+    "Switch course": "Cambiar de curso",
+    "Course tools": "Herramientas del curso",
+    "My courses": "Mis cursos",
+    "Account": "Cuenta",
+    "Some activities have no grading period.": "Hay actividades sin periodo de evaluación.",
     "Moodle course id": "id del curso en Moodle",
     "Open in Moodle ↗": "Abrir en Moodle ↗",
     "No Moodle id — re-map from the cockpit": "Sin id de Moodle — vuelve a mapear desde el panel",
@@ -918,12 +925,11 @@ CATALOGUE: dict[str, str] = {
     "<code>{email}</code> is a student address.":
         "<code>{email}</code> es una dirección de alumno.",
     "That is a student address.": "Esa es una dirección de alumno.",
-    "MUS+AI is the professor's console — your courses, grades and deadlines live in Moodle, and "
-    "SUSAI answers on WhatsApp. If you are a professor, sign in with your staff "
+    "MUS+AI is for professors. You can find your courses, grades and deadlines in Moodle. "
+    "If you are a professor, sign in with your staff "
     "<b>@{domain}</b> account instead.":
-        "MUS+AI es la consola del profesor — tus cursos, calificaciones y fechas de entrega "
-        "están en Moodle, y SUSAI responde por WhatsApp. Si eres profesor, entra con tu cuenta "
-        "de personal <b>@{domain}</b>.",
+        "MUS+AI es para docentes. Consulta tus cursos, calificaciones y fechas de entrega "
+        "en Moodle. Si eres docente, entra con tu cuenta de personal <b>@{domain}</b>.",
     "Address not verified": "Dirección sin verificar",
     "Google has not verified the email on that account, so MUS+AI cannot treat it as proof of "
     "who you are. Verify it with Google, then sign in again.":
@@ -1400,6 +1406,7 @@ CATALOGUE: dict[str, str] = {
     "(last read: {date})": "(última lectura: {date})",
     "(saved when you select Save and preview)": "(no se guarda hasta que presiones Guardar)",
     "1 activity is not assigned to a partial": "1 actividad no está asignada a un parcial",
+    "All {activities} activities are assigned across {periods} grading periods.": "Las {activities} actividades están asignadas a {periods} periodos de evaluación.",
     "1 course added": "1 curso agregado",
     "<strong>1</strong> student from the gradebook imported on <strong>{date}</strong>": "<strong>1</strong> estudiante del libro de calificaciones importado el <strong>{date}</strong>",
     "<strong>1</strong> student. The gradebook was imported before MUS+AI started recording the date.": "<strong>1</strong> estudiante. El libro se importó antes de que MUS+AI empezara a registrar la fecha.",
@@ -1421,7 +1428,6 @@ CATALOGUE: dict[str, str] = {
     "Add your WhatsApp number to give students a way to contact you.": "Escribe tu número de WhatsApp para que tus estudiantes puedan contactarte.",
     "Add your name so the card can identify you.": "Falta tu nombre: la tarjeta dirá solo «Tu profesor/a».",
     "All dates": "Todo el calendario",
-    "All {activities} activities are assigned across {periods} grading periods. The other tabs use these assignments.": "Las {activities} actividades están asignadas a {periods} periodos de evaluación. Las otras pestañas usan estas asignaciones.",
     "All {count} assigned": "{count} asignadas en total",
     "Also here": "Otras herramientas",
     "Always open": "Siempre abierto",

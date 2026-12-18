@@ -24,7 +24,7 @@
   makes a screen reader read English prose with Spanish phonetics.
 #}
 <!DOCTYPE html>
-{% from "chrome.html" import wordmark, load_theme, theme_toggle, creator_footer with context %}
+{% from "chrome.html" import wordmark, load_theme, theme_toggle, creator_footer, usage_badge, avatar, language_links with context %}
 <html lang="{{ lang() }}">
 <head>
   <meta charset="UTF-8" />
@@ -93,7 +93,7 @@
     :is(input, textarea, select).border-line { border-color: var(--line-strong); }
     :is(input, textarea, select):focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
     @media (pointer: coarse) {
-      .btn:not(.chip), .tab, .app-nav a { min-height: 44px; }
+      .btn:not(.chip), .app-nav a { min-height: 44px; }
       .app-nav a { display: inline-flex; align-items: center; }
       :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) { font-size: 1rem; }
     }
@@ -187,21 +187,6 @@
                   min-width:2.6rem; padding:.15rem .5rem; border-radius:.5rem;
                   font-variant-numeric: tabular-nums; font-weight:600; font-size:.8rem; }
 
-    /* ── the course tab strip (course_base.html) ──────────────────────────── */
-    .tabs { display:flex; gap:.15rem; overflow-x:auto; scrollbar-width:none;
-            border-bottom:1px solid var(--line); }
-    .tabs::-webkit-scrollbar { display:none; }
-    .tab { position:relative; white-space:nowrap; padding:.6rem .8rem .7rem;
-           font-size:.82rem; font-weight:600; color: var(--muted);
-           border-bottom:2px solid transparent; margin-bottom:-1px;
-           transition:color .15s, border-color .15s; }
-    .tab:hover { color: var(--ink); }
-    /* The current tab is coloured by the page's OWN feature accent — that is what the accent
-       palette is for: knowing where you are before reading the heading. */
-    .tab[aria-current="page"] { color: var(--accent-deep); border-bottom-color: var(--accent); }
-    .tab-dot { display:inline-block; width:.4rem; height:.4rem; border-radius:999px;
-               background: var(--accent); margin-left:.3rem; vertical-align:middle; }
-
     /* ── motion ───────────────────────────────────────────────────────────── */
     .spin { width:1.05rem; height:1.05rem; border:2px solid var(--line);
             border-top-color: var(--accent); border-radius:50%;
@@ -222,7 +207,7 @@
 </head>
 <body data-feature="{% block feature %}courses{% endblock %}" class="font-sans min-h-screen flex flex-col">
 
-  {# ── Level 1 nav: where in MUSAI am I? ───────────────────────────────────── #}
+  {% block navigation %}
   <nav class="app-nav sticky top-0 z-40 backdrop-blur border-b border-line px-4 sm:px-6 py-3
               flex flex-wrap items-center gap-1 gap-y-2">
     <a href="/" class="inline-flex items-center mr-3 sm:mr-5" aria-label="{{ brand_name }}">
@@ -252,15 +237,7 @@
        matters (a page view is 1/1206 of an assistant question), and a meter that ticks on every
        click by $0.0000008 teaches you to stop reading it. #}
     <span class="ml-auto" aria-hidden="true"></span>
-    {% set meter = usage_meter(request) %}
-    {% if meter %}
-    {# Green, then yellow, red and black as the one-time pilot usage runs down. No amounts:
-       the owner decided professors see a share, not dollars (December 13, 2026). #}
-    <a href="/settings?tab=usage" class="chip {{ 'chip-empty' if meter.state == 'empty' else 'chip-danger' if meter.state == 'low' else 'chip-warning' if meter.pct_left < 25 else 'chip-ok' }} hover:opacity-80 transition"
-       title="{{ t('Your MUS+AI usage') }}">
-      {% if meter.state == 'empty' %}{{ t("No usage available") }}{% else %}{{ t("{pct}% usage available", pct=meter.pct_left) }}{% endif %}
-    </a>
-    {% endif %}
+    {{ usage_badge() }}
 
     {{ theme_toggle() }}
 
@@ -269,16 +246,7 @@
     {% set me = current_user(request) %}
     {% if me %}
     <div class="flex items-center gap-2 pl-2">
-      {% if me.picture %}
-      <img src="{{ me.picture }}" alt="" referrerpolicy="no-referrer"
-           class="w-7 h-7 rounded-full border border-line object-cover" />
-      {% else %}
-      <span class="w-7 h-7 rounded-full border border-line text-[11px] font-semibold
-                   flex items-center justify-center"
-            style="background:var(--accent-tint);color:var(--accent-deep)">
-        {{ me.email[0]|upper }}
-      </span>
-      {% endif %}
+      {{ avatar(me) }}
       <span class="text-xs text-muted hidden md:inline" title="{{ me.email }}">{{ me.email }}</span>
 
       {# ── EN | ES ────────────────────────────────────────────────────────────
@@ -288,12 +256,7 @@
          it costs the nav almost nothing; the canonical, explained control lives in
          Settings ▸ Language and this is the shortcut to it. #}
       <span class="text-[11px] text-muted border-l border-line pl-2 flex items-center gap-1">
-        {% for code in LANGUAGES %}
-        <a href="/lang/{{ code }}?next={{ request.url.path | urlencode }}"
-           title="{{ LANGUAGE_NAMES[code] }}" hreflang="{{ code }}"
-           class="uppercase tracking-wide {% if lang() == code %}font-bold text-ink{% else %}hover:text-ink{% endif %}"
-           >{{ code }}</a>{% if not loop.last %}<span class="opacity-40">·</span>{% endif %}
-        {% endfor %}
+        {{ language_links() }}
       </span>
 
       <a href="/auth/logout" class="text-xs text-muted hover:text-ink border-l border-line pl-2">
@@ -302,6 +265,7 @@
     </div>
     {% endif %}
   </nav>
+  {% endblock %}
 
   <main class="w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8{% block main_classes %}{% endblock %}">
     {% set credit_state = usage_meter(request) %}

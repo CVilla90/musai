@@ -880,8 +880,8 @@ CATALOGUE: dict[str, str] = {
     "<strong>Review changes before you send them.</strong>":
         "Administra tus cursos de Moodle y prepara calificaciones para SEGA. "
         "<strong>Revisa los cambios antes de enviarlos.</strong>",
-    "Switch between the light and the dark treatment":
-        "Cambiar entre el tratamiento claro y el oscuro",
+    "Appearance": "Apariencia",
+    "Campus": "Campus",
     "Dark": "Oscuro",
     "Light": "Claro",
 

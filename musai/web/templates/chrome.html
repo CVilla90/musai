@@ -8,41 +8,62 @@
 
 {% macro wordmark() -%}
 {% set prefix, suffix = brand_name.split("+") -%}
-<span class="musai-wordmark"><span>{{ prefix }}</span><span class="musai-wordmark-plus">+</span><span class="musai-wordmark-ai">{{ suffix }}</span></span>
+<span class="musai-wordmark">
+  <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true" focusable="false">
+    {% for angle in range(0, 360, 36) %}
+    <rect x="16.4" y=".5" width="7.2" height="21" rx="3.6" transform="rotate({{ angle }} 20 20)"/>
+    {% endfor %}
+  </svg>
+  <span>{{ prefix }}<span class="musai-wordmark-plus">+</span><span class="musai-wordmark-ai">{{ suffix }}</span></span>
+</span>
 {%- endmacro %}
 
 {% macro load_theme() -%}
 <script>
-  try {
-    const theme = localStorage.getItem("musai-theme");
-    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  } catch {}
+  // Apply the saved choice before paint, including on the public sign-in page.
+  (() => {
+    let theme;
+    try { theme = localStorage.getItem("musai-theme"); } catch {}
+    document.documentElement.dataset.theme = ["dark", "campus"].includes(theme) ? theme : "light";
+  })();
 </script>
 {%- endmacro %}
 
 {% macro theme_toggle() -%}
-<button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false"
-        aria-label="{{ t('Switch between the light and the dark treatment') }}">
-  <span class="theme-glyph" aria-hidden="true"></span>
-  <span id="theme-label" data-light="{{ t('Light') }}" data-dark="{{ t('Dark') }}">{{ t('Dark') }}</span>
-</button>
+<div class="theme-toggle" id="theme-toggle" role="group" aria-label="{{ t('Appearance') }}">
+  {% for key, label in [('light', t('Light')), ('dark', t('Dark')), ('campus', t('Campus'))] %}
+  <button type="button" data-theme-choice="{{ key }}" aria-pressed="{{ 'true' if key == 'light' else 'false' }}"
+          aria-label="{{ label }}" title="{{ label }}">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      {% if key == 'light' %}
+      <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+      {% elif key == 'dark' %}
+      <path d="M20.8 14.3A9.1 9.1 0 0 1 9.7 3.2a9.1 9.1 0 1 0 11.1 11.1Z"/>
+      {% else %}
+      <path d="m2 9 10-5 10 5-10 5Zm4 2v5q6 5 12 0v-5m4-2v7"/>
+      {% endif %}
+    </svg>
+    <span>{{ label }}</span>
+  </button>
+  {% endfor %}
+</div>
 <script>
   (() => {
     const root = document.documentElement;
-    const button = document.getElementById("theme-toggle");
-    const label = document.getElementById("theme-label");
-    function update() {
-      const dark = root.dataset.theme === "dark";
-      label.textContent = dark ? label.dataset.light : label.dataset.dark;
-      button.setAttribute("aria-pressed", String(dark));
-    }
-    button.addEventListener("click", () => {
-      const theme = root.dataset.theme === "dark" ? "light" : "dark";
+    const buttons = document.querySelectorAll("#theme-toggle [data-theme-choice]");
+    const bar = document.querySelector('meta[name="theme-color"]');
+    function apply(theme) {
       root.dataset.theme = theme;
+      buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme)));
+      if (bar) bar.content = getComputedStyle(root).getPropertyValue("--paper").trim();
+    }
+    buttons.forEach(button => button.addEventListener("click", () => {
+      const theme = button.dataset.themeChoice;
+      apply(theme);
       try { localStorage.setItem("musai-theme", theme); } catch {}
-      update();
-    });
-    update();
+    }));
+    apply(root.dataset.theme);
   })();
 </script>
 {%- endmacro %}

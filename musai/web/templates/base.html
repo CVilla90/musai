@@ -8,11 +8,8 @@
   re-colours the whole screen**. Adding a feature is one CSS block, not a class rename across
   nine templates.
 
-  This is why the accents are CSS custom properties and not Tailwind colour keys: a Tailwind
-  key has to be spelled out at every call site (`text-clay-700`, `bg-clay/10`, `border-clay/20`),
-  which means a component can only ever belong to the feature it was written for. The old
-  `clay`/`sage` keys are kept below for templates not yet converted; they are aliases of the
-  indigo/teal values and nothing new should use them.
+  The standalone v3 build maps the legacy clay and sage utilities to the current theme.
+  Its inputs are in musai/web/ui_src. Rebuild after changing utility classes.
 
   🔴 Danger red is NOT in the accent rotation. It is a separate variable that never changes, so
   a red button always means the same thing — see DESIGN_DIRECTION §2.1.
@@ -35,60 +32,71 @@
   <title>{% block title %}{% endblock %}{{ brand_name }}</title>
   {% include "pwa_head.html" %}
   {{ load_theme() }}
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
+  {% set ui_css = ui_asset("app.css") %}
+  <link rel="preload" href="{{ ui_css }}" as="style">
   <script src="https://unpkg.com/htmx.org@2.0.3/dist/htmx.min.js"></script>
-  <script>
-    const themeColor = (token) => ({ opacityValue } = {}) => opacityValue === undefined
-      ? `var(--${token})`
-      : `color-mix(in srgb, var(--${token}) calc(${opacityValue} * 100%), transparent)`;
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            paper:   themeColor("paper"),
-            surface: themeColor("surface"),
-            line:    themeColor("line"),
-            ink:     { DEFAULT: themeColor("ink"), soft: themeColor("ink-soft") },
-            muted:   themeColor("muted"),
-            danger:  themeColor("danger"),
-            clay:    { DEFAULT: themeColor("brand"), 600: themeColor("brand-ink"), 700: themeColor("brand-ink") },
-            sage:    { DEFAULT: themeColor("success"), 600: themeColor("success") },
-          },
-          fontFamily: {
-            sans:  ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
-            serif: ["Fraunces", "ui-serif", "Georgia", "serif"],
-          },
-        },
-      },
-    };
-  </script>
   <style>
     {% include "theme_palette.css" %}
     :root {
       --accent:var(--brand); --accent-deep:var(--brand-ink); --accent-tint:var(--brand-tint);
-      --radius:0.85rem;
+      --radius:1rem;
     }
     [data-feature="activities"] { --accent:#0F766E; --accent-deep:#0B5A54; --accent-tint:#E3F5F1; }
     [data-feature="dates"]      { --accent:#7C3AED; --accent-deep:#6428CE; --accent-tint:#F3EEFE; }
     [data-feature="grades"]     { --accent:#4D7C4A; --accent-deep:#3C6339; --accent-tint:#E9F2E6; }
-    [data-feature="content"]    { --accent:#6552B5; --accent-deep:#4E3E99; --accent-tint:#EEE9F9; }
+    [data-feature="content"]    { --accent:#BE391E; --accent-deep:#AC321B; --accent-tint:#FFF0E5; }
     [data-feature="transfer"]   { --accent:#B45309; --accent-deep:#92400E; --accent-tint:#FBF0DE; }
     [data-feature="messages"]   { --accent:#974662; --accent-deep:#7E3D56; --accent-tint:#FAEDF2; }
     :root[data-theme="dark"] [data-feature="activities"] { --accent:#80D9C7; --accent-deep:#9CE6D7; --accent-tint:#264039; }
     :root[data-theme="dark"] [data-feature="dates"]      { --accent:#C5A5F5; --accent-deep:#DBC4FF; --accent-tint:#3B3049; }
     :root[data-theme="dark"] [data-feature="grades"]     { --accent:#ACD59E; --accent-deep:#C2E5B7; --accent-tint:#303F2A; }
-    :root[data-theme="dark"] [data-feature="content"]    { --accent:#B9A6F4; --accent-deep:#CDBFFF; --accent-tint:#3B304D; }
+    :root[data-theme="dark"] [data-feature="content"]    { --accent:#FF8966; --accent-deep:#FF9777; --accent-tint:#432F2B; }
     :root[data-theme="dark"] [data-feature="transfer"]   { --accent:#D9945D; --accent-deep:#E7A873; --accent-tint:#412B20; }
     :root[data-theme="dark"] [data-feature="messages"]   { --accent:#E7A0BA; --accent-deep:#F3BED0; --accent-tint:#492F3A; }
 
+    :root[data-theme="campus"] [data-feature] {
+      --accent:var(--brand); --accent-deep:var(--brand-ink); --accent-tint:var(--brand-tint);
+    }
+    /* Match existing course-specific gradient stops until the full Assistant turn. */
+    :root[data-theme] body .course-content-workspace {
+      --content-primary-start:var(--accent-deep);
+      --content-primary-hover-start:var(--brand);
+      --content-primary-text:var(--accent-on);
+      --content-secondary-start:var(--surface);
+      --content-secondary-end:var(--surface);
+      --content-secondary-hover-start:var(--line-soft);
+    }
     body { -webkit-font-smoothing: antialiased; background: var(--paper) var(--page-gradient); color: var(--ink); }
     ::selection { background: var(--accent-tint); color: var(--accent-deep); }
     input, textarea { accent-color: var(--accent-deep); }
     :root :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
-    .app-nav { background: color-mix(in srgb, var(--paper) 92%, transparent); }
+    .app-nav { background: color-mix(in srgb, var(--paper) 95%, transparent); }
+    .app-nav .theme-toggle { margin-inline: .55rem; }
+    @media (max-width: 1420px) {
+      .app-nav .theme-toggle span { display: none; }
+      .app-nav .theme-toggle button { padding-inline: 0; }
+    }
+    .app-nav a[aria-current="page"] { color: var(--brand-ink); background: var(--brand-tint); border-color: transparent; }
+    .app-nav :is(a, button) { text-underline-offset: .2em; }
+    @media (max-width: 640px) {
+      .app-nav .theme-toggle { margin-inline: 0; }
+      nav.app-nav { position: static; }
+    }
+    .app-nav .musai-wordmark { padding-block: .25rem; }
+
+    /* Keep functional headings compact. The display face is for large, editorial copy. */
+    :is(h2, h3, h4, p, summary).font-serif { font-family: var(--sans); font-weight: 650; letter-spacing: -.025em; }
+    h1.font-serif { font-weight: 400; letter-spacing: -.02em; }
+    :where(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
+      background-color: var(--surface); color: var(--ink);
+    }
+    :is(input, textarea, select).border-line { border-color: var(--line-strong); }
+    :is(input, textarea, select):focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+    @media (pointer: coarse) {
+      .btn:not(.chip), .tab, .app-nav a { min-height: 44px; }
+      .app-nav a { display: inline-flex; align-items: center; }
+      :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) { font-size: 1rem; }
+    }
 
     /* ── surfaces ─────────────────────────────────────────────────────────── */
     .card { background: var(--surface) var(--surface-gradient); border: 1px solid var(--line);
@@ -97,9 +105,9 @@
                  border-radius: var(--radius); }
 
     /* ── controls ─────────────────────────────────────────────────────────── */
-    .btn { display:inline-flex; align-items:center; gap:.4rem; font-weight:600; font-size:.82rem;
-           padding:.5rem .9rem; border-radius:.65rem; cursor:pointer; border:1px solid transparent;
-           line-height:1.2; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:.45rem; font-weight:600;
+           font-size:.875rem; padding:.6rem 1rem; border-radius:.8rem; cursor:pointer; border:1px solid transparent;
+           line-height:1.3; }
     .btn-accent, .btn-clay { background: var(--accent-deep) var(--button-gradient); color: var(--accent-on); }
     .btn-tint { background: var(--accent-tint); color: var(--accent-deep);
                 border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
@@ -109,11 +117,12 @@
     /* Course Assistant approvals, by what the action does: create (green), change (blue). */
     .btn-create { background: #1F7A3D var(--button-gradient); color: #fff; }
     .btn-change { background: #1D4ED8 var(--button-gradient); color: #fff; }
-    .chip-create { background: #E7F6EC; color: #1F7A3D; border-color: transparent; }
-    .chip-change { background: #E6EEFD; color: #1D4ED8; border-color: transparent; }
-    .chip-remove { background: #FDECEC; color: #B42318; border-color: transparent; }
-    .chip-read { background: var(--accent-tint); color: var(--accent-deep); border-color: transparent; }
-    .btn[disabled], .btn[aria-disabled="true"] { opacity:.45; cursor:not-allowed; }
+    body .btn:is(:disabled, [aria-disabled="true"]) {
+      background: var(--line-soft);
+      color: var(--muted);
+      border-color: var(--line);
+      cursor: not-allowed;
+    }
     @media (hover: hover) {
       :is(.btn-accent, .btn-clay):hover:not(:disabled, [aria-disabled="true"]) {
         background-color: color-mix(in srgb, var(--accent-deep) 92%, var(--ink));
@@ -138,12 +147,16 @@
             font-weight:600; padding:.2rem .55rem; border-radius:999px;
             background: var(--accent-tint); color: var(--accent-deep);
             border:1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+    .chip-create { background: #E7F6EC; color: #1F7A3D; border-color: transparent; }
+    .chip-change { background: #E6EEFD; color: #1D4ED8; border-color: transparent; }
+    .chip-remove { background: var(--danger-tint); color: var(--danger); border-color: transparent; }
+    .chip-read { border-color: transparent; }
     .chip-quiet { background: var(--line-soft); color: var(--muted); border-color: var(--line); }
     .chip-warning { background: var(--warning-tint); color: var(--warning); border-color: transparent; }
     .chip-danger { background: var(--danger-tint); color: var(--danger); border-color: transparent; }
     .chip-ok { background: var(--success-tint, #e7f6ec); color: var(--success, #1f7a3d); border-color: transparent; }
     .chip-empty { background: #111; color: #fff; border-color: transparent; }
-    .credit-banner { border-radius: .6rem; padding: .7rem 1rem; margin-bottom: 1rem; font-size: .9rem; }
+    .credit-banner { border-radius: .9rem; padding: .85rem 1rem; margin-bottom: 1rem; font-size: .95rem; }
     .credit-banner-low { background: var(--danger-tint); color: var(--danger); }
     .credit-banner-empty { background: #111; color: #fff; }
     .musai-dialog { max-width: 28rem; width: calc(100% - 2rem); border: 1px solid var(--line); border-radius: 1rem; white-space: normal;
@@ -204,6 +217,8 @@
     }
   </style>
   {% block head_extra %}{% endblock %}
+  {# Preserve the previous cascade. Utilities and [hidden] must follow page styles. #}
+  <link rel="stylesheet" href="{{ ui_css }}">
 </head>
 <body data-feature="{% block feature %}courses{% endblock %}" class="font-sans min-h-screen flex flex-col">
 

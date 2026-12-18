@@ -12,10 +12,7 @@
 {% include "pwa_head.html" %}
 <meta name="description" content="{{ t('MUS+AI reads your Moodle gradebook, computes each partial and saves it into SEGA. Professor sign-in, @uach.mx only.') }}" />
 <meta name="robots" content="noindex" />
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 {{ load_theme() }}
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,300..700,0..100,0..1&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 {% include "theme_palette.css" %}
 :root{
@@ -23,9 +20,6 @@
   --bloom: color-mix(in srgb, var(--brand) 15%, transparent);
   --nav: color-mix(in srgb, var(--paper) 88%, transparent);
   --btn-cast: color-mix(in srgb, var(--brand) 32%, transparent);
-  --display: "Fraunces", ui-serif, Georgia, serif;
-  --sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
   --gut: clamp(1.25rem, 5vw, 5rem);
   --rule: 1px solid var(--line);
@@ -141,7 +135,9 @@ h1 em{ font-style:normal; color:var(--brand); }
 }
 
 @media (max-width:540px){
-  .topbar{ padding-block:.6rem; }
+  .topbar{ padding:.6rem .8rem; gap:.4rem; }
+  .lang-pick { gap:.1rem; letter-spacing:.05em; }
+  .lang-pick a { padding:.5rem .25rem; }
   .hero{ padding-block:1.25rem; }
   h1{ font-size:2.25rem; }
   .lede{ margin-top:1rem; }

@@ -14,6 +14,6 @@
 {% from "content_thread.html" import user_bubble, turn_reply with context %}
 <ol class="chat-history-batch" data-history-batch data-history-before="{{ history_before or '' }}">
   {% for turn in turns %}
-  <li class="chat-turn" data-turn-id="{{ turn.id }}"{% if turn.params.new_conversation %} data-new-conversation{% endif %}>{{ user_bubble(turn) }}{{ turn_reply(turn) }}</li>
+  <li class="chat-turn" data-turn-id="{{ turn.id }}"{% if turn.params.new_conversation %} data-new-conversation="{{ t('New conversation') }}"{% endif %}>{{ user_bubble(turn) }}{{ turn_reply(turn) }}</li>
   {% endfor %}
 </ol>

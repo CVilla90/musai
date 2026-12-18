@@ -1,15 +1,64 @@
 {# Course Assistant chat: the professor's bubble and a compact reply for an earlier turn. #}
+{% macro mark(greeting=false) -%}
+  <svg class="chat-mark" viewBox="0 0 530 550" fill="currentColor" aria-hidden="true">
+    {# The hand-drawn asterisk from the approved Course Assistant study. #}
+    <g class="chat-star">
+      <path d="M274 48
+        C313 48 312 113 302 169 C332 131 396 74 427 100 C462 128 404 197 370 227
+        C428 200 487 189 497 226 C513 278 425 301 367 320
+        Q395 350 426 370 Q453 384 453 416 C451 432 436 433 424 416
+        L415 405 Q395 417 348 386 C364 433 363 481 337 494 C302 519 269 462 263 419
+        C239 468 202 539 165 518 C136 502 159 443 176 395
+        C122 435 60 469 42 434 C25 400 82 353 123 332
+        C59 326 9 301 33 264 Q49 226 142 236 C89 190 65 139 105 115
+        C132 96 170 124 210 179 Q225 55 274 48Z"/>
+      <g fill="var(--chat-face)" transform="rotate(11 280 290)">
+        <ellipse cx="256" cy="268" rx="10" ry="22"/>
+        <ellipse cx="311" cy="268" rx="10" ry="22"/>
+        <path d="M250 311C255 352 309 348 320 304" fill="none" stroke="var(--chat-face)" stroke-width="10" stroke-linecap="round"/>
+      </g>
+    </g>
+    {% if greeting %}
+    <g class="chat-flow" fill="none" stroke="currentColor" stroke-width="3.5">
+      {% for angle in range(0, 180, 12) %}
+      <path transform="rotate({{ angle }} 265 275)" d="M68 275C30 6 344 218 462 275C500 544 186 332 68 275Z"/>
+      {% endfor %}
+    </g>
+    {% endif %}
+  </svg>
+{%- endmacro %}
+
+{% macro expired(name) -%}
+  <span class="chat-file" data-expired><span>{{ name }}</span> · {{ t('File expired') }}</span>
+{%- endmacro %}
+
+{% macro answer_body(answer) -%}
+  <div class="assistant-markdown prose text-ink" data-answer-text>{{ answer.text | assistant_markdown }}</div>
+  {% if answer.sources %}
+  <p class="text-sm text-muted" data-answer-sources>
+    <strong>{{ t('Sources') }}</strong>
+    {% for source in answer.sources %}<span data-source-id="{{ source.id }}">{{ source.title }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+{%- endmacro %}
+
 {% macro user_bubble(job) -%}
   <div class="chat-bubble chat-bubble--user">
-    {% if job.params.picture %}
+    {% if job.params.picture and job.picture_available is sameas false %}
+    {{ expired(job.params.picture.name or t('Your picture')) }}
+    {% elif job.params.picture %}
     <img class="chat-bubble-picture" src="{{ assistant_url }}/{{ job.id }}/picture" alt="{{ t('Your picture') }}"
-         width="{{ job.params.picture.width }}" height="{{ job.params.picture.height }}" loading="lazy">
+         data-filename="{{ job.params.picture.name }}" width="{{ job.params.picture.width }}" height="{{ job.params.picture.height }}" loading="lazy">
     {% endif %}
     {% if job.params.documents %}
     <ul class="chat-bubble-files">
       {% for document in job.params.documents %}
+      {% if document.available is sameas false %}
+      <li>{{ expired(document.name) }}</li>
+      {% else %}
       <li><a class="chat-file" href="{{ assistant_url }}/{{ job.id }}/files/{{ loop.index }}" download="{{ document.name }}">
         <span class="chat-file-type">{{ document.ext[1:] | upper }}</span><span class="chat-file-name">{{ document.name }}</span></a></li>
+      {% endif %}
       {% endfor %}
     </ul>
     {% endif %}
@@ -37,7 +86,9 @@
       'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
   {% if job.kind == 'syllabus_plan' %}
     {% set state = 'plan' %}
-  {% elif result.error and not result.completed %}
+  {% elif job.running or result.paused or result.check_moodle or (result.completed and not result.ok) %}
+    {% set state = 'check' %}
+  {% elif result.error %}
     {% set state = 'error' %}
   {% elif result.decision == 'decline' %}
     {% set state = 'declined' %}
@@ -51,11 +102,14 @@
   <div class="chat-bubble chat-bubble--assistant" data-state="{{ state }}">
     {% if state == 'plan' %}
       <a class="text-sm underline" href="{{ home }}?plan={{ job.id }}#syllabus-workflow">{{ t('Open the syllabus plan') }}</a>
+    {% elif state == 'check' %}
+      {% if result.error %}<p>{{ msg(result.error) }}</p>{% endif %}
+      <a class="underline" href="{{ home }}?proposal={{ job.id }}#content-proposal">{{ t('Check request status') }}</a>
     {% elif state == 'error' %}
       <p class="text-sm">{{ msg(result.error) }}</p>
     {% elif state == 'answer' %}
       {% if result.answer %}
-      <div class="assistant-markdown prose text-sm" data-answer-text>{{ result.answer.text | assistant_markdown }}</div>
+      {{ answer_body(result.answer) }}
       {% else %}
       <p class="text-sm">{{ proposal.message if proposal else t('No changes were proposed.') }}</p>
       {% endif %}

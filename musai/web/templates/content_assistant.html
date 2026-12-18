@@ -1,59 +1,75 @@
-{% from "content_thread.html" import user_bubble, turn_reply with context %}
+{% from "content_thread.html" import mark, user_bubble, turn_reply with context %}
 {% set active_job = plan_job or content_job %}
 {% set last_prompt = active_job.params.prompt | default('') if active_job else '' %}
 {% set retry = content_job and content_job.result.error and not (content_job.result.completed or content_job.result.check_moodle) %}
 {% set automatic = content_authoring and hidden and auto_approve %}
 {% set talking = active_job or thread %}
 <div class="content-workflow chat{% if talking %} chat--talking content-workflow--with-request{% endif %}" id="content-chat">
-  <header class="chat-head">
-    <p class="eyebrow">{{ t('MUS+AI Course Assistant') }}</p>
-    <button type="button" class="btn btn-ghost chat-new min-h-9 text-sm" data-chat-new {% if not talking %}hidden{% endif %}>
+  {% set user = current_user(request) %}
+  {% set first_name = user.name.split() | first if user and user.name and user.name != user.email.split('@')[0] else '' %}
+  <header class="chat-head" {% if not talking %}hidden{% endif %}>
+    <h2 class="eyebrow">{{ t('MUS+AI Course Assistant') }}</h2>
+    <button type="button" data-chat-shortcuts aria-controls="chat-shortcuts" aria-expanded="false">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        {% for x in [1, 10] %}{% for y in [1, 10] %}<rect x="{{ x }}" y="{{ y }}" width="5" height="5" rx="1"/>{% endfor %}{% endfor %}
+      </svg>{{ t('Shortcuts') }}
+    </button>
+    <button type="button" class="chat-new" data-chat-new {% if not talking %}hidden{% endif %}>
       <span aria-hidden="true">＋</span> {{ t('New conversation') }}
     </button>
   </header>
   <section class="chat-empty" data-chat-empty aria-labelledby="content-assistant-title" {% if talking %}hidden{% endif %}>
-    <h2 id="content-assistant-title" class="font-serif font-semibold text-ink">
-      {{ t('What would you like to do in this course?') }}
+    {{ mark(greeting=true) }}
+    <h2 id="content-assistant-title">
+      {% if first_name %}{{ t('How can I help,') }} <em>{{ first_name }}?</em>
+      {% else %}{{ t('How can I help') }} <em>{{ t('today?') }}</em>{% endif %}
     </h2>
-      <p id="content-prompt-hint" class="text-sm text-muted mt-2">
+  </section>
+  <div class="chat-scroll" tabindex="{{ 0 if talking else -1 }}">
+    {% if content_moodle_ready %}
+    <div class="chat-history" data-chat-history data-url="{{ assistant_url }}/history" data-before="{{ history_before or '' }}"
+         data-loading="{{ t('Loading earlier messages…') }}" data-retry="{{ t('Try loading earlier messages again') }}"
+         data-end="{{ t('Start of history') }}" data-empty="{{ t('No earlier messages') }}"
+         data-loaded="{{ t('Earlier messages loaded. Scroll up to read them.') }}" {% if not history_before %}hidden{% endif %}>
+      <button type="button" aria-controls="content-thread">
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/>
+        </svg>
+        <span>{{ t('Earlier messages') }}</span>
+      </button>
+    </div>
+    {% endif %}
+    <ol class="chat-thread" id="content-thread" aria-label="{{ t('Conversation') }}">
+      {% for turn in thread or [] %}
+      <li class="chat-turn" data-turn-id="{{ turn.id }}"{% if turn.params.new_conversation %} data-new-conversation="{{ t('New conversation') }}"{% endif %}>{{ user_bubble(turn) }}{{ turn_reply(turn) }}</li>
+      {% endfor %}
+      {% if active_job %}
+      <li class="chat-turn chat-turn--current" data-turn-id="{{ active_job.id }}"{% if active_job.params.new_conversation %} data-new-conversation="{{ t('New conversation') }}"{% endif %}>
+        {% if last_prompt %}{{ user_bubble(active_job) }}{% endif %}
+        <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
+          {% if plan_job %}{% include "syllabus_status.html" %}
+          {% else %}{% include "content_assistant_status.html" %}{% endif %}
+        </div>
+      </li>
+      {% endif %}
+    </ol>
+  </div>
+  <section class="content-composer chat-composer" aria-label="{{ t('Message the Course Assistant') }}">
+    <form id="content-prompt-form" action="{{ assistant_url }}/propose" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="new_conversation" value="" data-chat-new-conversation>
+      <p id="content-prompt-hint" class="sr-only">
         {% if content_authoring %}{{ t('Ask to create tabs or activities, hide, show or remove them, update an activity, or back up or restore a quiz.') }}
         {% elif content_moodle_ready %}{{ t('Ask to change a quiz’s dates, time limit, or number of attempts.') }}{% endif %}
         {{ t('Paste a syllabus here or ask to attach a file.') }}
         {% if content_authoring %}{{ t('Attach a picture or a file (PDF, Word, Excel, PowerPoint, text): the Assistant can read it to create content, or post it in a tab.') }}{% endif %}
       </p>
-    {% if content_authoring %}
-    <div class="chat-suggestions" role="list">
-      {% for idea in [t('Create a welcome label in the first tab with my photo'),
-                      t('Add a five-question quiz on greetings to Week 1'),
-                      t('Create a forum where students introduce themselves'),
-                      t('Hide the last tab from students')] %}
-      <button type="button" class="chat-suggestion" role="listitem" data-chat-suggestion>{{ idea }}</button>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </section>
-  <ol class="chat-thread" id="content-thread" aria-label="{{ t('Conversation') }}">
-    {% for turn in thread or [] %}
-    <li class="chat-turn" data-turn-id="{{ turn.id }}">{{ user_bubble(turn) }}{{ turn_reply(turn) }}</li>
-    {% endfor %}
-    {% if active_job %}
-    <li class="chat-turn chat-turn--current" data-turn-id="{{ active_job.id }}">
-      {% if last_prompt %}{{ user_bubble(active_job) }}{% endif %}
-      <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
-        {% if plan_job %}{% include "syllabus_status.html" %}
-        {% else %}{% include "content_assistant_status.html" %}{% endif %}
-      </div>
-    </li>
-    {% endif %}
-  </ol>
-  <section class="content-composer chat-composer" aria-label="{{ t('Message the Course Assistant') }}">
-    <form id="content-prompt-form" action="{{ assistant_url }}/propose" method="post" enctype="multipart/form-data">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="new_conversation" value="" data-chat-new-conversation>
       <div class="card content-composer-field">
-        <textarea id="content-prompt" name="prompt" rows="3" required maxlength="{{ content_input_limit }}"
+        <textarea id="content-prompt" name="prompt" rows="2" required maxlength="{{ content_input_limit }}"
                   class="content-prompt text-base text-ink"
-                  placeholder="{{ t('Describe what you want to create or change…') }}"
+                  placeholder="{{ t('Message the Course Assistant') if talking else t('Ask a question or describe a change…') }}"
+                  data-welcome="{{ t('Ask a question or describe a change…') }}"
                   aria-label="{{ t('Message the Course Assistant') }}"
                   aria-describedby="content-prompt-hint content-prompt-count">{{ last_prompt if retry else '' }}</textarea>
         {% if content_authoring %}
@@ -61,7 +77,15 @@
         {% endif %}
         <div class="content-composer-toolbar">
           {% if content_authoring %}
-          <div class="flex flex-wrap items-center gap-1.5" aria-live="polite">
+          <label class="btn btn-ghost content-attach min-h-11" title="{{ t('Attach pictures or files') }}">
+            <input type="file" name="files" multiple class="sr-only" data-content-attach
+                   accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx,.md,.txt,.csv">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m21.4 11.6-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6l8.1-8.1"></path></svg>
+            <span>{{ t('Attach file') }}</span>
+          </label>
+          <div class="chat-visibility" aria-live="polite">
             <span id="content-visibility" class="chip chip-quiet" data-visible="{{ 'false' if hidden else 'true' }}"
                   data-hidden-label="{{ t('Hidden from students') }}"
                   data-visible-label="{{ t('Visible to students') }}">
@@ -72,28 +96,16 @@
             </span>
           </div>
           {% endif %}
-          <div class="ml-auto flex items-center gap-1.5">
-          {% if content_authoring %}
-          <label class="btn btn-ghost content-attach min-h-11" title="{{ t('Attach pictures or files') }}">
-            <input type="file" name="files" multiple class="sr-only" data-content-attach
-                   accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.docx,.xlsx,.pptx,.md,.txt,.csv">
-            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m21.4 11.6-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6l8.1-8.1"></path></svg>
-            <span class="sr-only">{{ t('Attach pictures or files') }}</span>
-          </label>
-          {% endif %}
           <button class="btn btn-accent content-send min-h-11" type="submit"
                   aria-keyshortcuts="Enter" title="{{ t('Send with Enter · new line with Shift + Enter') }}">
-            <span id="content-submit-label" data-review="{{ t('Show proposal') }}" data-send="{{ t('Send request') }}">
-              {{ t('Send request') if automatic else t('Show proposal') }}
-            </span>
-            <span aria-hidden="true">↑</span>
+            <span id="content-submit-label" class="sr-only" data-review="{{ t('Show proposal') }}" data-send="{{ t('Send request') }}">{{ t('Send request') }}</span>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>
           </button>
-          </div>
         </div>
       </div>
       {% if content_authoring %}
+      <p class="text-sm text-muted" data-reattaching hidden>{{ t('Restoring attachments…') }}</p>
       <p class="mt-2 text-sm text-danger" role="status" data-content-attach-error hidden
          data-big-picture="{{ t('The picture is larger than 10 MB. Choose a smaller one.') }}"
          data-big-file="{{ t('The file is larger than 20 MB. Choose a smaller one.') }}"
@@ -150,6 +162,34 @@
       <p id="content-preference-error" class="mt-2 text-sm text-danger" role="status" hidden>{{ t('Could not save your preferences. You can try again by requesting a proposal.') }}</p>
     </form>
   </section>
+  <div class="chat-suggestions" id="chat-shortcuts" {% if talking %}hidden{% endif %}>
+    {% if content_authoring %}
+    <button type="button" class="chat-suggestion" data-chat-suggestion="{{ t('Add a five-question quiz on greetings to Week 1') }}">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <g transform="rotate(-8 18 18)"><rect x="7" y="5" width="22" height="27" rx="4"/>
+          <path d="M13 5V3h10v5H13zM11 15l2 2 3-4m2 2h6M11 23l2 2 3-4m2 2h6"/></g>
+      </svg>
+      {{ t('Create a quiz') }}
+    </button>
+    {% endif %}
+    {% if content_moodle_ready %}
+    <button type="button" class="chat-suggestion" data-chat-suggestion="{{ t('Move the closing date of the quiz to Friday at 6 pm.') }}">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <g transform="rotate(6 18 18)"><rect x="4" y="7" width="28" height="24" rx="5"/>
+          <path d="M4 14h28M12 4v6m12-6v6M12 22h12m-4-4 4 4-4 4"/></g>
+      </svg>
+      {{ t('Move a deadline') }}
+    </button>
+    <button type="button" class="chat-suggestion" data-chat-suggestion="{{ t('Which grades are missing in this group?') }}">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <g transform="rotate(-5 18 18)"><path d="M4 30h28M7 26v-8h5v8m4 0V8h5v18m4 0V13h5v13M5 9l2 2 5-6"/></g>
+      </svg>
+      {{ t('Check grades') }}
+    </button>
+    {% else %}
+    <button type="button" class="chat-suggestion" data-chat-suggestion="{{ t('Help me plan this course from my syllabus.') }}">{{ t('Plan a course') }}</button>
+    {% endif %}
+  </div>
   <p id="content-announcement" class="sr-only" aria-live="polite"></p>
   <template id="chat-pending-template">
     <li class="chat-turn chat-turn--current chat-enter">
@@ -159,8 +199,8 @@
         <p class="chat-bubble-text"></p>
       </div>
       <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
-        <div class="chat-thinking" role="status">
-          <span class="chat-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div class="chat-thinking">
+          {{ mark() }}
           <span>{{ t('Reading your course…') }}</span>
         </div>
       </div>
@@ -169,7 +209,8 @@
   <template id="chat-error-template">
     <div class="chat-bubble chat-bubble--assistant" data-state="error"><p class="text-sm" data-chat-error-text></p></div>
   </template>
-  <span hidden data-chat-generic-error>{{ t('The request could not be sent. Check your connection and try again.') }}</span>
+  <span hidden data-answer-ready>{{ t('Your answer is ready.') }}</span>
+  <span hidden data-chat-generic-error>{{ t('The connection was interrupted. Check the request and Moodle before trying again.') }}</span>
 </div>
 <script>
   (() => {
@@ -178,7 +219,8 @@
     const count = form.querySelector('[data-content-count]');
     const numberFormat = new Intl.NumberFormat(document.documentElement.lang);
     const submit = form.querySelector('button[type=submit]');
-    const submitLabel = document.getElementById('content-submit-label');
+    const newButton = document.querySelector('[data-chat-new]');
+    const restoring = form.querySelector('[data-reattaching]');
     const visibility = document.getElementById('content-visibility');
     const automatic = document.getElementById('content-automatic');
     const hint = document.getElementById('content-auto-hint');
@@ -195,6 +237,12 @@
     } catch {}
     let saves = Promise.resolve();
     let sending = false;
+    let draft = 0;
+    const edit = () => {
+      draft++;
+      if (restoring) restoring.hidden = true;
+      syncSubmit();
+    };
     // One attach button for pictures and files. A picture goes in a label or activity; files are read
     // or posted as they are. The browser's own list is rebuilt from `chosen`, so files add up.
     const attachments = (() => {
@@ -253,6 +301,7 @@
           remove.title = `${problem.dataset.remove} ${file.name}`;
           remove.setAttribute('aria-label', remove.title);
           remove.addEventListener('click', () => {
+            edit();
             chosen = chosen.filter(other => other !== file);
             sync();
             prompt.focus();
@@ -263,6 +312,7 @@
         list.hidden = !chosen.length;
       };
       const add = (files) => {
+        edit();
         let message = '';
         for (const file of files) {
           const picture = isPicture(file);
@@ -311,18 +361,22 @@
       // Reusing a prompt brings back that turn's own attachments, never the ones left in the composer.
       const reattach = async (bubble) => {
         clear();
+        const original = draft;
         const sources = [...bubble.querySelectorAll('img.chat-bubble-picture'), ...bubble.querySelectorAll('a.chat-file[href]')];
+        restoring.hidden = !sources.length;
+        syncSubmit();
         const files = await Promise.all(sources.map(async (source) => {
           try {
             const response = await fetch(source.src || source.href, {credentials: 'same-origin'});
-            if (!response.ok) return null;
+            if (!response.ok || response.redirected) return null;
             const blob = await response.blob();
-            const name = source.download || `picture.${(blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`;
+            const name = source.download || source.dataset.filename || `picture.${(blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`;
             return new File([blob], name, {type: blob.type});
           } catch { return null; }
         }));
+        if (original !== draft) return;
         add(files.filter(Boolean));
-        if (files.includes(null)) {
+        if (bubble.querySelector('[data-expired]') || files.includes(null)) {
           problem.textContent = problem.dataset.gone;
           problem.hidden = false;
         }
@@ -333,42 +387,131 @@
       const root = document.getElementById('content-chat');
       const thread = document.getElementById('content-thread');
       const empty = root.querySelector('[data-chat-empty]');
-      const newButton = root.querySelector('[data-chat-new]');
+      const header = root.querySelector('.chat-head');
+      const scroll = root.querySelector('.chat-scroll');
+      const suggestions = root.querySelector('.chat-suggestions');
+      const shortcuts = header.querySelector('[data-chat-shortcuts]');
       const newField = form.querySelector('[data-chat-new-conversation]');
-      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const courseKey = 'musai-chat-cleared:' + form.action;
-      // Like modern chats: a new turn scrolls to the top of the view and its reply grows below it.
-      const reveal = (turn, instant) => turn?.scrollIntoView({block: 'start', behavior: instant || reduced ? 'auto' : 'smooth'});
-      const transition = async (update) => {
-        if (document.startViewTransition && !reduced) {
-          await document.startViewTransition(update).updateCallbackDone;
-        } else {
-          update();
-        }
+      const history = scroll.querySelector('[data-chat-history]');
+      const older = history?.querySelector('button');
+      const caption = older?.querySelector('span');
+      const earlier = caption?.textContent;
+      let historyRequest;
+      const stopHistory = () => {
+        if (!historyRequest) return;
+        historyRequest.abort();
+        historyRequest = null;
+        older.removeAttribute('aria-disabled');
+        caption.textContent = earlier;
+      };
+      const announce = (message) => {
+        if (message && announcement.textContent !== message) announcement.textContent = message;
+      };
+      const setShortcuts = (open) => {
+        suggestions.hidden = !open;
+        shortcuts.setAttribute('aria-expanded', String(open));
       };
       const setTalking = (talking) => {
         root.classList.toggle('chat--talking', talking);
+        root.classList.toggle('content-workflow--with-request', talking);
+        scroll.tabIndex = talking ? 0 : -1;
+        prompt.placeholder = talking ? prompt.getAttribute('aria-label') : prompt.dataset.welcome;
         empty.hidden = talking;
-        newButton.hidden = !talking;
+        header.hidden = newButton.hidden = !talking;
+        setShortcuts(!talking);
       };
-      // "New conversation": the thread leaves now; the next request tells the server to start fresh.
+      shortcuts.addEventListener('click', () => setShortcuts(suggestions.hidden));
+      const reveal = (turn) => {
+        if (!turn) return;
+        // With room for a single short exchange, keep the history button in view.
+        if (thread.children.length === 1 && scroll.clientHeight >= 490) return;
+        scroll.scrollTop += turn.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      };
+
+      // The cursor is a history window only. Fetching it never edits the conversation boundary.
+      older?.addEventListener('click', async () => {
+        if (historyRequest || older.disabled) return;
+        const request = historyRequest = new AbortController();
+        older.setAttribute('aria-disabled', 'true');
+        caption.textContent = history.dataset.loading;
+        announce(caption.textContent);
+        try {
+          const url = new URL(history.dataset.url, location.href);
+          if (history.dataset.before) url.searchParams.set('before', history.dataset.before);
+          const response = await fetch(url, {cache: 'no-store', signal: request.signal});
+          if (response.redirected) return location.assign(response.url);
+          if (!response.ok) throw new Error();
+          const fragment = document.createElement('template');
+          fragment.innerHTML = await response.text();
+          if (request.signal.aborted) return;
+          const batch = fragment.content.querySelector('ol[data-history-batch]');
+          const ids = new Set([...thread.children].map(turn => turn.dataset.turnId));
+          const turns = [...batch.children].filter(turn => !ids.has(turn.dataset.turnId));
+          history.dataset.before = batch.dataset.historyBefore;
+          const anchor = thread.firstElementChild?.firstElementChild;
+          const focused = document.activeElement === older;
+          const top = anchor?.getBoundingClientRect().top;
+          older.disabled = !history.dataset.before;
+          caption.textContent = !older.disabled ? earlier :
+            (anchor || turns.length ? history.dataset.end : history.dataset.empty);
+          if (turns.length) {
+            if (!anchor) setTalking(true);
+            thread.prepend(...turns);
+            if (anchor) scroll.scrollTop += anchor.getBoundingClientRect().top - top;
+            else reveal(thread.lastElementChild);
+            if (focused) scroll.focus({preventScroll: true});
+          }
+          announce(turns.length && (anchor || turns.length > 1) ? history.dataset.loaded : caption.textContent);
+        } catch {
+          if (!request.signal.aborted) {
+            caption.textContent = history.dataset.retry;
+            announce(caption.textContent);
+          }
+        } finally {
+          if (historyRequest === request) {
+            historyRequest = null;
+            older.removeAttribute('aria-disabled');
+          }
+        }
+      });
+
+      // Only the explicit reset sends new_conversation. History remains readable afterwards.
+      const lastId = () => [...thread.querySelectorAll('[data-turn-id]')].pop()?.dataset.turnId || '';
       const startOver = () => {
+        stopHistory();
+        if (history && (lastId() || !history.hidden)) {
+          history.hidden = older.disabled = false;
+          older.removeAttribute('aria-disabled');
+          history.dataset.before = '';
+          caption.textContent = earlier;
+        }
         newField.value = 'true';
-        thread.querySelectorAll('.chat-turn').forEach(turn => turn.remove());
+        thread.replaceChildren();
+        edit();
         setTalking(false);
-        prompt.focus();
       };
       newButton.addEventListener('click', () => {
-        const last = thread.querySelector('.chat-turn:last-child')?.dataset.turnId;
-        try { sessionStorage.setItem(courseKey, last || ''); } catch {}
-        transition(startOver);
+        try { sessionStorage.setItem(courseKey, lastId()); } catch {}
+        startOver();
+        prompt.focus();
       });
       try {
         const cleared = sessionStorage.getItem(courseKey);
-        const last = thread.querySelector('.chat-turn:last-child')?.dataset.turnId;
-        if (cleared !== null && cleared === (last || '')) startOver();
+        if (cleared !== null && cleared === lastId() && !initialCard?.dataset.statusUrl) startOver();
         else sessionStorage.removeItem(courseKey);
       } catch {}
+
+      // Mobile keyboards can shrink the visual viewport without changing CSS viewport units.
+      const fitKeyboard = () => {
+        const view = window.visualViewport;
+        const keyboard = view?.scale === 1 && view.height < window.innerHeight - 100;
+        document.body.classList.toggle('chat-keyboard', keyboard);
+        if (keyboard) {
+          document.body.style.setProperty('--chat-height', view.height + 'px');
+        } else document.body.style.removeProperty('--chat-height');
+      };
+      window.visualViewport?.addEventListener('resize', fitKeyboard);
 
       // Read the course in the background while the professor types, so sending goes straight to
       // Gemini. The server skips the read when its copy is fresh; this only limits the requests.
@@ -387,10 +530,11 @@
 
       const genericError = root.querySelector('[data-chat-generic-error]').textContent.trim();
       async function post(target, body) {
-        const response = await fetch(target, {method: 'POST', body, headers: {'X-MUSAI-Fragment': 'turn'}});
+        const response = await fetch(target, {method: 'POST', body, headers: {'X-MUSAI-Fragment': 'turn'}})
+          .catch(() => { throw new Error(genericError); });
         if (response.headers.get('X-MUSAI-Turn')) return response.text();
         const type = response.headers.get('content-type') || '';
-        if (type.includes('text/html')) {
+        if (type.includes('text/html') && response.status < 500) {
           // Another MUS+AI page answered (dates, Gradebook, grading): open it as a normal page.
           if (response.redirected) {
             location.assign(response.url);
@@ -403,13 +547,17 @@
           return null;
         }
         let message = genericError;
-        try { message = (await response.json()).detail || message; } catch {}
+        try {
+          const detail = (await response.json()).detail;
+          if (typeof detail === 'string') message = detail;
+        } catch {}
         throw new Error(message);
       }
       const showError = (place, message) => {
         const bubble = document.getElementById('chat-error-template').content.firstElementChild.cloneNode(true);
         bubble.querySelector('[data-chat-error-text]').textContent = message;
         place.replaceChildren(bubble);
+        announce(message);
       };
       // An earlier card keeps its content but gives up the ids that belong to the turn being followed.
       const retire = (card) => {
@@ -419,30 +567,78 @@
         card.setAttribute('aria-labelledby', `content-proposal-title-${card.dataset.jobId}`);
         card.removeAttribute('id');
       };
-      const placeCard = async (reply, html) => {
-        await transition(() => {
-          reply.innerHTML = html;
-          window.htmx?.process(reply);
-        });
-        const card = reply.querySelector('.content-status-card');
-        if (card && !card.dataset.statusUrl) {
-          announcement.textContent = (card.hasAttribute('data-answer') ? card.querySelector('p') : card.querySelector('h3'))
-            ?.textContent.trim() || '';
+      const announceCard = (card) => {
+        if (!card || card.querySelector('[role=alert]')) return;
+        announce(card.hasAttribute('data-answer') ? root.querySelector('[data-answer-ready]').textContent :
+          card.querySelector('h3')?.textContent.trim());
+      };
+      const placeCard = (reply, html) => {
+        const fragment = document.createElement('template');
+        fragment.innerHTML = html;
+        const saved = fragment.content.querySelector('template[data-saved-turn]');
+        const turn = reply.closest('.chat-turn');
+        if (saved) {
+          turn.dataset.turnId = saved.dataset.savedTurn;
+          const bubble = turn.querySelector('.chat-bubble--user');
+          if (bubble && saved.content.firstElementChild) bubble.replaceWith(saved.content);
+          saved.remove();
         }
+        reply.replaceChildren(fragment.content);
+        window.htmx?.process(reply);
+        announceCard(reply.querySelector('.content-status-card'));
         syncSubmit();
         poll();
       };
 
-      async function send(event) {
+      // Capture the welcome geometry before changing layout. Only the decorative copies fade.
+      const firstSend = () => {
+        if (empty.hidden || !form.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const start = form.getBoundingClientRect();
+        const mark = empty.querySelector('.chat-mark').getBoundingClientRect();
+        const copies = [empty, suggestions].map(source => {
+          const copy = source.cloneNode(true);
+          copy.inert = true;
+          copy.setAttribute('aria-hidden', 'true');
+          copy.removeAttribute('id');
+          copy.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+          copy.querySelector('.chat-mark')?.style.setProperty('visibility', 'hidden');
+          const rect = source.getBoundingClientRect();
+          Object.assign(copy.style, {position: 'fixed', pointerEvents: 'none', margin: '0',
+            left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px'});
+          return copy;
+        });
+        return (turn) => {
+          const finish = form.getBoundingClientRect();
+          const icon = turn.querySelector('.chat-mark');
+          const end = icon.getBoundingClientRect();
+          const timing = {duration: 300, easing: 'cubic-bezier(.22,.75,.24,1)'};
+          form.animate([{transform: 'translateY(' + (start.top - finish.top) + 'px)'}, {transform: 'none'}], timing);
+          icon.animate([{transform: 'translate(' + (mark.left - end.left) + 'px,' +
+            (mark.top - end.top) + 'px)scale(' + mark.width / end.width + ')'}, {transform: 'none'}], timing);
+          for (const copy of copies) {
+            root.append(copy);
+            const fade = copy.animate([{opacity: 1}, {opacity: 0}], {duration: 140, fill: 'forwards'});
+            fade.onfinish = fade.oncancel = () => copy.remove();
+          }
+        };
+      };
+
+      async function send() {
         const data = new FormData(form);
-        const text = prompt.value.trim();
+        const text = prompt.value;
+        const selection = [prompt.selectionStart, prompt.selectionEnd, prompt.selectionDirection];
         const attached = attachments.list();
-        const picture = attached.find(attachments.isPicture);
+        const request = post(form.action, data);
+        stopHistory();
+        const animate = firstSend();
         const turn = document.getElementById('chat-pending-template').content.firstElementChild.cloneNode(true);
-        turn.querySelector('.chat-bubble-text').textContent = text;
-        if (picture) {
+        if (newField.value) turn.dataset.newConversation = newButton.textContent.replace('＋', '').trim();
+        turn.querySelector('.chat-bubble-text').textContent = text.trim();
+        const picture = attached.find(attachments.isPicture);
+        const preview = picture && URL.createObjectURL(picture);
+        if (preview) {
           const image = turn.querySelector('.chat-bubble-picture');
-          image.src = URL.createObjectURL(picture);
+          image.src = preview;
           image.hidden = false;
         }
         const files = attached.filter(file => !attachments.isPicture(file));
@@ -451,31 +647,42 @@
           list.replaceChildren(...files.map(file => attachments.fileChip(file.name)));
           list.hidden = false;
         }
-        thread.querySelectorAll('.chat-turn--current').forEach(old => old.classList.remove('chat-turn--current'));
+        thread.querySelector('.chat-turn--current')?.classList.remove('chat-turn--current');
         retire(document.getElementById('content-proposal'));
+        thread.append(turn);
         setTalking(true);
-        await transition(() => thread.append(turn));
-        reveal(turn);
         prompt.value = '';
         attachments.clear();
+        prompt.focus({preventScroll: true});
         syncSubmit();
+        reveal(turn);
+        animate?.(turn);
+        const version = draft;
         const reply = turn.querySelector('.chat-reply');
+        announce(reply.textContent.trim());
         try {
-          const html = await post(form.action, data);
+          const html = await request;
+          if (html === null) return;
           newField.value = '';
           try { sessionStorage.removeItem(courseKey); } catch {}
-          if (html !== null) await placeCard(reply, html);
+          placeCard(reply, html);
         } catch (error) {
-          showError(reply, error.message);
-          prompt.value = text;
-          attachments.add(attached);
-          syncSubmit();
+          showError(reply, error.message || genericError);
+          turn.removeAttribute('data-new-conversation');
+          if (version === draft) {
+            prompt.value = text;
+            prompt.setSelectionRange(...selection);
+            attachments.add(attached);
+          }
+        } finally {
+          if (preview) URL.revokeObjectURL(preview);
         }
       }
 
       async function act(event) {
         const card = event.target.closest('.chat-reply');
         const keepOpen = card.querySelector('[data-content-workflow]')?.open;
+        card.querySelector('.chat-action-error')?.remove();
         const turn = card.closest('.chat-turn');
         if (!turn.classList.contains('chat-turn--current')) {
           // An earlier proposal approved after a newer request: it becomes the turn the page follows.
@@ -488,10 +695,13 @@
         if (event.submitter?.name) data.set(event.submitter.name, event.submitter.value);
         event.submitter?.setAttribute('aria-disabled', 'true');
         const pending = event.target.querySelector('[data-content-submitting]');
-        if (pending) pending.hidden = false;
+        if (pending && event.submitter?.value !== 'decline') pending.hidden = false;
         try {
           const html = await post(event.target.action, data);
-          if (html !== null) await placeCard(card, html);
+          if (html === null) return;
+          const focused = card.contains(document.activeElement);
+          placeCard(card, html);
+          if (focused) card.focus({preventScroll: true});
           const details = card.querySelector('[data-content-workflow]');
           if (details && keepOpen) details.open = true;
         } catch (error) {
@@ -513,12 +723,14 @@
         if (!handled || !window.fetch || event.defaultPrevented) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (sending) return;
+        const running = document.getElementById('content-proposal')?.dataset.statusUrl;
+        if (sending || (target === form && submit.disabled) || (running && !target.closest('#content-proposal'))) return;
         sending = true;
+        syncSubmit();
         (target === form ? send(event) : act(event)).finally(() => { sending = false; syncSubmit(); });
       });
       if (thread.children.length && !location.hash.startsWith('#syllabus-task-')) {
-        requestAnimationFrame(() => reveal(thread.querySelector('.chat-turn--current') || thread.lastElementChild, true));
+        requestAnimationFrame(() => reveal(thread.querySelector('.chat-turn--current') || thread.lastElementChild));
       }
       // Settings panels close on Escape or a click elsewhere, like menus.
       const options = [...form.querySelectorAll('.content-options')];
@@ -533,7 +745,7 @@
       });
       // A write makes the server drop its copy of the course: read it again for the next request.
       const rewarm = () => { warmedAt = 0; warm(); };
-      return {transition, rewarm};
+      return {announceCard, rewarm, closeShortcuts: () => { if (empty.hidden) setShortcuts(false); }};
     })();
     if (location.hash.startsWith('#syllabus-task-')) {
       const edited = document.getElementById(location.hash.slice(1));
@@ -545,13 +757,16 @@
 
     function syncSubmit() {
       const running = document.getElementById('content-proposal')?.dataset.statusUrl;
-      submit.disabled = !prompt.value.trim() || Boolean(running);
+      newButton.disabled = sending || Boolean(running);
+      submit.disabled = newButton.disabled || !prompt.value.trim() || Boolean(restoring && !restoring.hidden);
       count.textContent = `${numberFormat.format(prompt.value.length)} / ${numberFormat.format(prompt.maxLength)}`;
     }
-    prompt.addEventListener('input', syncSubmit);
+    prompt.addEventListener('input', edit);
 
     const fillPrompt = (text) => {
       prompt.value = text;
+      edit();
+      chat.closeShortcuts();
       prompt.focus();
       prompt.setSelectionRange(prompt.value.length, prompt.value.length);
       syncSubmit();
@@ -563,14 +778,14 @@
         attachments.reattach(reuse.closest('.chat-bubble'));
       }
       const idea = event.target.closest('[data-chat-suggestion]');
-      if (idea) fillPrompt(idea.textContent.trim());
+      if (idea) fillPrompt(idea.dataset.chatSuggestion);
     });
     const touchKeyboard = matchMedia('(pointer: coarse)').matches;
     prompt.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' || event.isComposing || event.shiftKey || submit.disabled) return;
+      if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
       if (touchKeyboard && !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
-      form.requestSubmit(submit);
+      if (!submit.disabled) form.requestSubmit(submit);
     });
     syncSubmit();
 
@@ -659,7 +874,8 @@
       }
       failure.hidden = false;
     });
-    window.addEventListener('pageshow', () => {
+    window.addEventListener('pageshow', event => {
+      if (!event.persisted) return;
       sending = false;
       document.querySelectorAll('[data-content-submitting]').forEach((pending) => {
         pending.hidden = true;
@@ -680,12 +896,16 @@
           const response = await fetch(card.dataset.statusUrl, {cache: 'no-store'});
           if (!response.ok || response.redirected) throw new Error();
           const html = await response.text();
+          if (!card.isConnected) return;
+          if (sending) return poll();
           const details = card.querySelector('[data-content-workflow]');
-          const keepFocus = card.contains(document.activeElement);
-          const before = card.dataset.state;
-          const swap = () => { card.outerHTML = html; };
-          const nextState = /data-state="([a-z]+)"/.exec(html)?.[1];
-          if (nextState && nextState !== before) await chat.transition(swap); else swap();
+          const focus = card.contains(document.activeElement) && (document.activeElement.closest('[data-content-log]') ?
+            '[data-content-log]>summary' : document.activeElement.matches('button') ? 'button' : '[data-content-workflow]>summary');
+          const fragment = document.createElement('template');
+          fragment.innerHTML = html;
+          const next = fragment.content.querySelector('#content-proposal');
+          if (!next || next.dataset.jobId !== card.dataset.jobId) throw new Error();
+          card.replaceWith(fragment.content);
           const status = document.getElementById('content-proposal');
           if (status) window.htmx?.process(status);
           const updatedDetails = status?.querySelector('[data-content-workflow]');
@@ -695,15 +915,13 @@
             const previousLog = details.querySelector('[data-content-log]');
             if (log && previousLog?.open) log.open = true;
           }
-          if (keepFocus) updatedDetails?.querySelector('summary').focus({preventScroll: true});
+          if (focus && status) (status.querySelector(focus) || status.closest('.chat-reply'))?.focus({preventScroll: true});
           syncSubmit();
-          if (status && !status.dataset.statusUrl) {
-            announcement.textContent = status.querySelector('h3')?.textContent.trim() || '';
-            if (status.dataset.state === 'success') chat.rewarm();
-          }
-
+          chat.announceCard(status);
+          if (status?.dataset.state === 'success') chat.rewarm();
         } catch {
-          card.querySelector('[data-content-connection]').hidden = false;
+          const connection = card.querySelector('[data-content-connection]');
+          if (connection) connection.hidden = false;
         }
         poll();
       }, 800);
@@ -712,13 +930,12 @@
 
     form.addEventListener('change', (event) => {
       if (event.target.type !== 'checkbox') return;
-      const hidden = form.elements.hidden.checked;
+      const hidden = form.elements.hidden.type === 'hidden' || form.elements.hidden.checked;
       const autoApprove = form.elements.auto_approve.checked;
       const appliesAutomatically = hidden && autoApprove;
       visibility.dataset.visible = String(!hidden);
       visibility.textContent = hidden ? visibility.dataset.hiddenLabel : visibility.dataset.visibleLabel;
       automatic.hidden = !appliesAutomatically;
-      submitLabel.textContent = appliesAutomatically ? submitLabel.dataset.send : submitLabel.dataset.review;
       hint.hidden = !autoApprove;
       const values = new URLSearchParams({
         csrf: form.elements.csrf.value,

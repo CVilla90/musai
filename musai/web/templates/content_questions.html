@@ -19,7 +19,7 @@
 {% macro review_questions(questions) %}
 {% set question_types = {'multichoice': t('Multiple choice'), 'truefalse': t('True or false'),
     'match': t('Matching'), 'shortanswer': t('Short answer'), 'essay': t('Written response')} %}
-<ol class="mt-2 list-decimal space-y-2 pl-5">
+<ol class="review-questions mt-2 list-decimal space-y-2 pl-5">
   {% for question in questions %}
   <li><span class="chip chip-quiet">{{ question_types[question.type | default('multichoice')] }}</span>
     <strong>{{ question.text }}</strong>

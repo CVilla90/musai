@@ -1,2 +1,6 @@
 {# One Course Assistant turn's reply card, for the chat's in-place updates (fetch, no reload). #}
 {% if plan_job %}{% include "syllabus_status.html" %}{% else %}{% include "content_assistant_status.html" %}{% endif %}
+{# The saved bubble carries the server's file links and reuse controls, even before a reload. #}
+{% from "content_thread.html" import user_bubble with context %}
+{% set saved = plan_job or content_job %}
+<template data-saved-turn="{{ saved.id }}">{% if saved.params.prompt %}{{ user_bubble(saved) }}{% endif %}</template>

@@ -1,3 +1,4 @@
+{% from "content_thread.html" import answer_body, expired, mark with context %}
 {% from "content_questions.html" import review_questions with context %}
 {% set result = content_job.result %}
 {% set moodle_origin = 'https://' ~ result.moodle_host if result.moodle_host else content_origin %}
@@ -19,11 +20,15 @@
 {% set resource_links = {'forum': 'forum', 'book': 'book', 'assignment': 'assign', 'choice': 'choice', 'page': 'page'} %}
 {% set catalog = content_activity_catalog | default({}) %}
 {% macro picture_preview(action) -%}
+  {% if content_job.picture_available is sameas false %}
+  {{ expired(content_job.params.picture.name or t('Your picture')) }}
+  {% else %}
   <figure class="content-picture-preview">
     <img src="{{ assistant_url }}/{{ content_job.id }}/picture" alt="{{ action.image_alt or '' }}"
          width="{{ content_job.params.picture.width }}" height="{{ content_job.params.picture.height }}" loading="lazy">
     <figcaption class="text-xs text-muted">{{ t('With your picture') }}</figcaption>
   </figure>
+  {% endif %}
 {%- endmacro %}
 {% macro shared_files(action) -%}
   {% set documents = result.documents or [] %}
@@ -36,6 +41,12 @@
 {%- endmacro %}
 {% macro action_label(kind) -%}
   {{- labels.get(kind) or (catalog[kind].title if kind in catalog else kind) -}}
+{%- endmacro %}
+{% macro action_tag(kind) -%}
+  <span class="chip chip-{{ tone(kind) }}">
+    <span aria-hidden="true">{{ {'create': '+', 'change': '✎', 'remove': '×', 'read': '↓'}[tone(kind)] }}</span>
+    {{ action_label(kind) }}
+  </span>
 {%- endmacro %}
 {% set removal = proposal and proposal.actions and proposal.actions[0].kind in ('remove_quiz', 'remove') %}
 {% set changing = proposal and proposal.actions and proposal.actions | map(attribute='kind') | map('string') | select('in', tones) | list | length == proposal.actions | length %}
@@ -68,7 +79,7 @@
   {% endif %}
 {% endmacro %}
 <section class="card content-status-card p-5 sm:p-6" id="content-proposal" aria-labelledby="content-proposal-title"
-    data-state="{{ state }}" data-job-id="{{ content_job.id }}"{% if answer %} data-answer{% endif %}
+    data-state="{{ state }}" data-job-id="{{ content_job.id }}"{% if reviewing %} data-reviewing{% endif %}{% if answer %} data-answer{% endif %}
     {% if content_job.running and not content_job.stale %}
     data-status-url="{{ assistant_url }}/{{ content_job.id }}" aria-busy="true"
     {% endif %}>
@@ -87,14 +98,14 @@
     <span class="spin content-status-icon" aria-hidden="true"></span>{{ t('Preparing activity backup…') }}
   </button>
   {% else %}
-  <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink" role="status">
-    <span class="spin content-status-icon" aria-hidden="true"></span>
+  <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink">
+    {{ mark() }}
     {{ t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Preparing your proposal…') }}
   </h3>
   {% endif %}
   {% if content_job.pausing %}
   <p class="mt-2 text-sm text-muted">{{ t('Pausing after the current step…') }}</p>
-  {% elif result.steps %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+  {% elif result.steps and msg(result.steps[-1].msg) != t('Looking it up…') %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
   <p class="mt-2 text-sm text-muted" data-content-connection hidden>{{ t('Reconnecting to check progress…') }}</p>
   {% if content_job.can_pause %}
   <form class="mt-3" method="post" action="{{ assistant_url }}/{{ content_job.id }}/pause">
@@ -103,7 +114,7 @@
   </form>
   {% endif %}
   {% elif result.paused %}
-  <h3 id="content-proposal-title" class="font-semibold text-ink" role="status">{{ t('Paused') }}</h3>
+  <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('Paused') }}</h3>
   <p class="mt-2 text-sm text-ink">{{ t('{done} of {total} steps verified in Moodle. Continue when you are ready.',
       done=result.completed | length, total=actions | length) }}</p>
   {% elif content_job.interrupted %}
@@ -131,24 +142,17 @@
   {% elif result.decision == 'decline' %}
   <h3 id="content-proposal-title" class="font-semibold text-ink">{{ t('Proposal declined') }}</h3>
   {% elif result.completed %}
-  <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold" role="status">
+  <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold">
     <span class="content-status-icon" aria-hidden="true">✓</span>{{ t('Activity backup ready') if backup else t('Changes verified in Moodle') }}
   </h3>
   {% if result.decision == 'auto' %}<p class="mt-2 text-sm text-muted">{{ t('Applied using auto-approval for hidden drafts.') }}</p>{% endif %}
   {% elif proposal and proposal.actions %}
-  <h3 id="content-proposal-title" class="font-serif text-xl font-semibold text-ink">{{ t('Review proposal') }}</h3>
+  <h3 id="content-proposal-title" class="text-xl font-semibold text-ink">{{ t('Review proposal') }}</h3>
   {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
   {% elif proposal %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
-  {# A question's answer (task 23 step 1). Model output is untrusted: `assistant_markdown`
-     disables raw HTML and validates the small chart fence before drawing server-side SVG. #}
-  <div class="assistant-markdown prose text-ink" data-answer-text>{{ result.answer.text | assistant_markdown }}</div>
-  {% if result.answer.sources %}
-  <p class="mt-2 text-xs text-muted" data-answer-sources>{{ t('Sources') }}:
-    {% for source in result.answer.sources %}<span data-source-id="{{ source.id }}">{{ source.title }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
-  </p>
-  {% endif %}
+  {{ answer_body(result.answer) }}
   {% else %}
   <p class="{{ '' if answer else 'mt-2 text-sm ' }}text-ink">{{ proposal.message }}</p>
   {% endif %}
@@ -163,7 +167,7 @@
       <span class="chip chip-quiet">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>
     </div>
   {% elif reviewing %}
-    <p class="mt-2 text-sm text-ink">{{ action_label(actions[0].kind) }} · <strong>{{ step_name(actions[0]) }}</strong></p>
+    <p class="mt-2 text-sm text-ink">{{ action_tag(actions[0].kind) }} <strong>{{ step_name(actions[0]) }}</strong></p>
     {% if actions[0].section %}<p class="mt-1 text-sm text-muted">{{ t('Tab') }} “{{ actions[0].section }}”</p>{% endif %}
     {% if actions[0].image %}{{ picture_preview(actions[0]) }}{% endif %}
     {% if actions[0].files %}{{ shared_files(actions[0]) }}{% endif %}
@@ -182,7 +186,7 @@
   {% macro verified_items(items, show_labels=true) %}
   <ul class="mt-3 grid gap-2 text-sm text-ink">
     {% for action in items %}
-    <li>{% if show_labels %}<span class="chip chip-{{ tone(action.kind) }}">{{ action_label(action.kind) }}</span>{% endif %}
+    <li>{% if show_labels %}{{ action_tag(action.kind) }}{% endif %}
       {% if action.kind == 'format' %}
       {{ formats[action.format] }}
       {% elif action.kind == 'quiz' %}
@@ -226,32 +230,10 @@
   </form>
   {% endif %}
 
-  {% if reviewing %}
-  {% if removal and result.removal_reviewed %}
-  <p class="mt-3 text-sm font-semibold" style="color:var(--danger-deep)">{{ t('Confirm again to remove this quiz from Moodle.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle. This cannot be undone from MUS+AI.') }}</p>
-  {% endif %}
-  <form class="mt-4 flex flex-wrap gap-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/review">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if removal and result.removal_reviewed %}
-    <button class="btn btn-danger min-h-11" name="decision" value="confirm_remove">{{ t('Confirm removal') }}</button>
-    {% elif removal %}
-    <button class="btn btn-danger min-h-11" name="decision" value="approve">{{ t('Review removal') }}</button>
-    {% elif backup %}
-    <button class="btn btn-accent min-h-11" name="decision" value="approve">{{ t('Create activity backup') }}</button>
-    {% else %}
-    <button class="btn {{ 'btn-change' if changing else 'btn-create' }} min-h-11" name="decision" value="approve">{{ t('Approve and apply to Moodle') }}</button>
-    {% endif %}
-    <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
-    {% if not removal or result.removal_reviewed %}<span role="status" class="self-center text-sm text-muted" data-content-submitting hidden>
-      <span class="spin inline-block align-middle" aria-hidden="true"></span>
-      {{ t('Preparing activity backup…') if backup else t('Applying to Moodle…') }}
-    </span>{% endif %}
-  </form>
-  {% endif %}
-
   {% if actions or result.steps %}
   <details class="content-run-details" data-content-workflow>
     <summary aria-label="{{ t('Workflow details') }}" title="{{ t('Workflow details') }}">
+      {% if reviewing %}{{ t('Workflow details') }}{% endif %}
       <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
         <path d="m5 8 5 5 5-5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
@@ -265,7 +247,7 @@
           else 'blocked' if state == 'error' else 'queued' if result.decision else 'planned' %}
     <li class="content-run-step rounded-xl border border-line p-3 text-sm text-ink" data-step-state="{{ step }}">
       <div class="flex flex-wrap items-center justify-between gap-1.5">
-        <span class="chip chip-{{ tone(action.kind) }}">{{ action_label(action.kind) }}</span>
+        {{ action_tag(action.kind) }}
         <span class="content-run-state text-xs font-medium">
           {{ {'planned': t('Planned'), 'queued': t('Queued'), 'running': t('In progress'), 'verified': t('Verified'),
               'check': t('Needs checking'), 'blocked': t('Blocked'), 'skipped': t('Skipped')}[step] }}
@@ -363,6 +345,29 @@
     </details>
     {% endif %}
   </details>
+  {% endif %}
+
+  {% if reviewing %}
+  {% if removal and result.removal_reviewed %}
+  <p class="mt-3 text-sm font-semibold text-danger">{{ t('Confirm again to remove this quiz from Moodle.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle. This cannot be undone from MUS+AI.') }}</p>
+  {% endif %}
+  <form class="mt-4 flex flex-wrap gap-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/review">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if removal and result.removal_reviewed %}
+    <button class="btn btn-danger min-h-11" name="decision" value="confirm_remove">{{ t('Confirm removal') }}</button>
+    {% elif removal %}
+    <button class="btn btn-danger min-h-11" name="decision" value="approve">{{ t('Review removal') }}</button>
+    {% elif backup %}
+    <button class="btn btn-accent min-h-11" name="decision" value="approve">{{ t('Create activity backup') }}</button>
+    {% else %}
+    <button class="btn {{ 'btn-change' if changing else 'btn-create' }} min-h-11" name="decision" value="approve">{{ t('Approve and apply to Moodle') }}</button>
+    {% endif %}
+    <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
+    {% if not removal or result.removal_reviewed %}<span role="status" class="self-center text-sm text-muted" data-content-submitting hidden>
+      <span class="spin inline-block align-middle" aria-hidden="true"></span>
+      {{ t('Preparing activity backup…') if backup else t('Applying to Moodle…') }}
+    </span>{% endif %}
+  </form>
   {% endif %}
 
   {% if result.activity_sync and (not content_job.running or content_job.stale) %}

@@ -22,6 +22,7 @@ from sqlmodel import Session
 
 from musai import access, activitysync, audit, jobs, metering
 from musai.ai import budget, gemini
+from musai.assistant import course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
@@ -301,6 +302,11 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
         return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve,
                                 pictures[0] if pictures else None, documents=documents,
                                 extra_pictures=len(pictures) > 1, new_conversation=new_conversation)
+    if course_reader.looks_like_question(prompt):
+        # The keyword routes below are commands. A question that names a category, a period or a
+        # date ("what categories does Parcial 1 have?") goes to the chat, where the router decides.
+        return _propose_content(request, course_id, prompt, csrf, hidden, auto_approve,
+                                new_conversation=new_conversation)
     from musai.coursedates.editor import assistant_request
     date_request = assistant_request(prompt)
     if date_request:
@@ -755,6 +761,45 @@ def _conversation_files(professor, course, job_id, params):
         raise content_agent.ReviewError(str(exc)) from None
 
 
+def _routed(job_id, actor, prompt, memory):
+    """Question or change, by the quick router. Booked and traced; a failure means "change"."""
+    started = monotonic()
+    kind, result = course_reader.route(prompt, previous=memory[-1] if memory else None)
+    if result.calls:
+        with Session(engine) as sess:
+            budget.record(sess, actor, result)
+            sess.commit()
+        metering.record_safely(actor, "assistant_router", requests=result.calls, tokens_in=result.tokens_in,
+                               tokens_out=result.tokens_out, model=result.model)
+    trace(job_id, "request_routed", route=kind, ok=result.ok, reason=result.reason, tokens_in=result.tokens_in,
+          tokens_out=result.tokens_out, elapsed_ms=round((monotonic() - started) * 1000))
+    return kind
+
+
+def _answer(job_id, professor, course, params, memory, files):
+    """A question: read-only tools, an answer turn in the chat, nothing written anywhere."""
+    started = monotonic()
+    trace(job_id, "answer_started", course_id=course.id, result={"route": course_reader.QUESTION},
+          message="Looking it up…")
+    snapshot_key = _snapshot_key(professor, course)
+
+    def load_contents():
+        cached = content_snapshots.get(snapshot_key)
+        if cached:
+            return cached["snapshot"], cached.get("age_s", 0)
+        snapshot, chooser = _read_course(professor, course)
+        content_snapshots.put(snapshot_key, snapshot, chooser)
+        return snapshot, 0
+
+    result = course_reader.answer(professor=professor, course=course, prompt=params["prompt"],
+                                  lang=params.get("language") or "en", conversation=memory,
+                                  files=files, load_contents=load_contents)
+    trace(job_id, "answer_finished", ok=result["ok"], tools=(result.get("answer") or result).get("tools", []),
+          sources=[source["id"] for source in (result.get("answer") or {}).get("sources", [])],
+          elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _propose(job_id, professor_id, params):
     started = monotonic()
     try:
@@ -771,6 +816,10 @@ def _propose(job_id, professor_id, params):
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
             raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
+        if not params.get("picture") and not params.get("documents") and not course_reader.is_command(params["prompt"]):
+            memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
+            if _routed(job_id, actor, params["prompt"], memory) == course_reader.QUESTION:
+                return _answer(job_id, professor, course, params, memory, files)
         trace(job_id, "proposal_started", course_id=course.id, moodle_id=course.moodle_course_id,
               message="Reading the current Moodle course…")
         host = course_host(course)

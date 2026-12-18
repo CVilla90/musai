@@ -89,7 +89,7 @@
   {% else %}
   <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink" role="status">
     <span class="spin content-status-icon" aria-hidden="true"></span>
-    {{ t('Applying to Moodle…') if result.decision else t('Preparing your proposal…') }}
+    {{ t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Preparing your proposal…') }}
   </h3>
   {% endif %}
   {% if content_job.pausing %}
@@ -139,8 +139,19 @@
   <h3 id="content-proposal-title" class="font-serif text-xl font-semibold text-ink">{{ t('Review proposal') }}</h3>
   {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
   {% elif proposal %}
-  <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Update your request') }}</h3>
+  <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
+  {% if result.answer %}
+  {# A question's answer (task 23 step 1). Model output is untrusted: `assistant_markdown`
+     disables raw HTML and validates the small chart fence before drawing server-side SVG. #}
+  <div class="assistant-markdown prose text-ink" data-answer-text>{{ result.answer.text | assistant_markdown }}</div>
+  {% if result.answer.sources %}
+  <p class="mt-2 text-xs text-muted" data-answer-sources>{{ t('Sources') }}:
+    {% for source in result.answer.sources %}<span data-source-id="{{ source.id }}">{{ source.title }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+  {% else %}
   <p class="{{ '' if answer else 'mt-2 text-sm ' }}text-ink">{{ proposal.message }}</p>
+  {% endif %}
   {% endif %}
 
   {% if actions | length > 1 %}

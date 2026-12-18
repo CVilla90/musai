@@ -143,6 +143,19 @@ def _access_review_off(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _course_requests_are_changes(monkeypatch):
+    """The Course Assistant's router (task 23 step 1) makes its own small Gemini call before the
+    proposer. Tests that fake Gemini for a proposal would receive it first, so by default every
+    routed request is a change, as before the router existed. `tests/test_course_questions.py`
+    puts the real router back."""
+    from musai.ai.gemini import AiResult
+    from musai.assistant import course_reader
+
+    monkeypatch.setattr(course_reader, "route",
+                        lambda prompt, previous=None: (course_reader.CHANGE, AiResult(ok=True)))
+
+
+@pytest.fixture(autouse=True)
 def _no_due_work_threads(monkeypatch):
     """Signed-in requests start scheduled-grading and late-window checks in a thread
     (`late_windows.maybe_check_on_request`). Tests drive those checks directly instead."""

@@ -67,7 +67,7 @@ class Profile:
     max_output_tokens: int
     timeout_s: int
     temperature: float = 0.2
-    thinking_level: str = "LOW"
+    thinking_level: str = "LOW"  # "OFF" only with a 2.x `model` (no thinking at all)
     retry_on_empty: bool = True
     model: Optional[str] = None
 
@@ -267,9 +267,10 @@ def _generate(*, system, contents, tools, profile, response_schema) -> AiResult:
     # thinking_level is a 3.x feature; on an older model the SDK/API rejects it, so fall
     # back rather than hard-fail (a wrong GEMINI_MODEL shouldn't take the assistant down).
     try:
-        cfg_kwargs["thinking_config"] = types.ThinkingConfig(
-            thinking_level=profile.thinking_level
-        )
+        # "OFF" is for a 2.x model pinned by a profile (the Course Assistant's router): those
+        # take a thinking budget, not a level, and reject `thinking_level` at the API.
+        cfg_kwargs["thinking_config"] = (types.ThinkingConfig(thinking_budget=0) if profile.thinking_level == "OFF"
+                                         else types.ThinkingConfig(thinking_level=profile.thinking_level))
         cfg = types.GenerateContentConfig(**cfg_kwargs)
     except Exception:
         cfg_kwargs.pop("thinking_config", None)

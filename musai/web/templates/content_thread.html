@@ -54,7 +54,11 @@
     {% elif state == 'error' %}
       <p class="text-sm">{{ msg(result.error) }}</p>
     {% elif state == 'answer' %}
+      {% if result.answer %}
+      <div class="assistant-markdown prose text-sm" data-answer-text>{{ result.answer.text | assistant_markdown }}</div>
+      {% else %}
       <p class="text-sm">{{ proposal.message if proposal else t('No changes were proposed.') }}</p>
+      {% endif %}
     {% else %}
       <p class="chat-bubble-status text-sm font-medium">
         {% if state == 'success' %}<span aria-hidden="true">✓</span> {{ t('Changes verified in Moodle') }}

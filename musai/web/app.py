@@ -29,6 +29,7 @@ from musai.semesters import ensure_current_semester, resolve_semester, semester_
 from musai.web import auth as auth_mod
 from musai.web import language as lang_mod
 from musai.web import pwa
+from musai.web.navigation import course_choices
 from musai.web.deps import current_professor
 from musai.web.format import grade_pill_style, grade_colors, recovery_deadline
 from musai.web.markdown import render_markdown
@@ -39,6 +40,7 @@ BRAND_NAME = "MUS+AI"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.globals["brand_name"] = BRAND_NAME
 templates.env.globals["ui_asset"] = pwa.ui_asset
+templates.env.globals["course_choices"] = course_choices
 templates.env.globals["grade_pill_style"] = grade_pill_style
 templates.env.globals["grade_colors"] = grade_colors
 # Every template can ask who is signed in without each route passing it down.

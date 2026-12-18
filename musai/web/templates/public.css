@@ -1,0 +1,244 @@
+/* Public shell. Keep the sign-in page independent of the cockpit scripts. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  --gut: clamp(1.25rem, 6.45vw, 7.875rem);
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font: 400 1rem/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-underline-offset: .18em; }
+:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 4px; }
+.wrap {
+  max-width: 110rem;
+  padding-inline: var(--gut);
+  margin: auto;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+.topbar, .entry-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  padding-block: .75rem;
+}
+.topbar { min-height: clamp(5rem, 11svh, 7rem); }
+.wordmark-link { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.75rem; text-decoration: none; margin-right: auto; }
+.wordmark-link .musai-wordmark { font-size: 1.62rem; }
+.lang-pick, .lang-pick a { display: inline-flex; align-items: center; justify-content: center; }
+.lang-pick a {
+  width: 2.75rem;
+  min-height: 2.75rem;
+  font-size: .875rem;
+  font-weight: 550;
+  color: var(--muted);
+  text-transform: uppercase;
+  text-decoration: none;
+}
+.lang-pick a:hover, .lang-pick a[aria-current] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--brand);
+  text-decoration-thickness: 2px;
+  text-underline-offset: .4em;
+}
+.topbar .theme-toggle button { min-height: 2.75rem; min-width: 2.75rem; }
+.entry-footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  font-size: .875rem;
+  color: var(--muted);
+  min-height: 5rem;
+}
+.entry-footer .site-footer { padding: 0; border: 0; margin: 0; font-size: inherit; }
+.entry-footer .site-footer a { font-weight: 600; }
+.public-credit { position: relative; text-align: center; }
+.public-credit > span { font-weight: 600; color: var(--ink-soft); }
+.public-credit .site-footer { font-size: .8125rem; }
+.public-credit a::after { content: ""; position: absolute; inset: 0; }
+.public-credit:hover > span { color: var(--brand-ink); }
+.entry-footer summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  min-height: 2.75rem;
+  padding-block: .65rem;
+}
+.entry-footer details[open] { flex-basis: 100%; }
+.entry-footer .install-help { margin: 0; }
+.install-help p { margin: 0 0 .5rem; }
+.entry-footer summary:hover { color: var(--brand-ink); }
+.hero {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 3vw;
+  padding-block: clamp(1.5rem, 4svh, 3rem);
+}
+.hero p, .hero h1, .hero h2 { margin: 0; }
+.hero .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: .68rem;
+  color: var(--ink-soft);
+  font-size: .76rem;
+  font-weight: 680;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.eyebrow::before {
+  content: "";
+  width: .63rem;
+  height: .63rem;
+  border-radius: 50%;
+  background: var(--gold, var(--mark));
+}
+.hero h1 {
+  font: 680 clamp(3.2rem, min(7.35vw, 13svh), 7.85rem)/1 var(--sans);
+  letter-spacing: -.071em;
+  margin: .24em 0 0 -.045em;
+}
+:lang(es) .hero h1 { font-size: clamp(2.8rem, min(6.1vw, 11svh), 6.85rem); }
+.hero h1 span { display: block; width: fit-content; position: relative; }
+.hero h1 svg {
+  width: 96%;
+  height: .24em;
+  position: absolute;
+  bottom: -.17em;
+  left: 2%;
+  color: var(--gold, var(--mark));
+}
+[data-theme="campus"] .hero h1 span { color: var(--brand); }
+.hero .lede {
+  font-size: clamp(1.05rem, 1.39vw, 1.32rem);
+  color: var(--ink-soft);
+  margin-top: clamp(1.85rem, 4.8svh, 3.5rem);
+  letter-spacing: -.014em;
+  max-width: 25em;
+  text-wrap: pretty;
+}
+.signin { margin-top: clamp(1.65rem, 4.5svh, 2.9rem); width: min(100%, 21rem); }
+.gbtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  min-height: 4rem;
+  padding: .65rem 1.45rem .65rem .8rem;
+  border-radius: 3rem;
+  font-weight: 650;
+  font-size: 1.06rem;
+  text-decoration: none;
+  background: var(--ink);
+  color: var(--paper);
+}
+[data-theme="campus"] a.gbtn { background: var(--brand); color: var(--accent-on); }
+.gbtn svg, .gate svg { flex: none; }
+.google-logo { width: 2.5rem; height: 2.5rem; padding: .56rem; background: #fff; border-radius: 50%; }
+.gbtn[aria-disabled] { background: var(--line-soft); color: var(--ink-soft); justify-content: center; }
+.signin .gate {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .45rem;
+  margin-top: .8rem;
+  color: var(--ink-soft);
+  font-size: .91rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.notice {
+  max-width: 33rem;
+  margin-top: 1.4rem;
+  padding: .95rem 1.15rem;
+  border-radius: 1rem;
+  background: var(--warning-tint);
+  color: var(--warning);
+  font-size: .96rem;
+  overflow-wrap: anywhere;
+}
+.notice h2 { font-size: 1.04rem; margin-bottom: .2rem; }
+.notice p { color: var(--ink-soft); }
+.notice code { color: var(--ink); font: .9em var(--mono); }
+.notice.is-quiet { color: var(--ink); background: var(--line-soft); }
+.notice + .signin { margin-top: 1rem; }
+.hero:has(.notice) h1 { font-size: clamp(2.5rem, 4.75vw, 5rem); }
+.hero:has(.notice) .lede { display: none; }
+
+/* A single square print. Fade only the assistant and its note during the greeting. */
+.home-art { width: min(100%, 68svh); justify-self: center; position: relative; }
+.home-art img { display: block; width: 100%; height: auto; }
+[data-theme="dark"] .home-art img { filter: drop-shadow(0 0 1px #fff4de80) drop-shadow(0 0 40px #ffeaca24); }
+.home-hello {
+  position: absolute;
+  z-index: 2;
+  inset: 3.5% auto auto 1.5%;
+  width: 39%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mark);
+  cursor: pointer;
+}
+.home-hello svg { display: block; opacity: 0; width: 100%; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .home-art.is-playing::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--paper);
+    clip-path: polygon(0 0, 51% 0, 51% 39%, 49% 44.8%, 45% 51%, 0 51%);
+    opacity: 0;
+    pointer-events: none;
+    animation: pass-note 2.2s ease-in-out;
+  }
+  .home-art.is-playing svg { animation: greeting 2.2s ease-in-out; }
+  @keyframes pass-note { 30%, 65% { opacity: 1; } }
+  @keyframes greeting {
+    0% { transform: scale(.65); }
+    30%, 65% { opacity: 1; }
+    45% { transform: rotate(98deg) scale(1.05); }
+    100% { transform: rotate(210deg) scale(.7); }
+  }
+}
+@media (prefers-reduced-motion: reduce) { .home-hello { display: none; } }
+@media (max-width: 800px) {
+  body { --gut: 5.3vw; }
+  .topbar { min-height: 4.5rem; gap: .4rem; }
+  .hero { grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: 1.5rem; text-align: center; }
+  .hero .eyebrow { justify-content: center; font-size: .7rem; }
+  .hero h1 { font-size: min(14vw, 4.8rem); }
+  :lang(es) .hero h1 { font-size: min(12.3vw, 4.6rem); }
+  .hero h1 span, .hero .lede, .notice, .signin { margin-inline: auto; }
+  .hero .lede { margin-top: 1.65rem; }
+  .notice { text-align: left; }
+  .home-art { width: min(82%, 21rem, 35svh); }
+  .entry-footer { flex-direction: column; justify-content: center; gap: .4rem; text-align: center; }
+  .entry-footer .site-footer { font-size: .82rem; }
+  .entry-footer details[open] { flex-basis: auto; }
+}
+@media (max-width: 540px) {
+  .wordmark-link .musai-wordmark { font-size: 1.12rem; }
+  .hero { padding-block: 1.25rem .5rem; }
+  .hero:has(.notice) h1 { font-size: 10.5vw; }
+  .entry-footer { font-size: .81rem; }
+  .gbtn { font-size: 1rem; min-height: 3.65rem; }
+}
+@media (max-width: 396px) {
+  .topbar { margin-inline: -.55rem; gap: .18rem; }
+  .wordmark-link:has(> svg) .musai-wordmark svg { display: none; }
+  .lang-pick a { width: 2.3rem; font-size: .8rem; }
+  .topbar .theme-toggle button { min-width: 2.4rem; }
+}
+@media (max-width: 336px) {
+  .topbar .theme-toggle button { min-width: 2.1rem; }
+  .lang-pick a { width: 2rem; }
+}

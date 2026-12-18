@@ -797,12 +797,17 @@ CATALOGUE: dict[str, str] = {
         'MUS+AI es gratuito para ti. Operarlo tiene costos reales (servidor, base de datos e IA), y el proyecto los cubre.',
     'When it runs out, AI features pause; your courses and grades are never blocked.':
         'Cuando se agote, las funciones de IA se pausan; tus cursos y calificaciones nunca se bloquean.',
-    'I’m {name}, the creator of MUS+AI. I’ve been part of the Universidad Autónoma de Chihuahua since 2015, where I teach English, and since 2024 I’ve also worked as an AI engineer. I built MUS+AI to take the repetitive, error-prone work out of running a course (grades, dates and content) so professors can spend more time teaching.':
-        'Soy {name}, creador de MUS+AI. Formo parte de la Universidad Autónoma de Chihuahua desde 2015, donde imparto inglés, y desde 2024 también me dedico a la ingeniería en inteligencia artificial. Creé MUS+AI para quitarle a la gestión de un curso el trabajo repetitivo y propenso a errores (calificaciones, fechas y contenido), para que el profesorado dedique más tiempo a enseñar.',
-    'MUS+AI is a non-profit project, free for UACH professors. I build and maintain it with care: every change to a course or a grade is previewed, confirmed by you and checked afterwards, and your passwords are stored encrypted.':
-        'MUS+AI es un proyecto sin fines de lucro, gratuito para el profesorado de la UACH. Lo desarrollo y mantengo con cuidado: cada cambio en un curso o en una calificación se revisa, lo confirmas tú y se verifica después; tus contraseñas se guardan cifradas.',
-    'I’m grateful to the university, to the Faculty of Physical Culture Sciences (FCCF) and to my colleagues in the English Academy for their trust and support. This project is my way of giving back some of what I’ve received.':
-        'Agradezco a la Universidad, a la Facultad de Ciencias de la Cultura Física (FCCF) y a mis compañeras y compañeros de la Academia de Inglés por su confianza y apoyo. Este proyecto es mi manera de devolver un poco de lo mucho que he recibido.',
+    "From one professor": "De un profesor",
+    "to another.": "a otro.",
+    "English professor · UACH": "Profesor de inglés · UACH",
+    "I’m <strong>{name}</strong>, the creator of MUS+AI. I’ve taught English at the Universidad Autónoma de Chihuahua since 2015. In 2024, I also started working as an AI engineer.":
+        "Soy <strong>{name}</strong>, creador de MUS+AI. Desde 2015 enseño inglés en la Universidad Autónoma de Chihuahua. En 2024 empecé a trabajar también como ingeniero de inteligencia artificial.",
+    "I built MUS+AI to give us more time to teach. It helps you prepare quizzes, move deadlines and check grades in Moodle. You decide which changes to approve.":
+        "Creé MUS+AI para que tengamos más tiempo para enseñar. Te ayuda a preparar cuestionarios, cambiar fechas de entrega y revisar calificaciones en Moodle. Tú decides qué cambios aprobar.",
+    "I’m grateful to UACH, the Faculty of Physical Culture Sciences (FCCF) and my colleagues in the English Academy for their trust and support. This project is my way of giving back.":
+        "Agradezco a la UACH, a la Facultad de Ciencias de la Cultura Física (FCCF) y a mis colegas de la Academia de Inglés por su confianza y apoyo. Este proyecto es mi forma de devolver un poco de lo que me han dado.",
+    "MUS+AI is a non-profit project, free for UACH professors.":
+        "MUS+AI es un proyecto sin fines de lucro, gratuito para docentes de la UACH.",
     'Let’s connect on LinkedIn':
         'Conectemos en LinkedIn',
     "{name} reviewing a document at his desk": "{name} revisa un documento en su escritorio",
@@ -878,15 +883,17 @@ CATALOGUE: dict[str, str] = {
     "Professor sign-in, @uach.mx only.":
         "MUS+AI lee tu libro de calificaciones de Moodle, calcula cada parcial y lo guarda en "
         "SEGA. Acceso para profesores, sólo @uach.mx.",
-    "Professor console": "Consola del profesor",
+    "UACH · Professor access": "UACH · Acceso docente",
+    "Back to Home": "Volver al inicio",
     # The landing subtitle: the "U" is University, not UACH (decided December 13, 2026).
     "Moodle · University · System + AI": "Moodle · Universidad · Sistema + AI",
-    "Every course you teach, on <em>one console</em>.":
-        "Todos los cursos que das, en <em>una sola consola</em>.",
-    "Manage your Moodle courses and prepare grades for SEGA. "
-    "<strong>Review changes before you send them.</strong>":
-        "Administra tus cursos de Moodle y prepara calificaciones para SEGA. "
-        "<strong>Revisa los cambios antes de enviarlos.</strong>",
+    "More time": "Más tiempo",
+    "to teach.": "para enseñar.",
+    "Plan lessons, update Moodle and prepare grades for SEGA in one console. You review every change.":
+        "Planea tus clases, actualiza Moodle y prepara calificaciones para SEGA en una sola consola. Tú revisas cada cambio.",
+    "A professor and the MUS+AI assistant reviewing a checked assignment.":
+        "Una profesora y el asistente de MUS+AI revisan una tarea calificada.",
+    "Play the assistant animation": "Reproducir la animación del asistente",
     "Appearance": "Apariencia",
     "Campus": "Campus",
     "Dark": "Oscuro",
@@ -894,33 +901,12 @@ CATALOGUE: dict[str, str] = {
 
     # ── the landing page ▸ refusals ──────────────────────────────────────────────────────
     "Configuration incomplete": "Configuración incompleta",
-    "is not set in <code>.env</code>. Until then every cockpit route answers 503 — MUS+AI seals "
-    "itself rather than serving the gradebook without a gate. Set the value and restart "
-    "uvicorn fully; <code>--reload</code> does not reread <code>.env</code>.":
-        "no está definido en <code>.env</code>. Hasta entonces toda ruta del panel responde "
-        "503 — MUS+AI se sella a sí mismo antes que servir el libro de calificaciones sin "
-        "puerta. Define el valor y reinicia uvicorn por completo; <code>--reload</code> no "
-        "vuelve a leer <code>.env</code>.",
-    "are not set in <code>.env</code>. Until then every cockpit route answers 503 — MUS+AI "
-    "seals itself rather than serving the gradebook without a gate. Set the values and restart "
-    "uvicorn fully; <code>--reload</code> does not reread <code>.env</code>.":
-        "no están definidos en <code>.env</code>. Hasta entonces toda ruta del panel responde "
-        "503 — MUS+AI se sella a sí mismo antes que servir el libro de calificaciones sin "
-        "puerta. Define los valores y reinicia uvicorn por completo; <code>--reload</code> no "
-        "vuelve a leer <code>.env</code>.",
+    "Ask the administrator to set the missing configuration in <code>.env</code> and restart uvicorn. Sign-in stays disabled until then.":
+        "Pide al administrador que complete la configuración en <code>.env</code> y reinicie uvicorn. Hasta entonces no se podrá iniciar sesión.",
     "Wrong account": "Cuenta equivocada",
-    "<code>{email}</code> is not an <b>@{domain}</b> address. MUS+AI accepts university accounts "
-    "only. Sign in again and pick your <b>@{domain}</b> account — or switch accounts in Google "
-    "first.":
-        "<code>{email}</code> no es una dirección <b>@{domain}</b>. MUS+AI acepta únicamente "
-        "cuentas universitarias. Vuelve a entrar y elige tu cuenta <b>@{domain}</b> — o cambia "
-        "de cuenta en Google primero.",
-    "That account is not an <b>@{domain}</b> address. MUS+AI accepts university accounts only. "
-    "Sign in again and pick your <b>@{domain}</b> account — or switch accounts in Google "
-    "first.":
-        "Esa cuenta no es una dirección <b>@{domain}</b>. MUS+AI acepta únicamente cuentas "
-        "universitarias. Vuelve a entrar y elige tu cuenta <b>@{domain}</b> — o cambia de "
-        "cuenta en Google primero.",
+    "You chose <code>{email}</code>.": "Elegiste <code>{email}</code>.",
+    "Choose your <b>@{domain}</b> faculty account to sign in. You may need to switch accounts in Google first.":
+        "Elige tu cuenta docente <b>@{domain}</b> para entrar. Quizá tengas que cambiar de cuenta en Google primero.",
     "Student account": "Cuenta de alumno",
     "<code>{email}</code> is a student address.":
         "<code>{email}</code> es una dirección de alumno.",
@@ -940,20 +926,14 @@ CATALOGUE: dict[str, str] = {
         "Se cerró tu sesión tras una semana de inactividad. Entra de nuevo para seguir donde "
         "te quedaste.",
     "Sign-in did not complete": "El acceso no se completó",
-    "Google returned before the round trip finished. Try again — if it repeats, check that "
-    "this exact origin is listed as an authorized redirect URI on the OAuth client.":
-        "Google regresó antes de que terminara el viaje de ida y vuelta. Inténtalo otra vez — "
-        "si se repite, revisa que este origen exacto esté listado como URI de redirección "
-        "autorizada en el cliente de OAuth.",
+    "Try signing in again. If this keeps happening, ask the administrator to check the Google sign-in settings for this site.":
+        "Intenta entrar de nuevo. Si el problema continúa, pide al administrador que revise la configuración de acceso con Google para este sitio.",
     "Signed out": "Sesión cerrada",
     "Your session on this browser is closed.":
         "Tu sesión en este navegador está cerrada.",
     "Sign in with Google": "Entrar con Google",
-    "Only <b>@{domain}</b> accounts. Students never sign in here.":
-        "Sólo cuentas <b>@{domain}</b>. Los alumnos nunca entran aquí.",
+    "Use your <b>@{domain}</b> faculty account.": "Usa tu cuenta docente <b>@{domain}</b>.",
     "Sign-in unavailable": "Acceso no disponible",
-    "The console is sealed until it is configured.":
-        "La consola queda sellada hasta que se configure.",
 
 
     # ── experimental whole-course grade matrix ──────────────────────────────────────────

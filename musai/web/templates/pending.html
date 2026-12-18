@@ -1,45 +1,75 @@
 {% extends "landing.html" %}
-{# The page a professor sees while the owner reviews their request, and again if access is
-   removed. The tone is thanks, not a locked door: they are doing the pilot a favour. #}
+{# Both an initial request and removed access use the same review page. #}
 {% block title %}{{ t("Request sent") }} · MUS+AI{% endblock %}
 {% block main_classes %}{{ "pending-main" }}{% endblock %}
 
 {% block head_extra %}
 <style>
-  .pending-main {
-    position: relative; z-index: 1; display: flex; justify-content: center;
-    padding: clamp(2.5rem, 9vh, 6.5rem) var(--gut) 4rem;
-  }
+  .pending-main { flex: 1; display: grid; place-items: center; padding-block: clamp(1.5rem, 6svh, 5rem); }
   .pending-card {
-    width: 100%; max-width: 34rem; text-align: center;
-    background: color-mix(in srgb, var(--paper) 88%, transparent);
-    border: var(--rule); border-radius: 1.25rem;
-    padding: clamp(2rem, 5vw, 3rem);
-    box-shadow: 0 22px 60px -28px var(--btn-cast);
-    backdrop-filter: blur(6px);
+    width: min(100%, 37rem);
+    text-align: center;
+    overflow-wrap: anywhere;
+    color: var(--ink-soft);
   }
   .pending-badge {
-    width: 4.25rem; height: 4.25rem; margin: 0 auto 1.4rem; border-radius: 50%;
-    display: grid; place-items: center;
-    background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand);
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 4rem;
+    margin: 0 auto 1.2rem;
+    border-radius: 50%;
+    background: var(--brand-tint);
+    color: var(--brand-ink);
   }
   .pending-card h1 {
-    font-family: var(--display); font-weight: 600; letter-spacing: -.01em;
-    font-size: clamp(1.75rem, 4vw, 2.35rem); line-height: 1.15; margin: 0 0 1rem;
+    font: 680 clamp(2rem, 4vw, 3.35rem)/1.06 var(--sans);
+    letter-spacing: -.055em;
+    color: var(--ink);
+    text-wrap: balance;
+    margin: 0 0 1.4rem;
   }
-  .pending-card p { margin: 0 0 .75rem; color: color-mix(in srgb, var(--ink) 78%, transparent); }
+  .pending-card p { margin: 0 auto .5rem; max-width: 45ch; text-wrap: pretty; }
   .pending-steps {
-    list-style: none; padding: 0; margin: 1.6rem 0 0; display: flex; justify-content: center;
-    flex-wrap: wrap; gap: .5rem; font-size: .82rem; font-weight: 600;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0;
+    margin: 1.85rem auto;
+    list-style: none;
+    font-weight: 600;
+    font-size: .93rem;
+    color: var(--ink-soft);
   }
-  .pending-steps li {
-    padding: .35rem .8rem; border-radius: 999px; border: var(--rule);
-    color: color-mix(in srgb, var(--ink) 55%, transparent);
+  .pending-steps li { position: relative; }
+  .pending-steps li + li::before {
+    content: "";
+    position: absolute;
+    top: 1.15rem;
+    width: calc(100% - 3rem);
+    left: calc(-50% + 1.5rem);
+    height: 2px;
+    background: var(--line);
   }
-  .pending-steps .done { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); border-color: transparent; }
-  .pending-steps .now { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); border-color: transparent; }
-  .pending-who { margin-top: 1.75rem !important; font-size: .85rem; }
-  .pending-who a { text-decoration: underline; text-underline-offset: .2em; }
+  .pending-steps span {
+    margin: 0 auto .55rem;
+    display: grid;
+    place-items: center;
+    width: 2.3rem;
+    height: 2.3rem;
+    border-radius: 50%;
+    border: 1px solid var(--line-strong);
+  }
+  .pending-steps .done { color: var(--success); }
+  .pending-steps .done span { border-color: transparent; background: var(--success-tint); }
+  .pending-steps [aria-current] { color: var(--brand-ink); }
+  .pending-steps [aria-current] span { background: var(--brand); color: var(--accent-on); border-color: transparent; }
+  .pending-who { padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: .93rem; }
+  .pending-who a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--brand-ink); font-weight: 620; }
+  .pending-who a:hover { color: var(--ink); }
+  @media (max-width: 480px) {
+    .pending-steps { gap: .5rem; font-size: .86rem; }
+    .pending-card p { font-size: .96rem; }
+  }
 </style>
 {% endblock %}
 
@@ -53,10 +83,13 @@
   <p>{{ t("Your request to join the pilot has been sent and is already in review.") }}</p>
   <p>{{ t("Once it’s approved, sign in again and you’ll go straight to your courses.") }}</p>
   <ol class="pending-steps">
-    <li class="done">✓ {{ t("Request sent") }}</li>
-    <li class="now" aria-current="step">{{ t("In review") }}</li>
-    <li>{{ t("Ready to use") }}</li>
+    <li class="done"><span aria-hidden="true">✓</span>{{ t("Request sent") }}</li>
+    <li aria-current="step"><span aria-hidden="true">2</span>{{ t("In review") }}</li>
+    <li><span aria-hidden="true">3</span>{{ t("Ready to use") }}</li>
   </ol>
-  <p class="pending-who">{{ t("Signed in as {email}", email=email) }} · <a href="/auth/logout">{{ t("Sign out") }}</a></p>
+  <div class="pending-who">
+    <p>{{ t("Signed in as {email}", email=email) }}</p>
+    <a href="/auth/logout">{{ t("Sign out") }}</a>
+  </div>
 </section>
 {% endblock %}

@@ -15,299 +15,175 @@
 {{ load_theme() }}
 <style>
 {% include "theme_palette.css" %}
-:root{
-  --grid: color-mix(in srgb, var(--ink) 7%, transparent);
-  --bloom: color-mix(in srgb, var(--brand) 15%, transparent);
-  --nav: color-mix(in srgb, var(--paper) 88%, transparent);
-  --btn-cast: color-mix(in srgb, var(--brand) 32%, transparent);
-
-  --gut: clamp(1.25rem, 5vw, 5rem);
-  --rule: 1px solid var(--line);
-}
-
-*,*::before,*::after{ box-sizing:border-box; }
-html{ -webkit-text-size-adjust:100%; }
-body{
-  margin:0; background:var(--paper) var(--page-gradient); color:var(--ink);
-  font-family:var(--sans); font-size:16px; line-height:1.6;
-  -webkit-font-smoothing:antialiased; overflow-x:hidden;
-}
-a{ color:inherit; }
-:focus-visible{ outline:2px solid var(--success); outline-offset:3px; border-radius:3px; }
-
-/* The ground: a gradebook ruling, not graph paper — cells are wide and short,
-   the proportion of a grade row. It fades out before it can become wallpaper. */
-.ground{
-  position:fixed; inset:0; z-index:0; pointer-events:none;
-  background-image:
-    linear-gradient(to right,  var(--grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
-  background-size:76px 42px;
-  -webkit-mask-image:radial-gradient(115% 80% at 50% 0%, #000 8%, transparent 72%);
-          mask-image:radial-gradient(115% 80% at 50% 0%, #000 8%, transparent 72%);
-}
-.bloom{
-  position:fixed; z-index:0; pointer-events:none;
-  left:50%; top:-16rem; width:min(120rem,150vw); height:46rem; transform:translateX(-50%);
-  background:radial-gradient(50% 50% at 50% 50%, var(--bloom), transparent 70%);
-  filter:blur(8px);
-}
-.wrap{
-  position:relative; z-index:1; min-height:100vh; min-height:100svh;
-  display:flex; flex-direction:column;
-}
-
-/* ══ Top rail ═════════════════════════════════════════════════════════════ */
-.topbar{
-  display:flex; align-items:center; gap:1rem;
-  padding:.8rem var(--gut); border-bottom:var(--rule);
-  background:var(--nav); backdrop-filter:blur(10px);
-  position:sticky; top:0; z-index:20;
-}
-.wordmark-link{ text-decoration:none; white-space:nowrap; }
-.mark-sub{ font-family:var(--mono); font-size:.62rem; letter-spacing:.22em;
-  color:var(--muted); text-transform:uppercase; margin-left:.85rem; }
-.lang-pick{ margin-left:auto; display:inline-flex; align-items:center; gap:.35rem;
-  font-family:var(--mono); font-size:.62rem; letter-spacing:.16em; text-transform:uppercase; }
-.lang-pick a{ text-decoration:none; color:var(--muted); padding:.33rem .4rem; border-radius:.3rem; }
-.lang-pick a:hover{ color:var(--ink); }
-.lang-pick a[aria-current="true"]{ color:var(--ink); font-weight:500; }
-
-/* ══ Hero ═════════════════════════════════════════════════════════════════ */
-.hero{
-  flex:1; display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
-  padding:clamp(1.75rem,5vh,4rem) var(--gut); max-width:74rem;
-}
-.eyebrow{
-  margin:0;
-  font-family:var(--mono); font-size:.7rem; letter-spacing:.2em; text-transform:uppercase;
-  color:var(--muted); display:flex; align-items:center; gap:.7rem; flex-wrap:wrap;
-}
-.eyebrow .greek{ font-family:var(--display); font-variation-settings:"opsz" 144,"SOFT" 18,"WONK" 1;
-  font-size:1rem; letter-spacing:.02em; text-transform:none; color:var(--success); }
-.eyebrow .tick{ color:var(--muted); }
-
-h1{
-  font-family:var(--display); font-optical-sizing:none;
-  font-variation-settings:"opsz" 144,"SOFT" 22,"WONK" 1;
-  font-weight:500; font-size:clamp(2.6rem,6.5vw,5.2rem); line-height:.98;
-  letter-spacing:-.022em; margin:1rem 0 0; max-width:16ch;
-  color:var(--ink);
-}
-h1 em{ font-style:normal; color:var(--brand); }
-
-.lede{ margin:1.25rem 0 0; max-width:53ch; font-size:clamp(1rem,1.05vw + .8rem,1.16rem);
-  color:var(--ink-soft); line-height:1.66; }
-.lede strong{ color:var(--ink); font-weight:600; }
-
-/* ══ Sign-in: the one lit surface on the page ════════════════════════════ */
-.signin{ margin-top:1.65rem; display:flex; flex-direction:column; align-items:flex-start; gap:.7rem; }
-.gbtn{
-  display:inline-flex; align-items:center; gap:.8rem; text-decoration:none;
-  background:var(--surface) var(--surface-gradient); color:var(--ink); font-weight:600; font-size:.98rem;
-  padding:.92rem 1.5rem .92rem 1.15rem; border-radius:.7rem;
-  border:1px solid var(--line-strong);
-  box-shadow:0 18px 40px -20px var(--btn-cast);
-}
-.gbtn svg{ width:20px; height:20px; flex:none; }
-.gbtn[aria-disabled="true"]{ background:var(--surface); color:var(--muted);
-  border-color:var(--line); box-shadow:none; cursor:not-allowed; }
-.gate{ margin:0; font-size:.95rem; color:var(--muted); }
-.gate b{ color:var(--success); font-weight:500; }
-
-/* Notices: never vague, never apologetic — what happened, and what to do next. */
-/* Sits ABOVE the button: what went wrong, then the control that retries it. Below the fold
-   an error is an error nobody read. */
-.notice{ margin:2.2rem 0 0; max-width:44rem; border:1px solid var(--line);
-  border-left:2px solid var(--warning); border-radius:.55rem; padding:.9rem 1.1rem;
-  background:var(--surface); font-size:.9rem; }
-.notice.is-quiet{ border-left-color:var(--muted); }
-.notice h2{ margin:0 0 .25rem; font-family:var(--mono); font-size:.68rem; letter-spacing:.18em;
-  text-transform:uppercase; color:var(--warning); font-weight:500; }
-.notice.is-quiet h2{ color:var(--muted); }
-.notice p{ margin:0; color:var(--ink-soft); }
-.notice code{ font-family:var(--mono); font-size:.84em; color:var(--ink);
-  background:var(--line-soft); padding:.1rem .38rem; border-radius:.25rem; border:1px solid var(--line); }
-
-@media (max-width:750px){
-  .topbar{ flex-wrap:wrap; gap:.6rem; }
-  .mark-sub{ display:none; }
-}
-
-@media (max-width:540px){
-  .topbar{ padding:.6rem .8rem; gap:.4rem; }
-  .lang-pick { gap:.1rem; letter-spacing:.05em; }
-  .lang-pick a { padding:.5rem .25rem; }
-  .hero{ padding-block:1.25rem; }
-  h1{ font-size:2.25rem; }
-  .lede{ margin-top:1rem; }
-  .signin{ margin-top:1.25rem; }
-}
+{% include "public.css" %}
 </style>
 {% block head_extra %}{% endblock %}
 </head>
 <body>
-<div class="ground" aria-hidden="true"></div>
-<div class="bloom" aria-hidden="true"></div>
-
 <div class="wrap">
-
   <header class="topbar">
-    <a href="/" class="wordmark-link" aria-label="{{ brand_name }}">{{ wordmark() }}</a>
-    <span class="mark-sub">{{ t("Moodle · University · System + AI") }}</span>
-    {# ── EN | ES ────────────────────────────────────────────────────────────
-       🔴 This is the ONLY place the choice can be made before signing in, and it is the page a
-       colleague is sent a link to. Without it, a Spanish-speaking professor's first contact
-       with MUS+AI is an English page with no visible way out of English — and the Settings tab
-       that would fix it is behind the sign-in button they are trying to decide about.
-       `/lang/{code}` writes the cookie; `for_professor()` adopts it onto the account the
-       moment sign-in succeeds, so the language does not flip back at the door. #}
-    <span class="lang-pick" role="group" aria-label="{{ t('Language') }}">
+    <a href="/" class="wordmark-link" aria-label="{{ t('Back to Home') if request.url.path == '/about' else brand_name }}">
+      {% if request.url.path == '/about' %}
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M21 12H4m7-7-7 7 7 7"/>
+      </svg>
+      {% endif %}
+      {{ wordmark() }}
+    </a>
+    {# /lang sets the preference before login. Keep the current page and the safe sign-in destination. #}
+    {% set return_to = request.url.path %}
+    {% if return_to == '/' %}
+      {% if next and next != '/' %}{% set return_to = '/?next=' ~ (next|urlencode) %}{% endif %}
+      {% if auth_error or signed_out %}
+        {% set status = 'auth_error=' ~ (auth_error|urlencode) if auth_error else 'signed_out=1' %}
+        {% set return_to = return_to ~ ('?' if return_to == '/' else '&') ~ status %}
+      {% endif %}
+    {% endif %}
+    <div class="lang-pick" role="group" aria-label="{{ t('Language') }}">
       {% for code in LANGUAGES %}
-      <a href="/lang/{{ code }}{% if request.url.path == '/about' %}?next=/about{% endif %}"
-         hreflang="{{ code }}" title="{{ LANGUAGE_NAMES[code] }}"
+      <a href="/lang/{{ code }}{% if return_to != '/' %}?next={{ return_to|urlencode }}{% endif %}"
+         hreflang="{{ code }}" title="{{ LANGUAGE_NAMES[code] }}" aria-label="{{ LANGUAGE_NAMES[code] }}"
          {% if lang() == code %}aria-current="true"{% endif %}>{{ code }}</a>
       {% endfor %}
-    </span>
-
+    </div>
     {{ theme_toggle() }}
   </header>
 
-  <!-- ══ Hero ══════════════════════════════════════════════════════════ -->
   <main class="{% block main_classes %}hero{% endblock %}">
     {% block content %}
-    <p class="eyebrow">
-      <span class="greek">Μοῦσαι</span>
-      <span class="tick">/</span>
-      <span>{{ t("Professor console") }}</span>
-      <span class="tick">/</span>
-      <span>UACH</span>
-    </p>
+    <section aria-labelledby="home-title">
+      <p class="eyebrow">{{ t("UACH · Professor access") }}</p>
+      <h1 id="home-title">{{ t("More time") }}
+        <span>{{ t("to teach.") }}
+          <svg viewBox="0 0 340 26" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M5 20Q128 -7 334 14Q219 8 131 22" stroke="currentColor" stroke-linecap="round" stroke-width="5" fill="none"/>
+          </svg>
+        </span>
+      </h1>
+      <p class="lede">{{ t("Plan lessons, update Moodle and prepare grades for SEGA in one console. You review every change.") }}</p>
 
-    <h1>{{ t("Every course you teach, on <em>one console</em>.") }}</h1>
-
-    <p class="lede">
-      {{ t("Manage your Moodle courses and prepare grades for SEGA.
-            <strong>Review changes before you send them.</strong>") }}
-    </p>
-
-    <!-- Notices, ahead of the button. Each one names what happened and what to do about it. -->
-    {# 🔴 Every one of these is a REFUSAL, and each says what happened and what to do next.
-       None of them may soften in translation into "algo salió mal": a professor who cannot
-       tell "wrong account" from "the server is broken" retries the thing that cannot work. #}
-    {% if not auth_configured %}
-    <div class="notice" role="alert">
-      <h2>{{ t("Configuration incomplete") }}</h2>
-      <p>
-        {% for key in missing_config %}<code>{{ key }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
-        {% if missing_config|length == 1 %}
-        {{ t("is not set in <code>.env</code>. Until then every cockpit route answers 503 —
-              MUS+AI seals itself rather than serving the gradebook without a gate. Set the
-              value and restart uvicorn fully; <code>--reload</code> does not reread
-              <code>.env</code>.") }}
-        {% else %}
-        {{ t("are not set in <code>.env</code>. Until then every cockpit route answers 503 —
-              MUS+AI seals itself rather than serving the gradebook without a gate. Set the
-              values and restart uvicorn fully; <code>--reload</code> does not reread
-              <code>.env</code>.") }}
-        {% endif %}
-      </p>
-    </div>
-    {% elif auth_error == 'domain' %}
-    <div class="notice" role="alert">
-      <h2>{{ t("Wrong account") }}</h2>
-      <p>
-        {% if attempted %}
-        {{ t("<code>{email}</code> is not an <b>@{domain}</b> address. MUS+AI accepts university
-              accounts only. Sign in again and pick your <b>@{domain}</b> account — or switch
-              accounts in Google first.", email=attempted, domain=allowed_domain) }}
-        {% else %}
-        {{ t("That account is not an <b>@{domain}</b> address. MUS+AI accepts university
-              accounts only. Sign in again and pick your <b>@{domain}</b> account — or switch
-              accounts in Google first.", domain=allowed_domain) }}
-        {% endif %}
-      </p>
-    </div>
-    {% elif auth_error == 'student' %}
-    <div class="notice" role="alert">
-      <h2>{{ t("Student account") }}</h2>
-      <p>
-        {% if attempted %}
-        {{ t("<code>{email}</code> is a student address.", email=attempted) }}
-        {% else %}
-        {{ t("That is a student address.") }}
-        {% endif %}
-        {{ t("MUS+AI is for professors. You can find your courses, grades and deadlines in
-              Moodle. If you are a professor, sign in with your
-              staff <b>@{domain}</b> account instead.", domain=allowed_domain) }}
-      </p>
-    </div>
-    {% elif auth_error == 'unverified' %}
-    <div class="notice" role="alert">
-      <h2>{{ t("Address not verified") }}</h2>
-      <p>{{ t("Google has not verified the email on that account, so MUS+AI cannot treat it as
-               proof of who you are. Verify it with Google, then sign in again.") }}</p>
-    </div>
-    {% elif auth_error == 'expired' %}
-    <div class="notice is-quiet" role="status">
-      <h2>{{ t("Session ended") }}</h2>
-      <p>{{ t("You were signed out after a week of inactivity. Sign in to pick up where you
-               left off.") }}</p>
-    </div>
-    {% elif auth_error %}
-    <div class="notice" role="alert">
-      <h2>{{ t("Sign-in did not complete") }}</h2>
-      <p>{{ t("Google returned before the round trip finished. Try again — if it repeats, check
-               that this exact origin is listed as an authorized redirect URI on the OAuth
-               client.") }}</p>
-    </div>
-    {% elif signed_out %}
-    <div class="notice is-quiet" role="status">
-      <h2>{{ t("Signed out") }}</h2>
-      <p>{{ t("Your session on this browser is closed.") }}</p>
-    </div>
-    {% endif %}
-
-    <div class="signin">
-      {% if auth_configured %}
-      <a class="gbtn" href="/auth/login?next={{ next|urlencode }}">
-        <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-          <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.3h12.1c-.2 2-1.6 5-4.5 7l-.1.3 6.5 5 .5.1c4.1-3.8 6.6-9.4 6.6-15.7z"/>
-          <path fill="#34A853" d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.500-9.1l-.3.1-6.7 5.2-.1.3C7.9 41 15.4 46 24 46z"/>
-          <path fill="#FBBC05" d="M11.5 28.4c-.5-1.4-.8-2.9-.8-4.4s.3-3.1.7-4.4v-.4l-6.8-5.3-.2.1C2.9 16.9 2 20.3 2 24s.9 7.1 2.4 10.1l7.1-5.7z"/>
-          <path fill="#EA4335" d="M24 10.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 4.3 29.9 2 24 2 15.4 2 7.9 7 4.4 13.9l7.1 5.7c1.8-5.3 6.7-9.1 12.5-9.1z"/>
-        </svg>
-        {{ t("Sign in with Google") }}
-      </a>
-      <p class="gate">{{ t("Only <b>@{domain}</b> accounts. Students never sign in here.",
-                           domain=allowed_domain) }}</p>
-      {# 🔴 There is deliberately NO link to `/auth/login?any=1` here. The owner's instruction,
-         2026-08-16: the recovery path is his alone and nobody else should learn it exists.
-         A visible link never exposed the ADDRESS — Google's chooser only lists accounts signed
-         into the visitor's own browser — but it advertised the DOOR, and this page is also the
-         one that promises "@uach.mx only" to every colleague who reads it. An unlisted URL
-         keeps that sentence true as written. The URL is documented in AUTH_SETUP.md. #}
-      {% else %}
-      <span class="gbtn" aria-disabled="true">
-        <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false" style="opacity:.35">
-          <path fill="currentColor" d="M24 4a20 20 0 100 40 20 20 0 000-40zm0 6a14 14 0 0111.1 22.6L17.4 14.9A13.9 13.9 0 0124 10zm0 28a14 14 0 01-11.1-22.6l17.7 17.7A13.9 13.9 0 0124 38z"/>
-        </svg>
-        {{ t("Sign-in unavailable") }}
-      </span>
-      <p class="gate">{{ t("The console is sealed until it is configured.") }}</p>
+      {# Put the reason and next step before the one sign-in action. #}
+      {% if not auth_configured %}
+      <div class="notice" role="alert">
+        <h2>{{ t("Configuration incomplete") }}</h2>
+        <p>
+          {% for key in missing_config %}<code>{{ key }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+        </p>
+        <p>{{ t("Ask the administrator to set the missing configuration in <code>.env</code> and restart uvicorn. Sign-in stays disabled until then.") }}</p>
+      </div>
+      {% elif auth_error == 'domain' %}
+      <div class="notice" role="alert">
+        <h2>{{ t("Wrong account") }}</h2>
+        <p>
+          {% if attempted %}{{ t("You chose <code>{email}</code>.", email=attempted) }}{% endif %}
+          {{ t("Choose your <b>@{domain}</b> faculty account to sign in. You may need to switch accounts in Google first.", domain=allowed_domain) }}
+        </p>
+      </div>
+      {% elif auth_error == 'student' %}
+      <div class="notice" role="alert">
+        <h2>{{ t("Student account") }}</h2>
+        <p>
+          {% if attempted %}
+          {{ t("<code>{email}</code> is a student address.", email=attempted) }}
+          {% else %}
+          {{ t("That is a student address.") }}
+          {% endif %}
+          {{ t("MUS+AI is for professors. You can find your courses, grades and deadlines in
+                Moodle. If you are a professor, sign in with your
+                staff <b>@{domain}</b> account instead.", domain=allowed_domain) }}
+        </p>
+      </div>
+      {% elif auth_error == 'unverified' %}
+      <div class="notice" role="alert">
+        <h2>{{ t("Address not verified") }}</h2>
+        <p>{{ t("Google has not verified the email on that account, so MUS+AI cannot treat it as
+                 proof of who you are. Verify it with Google, then sign in again.") }}</p>
+      </div>
+      {% elif auth_error == 'expired' %}
+      <div class="notice is-quiet" role="status">
+        <h2>{{ t("Session ended") }}</h2>
+        <p>{{ t("You were signed out after a week of inactivity. Sign in to pick up where you
+                 left off.") }}</p>
+      </div>
+      {% elif auth_error %}
+      <div class="notice" role="alert">
+        <h2>{{ t("Sign-in did not complete") }}</h2>
+        <p>{{ t("Try signing in again. If this keeps happening, ask the administrator to check the Google sign-in settings for this site.") }}</p>
+      </div>
+      {% elif signed_out %}
+      <div class="notice is-quiet" role="status">
+        <h2>{{ t("Signed out") }}</h2>
+        <p>{{ t("Your session on this browser is closed.") }}</p>
+      </div>
       {% endif %}
-      <details class="gate">
-        <summary style="cursor:pointer">{{ t("Install MUS+AI") }}</summary>
-        {% include "pwa_install.html" %}
-      </details>
-    </div>
 
+      <div class="signin">
+        {% if auth_configured %}
+        <a class="gbtn" href="/auth/login?next={{ next|urlencode }}" aria-describedby="gate">
+          <svg class="google-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+            <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.3h12.1c-.2 2-1.6 5-4.5 7l-.1.3 6.5 5 .5.1c4.1-3.8 6.6-9.4 6.6-15.7z"/>
+            <path fill="#34A853" d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.500-9.1l-.3.1-6.7 5.2-.1.3C7.9 41 15.4 46 24 46z"/>
+            <path fill="#FBBC05" d="M11.5 28.4c-.5-1.4-.8-2.9-.8-4.4s.3-3.1.7-4.4v-.4l-6.8-5.3-.2.1C2.9 16.9 2 20.3 2 24s.9 7.1 2.4 10.1l7.1-5.7z"/>
+            <path fill="#EA4335" d="M24 10.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 4.3 29.9 2 24 2 15.4 2 7.9 7 4.4 13.9l7.1 5.7c1.8-5.3 6.7-9.1 12.5-9.1z"/>
+          </svg>
+          {{ t("Sign in with Google") }}
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M3 12h17m-7-7 7 7-7 7"/>
+          </svg>
+        </a>
+        <p class="gate" id="gate">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>
+          </svg>
+          <span>{{ t("Use your <b>@{domain}</b> faculty account.", domain=allowed_domain) }}</span>
+        </p>
+        {% else %}
+        <span class="gbtn" aria-disabled="true">{{ t("Sign-in unavailable") }}</span>
+        {% endif %}
+      </div>
+    </section>
+
+    <div class="home-art">
+      <img width="1254" height="1254" src="{{ ui_asset('home.webp') }}" decoding="async"
+           alt="{{ t('A professor and the MUS+AI assistant reviewing a checked assignment.') }}">
+      <button class="home-hello" type="button" hidden aria-label="{{ t('Play the assistant animation') }}">
+        <svg viewBox="0 0 530 550" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true">
+          {% for angle in range(0, 180, 12) %}
+          <path transform="rotate({{ angle }} 265 275)" d="M68 275C30 6 344 218 462 275C500 544 186 332 68 275Z"/>
+          {% endfor %}
+        </svg>
+      </button>
+    </div>
+    <script>
+      (() => {
+        const art = document.querySelector('.home-art');
+        const hello = art.querySelector('button');
+        const greeting = art.querySelector('svg');
+        const finish = () => art.classList.remove('is-playing');
+        hello.hidden = false;
+        hello.addEventListener('click', () => art.classList.add('is-playing'));
+        greeting.addEventListener('animationend', finish);
+        greeting.addEventListener('animationcancel', finish);
+      })();
+    </script>
     {% endblock %}
   </main>
 
-  {{ creator_footer() }}
-
+  <div class="entry-footer">
+    <span>{{ t("Moodle · University · System + AI") }}</span>
+    {% if request.url.path == '/about' %}
+    {{ creator_footer() }}
+    {% else %}
+    <div class="public-credit">
+      <span>{{ t("About MUS+AI") }}</span>
+      {{ creator_footer() }}
+    </div>
+    {% endif %}
+    <details>
+      <summary>{{ t("Install MUS+AI") }}</summary>
+      {% include "pwa_install.html" %}
+    </details>
+  </div>
 </div>
-
 </body>
 </html>

@@ -1,4 +1,5 @@
 @import "./navigation.css";
+@import "./progress.css";
 
 @tailwind base;
 @tailwind components;

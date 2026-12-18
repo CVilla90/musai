@@ -380,6 +380,38 @@
          the page open, and have the browser confirm before leaving. Every progress card polls
          with an hx-trigger of "every …" or a "delay:" only while it is running;
          tests/test_work_hold.py keeps it that way. #}
+      // Preserve the reader's place in the quick log across a status GET. Never replay an action.
+      const logViews = new WeakMap();
+      document.body.addEventListener('htmx:beforeSwap', event => {
+        const {target, xhr} = event.detail;
+        if (!target.matches('[data-job-state][hx-get]')) return;
+        const log = target.querySelector('[data-job-log]');
+        if (!log) return;
+        const list = log.querySelector('ol');
+        logViews.set(xhr, {
+          open: log.open, offset: list.scrollTop, height: list.scrollHeight,
+          focus: log.contains(document.activeElement) ? document.activeElement.localName : null,
+        });
+      });
+      document.body.addEventListener('htmx:afterSwap', event => {
+        const view = logViews.get(event.detail.xhr);
+        const card = event.target;
+        if (!view || !card.matches('[data-job-state]')) return;
+        const log = card.querySelector('[data-job-log]');
+        if (!log) return;
+        if (card.dataset.jobState === 'running' || view.open) log.open = view.open;
+        const list = log.querySelector('ol');
+        if (view.offset) list.scrollTop = view.offset + list.scrollHeight - view.height;
+        if (view.focus) log.querySelector(view.focus)?.focus({preventScroll: true});
+      });
+      const disconnected = event => {
+        const note = event.detail.elt?.querySelector('.job-connection');
+        if (note) note.hidden = false;
+      };
+      for (const name of ['htmx:sendError', 'htmx:responseError', 'htmx:timeout']) {
+        document.body.addEventListener(name, disconnected);
+      }
+
       const POLLING = '[hx-trigger^="every "], [hx-trigger*="delay:"]';
       const note = document.getElementById("keep-open");
       let holding = false;

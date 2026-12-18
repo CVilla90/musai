@@ -1,0 +1,167 @@
+/* Shared /work and /jobs fragments. All progress states come from job records. */
+.job-card {
+  --job-color: var(--brand-ink);
+  --job-tint: var(--brand-tint);
+  --job-pad: clamp(1rem, 3vw, 1.5rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .9375rem;
+  color: var(--ink);
+  line-height: 1.55;
+}
+.job-card[data-job-state="done"] { --job-color: var(--success); --job-tint: var(--success-tint); }
+.job-card[data-job-state="failed"] { --job-color: var(--danger); --job-tint: var(--danger-tint); }
+.job-card:is([data-job-state="refused"],[data-job-state="unknown"]) {
+  --job-color: var(--warning);
+  --job-tint: var(--warning-tint);
+}
+.job-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: .75rem;
+  row-gap: .4rem;
+  padding: 1.1rem var(--job-pad);
+}
+.job-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  color: var(--job-color);
+  background: var(--job-tint);
+}
+.job-heading h3 {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-weight: 650;
+  letter-spacing: -.025em;
+  font-size: clamp(1.08rem, 1.6vw, 1.28rem);
+  line-height: 1.3;
+}
+.job-clock {
+  font-size: .875rem;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.job-mode, .job-kind, .job-skipped {
+  display: inline-block;
+  padding: .18rem .55rem;
+  color: var(--ink-soft);
+  background: var(--line-soft);
+  font-size: .77rem;
+  font-weight: 600;
+  border-radius: .55rem;
+}
+.job-mode[data-mode="live"] { background: var(--warning-tint); color: var(--warning); }
+.job-mode[data-mode="dry"] { background: var(--success-tint); color: var(--success); }
+.job-body { display: grid; gap: .55rem; padding: 0 var(--job-pad) 1rem; }
+.job-message { white-space: pre-line; }
+.job-hint { color: var(--ink-soft); font-size: .89rem; }
+.job-card:not([data-job-state="running"], [data-job-state="done"]) .job-body .job-hint {
+  padding: .75rem 1rem;
+  background: var(--job-tint);
+  color: var(--job-color);
+  border-radius: .75rem;
+}
+/* The inline notice keeps the floating reminder off the steps and log. */
+body:has(.job-card[hx-get]) #keep-open { display: none; }
+.job-keep { color: var(--ink-soft); padding: 0 var(--job-pad) .65rem; font-size: .875rem; }
+.job-connection { color: var(--warning); padding: 0 var(--job-pad) .5rem; }
+.job-checklist, .job-log, .job-footer, .job-sources > li, .job-restore { border-top: 1px solid var(--line); }
+.job-checklist { display: grid; gap: .1rem; padding: .9rem calc(var(--job-pad) - .5rem); }
+.job-checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .38rem .5rem;
+  border-radius: .65rem;
+  color: var(--ink-soft);
+}
+.job-step-icon {
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+  margin-top: .05rem;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  font-weight: 700;
+  line-height: 1;
+}
+.job-checklist [data-step="done"] { color: var(--ink); }
+.job-checklist [data-step="done"] .job-step-icon {
+  background: var(--success-tint);
+  color: var(--success);
+  border-color: transparent;
+}
+.job-checklist [data-step="current"] {
+  color: var(--job-color);
+  background: var(--job-tint);
+  font-weight: 650;
+}
+.job-checklist [data-step="current"] .job-step-icon { border-color: currentColor; font-size: 1.1rem; }
+.job-skipped { margin-inline-start: .35rem; }
+.job-log { padding: .25rem var(--job-pad); }
+.job-log summary {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2.75rem;
+  font-size: .89rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  list-style: none;
+  cursor: pointer;
+}
+.job-log summary::-webkit-details-marker { display: none; }
+.job-log summary span { color: var(--muted); font-weight: 500; }
+.job-log summary:hover, .job-link:hover { color: var(--ink); }
+.job-log[open] summary svg { transform: rotate(90deg); }
+.job-log ol {
+  padding: .2rem .75rem;
+  margin-bottom: .75rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  font-size: .84rem;
+}
+.job-log li { display: flex; align-items: baseline; gap: .85rem; padding-block: .4rem; }
+.job-log li + li { border-top: 1px solid var(--line); }
+.job-log time { color: var(--muted); flex: none; font-variant-numeric: tabular-nums; font-size: .79rem; }
+.job-log li span { white-space: pre-line; }
+.job-card :is(summary, a, button, ol, input):focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+.job-footer { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; }
+.job-footer, .job-sources > li { padding: .9rem var(--job-pad); color: var(--ink-soft); font-size: .9rem; }
+.job-footer p { flex-basis: 100%; }
+.job-link { color: var(--brand-ink); font-weight: 600; text-decoration: underline; text-underline-offset: .18rem; padding-block: .7rem; }
+.job-card .btn { min-height: 2.75rem; white-space: normal; }
+.job-sync { padding: 0 var(--job-pad) 1rem; }
+.job-source-error { color: var(--danger); }
+.job-warning { padding: 1rem var(--job-pad); background: var(--warning-tint); color: var(--warning); }
+.job-warning p { margin-top: .35rem; }
+.job-destination { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+.job-destination > div { padding: 1rem var(--job-pad); border-bottom: 1px solid var(--line); }
+.job-destination :is(dt,dd:last-child) { font-size: .85rem; color: var(--muted); }
+.job-destination dd:first-of-type { margin-block: .15rem; font-weight: 600; }
+.job-restore form { display: grid; gap: .85rem; justify-items: start; padding: 1rem var(--job-pad); }
+.job-restore label { display: flex; align-items: start; gap: .75rem; cursor: pointer; min-height: 2.75rem; }
+.job-restore input[type=checkbox] { width: 1.25rem; height: 1.25rem; margin-top: .12rem; flex: none; accent-color: var(--danger); }
+@media (max-width: 34rem) {
+  .job-clock { flex-basis: 100%; margin-left: 3.35rem; }
+  .job-restore button { width: 100%; }
+  .job-log li { gap: .6rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .job-checklist [data-step=current] .job-step-icon { animation: job-pulse 1.5s ease-in-out infinite; }
+  @keyframes job-pulse { 50% { transform: scale(.84); } }
+}

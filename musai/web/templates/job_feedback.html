@@ -1,0 +1,75 @@
+{# Presentation shared by /work and /jobs. Their routes and polling intervals stay separate. #}
+{% macro elapsed(job, state) -%}
+  {# age_s keeps growing after a job ends. Only the recorded finish gives a duration. #}
+  {% set seconds = none %}
+  {% if state in ('running', 'unknown') %}
+    {% if job.age_s is number %}
+      {% set seconds = job.age_s %}
+    {% elif job.created_at %}
+      {# The publish reader supplies only a naive UTC start while running. #}
+      {% set seconds = (job.created_at.utcnow() - job.created_at).total_seconds() | int %}
+    {% endif %}
+  {% elif state != 'refused' and job.finished_at and job.created_at %}
+    {% set seconds = (job.finished_at - job.created_at).total_seconds() | int %}
+  {% endif %}
+  {% if seconds is number and seconds >= 0 %}
+    {% set clock -%}
+      {% if seconds < 60 %}{{ seconds }}s
+      {%- elif seconds < 600 %}{{ seconds // 60 }}m {{ seconds % 60 }}s
+      {%- elif seconds < 3600 %}{{ seconds // 60 }}m
+      {%- else %}{{ seconds // 3600 }}h {{ (seconds % 3600) // 60 }}m{% endif %}
+    {%- endset %}
+    <span class="job-clock" aria-live="off">
+      {% if state == 'running' %}{{ t('{time} elapsed', time=clock) }}
+      {% elif state == 'unknown' %}{{ t('started {time} ago', time=clock) }}
+      {% else %}{{ t('took {time}', time=clock) }}{% endif %}
+    </span>
+  {% endif %}
+{%- endmacro %}
+
+{% macro heading(title, state, job=none, mode=none) -%}
+  <div class="job-heading">
+    <span class="job-symbol" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round">
+        {% if state == 'running' %}<path d="M12 3a9 9 0 1 1-9 9"/><path d="M12 8v4l3 2"/>
+        {% elif state == 'done' %}<path d="m5 12 4 4L19 6"/>
+        {% elif state == 'unknown' %}<path d="M7 8a5 5 0 0 1 10 0c0 4-5 4-5 7m0 4h.01"/>
+        {% elif state == 'refused' %}<circle cx="12" cy="12" r="9"/><path d="M7 12h10"/>
+        {% else %}<path d="M12 5v9m0 5h.01"/>{% endif %}
+      </svg>
+    </span>
+    <h3 role="status">{{ title }}</h3>
+    {% if mode %}<span class="job-mode" data-mode="{{ mode }}">{{ t('DRY-RUN') if mode == 'dry' else t('LIVE') }}</span>{% endif %}
+    {% if job %}{{ elapsed(job, state) }}{% endif %}
+  </div>
+  {% if state == 'running' %}
+  <p class="job-keep">{{ t("Keep this page open until it finishes. Closing it can pause the work.") }}</p>
+  <p class="job-connection" role="status" hidden>{{ t('Reconnecting to check progress…') }}</p>
+  {% endif %}
+{%- endmacro %}
+
+{% macro quick_log(steps, state) -%}
+  {% if steps %}
+  <details class="job-log" data-job-log {% if state in ('failed', 'unknown') %}open{% endif %}>
+    <summary>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" fill="none">
+        <path d="m7 4 6 6-6 6"/>
+      </svg>
+      {{ t('Quick log') }} <span>({{ steps|length }})</span>
+    </summary>
+    <ol tabindex="0" aria-label="{{ t('Quick log') }}" aria-live="off">
+      {% for step in steps | reverse %}
+      <li><time>{{ step.t }}</time><span>{{ msg(step.msg) }}</span></li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+{%- endmacro %}
+
+{% macro refusal(reason) -%}
+  <div class="job-body">
+    <p class="job-message">{{ msg(reason) }}</p>
+    <p class="job-hint">{{ t('Review the details above and correct the request before continuing.') }}</p>
+  </div>
+{%- endmacro %}

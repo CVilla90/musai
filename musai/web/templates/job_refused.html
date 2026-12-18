@@ -1,13 +1,5 @@
-{#
-  A rail said no, before any browser started.
-
-  Rendered as its own thing rather than as a failed job, because the two mean different
-  things to the person reading: a failure invites a retry, a refusal is telling you that the
-  retry is the problem. It carries no polling and no spinner — there is nothing in flight.
-#}
-<div class="card p-5 border-l-4" style="border-left-color:var(--danger)">
-  <div class="flex items-center gap-2 mb-2">
-    <span class="text-sm font-semibold text-ink">{{ t("Nothing was sent") }}</span>
-  </div>
-  <p class="text-sm text-ink">{{ reason }}</p>
+{% from "job_feedback.html" import heading, refusal with context %}
+<div class="card job-card" data-job-state="refused">
+  {{ heading(t("Nothing was sent"), 'refused') }}
+  {{ refusal(reason) }}
 </div>

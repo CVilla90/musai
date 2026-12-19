@@ -22,7 +22,7 @@ from sqlmodel import Session
 
 from musai import access, activitysync, audit, jobs, metering
 from musai.ai import budget, gemini
-from musai.assistant import course_dates, course_mapping, course_reader
+from musai.assistant import course_dates, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
@@ -34,6 +34,7 @@ from musai.coursebuild import (
 )
 from musai.coursedates.discover import snapshot_from_editor
 from musai.db import engine
+from musai.grading import gradebook_prompt
 from musai.models import JobRequest, Professor, ProfessorContentPreferences
 from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, development_access
 from musai.professors import owns
@@ -316,14 +317,8 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
             if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
                 raise HTTPException(403, "Reload Course Assistant and try again.")
             return assistant_dates(request, sess, professor, course, date_request)
-    from musai.grading import gradebook_prompt
-    if gradebook_prompt.recognized(prompt):
-        from musai.web.routes_gradebook import prompt_proposal
-        with Session(engine) as sess:
-            professor, course = owned_course(request, sess, course_id, allow_catalog=True)
-            if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
-                raise HTTPException(403, "Reload Course Assistant and try again.")
-            return prompt_proposal(request, sess, professor, course, prompt)
+    # "Gradebook: …" requests used to leave for the review page here; they are chat turns now
+    # (task 23 step 3 turn B), read by `course_gradebook` with the same parser.
     from musai.grading.queue import is_grading_prompt
     from musai.web import routes_grader
 
@@ -470,23 +465,54 @@ def apply_mapping(request: Request, course_id: int, job_id: int, csrf: str = For
             row = routes_course._mapping_proposal(sess, course.id, str(mapping.get("token") or ""))
         except HTTPException:
             row = None
-        if mapping.get("saved") or row is None:
+        if mapping.get("saved") or mapping.get("declined") or row is None:
             error = course_mapping.GONE
         else:
             error = routes_course.apply_mapping(sess, professor, course, row)
         if not error:
-            answer = {key: value for key, value in job["result"]["answer"].items()
-                      if key not in ("review_url", "review_label", "applicable")}
-            proposal = {**job["result"]["proposal"],
-                        "memo": job["result"]["proposal"]["memo"].replace(
-                            "Proposed mapping changes, not saved:", "Mapping changes saved:", 1)}
-            jobs.update(job_id, result={"mapping": {**mapping, "saved": True}, "answer": answer,
-                                        "proposal": proposal})
+            course_mapping.settle(job_id, owner=professor.email, token=mapping["token"], saved=True)
     if request.headers.get("HX-Request") != "true":
         return RedirectResponse(f"/courses/{course_id}/activities?saved=1" if not error else
                                 f"/courses/{course_id}", status_code=303)
     return templates.TemplateResponse(request, "content_mapping_result.html",
                                       {"course": course, "error": error, "token": mapping.get("token") or ""},
+                                      headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/gradebook/apply")
+def apply_gradebook(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve the chat's Gradebook card: save it in MUS+AI, as the Gradebook's review page does."""
+    from musai import i18n
+    from musai.grading import gradebook_changes
+    from musai.models import GradebookProposal
+    from musai.web.app import templates
+    from musai.web.routes_gradebook import TTL
+
+    error = ""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        job = _job(professor.email, course.id, job_id)
+        card = (job.get("result") or {}).get("gradebook") or {}
+        token = str(card.get("token") or "")
+        gradebook_changes.lock_course(sess, course)
+        row = sess.get(GradebookProposal, token) if len(token) == 32 else None
+        if (card.get("saved") or card.get("declined") or row is None or row.course_id != course.id
+                or "plan" not in row.payload or row.created_at < datetime.utcnow() - TTL):
+            error = course_gradebook.GONE
+        else:
+            refused = course_gradebook.apply_proposal(sess, professor, course, row)
+            if refused is not None:
+                limit = refused.args[1] if len(refused.args) > 1 else 100
+                error = i18n.translate(refused.args[0], current(request), limit=limit)
+        if not error:
+            course_gradebook.settle(job_id, owner=professor.email, token=token, saved=True)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/grades?view=detailed&saved=gradebook" if not error else
+                                f"/courses/{course_id}", status_code=303)
+    return templates.TemplateResponse(request, "content_gradebook_result.html",
+                                      {"course": course, "error": error, "token": token},
                                       headers={"Cache-Control": "no-store"})
 
 
@@ -882,10 +908,80 @@ def _mapping(job_id, professor, course, params, memory):
     trace(job_id, "mapping_started", course_id=course.id, result={"route": course_reader.MAPPING},
           message="Checking where activities count…")
     result = course_mapping.propose(professor=professor, course=course, prompt=params["prompt"],
-                                    lang=params.get("language") or "en", conversation=memory)
+                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
     trace(job_id, "mapping_finished", ok=result["ok"], changes=(result.get("mapping") or {}).get("count", 0),
           elapsed_ms=round((monotonic() - started) * 1000))
     return result
+
+
+def _gradebook(job_id, professor, course, params, memory):
+    """The Gradebook: a marks card (Approve saves in MUS+AI only), a Moodle refresh, or the Excel link."""
+    started = monotonic()
+    lang = params.get("language") or "en"
+    trace(job_id, "gradebook_started", course_id=course.id, result={"route": course_reader.GRADEBOOK},
+          message="Reading the Gradebook…")
+    result = course_gradebook.propose(professor=professor, course=course, prompt=params["prompt"], lang=lang,
+                                      conversation=memory, chat_job=job_id)
+    if result.get("refresh"):
+        result = _gradebook_refresh(job_id, professor, course, lang)
+    trace(job_id, "gradebook_finished", ok=result["ok"], changes=(result.get("gradebook") or {}).get("count", 0),
+          refreshed=bool(result.get("refreshed")), elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
+#: How long the chat waits for its Gradebook refresh. A read takes 10–30 s; past this the turn
+#: points to the Gradebook page, where the same job keeps running.
+GRADEBOOK_REFRESH_WAIT_S = 240
+
+
+def _gradebook_refresh(job_id, professor, course, lang):
+    """Run the Gradebook page's own Moodle read and report it in the chat.
+
+    The read is a real `gradebook_import` job, so the Gradebook page sees it running and a second
+    press (there or here) joins it instead of opening a second Moodle session. Read-only on Moodle,
+    writes MUS+AI's roster and grades: the page asks no confirmation, so neither does the chat.
+    """
+    import time as clock
+
+    from musai import i18n
+    from musai.web import routes_course
+
+    def turn(text, memo, **extra):
+        return course_gradebook.turn(text, memo, lang, link=(f"/courses/{course.id}/grades", "Open the Gradebook",
+                                                             False), **extra)
+
+    if not course.moodle_course_id:
+        return turn(i18n.translate(course_gradebook.UNAVAILABLE, lang), "Said the Gradebook is unavailable.")
+    running = jobs.running_for(professor.email, routes_course.GRADEBOOK_IMPORT, target=course.id)
+    import_id = running["id"] if running else jobs.start(
+        routes_course.GRADEBOOK_IMPORT, owner=professor.email, params={"target": course.id, "group": course.group_code},
+        work=lambda jid: routes_course._gradebook_work(jid, professor.id, course.id))
+    trace(job_id, "gradebook_refresh_started", import_job=import_id, joined=bool(running),
+          message="Refreshing the Gradebook from Moodle…")
+    deadline, shown = monotonic() + GRADEBOOK_REFRESH_WAIT_S, 0
+    while True:
+        job = jobs.get(import_id, owner=professor.email) or {}
+        steps = (job.get("result") or {}).get("steps") or []
+        for step in steps[shown:]:
+            jobs.update(job_id, step=step["msg"])  # the card shows the Moodle read's own progress
+        shown = len(steps)
+        if not job.get("running"):
+            break
+        if monotonic() > deadline:
+            return turn(i18n.translate("The Gradebook refresh is still running. Open the Gradebook to follow it.", lang),
+                        "Started a Gradebook refresh from Moodle; still running.")
+        clock.sleep(1)
+    result = job.get("result") or {}
+    if not result.get("ok"):
+        error = i18n.translate(result.get("error") or "The Gradebook refresh did not finish.", lang)
+        return turn(i18n.translate("The Gradebook refresh did not finish: {error}", lang, error=error),
+                    "Gradebook refresh from Moodle failed.")
+    text = i18n.translate("**Gradebook refreshed from Moodle.** {before} → {after} students · {new} new and "
+                          "{updated} updated grades.", lang, before=result.get("students_before", 0),
+                          after=result.get("students_after", 0), new=result.get("grades_new", 0),
+                          updated=result.get("grades_updated", 0))
+    return turn(text, f"Refreshed the Gradebook from Moodle: {result.get('students_after', 0)} students.",
+                refreshed=import_id)
 
 
 def _propose(job_id, professor_id, params):
@@ -904,7 +1000,12 @@ def _propose(job_id, professor_id, params):
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
             raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
-        if not params.get("picture") and not params.get("documents") and course_reader.needs_router(params["prompt"]):
+        plain = not params.get("picture") and not params.get("documents")
+        if plain and gradebook_prompt.recognized(params["prompt"]):
+            # The structured "Gradebook: …" form names its destination: no router call.
+            memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
+            return _gradebook(job_id, professor, course, params, memory)
+        if plain and course_reader.needs_router(params["prompt"]):
             memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
             kind = _routed(job_id, actor, params["prompt"], memory)
             if kind == course_reader.QUESTION:
@@ -913,6 +1014,8 @@ def _propose(job_id, professor_id, params):
                 return _dates(job_id, professor, course, params, memory)
             if kind == course_reader.MAPPING:
                 return _mapping(job_id, professor, course, params, memory)
+            if kind == course_reader.GRADEBOOK:
+                return _gradebook(job_id, professor, course, params, memory)
         trace(job_id, "proposal_started", course_id=course.id, moodle_id=course.moodle_course_id,
               message="Reading the current Moodle course…")
         host = course_host(course)

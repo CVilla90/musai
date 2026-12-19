@@ -122,16 +122,29 @@ def test_workbook_round_trip_uses_filter_and_requires_confirmation(gradebook):
 
 
 def test_assistant_routes_gradebook_request_to_one_local_proposal(gradebook):
+    """The structured form lands on a chat card (task 23 step 3 turn B); the review page is a second door."""
+    from musai.models import Professor
+    from tests.test_content_assistant import wait
+
     client, professor, course, period, _ = gradebook
     base = f"/courses/{course}"
+    with Session(engine) as sess:
+        owner = sess.get(Professor, professor).email
     response = client.post(base + "/content-assistant/propose", follow_redirects=False, data={
         "csrf": routes_content._csrf(professor, course),
         "prompt": "Gradebook: activity: Lab journal; period: Partial 1; category: Default; weight: 20%; 010420=90",
     })
     assert response.status_code == 303, response.text
-    location = response.headers["Location"]
-    assert "/grades/review/" in location
-    assert "Lab journal" in client.get(location).text
+    job = wait(owner)
+    result = job["result"]
+    assert result["route"] == "gradebook" and not result["gradebook"]["saved"], result
+    text = result["answer"]["text"]
+    assert "New activity outside Moodle: **Lab journal**" in text and "weight 20%" in text
+    assert "**Ada Filter** · Lab journal: — → 90" in text
+    location = result["answer"]["review_url"]
+    assert "/grades/review/" in location and "Lab journal" in client.get(location).text
     assert client.post(location, data={"csrf": activity_views.csrf(professor, course, "gradebook")},
                        follow_redirects=False).status_code == 303
     assert "Lab journal" in client.get(base + f"/grades?view=period-{period}").text
+    card = client.get(base + f"/content-assistant/{job['id']}").text
+    assert "data-gradebook-saved" in card and "data-gradebook-apply" not in card and "data-answer-review" not in card

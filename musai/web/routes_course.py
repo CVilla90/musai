@@ -20,6 +20,7 @@ from sqlmodel import Session, select
 from musai import activitymap, activitysync, checklists, i18n, jobs
 from musai.automation.credentials import CredentialsMissing
 from musai.coursedates import store as dates_store
+from musai.coursedates.scheduled_grading import local_time
 from musai.db import engine
 from musai.grading import gradebook_sheet, methods, queue, sega_preview, weights
 from musai.grading.matrix import build_grade_matrix
@@ -271,6 +272,7 @@ def activities_page(request: Request, course_id: int, saved: str = ""):
         professor, course = owned_course(request, sess, course_id, allow_catalog=True)
         state = _course_state(sess, course)
         snap = dates_store.snapshot(sess, course.id)
+        read_at = dates_store.snapshot_read_at(sess, course.id) if snap else None
         overrides, detected = methods.activity_settings(sess, course.id, snap)
         unassigned_ids = activitymap.unassigned_ids(sess, course.id)
         setup = weights.settings_for(sess, course_id)
@@ -311,6 +313,8 @@ def activities_page(request: Request, course_id: int, saved: str = ""):
         "proposals": by_activity,
         "proposal_summary": activitymap.summarise(proposals),
         "has_snapshot": bool(snap),
+        # Campus time of the last whole-course Moodle read ("2026-12-18 14:05"), "" when unknown.
+        "snapshot_read_label": local_time(read_at) if read_at else "",
         "identity_conflicts": snap.get("identity_conflicts", []) if snap else [],
         "tab_badges": _tab_badges(state),
         **state,
@@ -737,6 +741,7 @@ def mapping_confirm(request: Request, course_id: int, token: str, csrf: str = Fo
                     decision: Literal["approve", "decline"] = Form("approve")):
     import hmac
 
+    from musai.assistant import course_mapping
     from musai.web.routes_content import _csrf
 
     with Session(engine, expire_on_commit=False) as sess:
@@ -744,14 +749,17 @@ def mapping_confirm(request: Request, course_id: int, token: str, csrf: str = Fo
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload the page and try again.")
         row = _mapping_proposal(sess, course_id, token)
-        if decision == "decline" or not row.payload["changes"]:
+        payload = row.payload
+        if decision == "decline" or not payload["changes"]:
             sess.delete(row)
             sess.commit()
+            # A chat proposal's card stops offering Approve and this (now gone) review link.
+            course_mapping.settle(payload.get("chat_job"), owner=professor.email, token=token, saved=False)
             return RedirectResponse(f"/courses/{course_id}", status_code=303)
-        payload = row.payload
         error = apply_mapping(sess, professor, course, row)
         if error:
             return _mapping_page(request, course, proposal=payload, token=token, error=error, status=409)
+        course_mapping.settle(payload.get("chat_job"), owner=professor.email, token=token, saved=True)
     return RedirectResponse(f"/courses/{course_id}/activities?saved=1", status_code=303)
 
 

@@ -118,6 +118,18 @@ def snapshot(sess: Session, course_id: int) -> Optional[Dict]:
     return snap if snap.get("sections") else None
 
 
+def snapshot_read_at(sess: Session, course_id: int) -> Optional[datetime]:
+    """When the saved course structure was last read from Moodle as a whole (UTC), else None.
+
+    A read of selected activities keeps the earlier time (`save_snapshot(update_read_at=False)`),
+    so a filtered refresh never makes the whole course look current.
+    """
+    row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course_id)).first()
+    if row is None or row.read_at is None or not json.loads(row.snapshot_json or "{}").get("sections"):
+        return None
+    return row.read_at
+
+
 def merge_tabmap(saved: Optional[Dict], guessed: tabmap.TabMap) -> tabmap.TabMap:
     """Guess, then let anything the professor already decided win.
 

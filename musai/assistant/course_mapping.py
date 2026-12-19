@@ -8,7 +8,9 @@ function as the Activities page's proposal (`routes_course.apply_mapping`). Only
 Moodle and SEGA are not touched, so one confirmation is enough (capability map, section 3).
 
 The proposal is a `GradebookProposal` row (kind "mapping", two hours), as before; the card and
-the review page are two doors to the same row, and whichever saves it first wins.
+the review page are two doors to the same row, and whichever saves it first wins. The row keeps
+the chat turn that made it (`chat_job`), so a decision taken on the review page also retires the
+card's Approve and review link (`settle`).
 """
 
 from __future__ import annotations
@@ -21,10 +23,15 @@ from musai.db import engine
 GONE = "This proposal expired or was already saved. Ask again in the chat."
 SAVED = "Saved in MUS+AI. Moodle and SEGA stay as they are."
 CHANGED = "An activity changed since this proposal. Ask the Course Assistant again."
+DECLINED = "Declined. Nothing was saved."
+
+#: The memo the next turn reads, before and after the decision.
+_PENDING_MEMO = "Proposed mapping changes, not saved:"
+_SETTLED_MEMO = {True: "Mapping changes saved:", False: "Mapping changes declined, nothing saved:"}
 
 #: Sentences built here, for the i18n audit (`musai/i18n/audit.py`).
 WORDS = (
-    GONE, SAVED, CHANGED,
+    GONE, SAVED, CHANGED, DECLINED,
     "**Proposed changes to where activities count.** Nothing is saved yet.",
     "Approve to save them in MUS+AI. Moodle and SEGA stay as they are.",
     "Nothing would change: those activities already count there.",
@@ -58,11 +65,40 @@ def describe(changes: list[dict], periods: dict, categories: dict, lang: str) ->
     return "\n".join(lines)
 
 
-def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict]) -> dict:
+def settle(job_id, *, owner: str, token: str, saved: bool) -> None:
+    """Retire a chat mapping card once its proposal is saved or declined, through either door."""
+    settle_turn(job_id, owner=owner, key="mapping", token=token, saved=saved,
+                pending=_PENDING_MEMO, settled=_SETTLED_MEMO[saved])
+
+
+def settle_turn(job_id, *, owner: str, key: str, token: str, saved: bool, pending: str, settled: str) -> None:
+    """Retire the card a chat turn keeps under `result[key]` (mapping, Gradebook).
+
+    The turn keeps its text; Approve and the review link go, the card says what happened, and the
+    memo tells the next turn. Only the turn that made this proposal (same owner, same token) is
+    touched, so a stale or foreign job id changes nothing.
+    """
+    from musai import jobs
+
+    job = jobs.get(job_id, owner=owner) if job_id else None
+    result = (job or {}).get("result") or {}
+    card = result.get(key) or {}
+    if not token or card.get("token") != token or card.get("saved") or card.get("declined"):
+        return
+    answer = {name: value for name, value in (result.get("answer") or {}).items()
+              if name not in ("review_url", "review_label", "applicable")}
+    proposal = result.get("proposal") or {}
+    proposal = {**proposal, "memo": str(proposal.get("memo") or "").replace(pending, settled, 1)}
+    jobs.update(job_id, result={key: {**card, "saved": saved, "declined": not saved},
+                                "answer": answer, "proposal": proposal})
+
+
+def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict],
+            chat_job: int | None = None) -> dict:
     """One mapping turn for the chat: the answer-turn shape, plus `mapping` when there is a card.
 
-    `mapping` is `{"token", "count", "saved"}`; `answer.review_url` opens the same proposal on the
-    Activities page. Nothing is saved here.
+    `mapping` is `{"token", "count", "saved"}` (and `declined` once settled); `answer.review_url`
+    opens the same proposal on the Activities page. Nothing is saved here.
     """
     from secrets import token_hex
 
@@ -125,12 +161,12 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     token = token_hex(16)
     with Session(engine) as sess:
         sess.add(GradebookProposal(token=token, course_id=course.id,
-                                   payload={"kind": "mapping", "prompt": prompt, **proposal}))
+                                   payload={"kind": "mapping", "prompt": prompt, "chat_job": chat_job, **proposal}))
         sess.commit()
     summary = "; ".join(f"{change['name']} → {place(change['to'], state['periods'], state['categories'], 'en')}"
                         for change in proposal["changes"])
     return turn(describe(proposal["changes"], state["periods"], state["categories"], lang),
-                "Proposed mapping changes, not saved: " + summary,
+                f"{_PENDING_MEMO} {summary}",
                 mapping={"token": token, "count": len(proposal["changes"]), "saved": False},
                 review_url=f"/courses/{course.id}/activities/proposal/{token}")
 

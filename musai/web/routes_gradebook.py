@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 
 from musai import i18n
 from musai.db import engine
-from musai.grading import gradebook_changes as changes, gradebook_prompt, gradebook_sheet, gradebook_workbook, weights
+from musai.grading import gradebook_changes as changes, gradebook_sheet, gradebook_workbook, weights
 from musai.models import GradebookMark, GradebookProposal, Professor
 from musai.web import activity_views
 from musai.web.deps import owned_course
@@ -153,15 +153,6 @@ def _propose(request, sess, professor, course, raw, origin):
     return RedirectResponse(f"/courses/{course.id}/grades/review/{token}", status_code=303)
 
 
-def prompt_proposal(request, sess, professor, course, prompt):
-    activities, _, roster = changes.course_data(sess, course)
-    try:
-        raw = gradebook_prompt.parse(prompt, course, activities, roster)
-    except changes.InvalidChange as exc:
-        return _page(request, sess, professor, course, error=_message(request, exc), status=422)
-    return _propose(request, sess, professor, course, raw, "assistant")
-
-
 @router.get("/grades/upload")
 def upload_page(request: Request, course_id: int):
     with Session(engine) as sess:
@@ -204,20 +195,21 @@ def review(request: Request, course_id: int, token: str):
 @router.post("/grades/review/{token}")
 def confirm(request: Request, course_id: int, token: str, csrf: str = Form(..., max_length=100),
             discard: bool = Form(False)):
+    from musai.assistant import course_gradebook
+
     with Session(engine) as sess:
         professor, course = _scope(request, sess, course_id, csrf)
         changes.lock_course(sess, course)
         proposal = _proposal(sess, course, token)
+        chat_job = proposal.payload.get("chat_job")
         if discard:
             sess.delete(proposal)
             sess.commit()
+            # A proposal from the chat: its card stops offering Approve and this (now gone) page.
+            course_gradebook.settle(chat_job, owner=professor.email, token=token, saved=False)
             return RedirectResponse(f"/courses/{course_id}/workspace/content", status_code=303)
-        try:
-            plan = changes.prepare(sess, course, **proposal.payload["plan"])
-            changes.apply(sess, professor, course, plan, proposal.payload["origin"])
-        except changes.InvalidChange as exc:
-            sess.rollback()
-            return _page(request, sess, professor, course, error=_message(request, exc), status=409)
-        sess.delete(proposal)
-        sess.commit()
+        refused = course_gradebook.apply_proposal(sess, professor, course, proposal)
+        if refused is not None:
+            return _page(request, sess, professor, course, error=_message(request, refused), status=409)
+        course_gradebook.settle(chat_job, owner=professor.email, token=token, saved=True)
     return RedirectResponse(f"/courses/{course_id}/grades?view=detailed&saved=gradebook", status_code=303)

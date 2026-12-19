@@ -172,10 +172,54 @@ def test_the_review_page_still_approves_a_chat_proposal(sign_in, monkeypatch, ma
     assert saved.status_code == 303 and saved.headers["location"].endswith("/activities?saved=1")
     with Session(engine) as sess:
         assert sess.get(Activity, quiz.id).partial_id == second.id
+    # Reloading the chat shows the saved card: no Approve, no link to the spent review page.
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-mapping-saved" in card
+    assert "data-mapping-apply" not in card and "data-answer-review" not in card
+    memo = routes_content._job(owner.email, course.id, job["id"])["result"]["proposal"]["memo"]
+    assert memo.startswith("Mapping changes saved:")
     # The card's Approve finds the proposal gone and says so; nothing is saved twice.
     gone = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/mapping/apply",
                        data={"csrf": csrf}, headers={"HX-Request": "true"})
     assert "data-mapping-refused" in gone.text
+
+
+def test_declining_on_the_review_page_retires_the_chat_card(sign_in, monkeypatch, mapped_course):
+    """Codex's December 18 report: a review-page decision left Approve and a dead link in the chat."""
+    owner, course, first, second, avisos, quiz = mapped_course
+    _chat(monkeypatch, {"activity": quiz.id, "period": str(second.id), "category": "exam"})
+    client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
+    csrf = routes_content._csrf(owner.id, course.id)
+    job = _ask(client, owner, course, csrf, "mueve Quiz 3 al Parcial 2")
+    review_url = job["result"]["answer"]["review_url"]
+    declined = client.post(review_url, data={"csrf": csrf, "decision": "decline"})
+    assert declined.status_code == 303
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-mapping-declined" in card and "Nothing was saved" in card
+    assert "data-mapping-apply" not in card and "data-answer-review" not in card
+    result = routes_content._job(owner.email, course.id, job["id"])["result"]
+    assert result["mapping"]["declined"] and not result["mapping"]["saved"]
+    assert result["proposal"]["memo"].startswith("Mapping changes declined, nothing saved:")
+    gone = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/mapping/apply",
+                       data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "data-mapping-refused" in gone.text
+    with Session(engine) as sess:
+        assert sess.get(Activity, quiz.id).partial_id == first.id
+
+
+def test_settling_touches_only_the_turn_that_made_the_proposal(sign_in, monkeypatch, mapped_course):
+    from musai.assistant import course_mapping
+
+    owner, course, first, second, avisos, quiz = mapped_course
+    _chat(monkeypatch, {"activity": quiz.id, "period": str(second.id), "category": "exam"})
+    client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
+    job = _ask(client, owner, course, routes_content._csrf(owner.id, course.id), "mueve Quiz 3 al Parcial 2")
+    token = job["result"]["mapping"]["token"]
+    course_mapping.settle(job["id"], owner=owner.email, token="0" * 32, saved=True)  # another proposal
+    course_mapping.settle(job["id"], owner="someone.else@uach.mx", token=token, saved=True)  # not theirs
+    course_mapping.settle(None, owner=owner.email, token=token, saved=True)  # an older proposal
+    result = routes_content._job(owner.email, course.id, job["id"])["result"]
+    assert not result["mapping"]["saved"] and result["answer"]["review_url"]
 
 
 def test_a_stale_proposal_is_refused(sign_in, monkeypatch, mapped_course):
@@ -215,3 +259,28 @@ def test_a_question_back_or_no_change_gets_no_card(sign_in, monkeypatch, mapped_
     assert "already count there" in job["result"]["answer"]["text"] and "mapping" not in job["result"]
     card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
     assert "data-mapping-apply" not in card
+
+
+def test_the_activities_page_gets_the_last_whole_course_read_time(sign_in, mapped_course):
+    """Asked by Codex for 22G: the Activities page names when Moodle was last read in full."""
+    from datetime import datetime, timedelta
+
+    from musai.coursedates import store as dates_store
+    from musai.coursedates.scheduled_grading import local_time
+    from musai.models import CourseSchedule
+
+    owner, course, *_ = mapped_course
+    client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
+    page = client.get(f"/courses/{course.id}/activities")
+    assert page.status_code == 200 and page.context["snapshot_read_label"] == ""  # never read
+    snapshot = {"sections": [{"section": 0, "name": "General", "activities": []}], "moodle_host": "virtual3.uach.mx"}
+    with Session(engine) as sess:
+        dates_store.save_snapshot(sess, course.id, snapshot)
+        row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course.id)).one()
+        row.read_at = full = datetime(2026, 12, 18, 20, 5)
+        sess.add(row)
+        sess.commit()
+        dates_store.save_snapshot(sess, course.id, snapshot, update_read_at=False)  # a filtered read
+    label = client.get(f"/courses/{course.id}/activities").context["snapshot_read_label"]
+    assert label == local_time(full) == "2026-12-18 14:05"  # campus time, not the filtered read's
+    assert local_time(full + timedelta(minutes=1)) != label

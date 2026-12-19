@@ -1,31 +1,35 @@
 {% extends "course_base.html" %}
 {% from "chrome.html" import sega_period, grading_nav with context %}
 {% set active_tab = 'grades' %}
-{% set tab_title = t('Grades') %}
+{% set tab_title = t('Gradebook tools') %}
 {% block feature %}grades{% endblock %}
 
-{% block course_content %}
-{{ grading_nav('grades') }}
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('gradebook.css') }}">
+{% endblock %}
 
-<div id="course-gradebook" hx-get="/courses/{{ course.id }}/grades?view=tools"
+{% block course_content %}
+
+<div id="course-gradebook" class="gb-page" hx-history="false" hx-get="/courses/{{ course.id }}/grades?view=tools"
      hx-trigger="musai-gradebook-imported-{{ course.id }} from:body"
      hx-select="#course-gradebook" hx-swap="outerHTML" hx-disinherit="hx-select hx-swap">
-<div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+<header class="gb-heading">
   <div>
-    <h2 class="font-serif text-2xl font-semibold text-ink">{{ t("Gradebook tools") }}</h2>
-    <p class="text-sm text-muted mt-1 max-w-2xl leading-relaxed">
+    <h2>{{ t("Gradebook tools") }}</h2>
+    <p>
       {{ t('Review grades captured in MUS+AI before preparing a SEGA upload.') }}
     </p>
   </div>
-  <a href="/courses/{{ course.id }}/grades" class="btn btn-ghost">{{ t('Back to Gradebook') }}</a>
-  <a href="/courses/{{ course.id }}/recovery" class="btn btn-accent flex-none">{{ t('Recovery window') }}</a>
-  <a href="/courses/{{ course.id }}/grades/matrix" class="btn btn-ghost flex-none">
-    {{ t('Try the grade matrix') }}
-  </a>
-</div>
+  <div class="gb-actions">
+    <a href="/courses/{{ course.id }}/grades" class="btn btn-ghost">{{ t('Back to Gradebook') }}</a>
+    <a href="/courses/{{ course.id }}/recovery" class="btn btn-accent">{{ t('Recovery window') }}</a>
+    <a href="/courses/{{ course.id }}/grades/matrix" class="btn btn-ghost">{{ t('Try the grade matrix') }} <span class="chip chip-quiet">{{ t('Experiment') }}</span></a>
+  </div>
+</header>
 
 {% if not partials %}
-<div class="card p-8 text-center">
+<div class="card gb-empty">
   <p class="font-serif text-xl font-semibold text-ink">{{ t('This course has no partials') }}</p>
   <p class="text-sm text-muted mt-2 max-w-lg mx-auto leading-relaxed">
     {{ t('Assign activities to a grading period to see it here.') }}
@@ -34,7 +38,7 @@
 
 {% else %}
 <form method="get" action="/courses/{{ course.id }}/grades/sega-preview" class="space-y-3">
-<div class="card overflow-x-auto">
+<div class="gb-table gb-periods" role="region" tabindex="0" aria-label="{{ t('Select grading periods') }}">
   <table class="w-full text-sm">
     <thead class="border-b border-line text-muted text-left">
       <tr>
@@ -51,19 +55,19 @@
       {% for row in rows %}
       <tr class="hover:bg-paper/60">
         <td class="px-4 py-3">
-          <input type="checkbox" name="period_id" value="{{ row.partial.id }}"
+          <input class="gb-check" type="checkbox" name="period_id" value="{{ row.partial.id }}"
                  aria-label="{{ t('Select {name}', name=row.partial.name) }}">
         </td>
         <td class="px-5 py-3 font-semibold text-ink">
           {{ row.partial.name }}
           {% if row.activity %}<span class="block mt-1 text-xs font-normal text-muted">{{ row.activity.name }} · 100%</span>{% endif %}
         </td>
-        <td class="px-5 py-3 text-muted">{{ sega_period(row.period) }}</td>
-        <td class="px-5 py-3 text-right {% if not row.n_activities %}text-muted{% endif %}">
+        <td data-label="{{ t('SEGA evaluation') }}" class="px-5 py-3 text-muted">{{ sega_period(row.period) }}</td>
+        <td data-label="{{ t('Activities') }}" class="px-5 py-3 text-right {% if not row.n_activities %}text-muted{% endif %}">
           {{ row.n_activities }}
         </td>
-        <td class="px-5 py-3 text-right">{{ row.n_computed }}</td>
-        <td class="px-5 py-3 text-right">
+        <td data-label="{{ t('Grades in MUS+AI') }}" class="px-5 py-3 text-right">{{ row.n_computed }}</td>
+        <td data-label="{{ t('Saved to SEGA') }}" class="px-5 py-3 text-right">
           {% if row.n_uploaded %}<span class="chip">{{ row.n_uploaded }}</span>
           {% else %}<span class="text-muted">—</span>{% endif %}
         </td>
@@ -141,7 +145,7 @@
   The old line here was "{{ students }} students enrolled in MUSAI for this course." — a bare
   count with no date, which is what let 1-LED-A read 10 while the live course held 30-something.
 #}
-<div id="gradebook-import" class="card p-5 mt-5">
+<div id="gradebook-import" class="card gb-import p-5">
   <div class="flex flex-wrap items-start justify-between gap-4">
     <div>
       <h3 class="font-semibold text-ink">{{ t('Gradebook') }}</h3>
@@ -158,7 +162,7 @@
         {{ t('<strong>{count}</strong> students from the gradebook imported on <strong>{date}</strong>', count=students, date=gradebook_ingested_label) }}
         {% endif %}
         {% if gradebook_stale %}
-        <span class="chip" style="background:var(--danger-tint);color:var(--danger-deep)">
+        <span class="chip chip-warning">
           {{ t('{count} days old', count=gradebook_age_days) }}
         </span>
         {% endif %}
@@ -187,4 +191,5 @@
   <div id="gradebook-work" hx-preserve></div>
 </div>
 </div>
+{{ grading_nav('grades') }}
 {% endblock %}

@@ -1,27 +1,33 @@
 {% extends "course_base.html" %}
-{% set active_tab = 'assistant' %}
+{% set active_tab = 'grades' %}
 {% set tab_title = t('Review Gradebook changes') %}
 {% block feature %}grades{% endblock %}
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('gradebook.css') }}">
+{% endblock %}
+
 {% block course_content %}
-<section class="card p-5 space-y-4" hx-history="false" aria-labelledby="gradebook-review-title">
-  <h2 class="font-serif text-2xl font-semibold" id="gradebook-review-title">
-    {{ t('Upload Gradebook workbook') if upload else t('Review Gradebook changes') }}
-  </h2>
+<section class="gb-page space-y-4" hx-history="false" aria-labelledby="gradebook-review-title">
+  <header class="gb-heading">
+    <h2 id="gradebook-review-title">{{ t('Upload Gradebook workbook') if upload else t('Review Gradebook changes') }}</h2>
+    <a class="btn btn-ghost" href="/courses/{{ course.id }}/grades">{{ t('Back to Gradebook') }}</a>
+  </header>
   {% if error %}
   <p class="text-danger" role="alert">{{ error }}</p>
   {% endif %}
   {% if upload %}
   <form method="post" action="/courses/{{ course.id }}/grades/upload" enctype="multipart/form-data"
-        class="flex flex-wrap items-end gap-3">
+        class="card gb-panel">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="text-sm">{{ t('Gradebook Excel workbook') }}
       <input type="file" name="workbook" accept=".xlsx" class="block text-xs" required>
     </label>
-    <button type="submit" class="btn btn-accent">{{ t('Review workbook changes') }}</button>
+    <div><button type="submit" class="btn btn-accent">{{ t('Review workbook changes') }}</button></div>
   </form>
   {% endif %}
   {% if plan and plan['items'] %}
-  <div>
+  <div class="card gb-panel">
     <h3 class="font-semibold">{{ t('Activities outside Moodle') }}</h3>
     <ul class="divide-y divide-line">
       {% for item in plan['items'] %}
@@ -38,7 +44,7 @@
   </div>
   {% endif %}
   {% if plan and plan.students %}
-  <div>
+  <div class="card gb-panel">
     <h3 class="font-semibold">{{ t('Students to add to this Gradebook') }}</h3>
     <ul class="divide-y divide-line">
       {% for student in plan.students %}
@@ -48,7 +54,7 @@
   </div>
   {% endif %}
   {% if plan and plan.marks %}
-  <div class="overflow-auto max-h-[28rem]" tabindex="0" aria-label="{{ t('Proposed marks') }}">
+  <div class="gb-table gb-marks max-h-[28rem]" role="region" tabindex="0" aria-label="{{ t('Proposed marks') }}">
     <table class="w-full text-sm text-left">
       <thead class="bg-surface sticky top-0">
         <tr class="border-b border-line">
@@ -61,10 +67,10 @@
       <tbody class="divide-y divide-line">
         {% for mark in plan.marks %}
         <tr>
-          <td class="p-2">{{ mark.student_name }} <span class="text-muted">{{ mark.matricula }}</span></td>
-          <td class="p-2">{{ mark.activity_name }}</td>
-          <td class="p-2">{{ mark.expected[0] if mark.expected[0] is not none else '—' }}</td>
-          <td class="p-2 font-semibold">{{ mark.value if mark.value is not none else '—' }}</td>
+          <td data-label="{{ t('Student') }}" class="p-2">{{ mark.student_name }} <span class="text-muted">{{ mark.matricula }}</span></td>
+          <td data-label="{{ t('Activity') }}" class="p-2">{{ mark.activity_name }}</td>
+          <td data-label="{{ t('Current mark') }}" class="p-2">{{ mark.expected[0] if mark.expected[0] is not none else '—' }}</td>
+          <td data-label="{{ t('Proposed mark') }}" class="p-2 gb-change font-semibold">{{ mark.value if mark.value is not none else '—' }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -72,9 +78,12 @@
   </div>
   {% endif %}
   {% if plan and not token %}
-  <p class="text-muted">{{ t('There are no Gradebook changes to save.') }}</p>
+  <p class="gb-help">{{ t('There are no Gradebook changes to save.') }}</p>
   {% endif %}
-  <div class="flex flex-wrap items-center gap-2">
+  {% if token %}
+  <p class="gb-help">{{ t('These edits are saved in MUS+AI only.') }}</p>
+  {% endif %}
+  <div class="gb-approval">
     {% if token %}
     <form action="/courses/{{ course.id }}/grades/review/{{ token }}" method="post">
       <input type="hidden" name="csrf" value="{{ csrf }}">

@@ -23,8 +23,7 @@
     <a class="sheet-sort" href="{{ sheet_url(sort=key, direction=next_direction) }}" title="{{ label_full }}"
        aria-label="{{ t('Sort by {column}', column=label_full) }}"
        hx-boost="true" hx-target="#course-gradebook" hx-select="#course-gradebook" hx-swap="outerHTML show:none">
-      {{ label }}
-      {% if sort_key == key %}<span aria-hidden="true">{{ '↑' if sort_direction == 'ascending' else '↓' }}</span>{% endif %}
+      <span class="sheet-label">{{ label }}{% if sort_key == key %} <span aria-hidden="true">{{ '↑' if sort_direction == 'ascending' else '↓' }}</span>{% endif %}</span>
       {% if bonus %}<small>+{{ bonus | round(2) }} {{ t('bonus points') }}</small>
       {% elif weight is not none %}<small>{{ ('%.2f'|format(weight)).rstrip('0').rstrip('.') }}% {{ t('weight') }}</small>{% endif %}
     </a>
@@ -61,128 +60,70 @@
 {% endmacro %}
 
 {% block head_extra %}
-{{ super() }}
-<style>
-  .sheet-views { display:flex; flex-wrap:wrap; gap:.25rem .65rem; border-bottom:1px solid var(--line); }
-  .sheet-views a { padding:.5rem .35rem; border-bottom:2px solid transparent; color:var(--muted); font-size:.875rem; }
-  .sheet-views a:hover { color:var(--ink); }
-  .sheet-views a[aria-current] { border-color:var(--accent); color:var(--ink); font-weight:650; }
-  .sheet-filters { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem; }
-  .sheet-filters label { display:grid; gap:.25rem; font-size:.75rem; color:var(--muted); }
-  .sheet-filters :is(input, select) {
-    min-height:2.25rem; padding:.3rem .55rem; border:1px solid var(--line);
-    border-radius:.4rem; background:var(--surface); color:var(--ink); font-size:.875rem;
-  }
-  .sheet-search { flex:1 1 12rem; max-width:20rem; }
-  .sheet-scroll {
-    --sheet-student-width:clamp(8.5rem,17vw,15rem);
-    --sheet-id-width:6.5rem;
-    max-height:66vh; overflow:auto; border:1px solid var(--line); border-radius:.65rem;
-    background:var(--surface);
-  }
-  .sheet-table {
-    --group-height:2.15rem;
-    width:100%; min-width:max-content; border-collapse:separate; border-spacing:0; font-size:.8125rem;
-  }
-  .sheet-table tr { --row-surface:var(--surface); }
-  .sheet-table tbody tr:nth-child(even) { --row-surface:color-mix(in srgb,var(--line) 17%,var(--surface)); }
-  .sheet-table tr:hover { --row-surface:color-mix(in srgb,var(--line) 30%,var(--surface)); }
-  .sheet-table thead tr { --row-surface:var(--surface); }
-  .sheet-table :is(th,td) {
-    --period-tint:var(--row-surface);
-    --mix:5%;
-    color:var(--ink); background:color-mix(in srgb,var(--period-tint) var(--mix),var(--row-surface));
-    border-bottom:1px solid var(--line-soft);
-  }
-  .sheet-table [data-tone="1"] { --period-tint:var(--brand); }
-  .sheet-table [data-tone="2"] { --period-tint:var(--success); }
-  .sheet-table [data-tone="3"] { --period-tint:var(--warning); }
-  .sheet-table [data-tone="4"] { --period-tint:#5c84cc; }
-  .sheet-table [data-tone="5"] { --period-tint:#bf6d9c; }
-  .sheet-table [data-tone="final"] { --period-tint:var(--accent-deep); }
-  .sheet-table .sheet-total { --mix:13%; font-weight:650; border-inline-start:1px solid var(--line); }
-  .sheet-table .sheet-total[data-tone="final"] { --mix:20%; }
-  .sheet-table .sheet-heading { position:sticky; top:0; z-index:2; min-width:7rem; padding:.3rem .45rem; text-align:left; --mix:10%; }
-  .sheet-table .sheet-heading.sheet-total { --mix:17%; }
-  .sheet-table .sheet-heading-lower { top:var(--group-height); }
-  .sheet-table .sheet-group {
-    position:sticky; top:0; z-index:3; height:var(--group-height); box-sizing:border-box;
-    padding:.25rem .6rem; text-align:left; white-space:nowrap; --mix:16%;
-  }
-  .sheet-table [data-column="student"] { width:var(--sheet-student-width); min-width:var(--sheet-student-width); }
-  .sheet-table [data-column="id"] { width:var(--sheet-id-width); min-width:var(--sheet-id-width); }
-  .sheet-table [data-pinned] {
-    position:sticky; left:var(--pin-left,0px); z-index:4; box-shadow:1px 0 0 var(--line);
-  }
-  .sheet-table [data-column="id"][data-pinned] { left:var(--pin-left,var(--sheet-student-width)); }
-  .sheet-table thead [data-pinned] { z-index:6; }
-  .sheet-head-content { display:flex; align-items:flex-start; gap:.2rem; justify-content:space-between; }
-  .sheet-sort { flex:1; min-width:0; max-width:9rem; font-weight:650; overflow-wrap:anywhere; }
-  .sheet-sort:hover { text-decoration:underline; }
-  .sheet-sort small { display:block; font-size:.6875rem; font-weight:400; color:var(--muted); }
-  .sheet-pin {
-    display:grid; place-items:center; flex:none; width:1.5rem; height:1.5rem; border-radius:.3rem; color:var(--muted);
-  }
-  .sheet-pin:hover, .sheet-pin[aria-pressed="true"] { background:var(--line-soft); color:var(--accent-deep); }
-  .sheet-pin-icon {
-    width:.85rem; height:.85rem; background:currentColor; transform:rotate(38deg);
-    clip-path:polygon(33% 7%,67% 7%,67% 16%,61% 16%,61% 53%,76% 62%,76% 71%,54% 71%,50% 100%,46% 71%,24% 71%,24% 62%,39% 53%,39% 16%,33% 16%);
-  }
-  .sheet-pin[aria-pressed="true"] .sheet-pin-icon { transform:none; }
-  .sheet-table tbody th, .sheet-table td { padding:.48rem .6rem; }
-  .sheet-student { text-align:left; font-weight:550; }
-  .sheet-student span { display:block; max-width:calc(var(--sheet-student-width) - 1.2rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .sheet-score, .sheet-id { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .sheet-activity { width:9.5rem; }
-  .sheet-empty { color:var(--muted); }
-  .sheet-table sup { margin-left:.12rem; color:var(--muted); }
-  .mark-cell { display:flex; gap:.2rem; justify-content:flex-end; align-items:center; }
-  .mark-edit { border-radius:.25rem; padding:.1rem .25rem; min-width:2.5rem; text-align:right; }
-  .mark-edit:hover, .mark-edit:focus-visible { background:var(--line-soft); }
-  .mark-edit[data-draft] { color:var(--accent-deep); font-weight:700; }
-  .mark-entry { width:5rem; min-width:0; padding:.06rem .2rem; text-align:right; border:1px solid var(--accent); border-radius:.25rem; }
-  .mark-history { color:var(--muted); opacity:.3; min-width:1.25rem; }
-  .mark-history:hover, .mark-history:focus-visible { opacity:1; }
-  @media (max-width:640px) {
-    .sheet-scroll { --sheet-student-width:8rem; --sheet-id-width:5.75rem; }
-    .sheet-table tbody th, .sheet-table td { padding:.42rem .4rem; }
-    .sheet-table .sheet-heading { padding:.25rem .3rem; }
-  }
-</style>
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('gradebook.css') }}">
 {% endblock %}
 
 {% block course_content %}
-{{ grading_nav('grades') }}
-<section id="course-gradebook" class="space-y-3" data-sheet-view="{{ view }}" hx-history="false"
+<section id="course-gradebook" class="gb-page space-y-4" data-sheet-view="{{ view }}" hx-history="false"
          data-csrf="{{ gradebook_csrf }}" data-marks-url="/courses/{{ course.id }}/grades/marks"
          data-save-label="{{ t('Save changes ({count})', count='{count}') }}"
          data-error="{{ t('Could not save the marks. Try again.') }}"
+         data-history-loading="{{ t('Loading mark history…') }}"
+         data-history-error="{{ t('Could not load mark history. Open it again to retry.') }}"
+         data-unsaved="{{ t('Unsaved') }}"
+         data-saving="{{ t('Saving marks…') }}" data-saved="{{ t('Gradebook changes saved.') }}"
+         data-reload="{{ t('Marks saved. Reload the Gradebook to see the latest totals.') }}"
          data-history-empty="{{ t('No saved edits for this mark.') }}"
          data-restore-label="{{ t('Restore this mark') }}"
          hx-get="{{ sheet_url() }}" hx-trigger="musai-gradebook-imported-{{ course.id }} from:body"
          hx-select="#course-gradebook" hx-swap="outerHTML" hx-disinherit="hx-select hx-swap">
-  <header id="gradebook-import" class="flex flex-wrap items-center justify-between gap-3">
+  <header id="gradebook-import" class="gb-heading">
     <div>
-      <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('Gradebook') }}</h2>
-      {% if gradebook_ingested_label %}
-      <p class="text-xs text-muted">{{ t('Moodle import {date}', date=gradebook_ingested_label) }}</p>
-      {% elif gradebook_state == 'undated' %}
-      <p class="text-xs text-muted">{{ t('Moodle import date unknown') }}</p>
-      {% endif %}
+      <h2 class="gb-title">
+        <span>{{ t('Gradebook') }}<svg viewBox="0 0 200 16" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M3 11Q77 -3 197 8M68 14Q132 4 194 8"/></svg></span>
+        <svg aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke="#30251f" stroke-width="1.5" stroke-linejoin="round">
+          <path fill="#ffc454" d="M3 33l3-10L25 3q3-3 7 1t0 7L13 30Z"/>
+          <path fill="#ff8966" d="m23 5 2-2q3-3 7 1t0 7l-2 2Z"/>
+          <path fill="#fff3cf" d="m3 33 3-10 7 7Z"/><path d="m21 8 7 7M9 26l14-15M5 29l2 2"/>
+        </svg>
+      </h2>
+      <div class="gb-meta">
+        {% if rows %}
+        <span aria-live="polite">{{ t('{shown} of {total} students', shown=filtered_rows|length, total=rows|length) }}</span>
+        {% endif %}
+        <span class="gb-imported">
+          {% if gradebook_ingested_label %}
+            {{ t('Moodle import {date}', date=gradebook_ingested_label) }}
+            {% if gradebook_stale %}<span class="chip chip-warning">{{ t('{count} days old', count=gradebook_age_days) }}</span>{% endif %}
+          {% elif gradebook_state == 'undated' %}{{ t('Moodle import date unknown') }}
+          {% else %}{{ t('Never imported.') }}{% endif %}
+        </span>
+      </div>
     </div>
-    <div class="flex flex-wrap gap-2">
+    <div class="gb-actions">
       {% if view != 'notes' %}
-      <a class="btn btn-ghost" hx-boost="false" href="{{ sheet_url(endpoint='/grades/download.xlsx') }}">{{ t('Download Excel') }}</a>
+      <a class="btn btn-ghost" hx-boost="false" href="{{ sheet_url(endpoint='/grades/download.xlsx') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        {{ t('Download Excel') }}
+      </a>
       {% endif %}
-      <button type="button" class="btn btn-tint" hx-post="/courses/{{ course.id }}/gradebook/refresh"
-              hx-target="#gradebook-work" hx-swap="innerHTML">{{ t('Refresh from Moodle') }}</button>
-      <details class="relative">
-        <summary class="btn btn-ghost cursor-pointer">{{ t('Gradebook tools') }}</summary>
-        <div class="absolute right-0 top-full mt-1 card z-20 p-2 w-52 shadow-soft text-sm">
-          <a href="/courses/{{ course.id }}/grades?view=tools" class="block rounded px-2 py-1.5 hover:bg-paper">{{ t('Manage grade periods') }}</a>
-          <a href="{{ exam_registrations_url }}" class="block rounded px-2 py-1.5 hover:bg-paper">{{ t('View exam registrations') }}</a>
-          <a href="/courses/{{ course.id }}/grades/matrix" class="block rounded px-2 py-1.5 hover:bg-paper">{{ t('Try the grade matrix') }}</a>
-          <a href="/courses/{{ course.id }}/recovery" class="block rounded px-2 py-1.5 hover:bg-paper">{{ t('Recovery window') }}</a>
+      <button type="button" class="btn btn-accent" hx-post="/courses/{{ course.id }}/gradebook/refresh"
+              hx-target="#gradebook-work" hx-swap="innerHTML" hx-disabled-elt="this">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 10a8.4 8.4 0 1 0-.7 7M20 4v6h-6"/></svg>
+        {{ t('Refresh from Moodle') }}
+      </button>
+      <details class="gb-tools">
+        <summary class="btn btn-ghost" title="{{ t('Gradebook tools') }}" aria-label="{{ t('Gradebook tools') }}">{{ t('Gradebook tools') }}
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg>
+        </summary>
+        <div class="card">
+          <a href="/courses/{{ course.id }}/grades?view=tools">{{ t('Manage grade periods') }}</a>
+          <a href="/courses/{{ course.id }}/grades/upload">{{ t('Upload Gradebook workbook') }}</a>
+          <a href="/courses/{{ course.id }}/grades/sega-preview?selection=all">{{ t('Preview SEGA grades') }}</a>
+          <a href="{{ exam_registrations_url }}">{{ t('View exam registrations') }}</a>
+          <a href="/courses/{{ course.id }}/grades/matrix">{{ t('Try the grade matrix') }}</a>
+          <a href="/courses/{{ course.id }}/recovery">{{ t('Recovery window') }}</a>
         </div>
       </details>
     </div>
@@ -194,12 +135,24 @@
   <div id="mark-actions" class="flex flex-wrap items-center gap-2" hidden style="display:none">
     <button class="btn btn-accent" type="button" data-save-marks>{{ t('Save changes') }}</button>
     <button class="btn btn-ghost" type="button" data-discard-marks>{{ t('Discard') }}</button>
+    <p class="text-sm text-muted">{{ t('These edits are saved in MUS+AI only.') }}</p>
     <p data-mark-status class="text-sm text-muted" role="status"></p>
   </div>
-  <dialog id="mark-history-dialog" class="card bg-surface text-ink p-5 w-[min(28rem,calc(100%-2rem))]"
+  <p id="sheet-feedback" class="gb-help" role="status" hidden></p>
+  <dialog class="musai-dialog gb-dialog" id="student-grades" aria-labelledby="student-grades-title">
+    <h3 id="student-grades-title" tabindex="-1" autofocus></h3>
+    <p data-student-view></p>
+    <p>{{ t('Activity marks are out of 100. Totals are out of 10.') }}</p>
+    <dl></dl>
+    {% if has_estimates %}<p>* {{ t('Calculated from imported activity grades.') }}</p>{% endif %}
+    <form method="dialog" class="mt-3"><button class="btn btn-ghost">{{ t('Close') }}</button></form>
+  </dialog>
+  <dialog id="mark-history-dialog" class="musai-dialog gb-dialog"
           aria-labelledby="mark-history-title">
-    <h3 id="mark-history-title" class="font-serif text-xl">{{ t('Mark history') }}</h3>
-    <ul class="mt-3 space-y-2 text-sm" data-history-rows></ul>
+    <h3 id="mark-history-title" tabindex="-1" autofocus>{{ t('Mark history') }}</h3>
+    <p data-history-context></p>
+    <p data-history-status role="status"></p>
+    <ul class="mt-3 text-sm" data-history-rows></ul>
     <form method="dialog" class="mt-3"><button class="btn btn-ghost">{{ t('Close') }}</button></form>
   </dialog>
 
@@ -245,21 +198,20 @@
       </select>
     </label>
     {% endif %}
-    <button type="submit" class="btn btn-ghost">{{ t('Apply filters') }}</button>
+    <button type="submit" class="btn btn-tint">{{ t('Apply filters') }}</button>
     {% if filter_query or filter_status or sort_key != 'student' or sort_direction != 'ascending' %}
     <a href="{{ sheet_url(q='', grade='', status='', sort='student', direction='') }}" class="btn btn-ghost">{{ t('Clear filters') }}</a>
     {% endif %}
-    <span class="ml-auto text-xs text-muted py-2" aria-live="polite">{{ t('{shown} of {total} students', shown=filtered_rows|length, total=rows|length) }}</span>
   </form>
   {% endif %}
 
   {% if view in periods %}
     {% if periods[view].special and periods[view].state == 'registrations' %}
-    <p class="text-sm text-muted">{{ t('Refresh the matching exam roster before reviewing these grades for SEGA.') }}
+    <p class="gb-notice">{{ t('Refresh the matching exam roster before reviewing these grades for SEGA.') }}
       <a class="underline" href="{{ exam_registrations_url }}">{{ t('View exam registrations') }}</a>
     </p>
     {% elif not periods[view].partial or (periods[view].special and periods[view].state in ['mapping', 'weighted_mapping']) %}
-    <p class="text-sm text-muted">{{ t('Assign activities to a grading period to see it here.') }}
+    <p class="gb-notice">{{ t('Assign activities to a grading period to see it here.') }}
       <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('Map activities') }}</a>
     </p>
     {% endif %}
@@ -287,9 +239,9 @@
       {% endfor %}
     </div>
     {% elif rows %}
-    <p class="card p-4 text-sm text-muted">{{ t('No students match these filters.') }}</p>
+    <p class="card gb-empty">{{ t('No students match these filters.') }}</p>
     {% else %}
-    <p class="card p-4 text-sm text-muted">{{ t('No grading notes have been recorded yet.') }}</p>
+    <p class="card gb-empty">{{ t('No grading notes have been recorded yet.') }}</p>
     {% endif %}
   {% elif filtered_rows %}
   <div class="sheet-scroll" id="gradebook-scroll" tabindex="0" role="region" aria-label="{{ t('Gradebook sheet') }}">
@@ -334,7 +286,13 @@
       <tbody>
       {% for row in filtered_rows %}
       <tr>
-        <th scope="row" data-column="student" data-pinned class="sheet-student" title="{{ row.student.full_name }}"><span>{{ row.student.full_name }}</span></th>
+        <th scope="row" data-column="student" data-pinned class="sheet-student" title="{{ row.student.full_name }}">
+          {% set names = (row.student.full_name or '').split() %}
+          <button type="button" aria-haspopup="dialog" aria-label="{{ t('View grades for {name}', name=row.student.full_name) }}">
+            <span class="sheet-avatar" aria-hidden="true">{{ names[0][:1] if names else '' }}{{ names[-1][:1] if names|length > 1 else '' }}</span>
+            <span class="sheet-name">{{ row.student.full_name }}</span>
+          </button>
+        </th>
         <td data-column="id" data-pinned class="sheet-id">{{ row.student.matricula }}</td>
         {% for group in groups %}{% for column in group.columns %}
           {{ score_cell(row, column, group.tone) }}
@@ -345,14 +303,15 @@
     </table>
   </div>
   {% if has_estimates %}
-  <p class="text-xs text-muted">* {{ t('Calculated from imported activity grades.') }}</p>
+  <p class="text-sm text-muted">* {{ t('Calculated from imported activity grades.') }}</p>
   {% endif %}
   {% elif rows %}
-  <p class="card p-4 text-sm text-muted">{{ t('No students match these filters.') }}</p>
+  <p class="card gb-empty">{{ t('No students match these filters.') }}</p>
   {% else %}
-  <p class="card p-4 text-sm text-muted">{{ t('No students are in the imported gradebook') }}</p>
+  <p class="card gb-empty">{{ t('No students are in the imported gradebook') }}</p>
   {% endif %}
 </section>
+{{ grading_nav('grades') }}
 {% endblock %}
 
 {% block body_extra %}
@@ -366,6 +325,33 @@
     const nullable = value => value === '' ? null : Number(value);
     const markText = value => value === null ? '—' : String(Math.round(value * 100) / 100);
     let saving = false;
+    let historyRequest = 0;
+
+    // Read just the current row. No extra request or copy of the roster.
+    function showStudent(page, button) {
+      const row = button.closest('tr');
+      const dialog = page.querySelector('#student-grades');
+      dialog.querySelector('h3').textContent = button.querySelector('.sheet-name').textContent;
+      dialog.querySelector('[data-student-view]').textContent = [
+        row.querySelector('.sheet-id').textContent,
+        page.querySelector('.sheet-views [aria-current]').textContent
+      ].join(' · ');
+      const list = dialog.querySelector('dl');
+      list.replaceChildren();
+      for (const cell of row.querySelectorAll('.sheet-score')) {
+        const head = cells.get(cell.dataset.column)[0];
+        const item = document.createElement('div');
+        const label = document.createElement('dt');
+        label.textContent = head.querySelector('.sheet-sort').title;
+        const score = document.createElement('dd');
+        const editable = cell.querySelector('.mark-edit');
+        score.textContent = (editable || cell).textContent.trim();
+        if (editable?.hasAttribute('data-draft')) score.textContent += ' · ' + page.dataset.unsaved;
+        item.append(label, score);
+        list.append(item);
+      }
+      dialog.showModal();
+    }
 
     function paintMarks() {
       const page = root();
@@ -379,12 +365,15 @@
       actions.hidden = !draft.size;
       actions.style.display = draft.size ? '' : 'none';
       const save = actions.querySelector('[data-save-marks]');
-      save.textContent = page.dataset.saveLabel.replace('{count}', draft.size);
+      save.textContent = saving ? page.dataset.saving : page.dataset.saveLabel.replace('{count}', draft.size);
+      actions.querySelector('[data-discard-marks]').disabled = saving;
       save.disabled = saving;
     }
 
     function stage(button, value) {
       const {student, activity, mark, revision} = button.dataset;
+      root().querySelector('#sheet-feedback').hidden = true;
+      root().querySelector('[data-mark-status]').textContent = '';
       const key = markKey(button);
       const expected = draft.get(key)?.expected || [nullable(mark), nullable(revision)];
       if (value === expected[0]) draft.delete(key);
@@ -427,6 +416,8 @@
     document.body.addEventListener('click', async event => {
       const page = root();
       if (!page?.contains(event.target)) return;
+      const student = event.target.closest('.sheet-student button');
+      if (student) showStudent(page, student);
       const button = event.target.closest('.mark-edit');
       const markHistory = event.target.closest('[data-mark-history]');
       if (button) edit(button);
@@ -438,13 +429,23 @@
         const source = markHistory.parentElement.querySelector('.mark-edit');
         const dialog = page.querySelector('#mark-history-dialog');
         const list = dialog.querySelector('[data-history-rows]');
+        const request = ++historyRequest;
+        const status = dialog.querySelector('[data-history-status]');
+        const row = source.closest('tr');
+        dialog.querySelector('[data-history-context]').textContent = [
+          row.querySelector('.sheet-name').textContent, row.querySelector('.sheet-id').textContent,
+          cells.get(source.closest('td').dataset.column)[0].querySelector('.sheet-sort').title
+        ].join(' · ');
         list.replaceChildren();
+        status.textContent = page.dataset.historyLoading;
         dialog.showModal();
         try {
           const response = await fetch(page.dataset.marksUrl + '/' + source.dataset.activity + '/' + encodeURIComponent(source.dataset.student));
           if (!response.ok) throw new Error();
           const rows = await response.json();
-          if (!rows.length) list.textContent = page.dataset.historyEmpty;
+          // Closed A and opened B while A's request was still in flight.
+          if (request !== historyRequest || !dialog.open) return;
+          status.textContent = rows.length ? '' : page.dataset.historyEmpty;
           for (const row of rows) {
             const li = document.createElement('li');
             li.classList.add('flex', 'gap-3', 'items-center', 'justify-between');
@@ -463,13 +464,14 @@
             list.append(li);
           }
         } catch {
-          list.textContent = page.dataset.error;
+          if (request === historyRequest && dialog.open) status.textContent = page.dataset.historyError;
         }
       }
       if (!event.target.closest('[data-save-marks]') || !draft.size || saving) return;
       const status = page.querySelector('[data-mark-status]');
       status.textContent = '';
       saving = true;
+      page.querySelector('#sheet-feedback').hidden = true;
       paintMarks();
       try {
         const response = await fetch(page.dataset.marksUrl, {
@@ -487,8 +489,14 @@
           });
         } else window.location.reload();
       } catch (error) {
-        status.textContent = error.message || page.dataset.error;
+        if (draft.size) root().querySelector('[data-mark-status]').textContent = error.message || page.dataset.error;
       } finally {
+        if (!draft.size) {
+          const current = root();
+          const feedback = current.querySelector('#sheet-feedback');
+          feedback.textContent = current === page ? page.dataset.reload : page.dataset.saved;
+          feedback.hidden = false;
+        }
         saving = false;
         paintMarks();
       }
@@ -496,28 +504,53 @@
 
     function layout() {
       if (!sheet) return;
+      const scroll = sheet.parentElement;
+      // Reserve room to reach an unpinned grade, even when desktop pins are restored on a phone.
+      const widths = new Map(headers.map(head => [head.dataset.column, head.getBoundingClientRect().width]));
+      const activeKeys = new Set();
+      let space = scroll.clientWidth - Math.min(144, scroll.clientWidth / 2);
+      for (const key of pinned) {
+        if (widths.has(key) && widths.get(key) <= space) {
+          activeKeys.add(key);
+          space -= widths.get(key);
+        }
+      }
+      sheet.style.setProperty('--group-offset', sheet.tHead.rows[0].getBoundingClientRect().height + 'px');
+      scroll.style.setProperty('--head-height', sheet.tHead.offsetHeight + 'px');
       let left = 0;
       for (const head of headers) {
         const key = head.dataset.column;
-        const active = pinned.has(key);
+        const active = activeKeys.has(key);
         for (const cell of cells.get(key)) {
           cell.toggleAttribute('data-pinned', active);
           if (active) cell.style.setProperty('--pin-left', left + 'px');
+          else cell.style.removeProperty('--pin-left');
         }
-        if (active) left += head.getBoundingClientRect().width;
+        if (active) left += widths.get(key);
         const button = head.querySelector('[data-pin]');
         button.setAttribute('aria-pressed', String(active));
         button.title = active ? button.dataset.unpinLabel : button.dataset.pinLabel;
         button.setAttribute('aria-label', button.title);
       }
+      scroll.style.setProperty('--pin-width', left + 'px');
     }
 
+    let views;
     function attach() {
+      const nav = root()?.querySelector('.sheet-views');
+      if (nav && nav !== views) {
+        views = nav;
+        const selected = nav.querySelector('[aria-current]');
+        if (selected) nav.scrollLeft = selected.offsetLeft - nav.offsetLeft - (nav.clientWidth - selected.offsetWidth) / 2;
+      }
       const table = root()?.querySelector('.sheet-table');
       if (table === sheet) return;
       observer?.disconnect();
       sheet = table;
-      if (!sheet) return;
+      if (!sheet) {
+        cells = headers = null;
+        return;
+      }
       storageKey = 'musai-gradebook-pins-' + sheet.dataset.courseId;
       pinned = new Set(['student', 'id']);
       try {
@@ -535,14 +568,15 @@
       layout();
       observer = new ResizeObserver(layout);
       observer.observe(sheet);
+      observer.observe(sheet.parentElement);
     }
 
     document.body.addEventListener('click', event => {
       const button = event.target.closest('.sheet-pin');
       if (!button || !sheet?.contains(button)) return;
       const key = button.dataset.pin;
-      if (pinned.has(key)) pinned.delete(key);
-      else pinned.add(key);
+      if (button.getAttribute('aria-pressed') === 'true') pinned.delete(key);
+      else pinned = new Set([key, ...pinned]);
       try { localStorage.setItem(storageKey, JSON.stringify([...pinned])); } catch {}
       layout();
     });
@@ -552,6 +586,7 @@
       if (scroll) position.set(detail.xhr, {view: root().dataset.sheetView, x: scroll.scrollLeft, y: scroll.scrollTop});
     });
     document.body.addEventListener('htmx:afterSwap', ({detail}) => {
+      if (detail.target.id !== 'course-gradebook') return;
       attach();
       paintMarks();
       const previous = position.get(detail.xhr);
@@ -560,7 +595,30 @@
         position.delete(detail.xhr);
       }
     });
+    function closeTools(event) {
+      const tools = root()?.querySelector('.gb-tools[open]');
+      if (!tools || tools.contains(event.target)) return;
+      tools.open = false;
+    }
+    document.addEventListener('click', closeTools);
+    document.addEventListener('focusin', closeTools);
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const tools = root()?.querySelector('.gb-tools[open]');
+      if (!tools) return;
+      tools.open = false;
+      tools.querySelector('summary').focus();
+    });
+    window.addEventListener('beforeunload', event => {
+      if (!draft.size) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
     window.addEventListener('pageshow', attach);
+    document.body.addEventListener('htmx:historyRestore', () => {
+      attach();
+      paintMarks();
+    });
     attach();
   })();
 </script>

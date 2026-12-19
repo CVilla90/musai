@@ -37,6 +37,14 @@ Keys are the English source sentence, whitespace-normalised — see `musai/i18n/
 """
 
 CATALOGUE: dict[str, str] = {
+    "Loading mark history…": "Cargando el historial de la calificación…",
+    "Could not load mark history. Open it again to retry.": "No se pudo cargar el historial. Vuelve a abrirlo para reintentar.",
+    "Saving marks…": "Guardando calificaciones…",
+    "Marks saved. Reload the Gradebook to see the latest totals.": "Calificaciones guardadas. Recarga el libro de calificaciones para ver los totales actualizados.",
+    "Unsaved": "Sin guardar",
+    "These edits are saved in MUS+AI only.": "Estos cambios solo se guardan en MUS+AI.",
+    "Activity marks are out of 100. Totals are out of 10.": "Las actividades se califican sobre 100 y los totales sobre 10.",
+    "View grades for {name}": "Ver calificaciones de {name}",
     "All grades": "Todas las calificaciones",
     "Below passing": "Por debajo de la mínima",
     "Calculated from imported activity grades.": "Calculada a partir de las calificaciones importadas.",
@@ -194,13 +202,13 @@ CATALOGUE: dict[str, str] = {
     "Save changes ({count})": "Guardar cambios ({count})",
     "Discard": "Descartar",
     "Could not save the marks. Try again.": "No se pudieron guardar las calificaciones. Inténtalo de nuevo.",
-    "Gradebook changes saved.": "Se guardaron los cambios en el Calificador.",
+    "Gradebook changes saved.": "Se guardaron los cambios en el libro de calificaciones.",
     "Download Excel": "Descargar Excel",
-    "Review Gradebook changes": "Revisar cambios del Calificador",
-    "Confirm Gradebook changes": "Confirmar cambios del Calificador",
-    "There are no Gradebook changes to save.": "No hay cambios que guardar en el Calificador.",
+    "Review Gradebook changes": "Revisar cambios del libro de calificaciones",
+    "Confirm Gradebook changes": "Confirmar cambios del libro de calificaciones",
+    "There are no Gradebook changes to save.": "No hay cambios que guardar en el libro de calificaciones.",
     "Back to Course Assistant": "Volver al Asistente del curso",
-    "Students to add to this Gradebook": "Estudiantes que se agregarán al Calificador",
+    "Students to add to this Gradebook": "Estudiantes que se agregarán al libro de calificaciones",
     "Proposed marks": "Calificaciones propuestas",
     "Current mark": "Calificación actual",
     "Proposed mark": "Calificación propuesta",
@@ -208,8 +216,8 @@ CATALOGUE: dict[str, str] = {
     "Update the Gradebook": "Actualizar el Calificador",
     "Upload a workbook or ask to add an activity and record marks for this group.":
         "Sube un archivo de Excel o pide agregar una actividad y capturar calificaciones de este grupo.",
-    "Gradebook Excel workbook": "Archivo de Excel del Calificador",
-    "Upload Gradebook workbook": "Subir archivo del Calificador",
+    "Gradebook Excel workbook": "Archivo de Excel del libro de calificaciones",
+    "Upload Gradebook workbook": "Subir libro de calificaciones",
     "Review workbook changes": "Revisar cambios de Excel",
     "Example Gradebook request": "Ejemplo de solicitud para el Calificador",
     "Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100":
@@ -229,7 +237,7 @@ CATALOGUE: dict[str, str] = {
         "Usa las columnas vacías para nuevas actividades y las filas vacías para nuevos estudiantes.",
     "Enter marks from 0 to 100. Use period and category names from Weights.":
         "Captura calificaciones de 0 a 100. Usa los nombres de periodos y categorías de la hoja Weights.",
-    "Choose a Gradebook Excel workbook downloaded from MUS+AI.": "Elige un archivo de Excel descargado del Calificador de MUS+AI.",
+    "Choose a Gradebook Excel workbook downloaded from MUS+AI.": "Elige un archivo de Excel descargado del libro de calificaciones de MUS+AI.",
     "This workbook belongs to a different course.": "Este archivo pertenece a otro curso.",
     "A mark changed since you opened the Gradebook. Reload it and try again.":
         "Una calificación cambió desde que abriste el Calificador. Actualízalo e inténtalo de nuevo.",
@@ -946,12 +954,8 @@ CATALOGUE: dict[str, str] = {
         "parciales y prueba correcciones sin salir de la hoja.",
     "Safe experiment: nothing here is saved":
         "Experimento seguro: nada de lo que hagas aquí se guarda",
-    "Editing a grade recalculates this browser preview only. Reset draft restores the "
-    "imported values. There is intentionally no Save button until the interaction and audit "
-    "trail are agreed.":
-        "Editar una calificación sólo recalcula esta vista previa en tu navegador. Restablecer "
-        "borrador recupera los valores importados. A propósito no hay botón Guardar hasta que "
-        "acordemos la interacción y el rastro de auditoría.",
+    "Edit a mark to preview the new totals. Reset draft restores the imported marks.":
+        "Edita una calificación para ver los nuevos totales. Restablecer borrador recupera las calificaciones importadas.",
     "{n} activities are excluded because they are not assigned to a partial.":
         "Hay {n} actividades excluidas porque no están asignadas a un parcial.",
     "Map activities": "Asignar actividades",

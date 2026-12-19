@@ -9,13 +9,14 @@
 
 {% block head_extra %}
   {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('gradebook.css') }}">
 <style>
   .matrix-scroll { max-height:70vh; overflow:auto; border-top:1px solid var(--line); }
   .grade-matrix { border-collapse:separate; border-spacing:0; min-width:max-content; }
   .grade-matrix th, .grade-matrix td { border-right:1px solid var(--line-soft); border-bottom:1px solid var(--line-soft); }
   .grade-matrix thead th { background:var(--line-soft); }
   .matrix-group-head { position:sticky; top:0; z-index:12; height:3.25rem; }
-  .matrix-column-head { position:sticky; top:3.25rem; z-index:11; min-width:7rem; max-width:9rem; }
+  .matrix-column-head { position:sticky; top:var(--matrix-head, 3.25rem); z-index:11; min-width:7rem; max-width:9rem; }
   .matrix-identity { position:sticky; z-index:8; background:var(--surface); }
   thead .matrix-identity { z-index:20; background:var(--line-soft); }
   .matrix-name { left:0; width:14rem; min-width:14rem; max-width:14rem; }
@@ -26,14 +27,14 @@
   .matrix-total { width:6rem; min-width:6rem; background:var(--paper); }
   .matrix-final { position:sticky; right:0; z-index:8; width:6.5rem; min-width:6.5rem; background:var(--line-soft); box-shadow:-8px 0 12px -12px var(--line-strong); }
   thead .matrix-final { z-index:20; }
-  .matrix-input { width:4.7rem; border:1px solid transparent; border-radius:.4rem; background:transparent; padding:.35rem .4rem; text-align:right; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .matrix-input:hover { border-color:var(--line); background:#fff; }
+  .matrix-input { width:4.7rem; border:1px solid transparent; border-radius:.4rem; background:transparent; padding:.35rem .4rem; text-align:right; font: inherit; color: var(--ink); }
+  .matrix-input:hover { border-color:var(--line); background:var(--surface); }
   .matrix-input.changed { border-color:var(--accent); background:var(--accent-tint); color:var(--accent-deep); font-weight:600; }
   .matrix-output.draft { color:var(--accent-deep); background:var(--accent-tint); }
   .matrix-actions { position:absolute; z-index:30; top:calc(100% + .4rem); min-width:13rem; padding:.55rem; text-align:left; }
   .matrix-actions a, .matrix-actions span { display:block; padding:.45rem .55rem; border-radius:.4rem; font-size:.75rem; font-weight:500; }
   .matrix-actions a:hover { background:var(--line-soft); color:var(--ink); }
-  .matrix-actions .unavailable { color:var(--muted); opacity:.7; cursor:not-allowed; }
+  .matrix-actions .unavailable { color:var(--muted); cursor:not-allowed; }
   .matrix-head-menu { position:relative; }
   .matrix-head-menu > summary { list-style:none; cursor:pointer; }
   .matrix-head-menu > summary::-webkit-details-marker { display:none; }
@@ -53,39 +54,50 @@
     }
   }
   .matrix-row[hidden] { display:none; }
-  @media (max-width:900px) {
-    .matrix-email { display:none; }
-    .matrix-id { box-shadow:8px 0 12px -12px var(--line-strong); }
+  .grade-matrix { font-size: .87rem; }
+  .grade-matrix .grade-pill { background: var(--surface); color: var(--ink); font: inherit; font-weight: 650; }
+  .grade-matrix .grade-pill.draft { background: var(--accent-tint); color: var(--accent-deep); }
+  .grade-matrix th:has(.matrix-head-menu[open]) { z-index: 25; }
+  .matrix-group-head summary { flex-wrap: wrap; }
+  .matrix-shell .matrix-actions a { font-size: .87rem; padding-block: .65rem; }
+  .matrix-shell #matrix-search { min-height: 2.75rem; max-width: 100%; }
+  @media (max-width: 75rem) {
+    .matrix-email { left: auto; box-shadow: none; }
+    tbody .matrix-email { position: static; }
+  }
+  @media (max-width: 60rem) {
+    .matrix-id { left: auto; }
+    tbody .matrix-id { position: static; }
+    .matrix-name { width: 10rem; min-width: 10rem; max-width: 10rem; }
+  }
+  @media (max-width: 42rem) {
+    .matrix-name { width: 7rem; min-width: 7rem; max-width: 7rem; }
+    .matrix-final { right: auto; box-shadow: none; }
+    tbody .matrix-final { position: static; }
+    .matrix-shell label { width: 100%; }
+    .matrix-shell #matrix-search { width: 100%; font-size: 1rem; }
+    .matrix-actions { min-width: min(12rem, 48vw); }
   }
 </style>
 {% endblock %}
 
 {% block course_content %}
-<div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+<section class="gb-page" hx-history="false">
+<header class="gb-heading">
   <div>
-    <div class="flex items-center gap-2 flex-wrap">
-      <a href="/courses/{{ course.id }}/grades" class="text-sm text-muted hover:text-ink">← {{ t('Grades') }}</a>
-      <span class="chip">{{ t('Experiment') }}</span>
-    </div>
-    <h2 class="font-serif text-2xl font-semibold text-ink mt-2">{{ t('Grade matrix') }}</h2>
-    <p class="text-sm text-muted mt-1 max-w-3xl leading-relaxed">
-      {{ t('One workspace for the whole course: inspect every contributing activity, compare partials, and preview corrections without leaving the sheet.') }}
-    </p>
+    <h2>{{ t('Grade matrix') }}</h2>
+    <p>{{ t('One workspace for the whole course: inspect every contributing activity, compare partials, and preview corrections without leaving the sheet.') }}</p>
   </div>
-</div>
+  <a href="/courses/{{ course.id }}/grades" class="btn btn-ghost">{{ t('Back to Gradebook') }}</a>
+</header>
 
-<div class="card p-4 mb-4 flex items-start gap-3" style="background:var(--line-soft)">
-  <span class="w-2 h-2 mt-1.5 rounded-full flex-none" style="background:var(--accent)"></span>
-  <div>
-    <p class="text-sm font-semibold text-ink">{{ t('Safe experiment: nothing here is saved') }}</p>
-    <p class="text-xs text-muted mt-1 leading-relaxed max-w-4xl">
-      {{ t('Editing a grade recalculates this browser preview only. Reset draft restores the imported values. There is intentionally no Save button until the interaction and audit trail are agreed.') }}
-    </p>
-  </div>
+<div class="gb-help mb-4">
+  <strong class="block">{{ t('Safe experiment: nothing here is saved') }}</strong>
+  {{ t('Edit a mark to preview the new totals. Reset draft restores the imported marks.') }}
 </div>
 
 {% if unmapped_count %}
-<div class="card p-3 mb-4 text-sm flex items-center justify-between gap-3">
+<div class="gb-notice mb-4 flex flex-wrap items-center justify-between gap-3">
   <span>{{ t('{n} activities are excluded because they are not assigned to a partial.', n=unmapped_count) }}</span>
   <a class="btn btn-ghost" href="/courses/{{ course.id }}/activities">{{ t('Map activities') }}</a>
 </div>
@@ -114,12 +126,12 @@
              class="text-sm border border-line rounded-lg px-3 py-2 w-52 bg-surface">
     </label>
     <button id="matrix-reset" type="button" class="btn btn-ghost" disabled>{{ t('Reset draft') }}</button>
-    <span id="matrix-draft-status" class="text-xs text-muted whitespace-nowrap">
+    <span id="matrix-draft-status" role="status" class="text-xs text-muted whitespace-nowrap">
       <strong id="matrix-change-count">0</strong> {{ t('unsaved edits') }}
     </span>
   </div>
 
-  <div class="matrix-scroll">
+  <div class="matrix-scroll" role="region" tabindex="0" aria-label="{{ t('Grade matrix') }}">
     <table class="grade-matrix w-full text-xs" aria-label="{{ t('Experimental whole-course grade matrix') }}">
       <thead>
         <tr>
@@ -127,7 +139,8 @@
           <th rowspan="2" class="matrix-group-head matrix-identity matrix-id px-3 py-2 text-left">{{ t('Student ID') }}</th>
           <th rowspan="2" class="matrix-group-head matrix-identity matrix-email px-3 py-2 text-left">{{ t('Email') }}</th>
           {% for block in partial_blocks %}
-          <th colspan="{{ block.activities|length + block.weights|length + 1 }}" class="matrix-group-head px-3 py-2 text-left"
+          <th colspan="{{ block.weights|length + 1 }}" data-components="{{ block.weights|length + 1 }}"
+              data-all="{{ block.activities|length + block.weights|length + 1 }}" class="matrix-group-head px-3 py-2 text-left"
               data-partial-col="{{ block.partial.id }}">
             <details class="matrix-head-menu inline-block">
               <summary class="font-semibold text-ink flex items-center gap-2">
@@ -210,7 +223,7 @@
                 data-output data-original="{{ number(value) }}">{{ number(value) }}</td>
             {% endfor %}
             <td class="matrix-total px-2 py-2 text-right" data-partial-col="{{ part.partial.id }}">
-              <span class="grade-pill matrix-output" style="{% if part.final is not none %}{{ grade_pill_style(part.final) }}{% endif %}"
+              <span class="grade-pill matrix-output"
                     data-partial-total="{{ part.partial.id }}"
                     data-current="{% if part.final is not none %}{{ part.final }}{% endif %}"
                     data-original-current="{% if part.final is not none %}{{ part.final }}{% endif %}"
@@ -220,7 +233,7 @@
             </td>
           {% endfor %}
           <td class="matrix-final px-3 py-2 text-right">
-            <span class="grade-pill matrix-output" style="{% if row.course_final is not none %}{{ grade_pill_style(row.course_final) }}{% endif %}"
+            <span class="grade-pill matrix-output"
                   data-course-final data-current="{% if row.course_final is not none %}{{ row.course_final }}{% endif %}"
                   data-original-current="{% if row.course_final is not none %}{{ row.course_final }}{% endif %}"
                   data-output data-original="{{ number(row.course_final) }}">{{ number(row.course_final) }}</span>
@@ -230,6 +243,7 @@
       </tbody>
     </table>
   </div>
+  <p id="matrix-empty" class="gb-empty" role="status" hidden>{{ t('No students match your search.') }}</p>
   <div class="p-3 border-t border-line text-xs text-muted leading-relaxed">
     {{ t('The current import does not contain assignment deadlines or an authoritative Moodle last-graded timestamp. “Recorded” is when MUS+AI stored the grade; deadline and 72-hour status will come from the assignment audit, never from a guessed date.') }}
     {{ t('Student email is derived from the documented UACH account convention: a + matrícula + @uach.mx.') }}
@@ -244,8 +258,16 @@
   const reset = document.getElementById('matrix-reset');
   const count = document.getElementById('matrix-change-count');
 
+  const heading = shell.querySelector('thead').rows[0];
+  new ResizeObserver(() => {
+    shell.style.setProperty('--matrix-head', heading.getBoundingClientRect().height + 'px');
+  }).observe(heading);
+
   viewButtons.forEach(button => button.addEventListener('click', () => {
     shell.dataset.view = button.dataset.view;
+    heading.querySelectorAll('[data-components]').forEach(group => {
+      group.colSpan = Number(group.dataset[button.dataset.view] || 1);
+    });
     viewButtons.forEach(other => other.setAttribute('aria-pressed', String(other === button)));
   }));
 
@@ -254,6 +276,7 @@
     shell.querySelectorAll('.matrix-row').forEach(row => {
       row.hidden = needle && !row.dataset.studentSearch.includes(needle);
     });
+    shell.querySelector('#matrix-empty').hidden = !!shell.querySelector('.matrix-row:not([hidden])');
   });
 
   const format = value => Number.isFinite(value) ? value.toFixed(1) : '—';
@@ -322,4 +345,5 @@
 })();
 </script>
 {% endif %}
+</section>
 {% endblock %}

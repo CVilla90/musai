@@ -4,19 +4,23 @@
 {% set tab_title = t('SEGA grade preview') %}
 {% block feature %}grades{% endblock %}
 
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('gradebook.css') }}">
+{% endblock %}
+
 {% block course_content %}
-{{ grading_nav('grades') }}
-<section class="space-y-4">
-  <header class="flex flex-wrap items-center justify-between gap-3">
+<section class="gb-page space-y-4" hx-history="false">
+  <header class="gb-heading">
     <div>
-      <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('SEGA grade preview') }}</h2>
+      <h2>{{ t('SEGA grade preview') }}</h2>
       <p class="mt-1 text-sm text-muted">{{ t('These values come from the MUS+AI gradebook. This preview is read-only.') }}</p>
     </div>
     <a href="/courses/{{ course.id }}/grades" class="btn btn-ghost">{{ t('Back to Gradebook') }}</a>
   </header>
 
   {% for preview in previews %}
-  <section class="card-flat p-4 space-y-3" aria-label="{{ preview.partial.name }}">
+  <section class="card gb-preview gb-panel" aria-label="{{ preview.partial.name }}">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold text-ink">{{ sega_period(preview.period) }}</h3>
       {% if preview.date %}<span class="text-sm text-muted">{{ preview.date }}</span>{% endif %}
@@ -25,15 +29,15 @@
     <p class="text-sm text-muted">{{ t('{activity} counts for 100% of this period.', activity=preview.activity.name) }}</p>
     {% endif %}
     {% if preview.state == 'mapping' %}
-    <p class="text-sm text-muted">{{ t('This preview needs a single Moodle quiz mapped at 100% of the special exam period.') }}
+    <p class="gb-notice">{{ t('This preview needs a single Moodle quiz mapped at 100% of the special exam period.') }}
       <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('Activities & mapping') }}</a>
     </p>
     {% elif preview.state == 'weighted_mapping' %}
-    <p class="text-sm text-muted">{{ t('Assign Moodle activities to every category that counts toward this period.') }}
+    <p class="gb-notice">{{ t('Assign Moodle activities to every category that counts toward this period.') }}
       <a class="underline" href="/courses/{{ course.id }}/weights?period={{ preview.period|urlencode }}">{{ t('Edit weights') }}</a>
     </p>
     {% elif preview.state == 'registrations' %}
-    <p class="text-sm text-muted">{{ t('Refresh the matching exam roster before reviewing these grades for SEGA.') }}
+    <p class="gb-notice">{{ t('Refresh the matching exam roster before reviewing these grades for SEGA.') }}
       <a class="underline" href="{{ exam_registrations_url }}">{{ t('View exam registrations') }}</a>
     </p>
     {% elif preview.special and preview.roster_checked_at %}
@@ -41,13 +45,13 @@
     {% endif %}
 
     {% if preview.needs_recompute %}
-    <p class="text-sm text-muted">{{ t('Recompute grades to use the current weights and activity mappings.') }}
+    <p class="gb-notice">{{ t('Recompute grades to use the current weights and activity mappings.') }}
       <a class="underline" href="/courses/{{ course.id }}/partial/{{ preview.partial.id }}">{{ t('Recompute grades') }}</a>
     </p>
     {% endif %}
 
     {% if preview.students %}
-    <div class="overflow-x-auto">
+    <div class="gb-table gb-marks" role="region" tabindex="0" aria-label="{{ preview.partial.name }}">
       <table class="w-full text-left text-sm">
         <thead class="border-b border-line text-muted"><tr>
           <th class="py-2 pr-4">{{ t('Matrícula') }}</th>
@@ -63,9 +67,9 @@
           <tr>
             <td class="val py-2 pr-4">{{ student.matricula }}</td>
             <td class="py-2 pr-4">{{ student.name }}</td>
-            {% if preview.special %}<td class="val py-2 pr-4 text-right">{{ '%.2f'|format(student.moodle_grade) if student.moodle_grade is not none else '—' }}</td>{% endif %}
-            <td class="val py-2 pr-4 text-right">{{ '%.1f'|format(student.grade) if student.grade is not none else '—' }}</td>
-            {% if not preview.special %}<td class="py-2 text-muted">{{ t('Previously saved') if student.saved else '—' }}</td>{% endif %}
+            {% if preview.special %}<td data-label="{{ t('Weighted grade (%)') if preview.weighted else t('Moodle grade (%)') }}" class="val py-2 pr-4 text-right">{{ '%.2f'|format(student.moodle_grade) if student.moodle_grade is not none else '—' }}</td>{% endif %}
+            <td data-proposed data-label="{{ t('Proposed SEGA grade (/10)') }}" class="val py-2 pr-4 text-right">{{ '%.1f'|format(student.grade) if student.grade is not none else '—' }}</td>
+            {% if not preview.special %}<td data-label="{{ t('SEGA status') }}" class="py-2 text-muted">{{ t('Previously saved') if student.saved else '—' }}</td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>
@@ -78,7 +82,8 @@
     {% endif %}
   </section>
   {% else %}
-  <p class="card-flat p-4 text-sm text-muted">{{ t('Select at least one grading period in Gradebook.') }}</p>
+  <p class="card gb-empty">{{ t('Select at least one grading period in Gradebook.') }}</p>
   {% endfor %}
 </section>
+{{ grading_nav('grades') }}
 {% endblock %}

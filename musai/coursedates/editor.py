@@ -167,14 +167,26 @@ def suggested(starts, ends, term, exam_minutes, late, definitions):
 
 
 def load(sess, course, terms):
+    return load_with_source(sess, course, terms)[0]
+
+
+def load_with_source(sess, course, terms):
+    """`(schedule, source)`: the saved plan ("saved"), else the dates Moodle holds now ("moodle"),
+    else MUS+AI's suggested calendar ("suggested"). The owner's decision, December 19, 2026: with
+    no saved plan, start from Moodle's dates (`coursedates.current`)."""
+    from musai.coursedates import current as moodle_dates
+
     previous = store.load(sess, course, sess.get(Semester, course.semester_id))
     if previous.get("date_editor"):
         current = Schedule.model_validate(previous["date_editor"])
         fresh = suggested(current.starts, current.ends, current.term, current.exam_minutes, current.late, terms)
         return current.model_copy(update={"windows": {key: current.windows.get(key, window)
-                                                       for key, window in fresh.windows.items()}})
-    return suggested(date.fromisoformat(previous["starts"]), date.fromisoformat(previous["ends"]), "semester",
-                     0, LatePolicy(), terms)
+                                                       for key, window in fresh.windows.items()}}), "saved"
+    fallback = suggested(date.fromisoformat(previous["starts"]), date.fromisoformat(previous["ends"]), "semester",
+                         0, LatePolicy(), terms)
+    data = moodle_dates.stored(sess, course)
+    from_moodle = moodle_dates.schedule(sess, course, terms, data, fallback) if data else None
+    return (from_moodle, "moodle") if from_moodle else (fallback, "suggested")
 
 
 def policy(form, prefix="", *, default_minutes=None):
@@ -315,6 +327,13 @@ def preview(sess, course, schedule, keys):
                                             "base": chosen.base, "cmid": cmid, "name": activity.name,
                                             "section": section["section"], "tab": section["name"]}
             plan.activities.append(change)
+    # Activities that already hold these dates in Moodle are not written; the rest carry the dates
+    # they were read with, so the writer refuses one that changed in Moodle since.
+    from musai.coursedates import current as moodle_dates
+
+    moodle_dates.compare(plan, moodle_dates.stored(sess, course))
+    unchanged = {item.cmid for item in plan.activities if item.note == moodle_dates.ALREADY_SET}
+    late_targets = {key: value for key, value in late_targets.items() if value["cmid"] not in unchanged}
     return plan, late_targets, True
 
 

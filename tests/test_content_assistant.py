@@ -1062,6 +1062,26 @@ def test_resource_checks_the_approved_tab_id_before_opening_a_form():
     assert len(requested) == 1
 
 
+def test_new_content_can_go_in_the_courses_general_section():
+    """December 19, 2026: "create a colorful label introducing me in the General tab" was proposed for
+    section 0 and then refused by the writer ("Moodle did not return the approved tab")."""
+    action = content_agent.Action.model_validate({**lesson_actions()[2], "section": "General", "section_id": "900"})
+    moodle = SimpleNamespace(course_id="165", authoring=True, state=lambda: {"section": [
+        {"id": 900, "title": "General", "rawtitle": "", "number": 0, "visible": True},
+        {"id": 901, "title": "Week 1", "number": 1, "visible": True},
+    ], "cm": []})
+    requested = []
+
+    def request(path):
+        requested.append(path)
+        raise MoodleSourceError("Stop before writing")
+
+    moodle.request = request
+    with pytest.raises(MoodleSourceError, match="Stop before writing"):
+        content_lesson.resource(moodle, action, hidden=False, progress=lambda _: None)
+    assert requested == [f"{content_moodle.MODULE_FORM}?add=forum&course=165&section=0&return=0&sr=0"]
+
+
 def test_picture_upload_uses_the_editor_picker_for_its_own_file_type():
     origin = "https://capacitacion.uach.mx"
     picker = {"defaultlicense": "allrightsreserved", "itemid": 555, "env": "editor", "client_id": "c1",
@@ -1336,3 +1356,46 @@ def test_earlier_turns_say_which_attachments_are_still_stored(pilot, tmp_path, m
     assert shown["picture_available"] is False
     assert [document["available"] for document in shown["params"]["documents"]] == [True, False]
     assert "Kept.pdf" in response.text and "Gone.txt" in response.text
+
+
+def test_a_switch_to_weekly_sections_keeps_the_course_end_date():
+    """Moodle's weekly format recalculates the end date on save unless "automaticenddate" is off."""
+    current = {"format": "onetopic", "sesskey": "k", "enddate[enabled]": "1", "enddate[day]": "18",
+               "enddate[month]": "12", "enddate[year]": "2026", "coursedisplay": "0"}
+    saved = {}
+
+    class Fake(content_moodle.ContentMoodle):
+        def __init__(self):
+            self.events, self.course_id = [], "165"
+
+        def course_form(self):
+            return {"data": {**current, **saved}}
+
+        def state(self):
+            return {"section": [{"id": 1}], "cm": [{"id": 7}]}
+
+        def form(self, path, expected, *, response=None, controls=()):
+            return {"data": {**current, "format": "weeks"},
+                    "controls": {"automaticenddate": None, "coursedisplay": ["0", "1"]}}
+
+        def submit(self, path, form, changes, button, **kwargs):
+            if button == "saveanddisplay":
+                saved.update({"format": "weeks", **changes})
+            return object()
+
+        def event(self, event, **details):
+            self.events.append((event, details))
+
+    site = Fake()
+    assert site.format("weeks") == {"format": "weeks"}
+    assert saved["automaticenddate"] == "0" and saved["coursedisplay"] == "0"
+    assert site.events == [("format_verified", {"previous": "onetopic", "format": "weeks"})]
+
+
+def test_the_chat_remembers_which_format_a_change_replaced():
+    from musai.coursebuild import content_history
+    job = {"result": {"completed": [0], "proposal": {"actions": [{"kind": "format", "format": "onetopic"}]},
+                      "events": [{"event": "format_verified", "previous": "weeks", "format": "onetopic"}]}}
+    assert content_history.outcome(job) == 'applied in Moodle: format "onetopic" (was "weeks")'
+    job["result"] = {"proposal": {"actions": [{"kind": "format", "format": "weeks"}]}}
+    assert content_history.outcome(job) == 'proposed, not yet approved: format "weeks"'

@@ -32,6 +32,8 @@ DEFAULTS: Dict = {
     # it keeps the professor's original window intact underneath as the thing to return to.
     "shifts": [],
     "date_editor": None,
+    # Each dated activity's dates as last read from its Moodle form (`coursedates.current`).
+    "moodle_dates": None,
 }
 
 

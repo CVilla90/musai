@@ -1,0 +1,304 @@
+"""Each activity's current Moodle dates, and a date plan that starts from them (task 23 step 2).
+
+The owner's decision, December 19, 2026: with no saved date plan, a date change starts from the
+dates Moodle holds now, not from MUS+AI's suggested calendar. The live test that day showed why:
+"make the make-up exam close a day earlier" on 1-LED-A would also have moved 30 activities in other
+periods to a calendar nobody chose. The suggested calendar stays a reference.
+
+Three parts:
+
+- `read` opens each dated activity's own settings form (the authoritative reading, see
+  docs/operations/COURSE_EDITING.md) with the date writer's own field reader, and never saves.
+- `schedule` turns those readings into a plan: each period's window is what most of its activities
+  hold. A period nobody dated keeps the suggested window.
+- `compare` (used by `editor.preview`) marks an activity that already holds the planned dates as
+  unchanged, and gives every planned write the dates it was read with, so the writer refuses an
+  activity whose dates changed in Moodle since.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timedelta
+from typing import Callable, Optional
+
+from sqlmodel import select
+
+from musai.coursedates import store
+from musai.coursedates.plan import MOD_DATES
+
+#: A chat date turn reads Moodle again when the stored reading is older than this.
+FRESH_FOR = timedelta(hours=2)
+
+ALREADY_SET = "Already has these dates in Moodle."
+READING = "Reading the current dates from Moodle…"
+STILL_READING = "Still reading the current dates from Moodle…"
+
+#: Sentences this module hands to the chat and the Dates page, for the translation audit.
+WORDS = (ALREADY_SET, READING, STILL_READING, "Read the course from Moodle on the Activities page first.",
+         "Moodle could not be read. Try again in a moment.")
+
+
+# ── reading ───────────────────────────────────────────────────────────────────
+
+def targets(sess, course) -> list[dict]:
+    """`[{cmid, modname}]`: the dated activities a date plan could write, from the last course read."""
+    from musai.grading.weights import LOCAL, UNASSIGNED
+    from musai.models import Activity
+
+    snap = store.snapshot(sess, course.id)
+    if not snap:
+        return []
+    mapped = {str(act.moodle_cmid): act for act in sess.exec(select(Activity).where(Activity.course_id == course.id))
+              if act.moodle_cmid and act.partial_id and act.moodle_modname != LOCAL and act.category != UNASSIGNED}
+    seen = Counter(str(item.get("cmid")) for section in snap["sections"] for item in section["activities"])
+    out = []
+    for section in snap["sections"]:
+        if section.get("hidden"):
+            continue
+        for item in section["activities"]:
+            cmid, modname = str(item.get("cmid") or ""), item.get("modname")
+            spec = MOD_DATES.get(modname or "")
+            if (cmid.isdigit() and seen[cmid] == 1 and cmid in mapped and spec is not None
+                    and (spec.open_field or spec.close_fields) and mapped[cmid].moodle_modname == modname):
+                out.append({"cmid": cmid, "modname": modname})
+    return out
+
+
+def read(*, idc: str, host: str, identity, items: list[dict],
+         on_item: Optional[Callable[[int, int], None]] = None) -> dict:
+    """`{cmid: {"modname", "fields": {field: raw}}}` or `{cmid: {"modname", "error"}}`. Read-only.
+
+    `raw` is what the writer's `_READ_FIELD_JS` returns (enabled flag, date parts, the minute and
+    hour options this form can hold). Nothing is clicked and no save button is ever pressed.
+    """
+    from playwright.sync_api import sync_playwright
+
+    from musai.automation._log import describe_exception
+    from musai.automation._loop import ensure_subprocess_capable_loop
+    from musai.automation.moodle_direct import open_course
+    from musai.coursedates.apply import _FORM_IDENTITY_JS, _READ_FIELD_JS
+
+    out: dict = {}
+    ensure_subprocess_capable_loop()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
+        try:
+            page = ctx.new_page()
+            origin = open_course(page, host=host, idc=idc, identity=identity)
+            for index, item in enumerate(items, 1):
+                spec = MOD_DATES[item["modname"]]
+                fields = [name for name in (spec.open_field, *spec.close_fields, *spec.optional_fields) if name]
+                try:
+                    # The form's fields are in the server's HTML, collapsed sections included: reading
+                    # them needs no scripts or quiet network (the writer waits because it clicks).
+                    # Measured live December 19, 2026: 55 activities in 445 s with those waits.
+                    page.goto(f"{origin}/course/modedit.php?update={item['cmid']}",
+                              wait_until="domcontentloaded", timeout=60000)
+                    ident = page.evaluate(_FORM_IDENTITY_JS)
+                    if (str(ident.get("course")) != str(idc) or str(ident.get("update") or "") != item["cmid"]
+                            or (ident.get("modulename") and ident["modulename"] != item["modname"])):
+                        raise RuntimeError("Moodle opened a different activity.")
+                    out[item["cmid"]] = {"modname": item["modname"],
+                                         "fields": {name: page.evaluate(_READ_FIELD_JS, name) for name in fields}}
+                except Exception as exc:  # one unreadable activity does not stop the others
+                    out[item["cmid"]] = {"modname": item["modname"], "error": describe_exception(exc)[:200]}
+                if on_item:
+                    on_item(index, len(items))
+        finally:
+            ctx.close()
+            browser.close()
+    return out
+
+
+def save(sess, course, readings: dict, *, at: Optional[datetime] = None) -> None:
+    from musai.moodle_spaces import course_host
+
+    store.save_settings(sess, course.id, moodle_dates={
+        "read_at": (at or datetime.utcnow()).isoformat(timespec="seconds"),
+        "idc": str(course.moodle_course_id), "host": course_host(course), "activities": readings})
+
+
+def stored(sess, course) -> Optional[dict]:
+    """The last reading for this course's current Moodle course, or None."""
+    from musai.moodle_spaces import course_host
+
+    data = store.load(sess, course).get("moodle_dates")
+    if (not data or data.get("idc") != str(course.moodle_course_id) or data.get("host") != course_host(course)
+            or not isinstance(data.get("activities"), dict)):
+        return None
+    return data
+
+
+def is_fresh(data: Optional[dict], *, now: Optional[datetime] = None) -> bool:
+    if not data:
+        return False
+    try:
+        read_at = datetime.fromisoformat(data["read_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (now or datetime.utcnow()) - read_at <= FRESH_FOR
+
+
+def refresh(professor, course, *, on_step: Callable[[str], None] = lambda message: None) -> Optional[str]:
+    """Read and store this course's current dates. None on success, else the reason in English."""
+    from sqlmodel import Session
+
+    from musai.automation.credentials import CredentialsMissing, resolve_for_professor
+    from musai.db import engine
+    from musai.moodle_spaces import PORTAL, course_host
+
+    with Session(engine, expire_on_commit=False) as sess:
+        items = targets(sess, course)
+    if not items:
+        return "Read the course from Moodle on the Activities page first."
+    host = course_host(course)
+    if not host or host == PORTAL:
+        return "Dates can't be changed through MUS+AI for this course yet."
+    try:
+        identity = resolve_for_professor(professor, system="moodle")
+    except CredentialsMissing:
+        return "Save your Moodle login in Settings and try again."
+    on_step(READING)
+    try:
+        readings = read(idc=str(course.moodle_course_id), host=host, identity=identity, items=items,
+                        on_item=lambda done, total: on_step(STILL_READING) if done % 10 == 0 and done < total else None)
+    except Exception:  # sign-in or course not reachable
+        return "Moodle could not be read. Try again in a moment."
+    with Session(engine, expire_on_commit=False) as sess:
+        save(sess, course, readings)
+    return None
+
+
+# ── from readings to a plan ───────────────────────────────────────────────────
+
+def _when(raw: Optional[dict]) -> Optional[datetime]:
+    from musai.coursedates.apply import _as_datetime
+
+    return _as_datetime(raw)
+
+
+def window_dates(reading: dict) -> tuple[Optional[datetime], Optional[datetime]]:
+    """`(opens, closes)` of one reading, by the fields the plan writes for its type."""
+    spec = MOD_DATES.get(reading.get("modname") or "")
+    fields = reading.get("fields") or {}
+    if spec is None or reading.get("error"):
+        return None, None
+    opens = _when(fields.get(spec.open_field)) if spec.open_field else None
+    closes = _when(fields.get(spec.close_fields[0])) if spec.close_fields else None
+    return opens, closes
+
+
+def _most_common(pairs: list) -> Optional[tuple]:
+    pairs = [pair for pair in pairs if pair[0] and pair[1] and pair[0] < pair[1]]
+    if not pairs:
+        return None
+    counts = Counter(pairs)
+    best = max(counts.values())
+    return min(pair for pair, count in counts.items() if count == best)  # ties: the earliest
+
+
+def schedule(sess, course, definitions: list[dict], data: dict, fallback):
+    """The plan Moodle holds now, or None when the readings cannot make a valid one.
+
+    Each period's window is the dates most of its activities have; an exam window likewise from its
+    exam activities. A period with no dated activity keeps `fallback`'s window. The course runs from
+    the first regular opening to the last regular closing.
+    """
+    from musai.coursedates import editor
+    from musai.models import Activity
+    from musai.sega_periods import PERIODS
+
+    _, keys = editor.definitions(sess, course)
+    by_cmid = {str(act.moodle_cmid): act for act in sess.exec(select(Activity).where(Activity.course_id == course.id))
+               if act.moodle_cmid}
+    regular: dict[str, list] = {}
+    exam: dict[str, list] = {}
+    for cmid, reading in data["activities"].items():
+        activity = by_cmid.get(str(cmid))
+        key = keys.get(activity.partial_id) if activity else None
+        if key not in fallback.windows:
+            continue
+        pair = window_dates(reading)
+        is_exam = activity.category == "exam" or key in PERIODS[3:]
+        (exam if is_exam else regular).setdefault(key, []).append(pair)
+    windows, unread = {}, []
+    for key, suggested in fallback.windows.items():
+        normal, test = _most_common(regular.get(key, [])), _most_common(exam.get(key, []))
+        if normal is None and test is None:
+            windows[key] = suggested
+            unread.append(key)
+            continue
+        opens, closes = normal or test
+        if test:
+            opens, closes = min(opens, test[0]), max(closes, test[1])
+        windows[key] = editor.Window(opens=opens, closes=closes, exam_opens=test[0] if test else None,
+                                     exam_closes=test[1] if test else None)
+    if len(unread) == len(windows):
+        return None
+    ordinary = [windows[key] for key in windows if key not in PERIODS[3:]]
+    if not ordinary:
+        return None
+    starts, ends = min(w.opens for w in ordinary).date(), max(w.closes for w in ordinary).date()
+    # A special exam nobody dated yet goes after the course, as the suggested calendar places it
+    # (8 and 15 days after the end, a week long), so it cannot fall inside the regular periods.
+    for key, after in zip(PERIODS[3:], (8, 15)):
+        if key in unread:
+            opens = datetime.combine(ends + timedelta(days=after), datetime.min.time())
+            windows[key] = editor.Window(opens=opens, closes=opens + timedelta(days=6, hours=23, minutes=59))
+    try:
+        return editor.Schedule(starts=starts, ends=ends, term=fallback.term, exam_minutes=0, late=fallback.late,
+                               windows=windows)
+    except ValueError:
+        return None
+
+
+# ── comparing a plan with the readings ────────────────────────────────────────
+
+def compare(plan, data: Optional[dict]) -> None:
+    """Mark planned activities that already hold their dates; seal the rest with the dates read.
+
+    In place, on `editor.preview`'s plan. An unchanged activity is left out of the writes (status
+    SKIPPED with `ALREADY_SET`), so the chat's counts and the Dates job see only real changes. A
+    write keeps `expected_dates`: the writer refuses it if Moodle no longer holds what was read.
+    """
+    from musai.coursedates.apply import _same, _snap
+    from musai.coursedates.plan import PLANNED, SKIPPED
+
+    readings = (data or {}).get("activities") or {}
+    for item in plan.activities:
+        reading = readings.get(str(item.cmid))
+        if item.status != PLANNED or not reading or reading.get("error"):
+            continue
+        fields = reading.get("fields") or {}
+        if any(change.field not in fields for change in item.changes):
+            continue
+        if all(_same(fields[c.field], c.enable, _snap(fields[c.field], c.when)) for c in item.changes):
+            item.status, item.note = SKIPPED, ALREADY_SET
+            continue
+        item.expected_dates = {c.field: (_when(fields[c.field]),) for c in item.changes}
+
+
+def record_written(sess, course, plan, verified: set) -> None:
+    """After a Dates job: the stored readings take the dates just written and verified."""
+    from musai.coursedates.apply import _snap
+
+    data = stored(sess, course)
+    if not data:
+        return
+    readings = data["activities"]
+    for item in plan.writable:
+        reading = readings.get(str(item.cmid))
+        if str(item.cmid) not in verified or not reading or reading.get("error"):
+            continue
+        for change in item.changes:
+            raw = dict((reading.get("fields") or {}).get(change.field) or {})
+            if not raw:
+                continue
+            when = _snap(raw, change.when) if change.enable else None
+            raw["enabled"] = bool(change.enable)
+            if when:
+                raw.update(day=when.day, month=when.month, year=when.year, hour=when.hour, minute=when.minute)
+            reading.setdefault("fields", {})[change.field] = raw
+    store.save_settings(sess, course.id, moodle_dates=data)

@@ -17,7 +17,7 @@ from fastapi import HTTPException, Request
 from sqlmodel import Session
 
 from musai.models import Course, Professor
-from musai.moodle_spaces import capacitacion_access
+from musai.moodle_spaces import capacitacion_access, capacitacion_testing
 from musai.web import auth as auth_mod
 
 
@@ -50,7 +50,7 @@ def current_professor(request: Request, sess: Session) -> Professor:
 
 
 def owned_course(request: Request, sess: Session, course_id: int, *,
-                 allow_catalog: bool = False) -> tuple[Professor, Course]:
+                 allow_catalog: bool = False, allow_testing: bool = False) -> tuple[Professor, Course]:
     """`(professor, course)` — or a 404 if the course is not theirs. Never returns someone
     else's course, and never distinguishes "does not exist" from "not yours"."""
     from musai.professors import owns
@@ -61,12 +61,14 @@ def owned_course(request: Request, sess: Session, course_id: int, *,
         raise HTTPException(404, "No such course.")
     if course.moodle_env == "staging" and not capacitacion_access(prof, sess):
         raise HTTPException(404, "No such course.")
-    if course.catalog_only and not allow_catalog:
+    # `allow_testing`: the Dates and Gradebook routes, open in Capacitación for the owner's testing.
+    if course.catalog_only and not allow_catalog and not (allow_testing and capacitacion_testing(prof, course)):
         raise HTTPException(409, "This Moodle workflow is unavailable for the selected course.")
     return prof, course
 
 
-def my_course(request: Request, sess: Session, course_id: int, *, allow_catalog: bool = False) -> Course:
+def my_course(request: Request, sess: Session, course_id: int, *, allow_catalog: bool = False,
+              allow_testing: bool = False) -> Course:
     """`owned_course` for the routes that only need the course.
 
     Exists so that scoping a route costs **fewer** characters than not scoping it. The six
@@ -74,7 +76,7 @@ def my_course(request: Request, sess: Session, course_id: int, *, allow_catalog:
     because it was the shortest thing that worked; a rail that is more effort than the unsafe
     path loses that race every time.
     """
-    return owned_course(request, sess, course_id, allow_catalog=allow_catalog)[1]
+    return owned_course(request, sess, course_id, allow_catalog=allow_catalog, allow_testing=allow_testing)[1]
 
 
 def owned_job(request: Request, job: dict | None, *, sess: Session | None = None) -> dict:

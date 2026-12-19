@@ -170,8 +170,13 @@ def _value(raw: str):
 #: go to Gemini: the parser would take everything after "called" as the name.
 STRUCTURED = re.compile(r"^\s*(?:gradebook|calificador|libro de calificaciones)\s*:", re.I)
 
-_OUT_OF_10 = re.compile(r"(?:/|\bde\b|\bsobre\b|\bout of\b)\s*10(?![\d.,])", re.I)
-_OUT_OF_100 = re.compile(r"(?:/|\bde\b|\bsobre\b|\bout of\b)\s*100(?![\d.,])|%|\bpercent\b|\bpor ciento\b", re.I)
+#: A scale is attached to a mark: "9 de 10", "9.5/10", "9 out of 10", "85 sobre 100". A bare "de 10"
+#: ("el quiz de 10 preguntas") or a percentage ("weight 20%") is not a mark's scale: Codex found
+#: "…weight 20%, give Ana López 9" read as out of 100 on December 19, 2026. A trailing period or
+#: comma ends the number ("9 de 10."); "10.5" does not.
+_SCALE = r"\d(?:[.,]\d+)?\s*(?:/|\bde\b|\bsobre\b|\bout of\b)\s*{}(?!\d|[.,]\d)"
+_OUT_OF_10 = re.compile(_SCALE.format("10"), re.I)
+_OUT_OF_100 = re.compile(_SCALE.format("100"), re.I)
 
 
 def scale_in(prompt: str) -> str:
@@ -179,16 +184,22 @@ def scale_in(prompt: str) -> str:
 
     Decided here, not by Gemini: live on December 19, 2026 Gemini read "ponle 9 a …" (no scale)
     as 9 out of 10 and proposed 90. A wrong mark that looks plausible is the costly mistake, so
-    only an explicit "de 10", "/10", "out of 10" (or out of 100, a percentage) counts.
+    only a mark written with its scale counts, and both scales in one request count as unsaid
+    (each mark from 0 to 10 then gets the question).
     """
-    if _OUT_OF_10.search(prompt or ""):
-        return "10"
-    return "100" if _OUT_OF_100.search(prompt or "") else "unsaid"
+    tens, hundreds = bool(_OUT_OF_10.search(prompt or "")), bool(_OUT_OF_100.search(prompt or ""))
+    if tens != hundreds:
+        return "10" if tens else "100"
+    return "unsaid"
 
 
 def _scaled(values: list, out_of: str) -> list:
     """Out of 10 becomes out of 100. Unsaid with a mark between 0 and 10 asks which scale."""
     if out_of == "10":
+        for value in values:
+            if value is not None and value > 10:
+                raise Question("A mark out of 10 can't be {value}. Say the scale with each mark (“9 de 10” or "
+                               "“90 de 100”) and ask again.", value=f"{value:g}")
         return [None if value is None else round(value * 10, 8) for value in values]
     if out_of != "100":
         for value in values:
@@ -329,7 +340,9 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     from musai.assistant import agent
     from musai.grading import gradebook_prompt
 
-    if course.catalog_only:
+    from musai.moodle_spaces import dates_and_gradebook
+
+    if not dates_and_gradebook(professor, course):
         # The Gradebook page sends these courses (Capacitación, and courses still waiting for their
         # Campus Virtual mapping) to their grading workspace, so the chat says so up front.
         return turn(i18n.translate(UNAVAILABLE, lang), "Said the Gradebook is unavailable for this course: " + prompt,

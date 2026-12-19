@@ -68,7 +68,7 @@ def _context(request: Request, course: Course, **extra) -> dict:
 @router.get("/courses/{course_id}/cronograma", response_class=HTMLResponse)
 def page(request: Request, course_id: int, job_id: int | None = None, draft: int | None = None):
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if draft:
             return _chat_draft(request, sess, professor, course, draft)
         job = _editor_job(professor, course, job_id) if job_id else None
@@ -165,7 +165,7 @@ async def edit_dates(request: Request, course_id: int):
     form = await request.form()
     action = form.get("action", "preview")
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         token = form.get("csrf", "")
         if not isinstance(token, str) or not hmac.compare_digest(token.encode(), _date_csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Dates and try again.")
@@ -208,11 +208,13 @@ def _launch(sess, professor, course, schedule, plan, late, planned):
     run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
     sess.add(run)
     scheduled_grading.cancel_pending(sess, course.id)
+    previous = store.load(sess, course).get("date_editor")
     store.save_settings(sess, course.id, date_editor=schedule.model_dump(mode="json"))
     professor_id, course_id, owner, job_id = professor.id, course.id, professor.email, run.id
     scope = (str(course.moodle_course_id), course_host(course))
     jobs.launch(job_id, COURSE_DATES, owner=owner, params=params,
-                work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned))
+                work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned,
+                                               previous_plan=previous))
     return job_id
 
 
@@ -262,13 +264,16 @@ def assistant_dates(request, sess, professor, course, instruction):
 @router.get("/courses/{course_id}/cronograma/jobs/{job_id}", response_class=HTMLResponse)
 def date_progress(request: Request, course_id: int, job_id: int):
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         return templates.TemplateResponse(request=request, name="course_dates_progress.html",
                                           context={"course": course, "job": _editor_job(professor, course, job_id)},
                                           headers=_PRIVATE)
 
 
-def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=()):
+def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=(), *, previous_plan=False):
+    """The Dates job. `previous_plan` is the saved plan before this one (None: none was saved); when
+    no write is verified it is put back, so MUS+AI does not show dates Moodle never received
+    (live, December 19, 2026: all 20 saves failed and the plan already said they had moved)."""
     from musai.automation.credentials import CredentialsMissing, resolve_for_professor
     from musai.coursedates import late_windows
     from musai.coursedates.apply import apply_plan
@@ -294,6 +299,11 @@ def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=
     failed = {str(item["cmid"]) for item in result.get("failures", ())}
     verified = {act.cmid for act in plan.writable} - failed
     with Session(engine, expire_on_commit=False) as sess:
+        from musai.coursedates import current as moodle_dates
+
+        moodle_dates.record_written(sess, sess.get(Course, course_id), plan, {str(cmid) for cmid in verified})
+        if plan.writable and not verified and previous_plan is not False:
+            store.save_settings(sess, course_id, date_editor=previous_plan)
         late_windows.arm(sess, course, job_id, late, verified)
         scheduled_grading.arm(sess, course, scheduled, verified)
         sess.commit()
@@ -307,7 +317,7 @@ def save_settings(request: Request, course_id: int,
                   periods_: int = Form(3, alias="periods"),
                   exam_days: int = Form(7), cutoff: str = Form("")):
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         store.save_settings(sess, course_id, starts=starts, ends=ends,
                             periods=int(periods_), exam_days=int(exam_days),
                             cutoff=bool(cutoff))
@@ -331,7 +341,7 @@ def save_tab(request: Request, course_id: int,
         kind = choice
 
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         data = store.load(sess, course)
         saved = data.get("tabmap") or {"rules": []}
         rules = [r for r in saved.get("rules", []) if r["section"] != section]
@@ -354,7 +364,7 @@ def add_shift(request: Request, course_id: int,
     itself — it re-cuts the plan, and the plan still has to be run.
     """
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         data = store.load(sess, course)
         shifts = list(data.get("shifts") or [])
         shifts.append({"period": int(period) if period else None, "days": int(days)})
@@ -366,7 +376,7 @@ def add_shift(request: Request, course_id: int,
 def drop_shift(request: Request, course_id: int, index: int = Form(...)):
     """Remove one extension. Undo has to be as cheap as the action, or nobody experiments."""
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         shifts = list(store.load(sess, course).get("shifts") or [])
         if 0 <= index < len(shifts):
             shifts.pop(index)
@@ -384,7 +394,7 @@ def run(request: Request, course_id: int, confirm: str = Form("")):
     near-identical stores meant three places to add an owner to, and two of them were missed.
     """
     with Session(engine, expire_on_commit=False) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         prof_id, email, cid, group = prof.id, prof.email, course.id, course.group_code
 
     if confirm != "apply":

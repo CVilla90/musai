@@ -26,7 +26,7 @@ from musai.grading import gradebook_sheet, methods, queue, sega_preview, weights
 from musai.grading.matrix import build_grade_matrix
 from musai.models import (Activity, Course, CourseFaculty,
                           Enrollment, Grade, GradebookItem, Partial, PartialGrade, Professor, Semester, Student)
-from musai.moodle_spaces import PORTAL, course_host
+from musai.moodle_spaces import PORTAL, course_host, dates_and_gradebook
 from musai.reporting.export import workbook_bytes
 from musai.sega_periods import PERIODS, SPECIAL_PERIODS, evaluation_label, is_special_period
 from musai.special_exams import course_board_url
@@ -178,7 +178,10 @@ def course_workspace(request: Request, course_id: int, area: str, proposal: int 
         professor, course = owned_course(request, sess, course_id, allow_catalog=True)
         if area != "content" and area not in existing_routes:
             raise HTTPException(404, "No such course workflow.")
-        if not course.catalog_only and area in existing_routes:
+        # In the owner's Capacitación testing, Dates opens the Dates page; Grades keeps its workspace
+        # (the recovery simulation lives there) with a link to the Gradebook below.
+        opens = not course.catalog_only or (area == "dates" and dates_and_gradebook(professor, course))
+        if opens and area in existing_routes:
             return RedirectResponse(f"/courses/{course_id}/{existing_routes[area]}", status_code=303)
         if area == "content":
             content = routes_content.context(sess, professor, course)
@@ -204,8 +207,11 @@ def course_workspace(request: Request, course_id: int, area: str, proposal: int 
                 sess, owner=professor.email, course_id=course_id, shown=shown,
             ) if content["content_moodle_ready"] else None
             content_history.mark_attachments(professor.id, content["thread"] + ([active] if active else []))
-        elif area == "grading" and routes_recovery.simulation_available(professor, course):
-            content["recovery_simulation_url"] = f"/courses/{course_id}/recovery/simulation"
+        elif area == "grading":
+            if routes_recovery.simulation_available(professor, course):
+                content["recovery_simulation_url"] = f"/courses/{course_id}/recovery/simulation"
+            if dates_and_gradebook(professor, course):
+                content["gradebook_url"] = f"/courses/{course_id}/grades"
         elif area == "management" and routes_content.enabled(professor, course):
             content["activity_backups"] = routes_content.recent_activity_backups(professor, course)
     syllabus_error = getattr(request.state, "syllabus_error", None)
@@ -470,7 +476,7 @@ def refresh_gradebook(request: Request, course_id: int):
     MUSAI's own database, which is why there is no dry-run branch and no confirmation.
     """
     with Session(engine, expire_on_commit=False) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         prof_id, email, cid, group = prof.id, prof.email, course.id, course.group_code
 
     already = jobs.running_for(email, GRADEBOOK_IMPORT, target=cid)
@@ -594,7 +600,7 @@ def grades_page(request: Request, course_id: int, view: str = "summary"):
     """The professor's course Gradebook and its existing grading tools."""
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = owned_course(request, sess, course_id, allow_catalog=True)
-        if course.catalog_only:
+        if not dates_and_gradebook(professor, course):
             # A catalog-only course's Grades tab opens its grading workspace, so only a typed URL
             # lands here, where "Refresh from Moodle" and the tools menu answered a silent 409.
             # Send it where the tab goes.

@@ -206,6 +206,8 @@ STALE = ("The course's dates changed since this chat proposal, so this page show
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
 WORDS = (GONE, CHANGED, BUSY, STALE,
+    "These dates start from the ones Moodle holds now (read {when}).",
+    "Moodle's current dates could not be read: {reason}",
     "**Proposed date changes.** Nothing is saved yet.", "- **Course**: {before} → {after}",
     "{field} {before} → {after}", "opens", "closes", "exam {opens} to {closes}",
     "The Dates page shows which Moodle activities change.", "{count} Moodle activities would get new dates.",
@@ -254,7 +256,7 @@ def moved_scope(current, draft, rows: list[dict]) -> set:
 
 
 def describe(current, draft, rows: list[dict], writable: Optional[int], lang: str, *, others: int = 0,
-             saved: bool = True, applicable: bool = False) -> str:
+             saved: bool = True, applicable: bool = False, moodle_read: str = "", read_error: str = "") -> str:
     """The chat's Markdown: each moved window, the course dates if they moved, and the counts.
 
     `others` are activities outside the moved periods that applying the plan would also set, because
@@ -290,8 +292,12 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
         if others:
             lines.append(t("Applying the plan also sets {count} activities in other periods to the plan's dates.",
                            count=others))
-    if not saved:
+    if moodle_read:
+        lines.append(t("These dates start from the ones Moodle holds now (read {when}).", when=moodle_read))
+    elif not saved:
         lines.append(t("This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests."))
+        if read_error:
+            lines.append(t("Moodle's current dates could not be read: {reason}", reason=t(read_error)))
     lines.append(t("Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first."
                    if applicable else "Open the Dates page to review the plan, then save and apply it there."))
     return "\n".join(lines)
@@ -300,13 +306,34 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
 # ── the turn ──────────────────────────────────────────────────────────────────
 
 def _plan_for_prompt(sess, course) -> tuple:
-    """`(definitions, keys, plan, saved)`; `saved` is False while the plan is still MUS+AI's suggestion."""
-    from musai.coursedates import editor, store
-    from musai.models import Semester
+    """`(definitions, keys, plan, source)`: source is "saved", "moodle" (Moodle's current dates, no
+    saved plan) or "suggested" (MUS+AI's calendar, used only when Moodle's dates are unknown)."""
+    from musai.coursedates import editor
 
     definitions, keys = editor.definitions(sess, course)
-    saved = bool(store.load(sess, course, sess.get(Semester, course.semester_id)).get("date_editor"))
-    return definitions, keys, editor.load(sess, course, definitions), saved
+    plan, source = editor.load_with_source(sess, course, definitions)
+    return definitions, keys, plan, source
+
+
+def _read_moodle_first(professor, course, on_step) -> tuple[str, str]:
+    """`(read_at label, error)`. With no saved plan, read each activity's dates unless a reading is fresh."""
+    from sqlmodel import Session
+
+    from musai.coursedates import current as moodle_dates
+    from musai.coursedates import store
+    from musai.coursedates.scheduled_grading import local_time
+
+    with Session(engine, expire_on_commit=False) as sess:
+        saved = bool(store.load(sess, course).get("date_editor"))
+        data = moodle_dates.stored(sess, course)
+        readable = bool(moodle_dates.targets(sess, course))
+    error = ""
+    if not saved and readable and not moodle_dates.is_fresh(data):
+        error = moodle_dates.refresh(professor, course, on_step=on_step) or ""
+        with Session(engine, expire_on_commit=False) as sess:
+            data = moodle_dates.stored(sess, course)
+    read_at = local_time(datetime.fromisoformat(data["read_at"])) if data and not saved else ""
+    return read_at, error
 
 
 def interpret(*, prompt: str, current, definitions: list[dict], conversation: list[dict], lang: str = "en"):
@@ -334,7 +361,8 @@ def interpret(*, prompt: str, current, definitions: list[dict], conversation: li
     return (edits if isinstance(edits, dict) else None), result
 
 
-def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], review_url: str) -> dict:
+def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], review_url: str,
+            on_step=None) -> dict:
     """One dates turn for the chat. The job result shape of an answer turn, plus `dates`.
 
     `answer.review_url` opens the Dates page with these edits in Preview; the edits ride in
@@ -357,8 +385,10 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return {"ok": True, "route": "dates", "answer": answer, **extra,
                 "proposal": {"message": _clip(text, 500), "actions": [], "notes": [], "memo": _clip(memo, 300)}}
 
-    if course.catalog_only:
-        # The Dates page refuses these courses (Capacitación, and courses still waiting for their
+    from musai.moodle_spaces import dates_and_gradebook
+
+    if not dates_and_gradebook(professor, course):
+        # The Dates page refuses these courses (Capacitación outside the owner's testing, and courses waiting for their
         # Campus Virtual mapping), so the chat says so before spending a Gemini call.
         return turn(i18n.translate("Dates can't be changed through MUS+AI for this course yet.", lang),
                     "Said dates are unavailable for this course: " + prompt)
@@ -368,10 +398,14 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         if allowed:
             allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
-        if allowed:
-            definitions, keys, current, saved = _plan_for_prompt(sess, course)
     if not allowed:
         return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+    # `on_step` is the chat job's progress: only a chat turn reads Moodle (a minute or two).
+    moodle_read, read_error = _read_moodle_first(professor, course, on_step) if on_step else ("", "")
+    with Session(engine, expire_on_commit=False) as sess:
+        definitions, keys, current, source = _plan_for_prompt(sess, course)
+    saved = source == "saved"
+    moodle_read = moodle_read if source == "moodle" else ""
 
     started = time.monotonic()
     edits, result = interpret(prompt=prompt, current=current, definitions=definitions, conversation=conversation,
@@ -410,18 +444,21 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         # Only for a change confined to what was asked, on a plan the professor already saved: when
         # applying would also re-date other periods, or the plan is still a suggestion, the Dates
         # page's activity-by-activity review comes first.
+        # A plan that starts from Moodle's current dates counts as the professor's own (December 19).
         seal = editor.approval(sess, course, schedule, plan, late, planned) if (
-            has_inventory and saved and not writes_elsewhere and (plan.writable or planned)) else ""
+            has_inventory and source in ("saved", "moodle") and not writes_elsewhere
+            and (plan.writable or planned)) else ""
     moved_keys = moved_scope(current, draft, rows)
     writable = sum(1 for item in plan.writable if item.period in moved_keys) if has_inventory else None
     others = len(plan.writable) - writable if has_inventory else 0
     summary = "; ".join(f"{row['label']} {row['opens'][1]}–{row['closes'][1]}" for row in rows) or "course dates"
-    return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved, applicable=bool(seal)),
+    return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved, applicable=bool(seal),
+                         moodle_read=moodle_read, read_error=read_error),
                 "Proposed date changes, not saved: " + summary,
                 review_url=review_url,
                 dates={"edits": {key: value for key, value in edits.items() if key != "unclear"},
                        "periods": [row["key"] for row in rows], "writable": writable, "others": others,
-                       "saved_plan": saved, "approval": seal, "base": fingerprint(current)})
+                       "saved_plan": saved, "source": source, "approval": seal, "base": fingerprint(current)})
 
 
 def _clip(text: str, limit: int) -> str:

@@ -894,9 +894,11 @@ def _dates(job_id, professor, course, params, memory):
     started = monotonic()
     trace(job_id, "dates_started", course_id=course.id, result={"route": course_reader.DATES},
           message="Working out the new dates…")
+    # With no saved plan, the turn first reads each activity's dates from Moodle (`coursedates.current`).
     result = course_dates.propose(professor=professor, course=course, prompt=params["prompt"],
                                   lang=params.get("language") or "en", conversation=memory,
-                                  review_url=f"/courses/{course.id}/cronograma?draft={job_id}")
+                                  review_url=f"/courses/{course.id}/cronograma?draft={job_id}",
+                                  on_step=lambda message: trace(job_id, "dates_read", message=message))
     trace(job_id, "dates_finished", ok=result["ok"], periods=(result.get("dates") or {}).get("periods", []),
           writable=(result.get("dates") or {}).get("writable"), elapsed_ms=round((monotonic() - started) * 1000))
     return result

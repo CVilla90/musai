@@ -62,8 +62,11 @@ ACTIVITIES = {5: SimpleNamespace(id=5, name="Classwork", partial_id=7, category=
 
 @pytest.mark.parametrize("prompt, scale", [
     ("Ponle 9 de 10 a Juan", "10"), ("give Ana 9/10", "10"), ("Ana: 9 out of 10", "10"), ("9 sobre 10 a Ana", "10"),
-    ("Ana tiene 85%", "100"), ("give Ana 85 out of 100", "100"), ("ponle 9 a Ana", "unsaid"),
-    ("Give Ana 95 in Quiz 10", "unsaid"), ("pon 9.5 de 10.5", "unsaid"),
+    ("give Ana 85 out of 100", "100"), ("ponle 9 a Ana", "unsaid"), ("Give Ana 95 in Quiz 10", "unsaid"),
+    ("pon 9.5 de 10.5", "unsaid"), ("Ponle 9 de 10.", "10"), ("Ana: 9/10, Juan: 8/10", "10"),
+    # Codex, December 19: a percentage is a weight, not a mark's scale.
+    ("Add a column outside Moodle called Lab, weight 20%, give Ana López 9", "unsaid"), ("Ana tiene 85%", "unsaid"),
+    ("ponle 9 a Ana en el quiz de 10 preguntas", "unsaid"), ("Ana 9 de 10 y Juan 85 de 100", "unsaid"),
 ])
 def test_the_scale_comes_from_the_professors_words(prompt, scale):
     """Live, December 19: Gemini read "ponle 9 a …" as out of 10. The scale is the code's call now."""
@@ -261,7 +264,7 @@ def test_refresh_runs_the_gradebook_pages_own_moodle_read(gradebook, monkeypatch
 def test_a_catalog_only_course_is_told_up_front(monkeypatch):
     """Like the Gradebook page, which sends these courses to their grading workspace. No Gemini call."""
     monkeypatch.setattr(gemini, "generate", lambda **kwargs: pytest.fail("Gemini was called"))
-    course = SimpleNamespace(catalog_only=True, id=1)
+    course = SimpleNamespace(catalog_only=True, id=1, moodle_env="prod", moodle_course_id=None)  # awaiting mapping
     result = course_gradebook.propose(professor=SimpleNamespace(email="p@uach.mx"), course=course,
                                       prompt="Download the gradebook", lang="es", conversation=[])
     assert result["answer"]["text"] == "El libro de calificaciones aún no está disponible para este curso."
@@ -278,3 +281,10 @@ def test_only_the_explicit_gradebook_form_skips_gemini(gradebook, monkeypatch): 
     assert seen["professor_request"].startswith("Add an activity outside Moodle")
     assert "New activity outside Moodle: **Oral participation** · Parcial 1 · Default · weight 10%" in \
         job["result"]["answer"]["text"]
+
+
+def test_a_mark_above_ten_cannot_be_out_of_ten():
+    with pytest.raises(Question) as raised:
+        course_gradebook.raw_changes(_reading(activity_id=5, marks=[{"student": "Pérez", "value": "95"}]),
+                                     activities=ACTIVITIES, roster=ROSTER, special={}, out_of="10")
+    assert raised.value.params == {"value": "95"}

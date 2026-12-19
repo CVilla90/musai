@@ -235,6 +235,13 @@
 </ol>
 
 {% elif area == 'grading' %}
+{% if gradebook_url %}
+<section class="card p-5 mb-4" data-workspace-gradebook>
+  <h3 class="font-semibold text-ink">{{ t('Gradebook') }}</h3>
+  <p class="mt-1 mb-3 text-sm text-muted">{{ t('Open for testing in Capacitación: marks, activities outside Moodle, refresh from Moodle and Excel.') }}</p>
+  <a class="btn btn-accent" href="{{ gradebook_url }}">{{ t('Open the Gradebook') }}</a>
+</section>
+{% endif %}
 {% if recovery_simulation_url %}
 <section class="card p-5 mb-4">
   <h3 class="font-semibold text-ink">{{ t('Recovery simulation') }}</h3>

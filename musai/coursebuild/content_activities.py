@@ -169,7 +169,7 @@ def create(site, action, *, progress, documents=()):
     require(module in site.activity_chooser(), "Moodle no longer offers the selected activity type.")
     state = site.state()
     section = next((s for s in state["section"] if str(s["id"]) == action.section_id
-                    and int(s["number"]) > 0 and not s.get("component")), None)
+                    and int(s["number"]) >= 0 and not s.get("component")), None)  # 0: the general section
     require(section is not None and clean(unescape(section.get("rawtitle") or section["title"])) == action.section,
             "Moodle did not return the approved activity tab.")
     require(not any(cm["module"] == module and str(cm["sectionid"]) == action.section_id

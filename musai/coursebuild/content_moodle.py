@@ -328,6 +328,11 @@ class ContentMoodle:
         refreshed = self.form(COURSE_FORM, {"id": self.course_id, "format": wanted}, response=after)
         preserved_options = {name: current[name] for name in ("hiddensections", "coursedisplay")
                              if name in current and current[name] in (refreshed["controls"].get(name) or ())}
+        if "automaticenddate" in refreshed["controls"]:
+            # Weekly sections recalculate the course end date on save while this is on, its default.
+            # December 19, 2026: English IV's switch to weekly sections saved, then failed the end-date
+            # check below. Off keeps the end date the professor set.
+            preserved_options["automaticenddate"] = "0"
         require(all(refreshed["data"].get(field) == value for field, value in protected.items()),
                 "The format form changed another course setting. The save was stopped.")
         self.submit(COURSE_FORM, refreshed, preserved_options, "saveanddisplay")

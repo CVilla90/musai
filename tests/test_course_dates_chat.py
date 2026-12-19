@@ -12,7 +12,7 @@ from musai.ai import gemini
 from musai.assistant import course_dates, course_reader
 from musai.config import settings
 from musai.coursedates import editor
-from musai.models import Course, CourseSchedule
+from musai.models import Course, CourseSchedule, Professor
 import musai.web.app  # noqa: F401  (register routes before importing their modules)
 from musai.web import routes_content, routes_dates
 from tests.test_content_assistant import pilot, wait  # noqa: F401  (pytest fixture)
@@ -199,6 +199,9 @@ def test_a_refused_change_is_explained_in_the_chat(chat, monkeypatch):
 
 def test_a_course_the_dates_page_refuses_gets_a_plain_no_without_a_gemini_call(chat, monkeypatch):
     (client, _, (professor_id, staging_id, _prod), _, _), _engine = chat
+    from musai import moodle_spaces
+    # A Capacitación course outside the owner's testing workspace (the owner's own opens since December 19).
+    monkeypatch.setattr(moodle_spaces, "capacitacion_testing", lambda professor, course: False)
     calls = _fake(monkeypatch, {"periods": [{"period": "PARCIAL 1", "move_days": 1}]})
     csrf = routes_content._csrf(professor_id, staging_id)
     client.post(f"/courses/{staging_id}/content-assistant/propose", data={"prompt": "Move Parcial 1 a day later", "csrf": csrf})
@@ -336,3 +339,28 @@ def test_a_suggested_plan_is_never_confirmed_from_the_chat(my_course, sign_in, m
     apply = f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply"
     assert "data-dates-refused" in client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"}).text
     assert not launched
+
+
+def test_capacitacion_opens_dates_and_the_gradebook_for_the_owners_testing_only(chat, monkeypatch):
+    """The owner, December 19, 2026: the Dates page and the Gradebook open in Capacitación for testing."""
+    from musai import moodle_spaces
+    (client, _, (professor_id, staging_id, _prod), _, _), engine = chat
+    calls = _fake(monkeypatch, {"periods": [{"period": "PARCIAL 1", "move_days": 1}]})
+    client.post(f"/courses/{staging_id}/content-assistant/propose",
+                data={"prompt": "Move Parcial 1 a day later", "csrf": routes_content._csrf(professor_id, staging_id)})
+    result = wait(settings.owner_email)["result"]
+    assert [name for name, _ in calls] == ["course_router", "course_dates"] and result["route"] == "dates"
+    assert client.get(f"/courses/{staging_id}/cronograma").status_code == 200
+    assert client.get(f"/courses/{staging_id}/grades", follow_redirects=False).status_code == 200
+    page = client.get(f"/courses/{staging_id}/workspace/dates", follow_redirects=False)
+    assert page.status_code == 303 and page.headers["location"].endswith(f"/courses/{staging_id}/cronograma")
+    grading = client.get(f"/courses/{staging_id}/workspace/grading")
+    assert grading.status_code == 200 and "data-workspace-gradebook" in grading.text
+    with Session(engine) as sess:
+        course = sess.get(Course, staging_id)
+        assert course.catalog_only and moodle_spaces.capacitacion_testing(
+            sess.get(Professor, professor_id), course)
+    # Without the owner's development workspace, Capacitación stays as before.
+    monkeypatch.setattr(moodle_spaces, "development_access", lambda professor: False)
+    with Session(engine) as sess:
+        assert not moodle_spaces.dates_and_gradebook(sess.get(Professor, professor_id), sess.get(Course, staging_id))

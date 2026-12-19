@@ -44,6 +44,25 @@ def _saved_hosts(sess: Session, professor: Professor) -> list[str]:
     return saved.hosts.split() if saved else []
 
 
+def capacitacion_testing(professor: Professor | None, course: Course) -> bool:
+    """Dates and the Gradebook in a Capacitación course, for the owner's local testing.
+
+    The owner, December 19, 2026: Capacitación is the testing ground, so the Dates page and the
+    Gradebook (the Course Assistant's date and Gradebook turns included) open there in the
+    development workspace, as the recovery simulation does. Other professors' Capacitación
+    courses keep them closed, and so does every course still waiting for its Campus Virtual
+    mapping: there is no Moodle course behind it to read.
+    """
+    moodle_id = str(course.moodle_course_id or "")
+    return (professor is not None and course.moodle_env == "staging" and development_access(professor)
+            and moodle_id.isascii() and moodle_id.isdecimal() and int(moodle_id) > 0)
+
+
+def dates_and_gradebook(professor: Professor | None, course: Course) -> bool:
+    """May this course use the Dates page and the Gradebook? Every mapped course, plus `capacitacion_testing`."""
+    return not course.catalog_only or capacitacion_testing(professor, course)
+
+
 def capacitacion_access(professor: Professor | None, sess: Session | None = None) -> bool:
     """May this professor read and use Capacitación courses?
 

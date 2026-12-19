@@ -47,6 +47,11 @@ from musai.coursedates.plan import (
 BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "backups"
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 
+#: Where the collapsed sections are opened: the activity's own form only. Measured live on
+#: virtual3 (Moodle 4.5) on December 19, 2026: a page-wide `[aria-expanded=false]` also opened the
+#: messages drawer, whose backdrop then covered the save button, and all 20 saves timed out.
+EXPAND_SCOPE = "form.mform"
+
 # Identify the form before touching it. `update` is the cmid Moodle thinks it is editing;
 # `modulename` is the type. If either disagrees with the plan, this is not our activity.
 _FORM_IDENTITY_JS = """
@@ -306,8 +311,8 @@ def apply_plan(
                                wait_until="domcontentloaded", timeout=60000)
                     vpage.wait_for_load_state("networkidle", timeout=25000)
                     # Moodle ships the time section collapsed; the fields must exist in the DOM.
-                    vpage.evaluate("""() => document.querySelectorAll('[aria-expanded=false]')
-                        .forEach(e => { try { e.click(); } catch (x) {} })""")
+                    vpage.evaluate("""(scope) => document.querySelectorAll(scope + ' [aria-expanded=false]')
+                        .forEach(e => { try { e.click(); } catch (x) {} })""", EXPAND_SCOPE)
                     vpage.wait_for_timeout(400)
 
                     ident = vpage.evaluate(_FORM_IDENTITY_JS)
@@ -484,8 +489,8 @@ def _verify(vpage, host: str, checks: List[dict], step) -> List[dict]:
             vpage.goto(f"https://{host}/course/modedit.php?update={cmid}",
                        wait_until="domcontentloaded", timeout=60000)
             vpage.wait_for_load_state("networkidle", timeout=25000)
-            vpage.evaluate("""() => document.querySelectorAll('[aria-expanded=false]')
-                .forEach(e => { try { e.click(); } catch (x) {} })""")
+            vpage.evaluate("""(scope) => document.querySelectorAll(scope + ' [aria-expanded=false]')
+                .forEach(e => { try { e.click(); } catch (x) {} })""", EXPAND_SCOPE)
             vpage.wait_for_timeout(300)
             for c in group:
                 raw = vpage.evaluate(_READ_FIELD_JS, c["field"])

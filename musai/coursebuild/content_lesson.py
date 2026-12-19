@@ -424,8 +424,10 @@ def resource(site, action, *, hidden, progress, syllabus_build=False, picture=No
     else:
         require(_authoring(site), "Creating content is not available in this course.")
     state = site.state()
+    # The course's general section (number 0, "General") is a valid place too: the owner asked for an
+    # introduction label there on December 19, 2026, and the proposal had offered it.
     section = next((item for item in state["section"] if str(item["id"]) == action.section_id
-                    and int(item["number"]) > 0 and not item.get("component")), None)
+                    and int(item["number"]) >= 0 and not item.get("component")), None)
     require(section is not None and
             clean(unescape(section.get("rawtitle") or section["title"])).casefold() == action.section.casefold(),
             "Moodle did not return the approved tab for this activity.")

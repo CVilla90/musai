@@ -126,10 +126,18 @@ def outcome(job: dict) -> str:
     """What became of a turn, in a few English words for Gemini."""
     result = job.get("result") or {}
     actions = (result.get("proposal") or {}).get("actions") or []
-    items = "; ".join(
-        f'{action["kind"]} "{action.get("name") or action.get("target") or ""}"'
-        + (f' in tab "{action["section"]}"' if action.get("section") else "")
-        for action in actions[:6])
+    # A format change names the format and, once applied, the one it replaced: December 19, 2026,
+    # "rollback your last change" got "already in one-topic format" because the memo said `format ""`.
+    previous = next((event.get("previous") for event in result.get("events") or []
+                     if event.get("event") == "format_verified"), None)
+
+    def item(action):
+        if action["kind"] == "format":
+            return f'format "{action.get("format") or ""}"' + (f' (was "{previous}")' if previous else "")
+        return (f'{action["kind"]} "{action.get("name") or action.get("target") or ""}"'
+                + (f' in tab "{action["section"]}"' if action.get("section") else ""))
+
+    items = "; ".join(item(action) for action in actions[:6])
     if job.get("running"):
         return "still running"
     if result.get("error") and not result.get("completed"):

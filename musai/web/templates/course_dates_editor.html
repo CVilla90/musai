@@ -70,10 +70,30 @@
   {% if job %}
   {% include "course_dates_progress.html" %}
   {% else %}
+  {# Where the plan comes from and Moodle's reading (backend, December 19, 2026; Codex styles it). #}
+  <section class="dates-source" data-dates-source="{{ plan_source }}">
+    <p>
+      {% if plan_source == 'saved' %}{{ t('These are the dates saved in MUS+AI.') }}
+      {% elif plan_source == 'moodle' %}{{ t('These dates start from the ones Moodle holds now.') }}
+      {% else %}{{ t('These dates are the plan MUS+AI suggests.') }}{% endif %}
+      {% if draft %}<span data-dates-draft>{{ t('Unsaved changes.') }}</span>{% endif %}
+      {% if own_dates %}<span data-dates-own="{{ own_dates }}">{{ t('{count} activities keep their own dates and move with their period.', count=own_dates) }}</span>{% endif %}
+    </p>
+    {% if moodle_reading %}<p data-moodle-read data-fresh="{{ 'yes' if moodle_reading.fresh else 'no' }}">{{ t('Moodle read {when}.', when=moodle_reading.at) }}</p>{% endif %}
+    {% if read_job %}{% include "course_dates_read.html" %}
+    {% elif readable %}
+    <form method="post" action="/courses/{{ course.id }}/cronograma/read"
+          hx-post="/courses/{{ course.id }}/cronograma/read" hx-target="#dates-editor" hx-swap="outerHTML show:none">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-ghost" type="submit" data-dates-read-start>{{ t('Read current dates from Moodle') }}</button>
+    </form>
+    {% endif %}
+  </section>
   <form method="post" action="/courses/{{ course.id }}/cronograma/editor"
         hx-post="/courses/{{ course.id }}/cronograma/editor" hx-target="#dates-editor"
         hx-swap="outerHTML show:none" hx-indicator="#dates-request" class="dates-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="plan_base" value="{{ plan_base }}">
     {% if approval %}<input type="hidden" name="approval" value="{{ approval }}">{% endif %}
     {# Enter on a field should preview, never recalculate the period dates. #}
     <button type="submit" name="action" value="preview" hidden>{{ t('Preview') }}</button>

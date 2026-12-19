@@ -204,7 +204,9 @@ def schedule(sess, course, definitions: list[dict], data: dict, fallback):
 
     Each period's window is the dates most of its activities have; an exam window likewise from its
     exam activities. A period with no dated activity keeps `fallback`'s window. The course runs from
-    the first regular opening to the last regular closing.
+    the first regular opening to the last regular closing. Every activity whose dates differ from its
+    window's (a date left off included) keeps them as its own (`editor.ActivityDates`), so the plan
+    holds exactly what Moodle holds and moving a period moves each activity by the same amount.
     """
     from musai.coursedates import editor
     from musai.models import Activity
@@ -215,6 +217,7 @@ def schedule(sess, course, definitions: list[dict], data: dict, fallback):
                if act.moodle_cmid}
     regular: dict[str, list] = {}
     exam: dict[str, list] = {}
+    read: list[tuple] = []
     for cmid, reading in data["activities"].items():
         activity = by_cmid.get(str(cmid))
         key = keys.get(activity.partial_id) if activity else None
@@ -223,6 +226,8 @@ def schedule(sess, course, definitions: list[dict], data: dict, fallback):
         pair = window_dates(reading)
         is_exam = activity.category == "exam" or key in PERIODS[3:]
         (exam if is_exam else regular).setdefault(key, []).append(pair)
+        if _has_date_fields(reading):
+            read.append((str(cmid), key, is_exam, pair, reading))
     windows, unread = {}, []
     for key, suggested in fallback.windows.items():
         normal, test = _most_common(regular.get(key, [])), _most_common(exam.get(key, []))
@@ -247,11 +252,41 @@ def schedule(sess, course, definitions: list[dict], data: dict, fallback):
         if key in unread:
             opens = datetime.combine(ends + timedelta(days=after), datetime.min.time())
             windows[key] = editor.Window(opens=opens, closes=opens + timedelta(days=6, hours=23, minutes=59))
+    own = {}
+    for cmid, key, is_exam, pair, reading in read:
+        if key in unread or _holds(reading, editor.edges(windows[key], is_exam)):
+            continue
+        try:
+            own[cmid] = editor.ActivityDates(period=key, exam=is_exam, opens=pair[0], closes=pair[1])
+        except ValueError:
+            continue  # closes before it opens in Moodle: the period's dates would set it right
     try:
         return editor.Schedule(starts=starts, ends=ends, term=fallback.term, exam_minutes=0, late=fallback.late,
-                               windows=windows)
+                               windows=windows, activities=own)
     except ValueError:
         return None
+
+
+def _holds(reading: dict, pair: tuple) -> bool:
+    """The activity holds `pair` as the writer would set it (snapped to its form's menus, as 23:59 is
+    23:55 on an assignment): then it follows its window and needs no dates of its own."""
+    from musai.coursedates.apply import _same, _snap
+
+    spec = MOD_DATES[reading["modname"]]
+    fields = reading["fields"]
+    wanted = ((spec.open_field, pair[0]), *(((spec.close_fields[0], pair[1]),) if spec.close_fields else ()))
+    return all(_same(fields[name], when is not None, _snap(fields[name], when) if when else None)
+               for name, when in wanted if name)
+
+
+def _has_date_fields(reading: dict) -> bool:
+    """The reading has every field the plan writes for its type (each on or off)."""
+    spec = MOD_DATES.get(reading.get("modname") or "")
+    fields = reading.get("fields") or {}
+    if spec is None or reading.get("error"):
+        return False
+    wanted = [name for name in (spec.open_field, *spec.close_fields[:1]) if name]
+    return bool(wanted) and all(name in fields for name in wanted)
 
 
 # ── comparing a plan with the readings ────────────────────────────────────────

@@ -1,0 +1,14 @@
+{# Reading Moodle's current dates (December 19, 2026). Minimal markup from the backend; Codex styles it. #}
+{% set result = read_job.result or {} %}
+{% set steps = result.get('steps') or [] %}
+<div id="dates-read" data-dates-read data-status="{{ read_job.status }}" role="status"
+     {% if read_job.running %}hx-get="/courses/{{ course.id }}/cronograma/reads/{{ read_job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if read_job.running %}
+    <p>{{ msg(steps[-1].msg if steps else 'Reading the current dates from Moodle…') }}</p>
+  {% elif result.get('ok') %}
+    <p>{{ t("Moodle's current dates were read ({when}).", when=result.get('read_at') or '') }}
+      <a href="/courses/{{ course.id }}/cronograma">{{ t('Reload Dates') }}</a></p>
+  {% else %}
+    <p>{{ msg(result.get('error') or 'Moodle could not be read. Try again in a moment.') }}</p>
+  {% endif %}
+</div>

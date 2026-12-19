@@ -182,16 +182,18 @@ def dated_activity(base, opens, closes, *, include_optional=(), note=""):
     spec = MOD_DATES.get(modname or "")
     if spec is None or (spec.open_field is None and not spec.close_fields):
         return ActivityPlan(**base, status=NO_FIELDS, note="This Moodle activity has no supported date fields.")
-    changes = [FieldChange(field, True, closes) for field in (*spec.close_fields, *spec.optional_fields)
+    # A date of None leaves that field off, as an activity's own dates read from Moodle may (editor.ActivityDates).
+    changes = [FieldChange(field, closes is not None, closes) for field in (*spec.close_fields, *spec.optional_fields)
                if field in spec.close_fields or field in include_optional]
     if spec.open_field:
-        changes.insert(0, FieldChange(spec.open_field, True, opens))
+        changes.insert(0, FieldChange(spec.open_field, opens is not None, opens))
     written = {change.field for change in changes}
     return ActivityPlan(**base, status=PLANNED, changes=changes,
-                        close_field=spec.close_fields[0] if spec.close_fields else None,
+                        close_field=spec.close_fields[0] if spec.close_fields and closes else None,
                         close_at=closes if spec.close_fields else None,
                         dependents=tuple(field for field in spec.optional_fields
-                                         if field not in written and field in ALLOWED_FIELD_NAMES), note=note)
+                                         if closes and field not in written and field in ALLOWED_FIELD_NAMES),
+                        note=note)
 
 
 def build_plan(

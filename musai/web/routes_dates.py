@@ -66,13 +66,15 @@ def _context(request: Request, course: Course, **extra) -> dict:
 
 
 @router.get("/courses/{course_id}/cronograma", response_class=HTMLResponse)
-def page(request: Request, course_id: int, job_id: int | None = None, draft: int | None = None):
+def page(request: Request, course_id: int, job_id: int | None = None, draft: int | None = None,
+         read_job: int | None = None):
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if draft:
             return _chat_draft(request, sess, professor, course, draft)
         job = _editor_job(professor, course, job_id) if job_id else None
-        return _render_editor(request, sess, professor, course, job=job)
+        reading = _read_job(professor, course, read_job) if read_job else None
+        return _render_editor(request, sess, professor, course, job=job, read_job=reading)
 
 
 def _chat_draft(request, sess, professor, course, chat_job_id):
@@ -94,12 +96,12 @@ def _chat_draft(request, sess, professor, course, chat_job_id):
         raise HTTPException(404, "No such date proposal.")
     if dates.get("applied"):
         return RedirectResponse(f"/courses/{course.id}/cronograma?job_id={int(dates['applied'])}", status_code=303)
-    definitions, _ = editor.definitions(sess, course)
+    definitions, keys = editor.definitions(sess, course)
     current = editor.load(sess, course, definitions)
     if dates.get("base") != fingerprint(current):
         return _render_editor(request, sess, professor, course, error=STALE)
     try:
-        draft = plan_date_change(current, edits, definitions)
+        draft = plan_date_change(current, edits, definitions, editor.dated_activities(sess, course, keys))
     except (ValueError, OverflowError) as exc:
         return _render_editor(request, sess, professor, course, error=_date_error(exc))
     return _render_editor(request, sess, professor, course, schedule=draft, action="preview")
@@ -124,9 +126,53 @@ def _editor_job(professor, course, job_id):
 _within_scheduled_work = editor.within_scheduled_work
 
 
-def _render_editor(request, sess, professor, course, *, schedule=None, action="", error="", job=None):
+def _plan_token(course, schedule) -> str:
+    """The plan this page showed, signed, so the next post moves each activity's own dates with its
+    period (`editor.carry`): the form holds only the period dates."""
+    import base64
+
+    body = base64.urlsafe_b64encode(schedule.model_dump_json().encode()).decode()
+    return body + "." + hmac.digest(settings.session_secret.encode(), f"dates-base:{course.id}:{body}".encode(),
+                                    "sha256").hex()
+
+
+def _posted_plan(course, token):
+    import base64
+
+    if not isinstance(token, str) or "." not in token or len(token) > 400_000:
+        return None
+    body, signature = token.rsplit(".", 1)
+    expected = hmac.digest(settings.session_secret.encode(), f"dates-base:{course.id}:{body}".encode(), "sha256").hex()
+    if not hmac.compare_digest(signature.encode(), expected.encode()):
+        return None
+    try:
+        return editor.Schedule.model_validate_json(base64.urlsafe_b64decode(body.encode()))
+    except ValueError:
+        return None
+
+
+def _moodle_reading(sess, course) -> dict | None:
+    """When Moodle's dates were last read for this course, for the page (`coursedates.current`)."""
+    from musai.coursedates import current as moodle_dates
+    from datetime import datetime
+
+    data = moodle_dates.stored(sess, course)
+    if not data:
+        return None
+    return {"at": scheduled_grading.local_time(datetime.fromisoformat(data["read_at"])),
+            "fresh": moodle_dates.is_fresh(data),
+            "errors": sum(1 for reading in data["activities"].values() if reading.get("error"))}
+
+
+def _render_editor(request, sess, professor, course, *, schedule=None, action="", error="", job=None,
+                   read_job=None):
+    from musai.assistant.course_dates import fingerprint
+    from musai.coursedates import current as moodle_dates
+
     definitions, keys = editor.definitions(sess, course)
-    schedule = _within_scheduled_work(sess, schedule or editor.load(sess, course, definitions))
+    starting, source = editor.load_with_source(sess, course, definitions)
+    starting = _within_scheduled_work(sess, starting)
+    schedule = _within_scheduled_work(sess, schedule or starting)
     plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
     planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late) if has_inventory else []
     recorded_runs = list(sess.exec(select(ScheduledGradingRun, Partial.name)
@@ -155,6 +201,12 @@ def _render_editor(request, sess, professor, course, *, schedule=None, action=""
         "scheduled_work": scheduled_work.enabled(sess),
         "approval": (_approval(sess, course, schedule, plan, late, planned)
                      if action == "review" and has_inventory and (plan.writable or planned or recorded_runs) else ""),
+        # Where the plan started (December 19, 2026): "saved", "moodle" (Moodle's current dates, no saved
+        # plan) or "suggested"; `draft` is True when what is shown differs from that starting plan.
+        "plan_source": source, "draft": fingerprint(schedule) != fingerprint(starting),
+        "own_dates": len(schedule.activities), "plan_base": _plan_token(course, schedule),
+        "moodle_reading": _moodle_reading(sess, course), "readable": bool(moodle_dates.targets(sess, course)),
+        "read_job": read_job,
     }
     template = "course_dates_editor.html" if request.headers.get("HX-Request") == "true" else "course_dates.html"
     return templates.TemplateResponse(request=request, name=template, context=context, headers=_PRIVATE)
@@ -173,7 +225,11 @@ async def edit_dates(request: Request, course_id: int):
             sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
         definitions, keys = editor.definitions(sess, course)
         try:
-            schedule = _within_scheduled_work(sess, editor.parse(form, definitions, recalculate=action == "calculate"))
+            # The form holds the period dates; each activity's own dates move with its period from
+            # the plan the page showed (or the starting plan, when that copy is missing).
+            shown = _posted_plan(course, form.get("plan_base")) or editor.load(sess, course, definitions)
+            schedule = _within_scheduled_work(sess, editor.carry(
+                shown, editor.parse(form, definitions, recalculate=action == "calculate")))
         except (ValueError, OverflowError, TypeError) as exc:
             error = _date_error(exc)
             return _render_editor(request, sess, professor, course, error=error)
@@ -207,6 +263,8 @@ def _launch(sess, professor, course, schedule, plan, late, planned):
     params = {"target": course.id, "action": "schedule", "total": len(plan.writable)}
     run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
     sess.add(run)
+    cancelled = list(sess.exec(select(ScheduledGradingRun.id).where(
+        ScheduledGradingRun.course_id == course.id, ScheduledGradingRun.state == "scheduled")))
     scheduled_grading.cancel_pending(sess, course.id)
     previous = store.load(sess, course).get("date_editor")
     store.save_settings(sess, course.id, date_editor=schedule.model_dump(mode="json"))
@@ -214,7 +272,7 @@ def _launch(sess, professor, course, schedule, plan, late, planned):
     scope = (str(course.moodle_course_id), course_host(course))
     jobs.launch(job_id, COURSE_DATES, owner=owner, params=params,
                 work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned,
-                                               previous_plan=previous))
+                                               previous_plan=previous, cancelled=cancelled))
     return job_id
 
 
@@ -239,7 +297,8 @@ def apply_chat_draft(request, sess, professor, course, chat_job):
     if dates.get("base") != fingerprint(current):
         return None, CHANGED
     try:
-        schedule = _within_scheduled_work(sess, plan_date_change(current, dates["edits"], definitions))
+        schedule = _within_scheduled_work(sess, plan_date_change(current, dates["edits"], definitions,
+                                                                 editor.dated_activities(sess, course, keys)))
     except (ValueError, OverflowError) as exc:
         return None, _date_error(exc)
     plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
@@ -255,7 +314,8 @@ def apply_chat_draft(request, sess, professor, course, chat_job):
 def assistant_dates(request, sess, professor, course, instruction):
     definitions, _ = editor.definitions(sess, course)
     try:
-        draft = editor.assistant_update(editor.load(sess, course, definitions), instruction, definitions)
+        current = editor.load(sess, course, definitions)
+        draft = editor.carry(current, editor.assistant_update(current, instruction, definitions))
     except (ValueError, OverflowError) as exc:
         return _render_editor(request, sess, professor, course, error=_date_error(exc))
     return _render_editor(request, sess, professor, course, schedule=draft, action="preview")
@@ -270,10 +330,101 @@ def date_progress(request: Request, course_id: int, job_id: int):
                                           headers=_PRIVATE)
 
 
-def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=(), *, previous_plan=False):
-    """The Dates job. `previous_plan` is the saved plan before this one (None: none was saved); when
-    no write is verified it is put back, so MUS+AI does not show dates Moodle never received
-    (live, December 19, 2026: all 20 saves failed and the plan already said they had moved)."""
+# ── reading Moodle's current dates on demand (December 19, 2026) ─────────────
+
+def _read_job(professor, course, job_id):
+    job = jobs.get(job_id, owner=professor.email)
+    if (not job or job["kind"] != COURSE_DATES or job["params"].get("target") != course.id
+            or job["params"].get("action") != "read"):
+        raise HTTPException(404, "No such dates reading.")
+    return job
+
+
+@router.post("/courses/{course_id}/cronograma/read", response_class=HTMLResponse)
+def read_moodle(request: Request, course_id: int, csrf: str = Form("")):
+    """Read every dated activity's current dates from its Moodle form. Read-only; one date job per course."""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
+        if not hmac.compare_digest(csrf.encode(), _date_csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Dates and try again.")
+        from musai.coursedates import current as moodle_dates
+
+        if not moodle_dates.targets(sess, course):
+            return _render_editor(request, sess, professor, course,
+                                  error="Read the course from Moodle on the Activities page first.")
+        sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
+        if jobs.running_for(professor.email, COURSE_DATES, target=course.id):
+            return _render_editor(request, sess, professor, course,
+                                  error="A date update is already running for this course.")
+        params = {"target": course.id, "action": "read"}
+        run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
+        sess.add(run)
+        sess.commit()
+        professor_id, job_id = professor.id, run.id
+        scope = (str(course.moodle_course_id), course_host(course))
+        jobs.launch(job_id, COURSE_DATES, owner=professor.email, params=params,
+                    work=lambda jid: _read_dates(jid, professor_id, course_id, scope))
+        if request.headers.get("HX-Request") == "true":
+            response = _render_editor(request, sess, professor, course, read_job=_read_job(professor, course, job_id))
+            response.headers["HX-Replace-Url"] = f"/courses/{course_id}/cronograma?read_job={job_id}"
+            return response
+    return RedirectResponse(f"/courses/{course_id}/cronograma?read_job={job_id}", status_code=303)
+
+
+@router.get("/courses/{course_id}/cronograma/reads/{job_id}", response_class=HTMLResponse)
+def read_progress(request: Request, course_id: int, job_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
+        return templates.TemplateResponse(request=request, name="course_dates_read.html",
+                                          context={"course": course, "read_job": _read_job(professor, course, job_id)},
+                                          headers=_PRIVATE)
+
+
+def _read_dates(job_id, professor_id, course_id, scope):
+    from musai.coursedates import current as moodle_dates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        course, professor = sess.get(Course, course_id), sess.get(Professor, professor_id)
+        if (not course or not professor or course.professor_id != professor_id
+                or (str(course.moodle_course_id), course_host(course)) != scope):
+            return {"ok": False, "error": "The selected course changed."}
+    error = moodle_dates.refresh(professor, course, on_step=lambda message: jobs.update(job_id, step=message))
+    with Session(engine, expire_on_commit=False) as sess:
+        reading = _moodle_reading(sess, course)
+    return {"ok": not error, "error": error or None, "read_at": (reading or {}).get("at"),
+            "errors": (reading or {}).get("errors", 0)}
+
+
+def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=(), *, previous_plan=False,
+                  cancelled=()):
+    """The Dates job. `previous_plan` is the saved plan before this one (None: none was saved) and
+    `cancelled` the scheduled runs the launch cancelled. When the job ends without a verified write
+    (every save failed, an early refusal, an exception), both are put back, so MUS+AI does not show
+    dates Moodle never received (live, December 19, 2026: all 20 saves failed and the plan already
+    said they had moved; Codex found the early exits the same day)."""
+    finished = False
+    try:
+        result = _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, scheduled)
+        finished = result.get("verified", 0) > 0 or (not plan.writable and bool(result.get("ok")))
+        return {key: value for key, value in result.items() if key != "verified"}
+    finally:
+        if not finished and previous_plan is not False:
+            _put_back(course_id, previous_plan, cancelled)
+
+
+def _put_back(course_id, previous_plan, cancelled):
+    from datetime import datetime
+
+    with Session(engine) as sess:
+        store.save_settings(sess, course_id, date_editor=previous_plan)
+        if cancelled:
+            sess.execute(update(ScheduledGradingRun).where(
+                ScheduledGradingRun.id.in_(list(cancelled)), ScheduledGradingRun.state == "cancelled",
+                ScheduledGradingRun.due_at > datetime.utcnow()).values(state="scheduled"))
+        sess.commit()
+
+
+def _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, scheduled):
     from musai.automation.credentials import CredentialsMissing, resolve_for_professor
     from musai.coursedates import late_windows
     from musai.coursedates.apply import apply_plan
@@ -302,13 +453,11 @@ def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=
         from musai.coursedates import current as moodle_dates
 
         moodle_dates.record_written(sess, sess.get(Course, course_id), plan, {str(cmid) for cmid in verified})
-        if plan.writable and not verified and previous_plan is not False:
-            store.save_settings(sess, course_id, date_editor=previous_plan)
         late_windows.arm(sess, course, job_id, late, verified)
         scheduled_grading.arm(sess, course, scheduled, verified)
         sess.commit()
     return {**{key: value for key, value in result.items() if key not in {"steps", "changes", "backup"}},
-            "total": len(plan.writable), "processed": len(plan.writable)}
+            "total": len(plan.writable), "processed": len(plan.writable), "verified": len(verified)}
 
 
 @router.post("/courses/{course_id}/cronograma/settings", response_class=HTMLResponse)

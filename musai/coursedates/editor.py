@@ -72,6 +72,27 @@ class Window(BaseModel):
         return self
 
 
+class ActivityDates(BaseModel):
+    """One activity's own dates, apart from its period's window (the owner, December 19, 2026).
+
+    `None` is a date field left off in Moodle. A plan read from Moodle gives one to every activity
+    whose dates differ from its period's; a change asked for one activity makes one. Moving the
+    period moves these by the same amount, so each activity keeps its difference (`carry`).
+    """
+    period: str
+    exam: bool = False
+    opens: datetime | None = None
+    closes: datetime | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        if any(value and (value.tzinfo or value.second or value.microsecond) for value in (self.opens, self.closes)):
+            raise ValueError("Use local course dates and whole minutes.")
+        if self.opens and self.closes and self.opens >= self.closes:
+            raise ValueError("An activity must close after it opens.")
+        return self
+
+
 class Schedule(BaseModel):
     starts: date
     ends: date
@@ -81,6 +102,8 @@ class Schedule(BaseModel):
     scheduled_grading: bool = False
     auto_sega: bool = False
     windows: dict[str, Window]
+    #: Activities with their own dates, by Moodle cmid. Older saved plans have none.
+    activities: dict[str, ActivityDates] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def check(self):
@@ -164,6 +187,62 @@ def suggested(starts, ends, term, exam_minutes, late, definitions):
                               exam_closes=closes if exam_opens else None)
         cursor += timedelta(days=size)
     return Schedule(starts=starts, ends=ends, term=term, exam_minutes=exam_minutes, late=late, windows=windows)
+
+
+def edges(window, exam: bool) -> tuple:
+    """`(opens, closes)` an activity of this window takes: the exam's for an exam activity."""
+    return (window.exam_opens, window.exam_closes) if exam else (window.opens, window.closes)
+
+
+def carry(base: Schedule, new: Schedule) -> Schedule:
+    """`new` with `base`'s activity dates moved by what their periods' windows moved.
+
+    When a window moves (both ends by the same amount), each of its activities moves by that amount.
+    When only one end changes, an activity on that end follows it, and one inside the old window
+    stays inside the new one; an activity outside the old window keeps its dates. `new`'s own
+    activity dates are replaced: a change asked for one activity is applied after this.
+    """
+    out = {}
+    for cmid, own in base.activities.items():
+        old, now = base.windows.get(own.period), new.windows.get(own.period)
+        if not old or not now:
+            out[cmid] = own
+            continue
+        # An exam follows its period's exam window, or the period itself when it has none.
+        exam = own.exam and None not in (*edges(old, True), *edges(now, True))
+        (a0, a1), (b0, b1) = edges(old, exam), edges(now, exam)
+        if (a0, a1) == (b0, b1):
+            out[cmid] = own
+            continue
+        opens, closes = own.opens, own.closes
+        if b0 - a0 == b1 - a1:
+            delta = b0 - a0
+            opens, closes = opens and opens + delta, closes and closes + delta
+        else:
+            if opens and (opens == a0 or a0 <= opens < b0 <= a1):
+                opens = b0
+            if closes and (closes == a1 or a0 <= b1 < closes <= a1):
+                closes = b1
+        if opens and closes and opens >= closes:
+            raise DateError("That change would make an activity close before it opens. Change that activity's "
+                            "dates first.")
+        out[cmid] = own.model_copy(update={"opens": opens, "closes": closes})
+    return new.model_copy(update={"activities": out})
+
+
+def dated_activities(sess, course, keys) -> dict:
+    """`{cmid: {"period", "exam", "name"}}`: the activities a date plan can date, for the chat's
+    single-activity changes (the same list Moodle's dates are read for)."""
+    from musai.coursedates import current as moodle_dates
+
+    targets = {item["cmid"] for item in moodle_dates.targets(sess, course)}
+    out = {}
+    for activity in sess.exec(select(Activity).where(Activity.course_id == course.id)):
+        cmid, key = str(activity.moodle_cmid or ""), keys.get(activity.partial_id)
+        if cmid in targets and key:
+            out[cmid] = {"period": key, "exam": activity.category == "exam" or key in PERIODS[3:],
+                         "name": activity.name}
+    return out
 
 
 def load(sess, course, terms):
@@ -279,6 +358,25 @@ def error_message(exc):
     return str(exc) if isinstance(exc, DateError) else "Check the course dates and durations."
 
 
+#: Every sentence the editor sends a page or the chat (validation refusals and the preview's
+#: exclusions), for the Spanish audit; the templates can then show them all with `msg()`.
+WORDS = (
+    "Activity unavailable for date changes.", "Exam dates left as they are.", "This resource has no activity dates.",
+    "This Moodle activity has no supported date fields.", "Use local course dates and whole minutes.",
+    "Each period must close after it opens.", "Enter both exam times or leave both blank.",
+    "The exam must fit inside the grading period.", "An activity must close after it opens.",
+    "Enable scheduled grading before scheduling SEGA uploads.", "Choose a course end within one year of its start.",
+    "Special exams must start after the regular course ends.",
+    "Regular grading periods must fit inside the course dates.",
+    "The late window cannot start before the original deadline.", "The late window must close after it opens.",
+    "Enter a duration in days, hours, or minutes.", "Choose a term length.", "Choose a grading period in this course.",
+    "Choose a grading period to set its exam times.",
+    "Choose term and exam length for the whole course and late extensions for regular periods.",
+    "Enter Dates settings as named values.", "Check the course dates and durations.",
+    "That change would make an activity close before it opens. Change that activity's dates first.",
+)
+
+
 def preview(sess, course, schedule, keys):
     from musai.grading.ingest import protected_activity_ids
 
@@ -308,17 +406,20 @@ def preview(sess, course, schedule, keys):
             base = dict(cmid=cmid, modname=item.get("modname"), name=activity.name,
                         section=section["section"], tab_label=section["name"], period=key)
             exam = activity.category == "exam" or key in PERIODS[3:]
-            start, end = (window.exam_opens, window.exam_closes) if exam else (window.opens, window.closes)
+            own = schedule.activities.get(cmid)
+            own = own if own and own.period == key else None
+            start, end = (own.opens, own.closes) if own else edges(window, exam)
             if (not cmid.isdigit() or seen[cmid] != 1 or duplicates[cmid] != 1
                     or item.get("modname") != activity.moodle_modname or section.get("hidden")
                     or activity.id in protected):
                 plan.activities.append(ActivityPlan(**base, status=SKIPPED, note="Activity unavailable for date changes."))
                 continue
-            if not start:
+            if not own and not start:
                 plan.activities.append(ActivityPlan(**base, status=SKIPPED, note="Exam dates left as they are."))
                 continue
             chosen = window.late or schedule.late
-            available = chosen.availability(end, schedule.ends) if not exam and activity.moodle_modname == "assign" else None
+            available = (chosen.availability(end, schedule.ends)
+                         if end and not exam and activity.moodle_modname == "assign" else None)
             change = dated_activity(base, start, end, include_optional=("cutoffdate",) if available else ())
             if available and change.status == PLANNED:
                 opens_late, close = available

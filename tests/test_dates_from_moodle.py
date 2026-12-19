@@ -88,14 +88,22 @@ def test_a_real_change_is_written_and_sealed_with_the_dates_it_was_read_with(my_
                                             "duedate": (datetime(2026, 9, 13, 23, 55),)}
 
 
-def test_an_activity_that_differs_is_planned_even_when_its_period_did_not_move(my_course, sign_in):
-    """The window is what most activities hold; one that differs is a real change and is counted."""
+def test_an_activity_with_its_own_dates_keeps_them_and_moves_with_its_period(my_course, sign_in):
+    """The owner, December 19: moving a period moves each activity by the same amount, so one with
+    its own dates keeps its difference instead of taking the period's."""
     _, _, course = _course_with_readings(my_course, sign_in, _readings(essay_due=datetime(2026, 9, 1, 12, 0)))
     with Session(engine) as sess:
         terms, keys = editor.definitions(sess, course)
         plan = editor.load(sess, course, terms)
-        preview, _, _ = editor.preview(sess, course, plan, keys)
-    assert [item.cmid for item in preview.writable] == ["11"]
+        assert plan.activities["11"].closes == datetime(2026, 9, 1, 12, 0)
+        assert "12" not in plan.activities  # the exam holds its window's dates
+        assert editor.preview(sess, course, plan, keys)[0].writable == []
+        moved = course_dates.plan_date_change(plan, {"periods": [{"period": "PARCIAL 1", "move_days": 1}]}, terms)
+        preview, _, _ = editor.preview(sess, course, moved, keys)
+    changes = {item.cmid: {c.field: c.when for c in item.changes} for item in preview.writable}
+    assert changes["11"] == {"allowsubmissionsfromdate": datetime(2026, 8, 11),
+                             "duedate": datetime(2026, 9, 2, 12, 0)}
+    assert changes["12"] == {"timeopen": datetime(2026, 9, 13, 8, 0), "timeclose": datetime(2026, 9, 14, 23, 59)}
 
 
 def test_the_chat_reads_moodle_first_and_can_confirm_a_change_that_stays_in_its_period(my_course, sign_in,

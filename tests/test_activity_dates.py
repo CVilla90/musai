@@ -1,0 +1,297 @@
+"""Each activity keeps its own dates (the owner, December 19, 2026).
+
+Moving a period moves each of its activities by the same amount instead of giving them all the
+period's dates, and one activity's dates can change on their own, from the chat, through the same
+card, approval and read-back as a period. Also here: the Dates page says where its plan started and
+reads Moodle on demand, and a Dates job that verifies nothing puts the plan and runs back.
+"""
+from datetime import datetime, timedelta
+from html.parser import HTMLParser
+
+import pytest
+from sqlmodel import Session
+
+from musai import jobs
+from musai.assistant import course_dates
+from musai.coursedates import current as moodle_dates
+from musai.coursedates import editor, store
+from musai.coursedates.plan import PLANNED
+from musai.db import engine
+from musai.models import ScheduledGradingRun
+import musai.web.app  # noqa: F401  (register routes before importing their modules)
+from musai.web import routes_dates
+from tests.test_course_dates_chat import _dated_chat
+from tests.test_dates_from_moodle import _course_with_readings, _readings
+
+OUTLIER = datetime(2026, 9, 1, 12, 0)  # the essay's due date, apart from Partial 1's close (13 Sep 23:59)
+
+
+def _plan(my_course, sign_in, readings=None):
+    client, professor, course = _course_with_readings(my_course, sign_in, readings or _readings(essay_due=OUTLIER))
+    with Session(engine) as sess:
+        terms, keys = editor.definitions(sess, course)
+        plan = editor.load(sess, course, terms)
+        dated = editor.dated_activities(sess, course, keys)
+    return client, professor, course, terms, keys, plan, dated
+
+
+def _writes(course, keys, schedule):
+    with Session(engine) as sess:
+        preview, _, _ = editor.preview(sess, course, schedule, keys)
+    return {item.cmid: {c.field: c.when for c in item.changes} for item in preview.writable}
+
+
+# ── moving a period ───────────────────────────────────────────────────────────
+
+def test_an_activity_inside_a_shortened_period_stays_inside_and_one_on_its_edge_follows(my_course, sign_in):
+    _, _, course, terms, keys, plan, _ = _plan(my_course, sign_in)
+    # Extending the close leaves the essay (due 1 Sep, inside the period) where it is.
+    longer = course_dates.plan_date_change(plan, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]}, terms)
+    assert longer.activities["11"].closes == OUTLIER and "11" not in _writes(course, keys, longer)
+    # Closing the period before the essay's due date pulls it in to the new close.
+    shorter = course_dates.plan_date_change(
+        plan, {"periods": [{"period": "PARCIAL 1", "closes": "2026-08-31 23:59"}]}, terms)
+    assert shorter.activities["11"].closes == datetime(2026, 8, 31, 23, 59)
+    assert _writes(course, keys, shorter)["11"]["duedate"] == datetime(2026, 8, 31, 23, 59)
+    # Its opening was on the period's opening, so it follows a later opening.
+    later = course_dates.plan_date_change(plan, {"periods": [{"period": "PARCIAL 1", "opens": "2026-08-12 00:00"}]},
+                                          terms)
+    assert later.activities["11"].opens == datetime(2026, 8, 12)
+
+
+def test_a_period_change_that_would_close_an_activity_before_it_opens_is_refused(my_course, sign_in):
+    _, _, _, terms, _, plan, _ = _plan(my_course, sign_in)
+    with pytest.raises(editor.DateError, match="close before it opens"):
+        course_dates.plan_date_change(plan, {"periods": [{"period": "PARCIAL 1", "opens": "2026-09-05 00:00"}]}, terms)
+
+
+def test_moving_the_whole_course_moves_every_activity_by_the_same_amount(my_course, sign_in):
+    _, _, course, terms, keys, plan, _ = _plan(my_course, sign_in)
+    moved = course_dates.plan_date_change(plan, {"course_move_days": 7}, terms)
+    writes = _writes(course, keys, moved)
+    assert writes["11"]["duedate"] == OUTLIER + timedelta(days=7)
+    assert writes["12"]["timeclose"] == datetime(2026, 9, 20, 23, 59)
+
+
+def test_a_date_left_off_in_moodle_stays_off(my_course, sign_in):
+    readings = _readings()
+    readings["12"]["fields"]["timeopen"] = {**readings["12"]["fields"]["timeopen"], "enabled": False}
+    _, _, course, terms, keys, plan, _ = _plan(my_course, sign_in, readings)
+    assert plan.activities["12"].opens is None
+    assert _writes(course, keys, plan) == {}
+    moved = course_dates.plan_date_change(plan, {"periods": [{"period": "PARCIAL 1", "move_days": 1}]}, terms)
+    with Session(engine) as sess:
+        preview, _, _ = editor.preview(sess, course, moved, keys)
+    exam = next(item for item in preview.writable if item.cmid == "12")
+    assert [(c.field, c.enable, c.when) for c in exam.changes] == [
+        ("timeopen", False, None), ("timeclose", True, datetime(2026, 9, 14, 23, 59))]
+
+
+# ── one activity ─────────────────────────────────────────────────────────────
+
+def test_one_activity_changes_without_its_period(my_course, sign_in):
+    _, _, course, terms, keys, plan, dated = _plan(my_course, sign_in, _readings())
+    assert dated == {"11": {"period": "PARCIAL 1", "exam": False, "name": "Short essay"},
+                     "12": {"period": "PARCIAL 1", "exam": True, "name": "First exam"}}
+    moved = course_dates.plan_date_change(plan, {"activities": [{"activity": "11", "move_days": 1}]}, terms, dated)
+    assert moved.windows == plan.windows
+    # 23:59 on an assignment's five-minute menu is 23:55: the writer snaps it, as before.
+    assert _writes(course, keys, moved) == {"11": {"allowsubmissionsfromdate": datetime(2026, 8, 11),
+                                                   "duedate": datetime(2026, 9, 14, 23, 59)}}
+    exact = course_dates.plan_date_change(plan, {"activities": [{"activity": "12", "closes": "2026-09-14"}]}, terms,
+                                          dated)
+    assert exact.activities["12"].closes == datetime(2026, 9, 14, 23, 59)
+    assert exact.activities["12"].opens == datetime(2026, 9, 12, 8, 0)
+    # Back on its period's dates, the activity has no dates of its own any more.
+    back = course_dates.plan_date_change(moved, {"activities": [{"activity": "11", "move_days": -1}]}, terms, dated)
+    assert "11" not in back.activities
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"activity": "99", "move_days": 1}, "Choose an activity with dates in this course."),
+    ({"activity": "11", "move_days": 400}, "Move dates by at most 120 days"),
+    ({"activity": "11", "opens": "2026-09-20 00:00"}, "An activity must close after it opens."),
+    ({"activity": "11", "until": "x"}, "could not be read"),
+])
+def test_a_wrong_activity_change_is_refused(my_course, sign_in, change, reason):
+    _, _, _, terms, _, plan, dated = _plan(my_course, sign_in, _readings())
+    with pytest.raises(ValueError) as refused:
+        course_dates.plan_date_change(plan, {"activities": [change]}, terms, dated)
+    assert reason in editor.error_message(refused.value)
+
+
+def test_the_chat_moves_one_activity_and_can_confirm_it(my_course, sign_in, monkeypatch):
+    def refresh(professor, course, *, on_step):
+        with Session(engine, expire_on_commit=False) as sess:
+            moodle_dates.save(sess, course, _readings())
+
+    monkeypatch.setattr(moodle_dates, "refresh", refresh)
+    client, professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"activities": [{"activity": "11", "move_days": 1}]}, saved_plan=False)
+    result = job["result"]
+    dates = result["dates"]
+    assert dates["activities"] == ["11"] and dates["periods"] == []
+    assert dates["writable"] == 1 and dates["others"] == 0 and dates["approval"]
+    assert "**Short essay**: opens 2026-08-10 00:00 → 2026-08-11 00:00" in result["answer"]["text"]
+    done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply", data={"csrf": csrf},
+                       headers={"HX-Request": "true"})
+    assert done.status_code == 200 and len(launched) == 1
+    with Session(engine) as sess:
+        terms, _ = editor.definitions(sess, course)
+        saved = editor.load(sess, course, terms)
+    assert saved.activities["11"].opens == datetime(2026, 8, 11)
+
+
+def test_the_planner_sees_activity_names_and_ids_but_no_dates_or_students(my_course, sign_in, monkeypatch):
+    from musai.ai import gemini
+
+    seen = {}
+
+    def generate(**kwargs):
+        seen.update(kwargs)
+        return gemini.AiResult(ok=True, text="{}", calls=1)
+
+    monkeypatch.setattr(gemini, "generate", generate)
+    _, _, _, terms, _, plan, dated = _plan(my_course, sign_in, _readings())
+    course_dates.interpret(prompt="move the essay a day", current=plan, definitions=terms, conversation=[],
+                           dated=dated)
+    import json
+
+    sent = json.loads(seen["contents"])["plan"]["activities"]
+    assert sent == [{"id": "11", "name": "Short essay", "period": "PARCIAL 1"},
+                    {"id": "12", "name": "First exam", "period": "PARCIAL 1"}]
+    item = seen["response_schema"]["properties"]["activities"]["items"]
+    assert item["properties"]["activity"]["enum"] == ["11", "12"]
+
+
+# ── the Dates page ───────────────────────────────────────────────────────────
+
+class _Form(HTMLParser):
+    """The editor form's fields as a browser would send them."""
+
+    def __init__(self):
+        super().__init__()
+        self.fields, self._inside, self._select = {}, False, None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form" and (attrs.get("action") or "").endswith("/cronograma/editor"):
+            self._inside = True
+        if not self._inside or not attrs.get("name") and tag != "option":
+            return
+        if tag == "input" and attrs.get("type") not in ("submit", "checkbox") or (
+                tag == "input" and attrs.get("type") == "checkbox" and "checked" in attrs):
+            self.fields[attrs["name"]] = attrs.get("value", "")
+        elif tag == "select":
+            self._select = attrs["name"]
+        elif tag == "option" and self._select and "selected" in attrs:
+            self.fields[self._select] = attrs.get("value", "")
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._inside = False
+        if tag == "select":
+            self._select = None
+
+
+def _fields(html):
+    form = _Form()
+    form.feed(html)
+    return form.fields
+
+
+def test_the_dates_page_says_where_its_plan_started_and_keeps_own_dates_through_the_form(my_course, sign_in):
+    client, professor, course, *_ = _plan(my_course, sign_in)
+    page = client.get(f"/courses/{course.id}/cronograma").text
+    assert 'data-dates-source="moodle"' in page and 'data-dates-own="1"' in page and "data-dates-draft" not in page
+    assert "data-moodle-read" in page and 'data-fresh="yes"' in page and "data-dates-read-start" in page
+    fields = _fields(page)
+    assert fields["plan_base"] and fields["csrf"]
+    again = client.post(f"/courses/{course.id}/cronograma/editor", data={**fields, "action": "preview"}).text
+    assert 'data-dates-own="1"' in again and "data-dates-draft" not in again
+    # A copy that was tampered with is ignored: the starting plan is used instead.
+    body, signature = fields["plan_base"].rsplit(".", 1)
+    assert routes_dates._posted_plan(course, body + "." + "0" * len(signature)) is None
+    # Moving the period on the page moves the essay with it, and the page calls it unsaved.
+    moved = {**fields, "period_PARCIAL 1_opens": "2026-08-11T00:00", "period_PARCIAL 1_closes": "2026-09-14T23:59",
+             "period_PARCIAL 1_exam_opens": "2026-09-13T08:00", "period_PARCIAL 1_exam_closes": "2026-09-14T23:59"}
+    draft = client.post(f"/courses/{course.id}/cronograma/editor", data={**moved, "action": "preview"}).text
+    assert "data-dates-draft" in draft and "Short essay" in draft
+    shown = routes_dates._posted_plan(course, _fields(draft)["plan_base"])
+    assert shown.activities["11"].closes == OUTLIER + timedelta(days=1)
+
+
+def test_the_dates_page_reads_moodle_on_demand(my_course, sign_in, monkeypatch):
+    client, professor, course, *_ = _plan(my_course, sign_in)
+    work = []
+    monkeypatch.setattr(routes_dates.jobs, "launch", lambda job_id, kind, **kwargs: work.append((job_id, kwargs)))
+    url = f"/courses/{course.id}/cronograma/read"
+    assert client.post(url, data={"csrf": "nope"}).status_code == 403
+    started = client.post(url, data={"csrf": routes_dates._date_csrf(professor.id, course.id)})
+    assert started.status_code == 303 and len(work) == 1
+    job_id, kwargs = work[0]
+    assert started.headers["location"] == f"/courses/{course.id}/cronograma?read_job={job_id}"
+    assert kwargs["params"] == {"target": course.id, "action": "read"}
+
+    monkeypatch.setattr(moodle_dates, "refresh", lambda professor, course, *, on_step: on_step(moodle_dates.READING))
+    result = kwargs["work"](job_id)
+    assert result["ok"] and result["read_at"]
+    running = client.get(f"/courses/{course.id}/cronograma/reads/{job_id}").text
+    assert 'data-dates-read' in running and "every 2s" in running
+    jobs.update(job_id, status="done", result=result)
+    fragment = client.get(f"/courses/{course.id}/cronograma/reads/{job_id}").text
+    assert 'data-status="done"' in fragment and "every 2s" not in fragment and "Reload Dates" in fragment
+    # A schedule job's progress page does not open a reading, nor the other way round.
+    assert client.get(f"/courses/{course.id}/cronograma/jobs/{job_id}").status_code == 404
+
+
+def test_a_dates_job_that_fails_early_puts_the_plan_and_scheduled_runs_back(my_course, sign_in, monkeypatch):
+    from musai.automation import credentials
+    from musai.coursedates.plan import ActivityPlan, CoursePlan, FieldChange
+    from musai.models import Partial
+    from musai.moodle_spaces import course_host
+    from sqlmodel import select
+
+    _, professor, course, *_ = _plan(my_course, sign_in)
+    with Session(engine, expire_on_commit=False) as sess:
+        partial = sess.exec(select(Partial).where(Partial.course_id == course.id)).first()
+        run = ScheduledGradingRun(course_id=course.id, partial_id=partial.id, professor_id=professor.id,
+                                  phase="on_time", due_at=datetime.utcnow() + timedelta(days=3),
+                                  original_deadline=datetime.utcnow() + timedelta(days=3), scope={}, state="cancelled")
+        sess.add(run)
+        store.save_settings(sess, course.id, date_editor={"new": "plan"})
+        sess.commit()
+        run_id = run.id
+    plan = CoursePlan(idc="117", activities=[ActivityPlan(
+        cmid="11", modname="assign", name="Short essay", section=8, tab_label="", status=PLANNED,
+        changes=[FieldChange("duedate", True, datetime(2026, 9, 20, 23, 55))])])
+
+    def missing(*args, **kwargs):
+        raise credentials.CredentialsMissing("no login")
+
+    monkeypatch.setattr(credentials, "resolve_for_professor", missing)
+    result = routes_dates._apply_editor(1, professor.id, course.id, ("117", course_host(course)), plan, {},
+                                        previous_plan=None, cancelled=[run_id])
+    assert not result["ok"] and "Moodle login" in result["error"]
+    with Session(engine) as sess:
+        assert store.load(sess, course)["date_editor"] is None
+        assert sess.get(ScheduledGradingRun, run_id).state == "scheduled"
+
+    # An exception inside the job does the same.
+    monkeypatch.setattr(credentials, "resolve_for_professor", lambda *args, **kwargs: object())
+    from musai.coursedates import apply
+
+    def broken(**kwargs):
+        raise RuntimeError("browser crashed")
+
+    monkeypatch.setattr(apply, "apply_plan", broken)
+    with Session(engine) as sess:
+        store.save_settings(sess, course.id, date_editor={"new": "plan"})
+        sess.get(ScheduledGradingRun, run_id).state = "cancelled"
+        sess.commit()
+    with pytest.raises(RuntimeError):
+        routes_dates._apply_editor(1, professor.id, course.id, ("117", course_host(course)), plan, {},
+                                   previous_plan=None, cancelled=[run_id])
+    with Session(engine) as sess:
+        assert store.load(sess, course)["date_editor"] is None
+        assert sess.get(ScheduledGradingRun, run_id).state == "scheduled"

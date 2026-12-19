@@ -1,20 +1,41 @@
 {% from "chrome.html" import grading_moodle_link, grading_status with context %}
-<section class="card-flat p-4 space-y-3" aria-label="{{ t('Grading results') }}"
-         id="grading-results"
-         {% if job.running and not job.stale %}hx-get="/courses/{{ course.id }}/grader/runs/{{ job.id }}"
+{% from "job_feedback.html" import heading, quick_log with context %}
+{% set running = job.running and not job.stale %}
+{% set live = job.params.get('live_grading') %}
+{% set results = job.result.get('activities', {}) %}
+{% set attention = ['moodle_saved', 'moodle_save_pending', 'unavailable', 'changed', 'student_not_found'] %}
+{% set needs_review = results.values() | selectattr('state', 'in', attention) | list
+                      or results.values() | selectattr('unavailable') | list %}
+{% set state = 'running' if running else 'unknown' if job.stale else 'failed' if job.status == 'failed'
+               else 'review' if needs_review else 'done' %}
+{# Checks can import official grades locally. Only label a draft as a dry run. #}
+{% set draft_ids = run_records.values() | selectattr('action', 'equalto', 'draft') | map(attribute='activity.id') | list %}
+{% set preview = job.params.get('dry_run') or results.values() | selectattr('plans') | list
+                 or (job.params.activities and not job.params.activities | reject('in', draft_ids) | list) %}
+{% set title = t('Grading results') %}
+{% if running %}{% set title = t('Grading selected activities…') if live else t('Checking selected activities…') %}
+{% elif job.stale %}{% set title = t('This grading run was interrupted.') %}
+{% elif job.status == 'failed' %}{% set title = t('The grading run could not finish.') %}
+{% elif needs_review %}{% set title = t('Grading results') ~ ' · ' ~ t('Needs review') %}{% endif %}
+<section class="card-flat job-card grader-run" data-job-state="{{ state }}" hx-history="false"
+         aria-label="{{ t('Grading results') }}" id="grading-results"
+         {% if running %}hx-get="/courses/{{ course.id }}/grader/runs/{{ job.id }}"
          hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
-  <h3 class="font-semibold text-ink" role="status">
-    {% if job.running and not job.stale %}<span class="spin" aria-hidden="true"></span> {{ t('Grading selected activities…') if job.params.get('live_grading') else t('Checking selected activities…') }}
-    {% elif job.stale %}{{ t('This grading run was interrupted.') }}
-    {% elif job.status == 'failed' %}{{ t('The grading run could not finish.') }}
-    {% else %}{{ t('Grading results') }}{% endif %}
-  </h3>
-  {% if job.result.steps and job.running and not job.stale %}
-  <p class="text-sm text-muted">{{ msg(job.result.steps[-1].msg) }}</p>
+  {{ heading(title, state, job, 'live' if live else 'dry' if preview else none) }}
+  {% if job.params.get('one_student') %}
+  <p class="job-keep">{{ t('This run covered one student. The queue below uses the course filters.') }}</p>
   {% endif %}
-  {% if job.result.error %}<p class="text-sm text-danger">{{ msg(job.result.error) }}</p>{% endif %}
+  {% if running and job.result.steps %}
+  <p class="job-keep">{{ msg(job.result.steps[-1].msg) }}</p>
+  {% endif %}
+  {% if job.result.error %}<p class="job-keep text-danger">{{ msg(job.result.error) }}</p>{% endif %}
+  {% if live and (job.stale or job.status == 'failed') %}
+  <p class="job-warning">{{ t('Check the marks in Moodle before grading again. Some marks may already be saved.') }}</p>
+  {% endif %}
   {% if job.result.sega and job.result.sega.outcome == 'saved' %}
-  <p class="text-sm text-muted">{{ t('SEGA grades saved and verified for {date}.', date=job.result.sega.date) }}</p>
+  <p class="job-keep">{{ t('SEGA grades saved and verified for {date}.', date=job.result.sega.date) }}</p>
+  {% elif job.result.sega and not running %}
+  <p class="job-warning">{{ t('Check the saved grades in SEGA before trying another save.') }}</p>
   {% endif %}
   {% set labels = {
     'drafted': t('Drafts ready for review'), 'no_pending': t('No ungraded submitted work'),
@@ -25,44 +46,75 @@
     'unavailable': t('Moodle could not verify this activity'),
     'student_not_found': t('No pending quiz responses matched that student.')
   } %}
-  {% for activity_id, result in job.result.get('activities', {}).items() %}
+  {# Live jobs initially use "changed" as a placeholder for every unprocessed activity. #}
+  {% for activity_id, result in results.items() %}
   {% set row = run_records.get(activity_id) %}
-  {% if row %}
-  <div class="rounded-lg border border-line p-3 space-y-2">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 class="font-medium text-ink">{{ row.activity.name }}</h4>
+  {% if row and not (result.state == 'changed' and (running or job.stale or job.status == 'failed')) %}
+  <article class="grader-result">
+    <header>
+      <div>
+        <h4>{{ row.activity.name }}</h4>
+        <p class="{{ 'grader-attention' if result.state in attention else 'grader-outcome' }}">
+          {% if result.state in grading_status_labels %}
+            {{ grading_status(result.state) }}{% if result.submitted %} · {{ t('{graded} of {submitted} graded', graded=result.graded, submitted=result.submitted) }}{% endif %}
+          {% elif result.state == 'no_pending' and result.unavailable %}{{ t('Needs review') }}
+          {% elif running and result.state == 'moodle_saved' %}{{ t('Marks saved in Moodle') }}
+          {% else %}{{ labels.get(result.state, t('Needs review')) }}{% endif %}
+        </p>
+      </div>
       {{ grading_moodle_link(row.activity, moodle_host) }}
-    </div>
-    <p class="text-sm text-muted">
-      {% if result.state in grading_status_labels %}
-      {{ grading_status(result.state) }}{% if result.submitted %} · {{ t('{graded} of {submitted} graded', graded=result.graded, submitted=result.submitted) }}{% endif %}
-      {% else %}{{ result.reason or labels.get(result.state, result.state) }}{% endif %}
-    </p>
-    {% if result.saved_marks is defined %}
-    <p class="text-xs text-muted">
-      {{ t('{count} marks verified', count=result.saved_marks) }}
-      {% if result.unsaved_marks %} · {{ t('{count} marks need attention', count=result.unsaved_marks) }}{% endif %}
-      {% if result.captured_grades is defined %} · {{ t('{count} official grades captured', count=result.captured_grades) }}{% endif %}
-      <a class="ml-2 font-medium underline" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
-    </p>
+    </header>
+    {% if result.reason %}<p>{{ msg(result.reason) }}</p>{% endif %}
+    {% if not running and (result.state == 'moodle_save_pending' or result.unsaved_marks) %}
+    <p class="grader-attention">{{ t('Check the marks in Moodle before grading again. Some marks may already be saved.') }}</p>
     {% endif %}
-    {% if result.plans and not job.params.get('dry_run') %}
-    <p class="text-xs text-muted">{{ t('After saving the reviewed marks in Moodle, refresh the Gradebook to capture the official grades.') }}
-      <a class="font-medium underline" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
-    </p>
+    {% if result.saved_marks is defined %}
+    <div class="grader-counts">
+      <span>{{ t('{count} marks verified', count=result.saved_marks) }}</span>
+      {% if result.unsaved_marks %}<span class="grader-attention">{{ t('{count} marks need attention', count=result.unsaved_marks) }}</span>{% endif %}
+      {% if result.captured_grades is defined %}<span>{{ t('{count} official grades captured', count=result.captured_grades) }}</span>{% endif %}
+      <a class="grader-link" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
+    </div>
     {% endif %}
     {% if result.plans and result.inferred_criteria %}
-    <p class="text-xs text-muted">{{ t('Criteria inferred from the activity instructions. You can add an instructor guide for future drafts.') }}</p>
+    <p>{{ t('Criteria inferred from the activity instructions. You can add an instructor guide for future drafts.') }}</p>
     {% endif %}
     {% for plan in result.get('plans', []) %}
-    <details class="border-t border-line pt-2 text-sm">
-      <summary class="cursor-pointer font-medium">{{ plan.full_name }} · {{ plan.proposed_grade }}/{{ plan.maximum_points }}</summary>
-      <p class="mt-2 whitespace-pre-wrap">{{ plan.proposed_feedback }}</p>
-      {% if plan.criteria %}<ul class="list-disc pl-5 mt-2 text-muted">{% for criterion in plan.criteria %}<li>{{ criterion.label }}</li>{% endfor %}</ul>{% endif %}
+    <details class="grader-plan">
+      <summary><span>{{ plan.full_name }}</span><strong>{{ plan.proposed_grade }}/{{ plan.maximum_points }}</strong></summary>
+      {% if plan.submitted_at or plan.file_names %}
+      <div class="grader-evidence">
+        {% if plan.submitted_at %}<p>{{ plan.submitted_at }}</p>{% endif %}
+        {% for file in plan.file_names %}<p>{{ file }}</p>{% endfor %}
+      </div>
+      {% endif %}
+      <p class="whitespace-pre-wrap">{{ plan.proposed_feedback }}</p>
+      {% if plan.criteria %}
+      <ul class="list-disc pl-5 mt-2">{% for criterion in plan.criteria %}<li>{{ criterion.label }}</li>{% endfor %}</ul>
+      {% endif %}
     </details>
     {% endfor %}
-    {% for item in result.get('unavailable', []) %}<p class="text-sm text-muted">{{ item.name }} · {{ item.reason }}</p>{% endfor %}
-  </div>
+    {% for item in result.get('unavailable', []) %}
+    <div class="grader-exception">
+      <span class="chip chip-warning">{{ t('Needs review') }}</span>
+      <strong>{{ item.name }}</strong>
+      <p>
+        {% if item.reason == 'Open this file in Moodle to assess it.' %}{{ t('Open this file in Moodle to assess it.') }}
+        {% elif item.reason == 'Moodle did not provide a supported submission file.' %}{{ t('Moodle did not provide a supported submission file.') }}
+        {% elif item.reason == 'Open this longer response in Moodle to assess it.' %}{{ t('Open this longer response in Moodle to assess it.') }}
+        {% elif item.reason == 'Review this response in Moodle. This draft view supports ungraded text essays.' %}
+          {{ t('Review this response in Moodle. This draft view supports ungraded text essays.') }}
+        {% else %}{{ msg(item.reason) }}{% endif %}
+      </p>
+    </div>
+    {% endfor %}
+    {% if result.plans and not job.params.get('dry_run') %}
+    <p>{{ t('After saving the reviewed marks in Moodle, refresh the Gradebook to capture the official grades.') }}
+      <a class="grader-link" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
+    </p>
+    {% endif %}
+  </article>
   {% endif %}
   {% endfor %}
+  {{ quick_log(job.result.steps, state) }}
 </section>

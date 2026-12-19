@@ -1232,6 +1232,40 @@ CATALOGUE: dict[str, str] = {
     "Review in Moodle": "Revisar en Moodle",
     "Review mapping": "Revisar asignación",
     "Grade selected activities": "Calificar actividades seleccionadas",
+    "Starting the grading run…": "Iniciando la revisión de calificaciones…",
+    "Preview drafts or confirm a live save.": "Revisa los borradores o confirma el guardado en Moodle.",
+    "For grade checks only · {count}": "Solo consulta de calificaciones · {count}",
+    "Choose a listed grading method.": "Elige un método de calificación de la lista.",
+    "Paste a Moodle assignment link or its numeric activity id.":
+        "Pega el enlace de una tarea de Moodle o el identificador numérico de la actividad.",
+    "Open this file in Moodle to assess it.": "Abre este archivo en Moodle para evaluarlo.",
+    "Moodle did not provide a supported submission file.": "Moodle no proporcionó un archivo de entrega compatible.",
+    "Open this longer response in Moodle to assess it.": "Abre esta respuesta extensa en Moodle para evaluarla.",
+    "Review this response in Moodle. This draft view supports ungraded text essays.":
+        "Revisa esta respuesta en Moodle. Esta vista permite preparar borradores para ensayos de texto sin calificar.",
+    "The Moodle roster, submission states, files or grades changed since the dry run. Refresh and review a new plan.":
+        "La lista del grupo, el estado de las entregas, los archivos o las calificaciones cambiaron en Moodle desde la simulación. Actualiza y revisa un nuevo plan.",
+    "The assignment deadline has not passed. Early zeroes require the separate confirmation.":
+        "El plazo de entrega sigue abierto. Para poner ceros antes del cierre se necesita una confirmación adicional.",
+    "There are no ungraded no-submission rows left to save.":
+        "Ya no hay estudiantes sin entrega que estén pendientes de calificar.",
+    "Some activities no longer match this status. Apply the filters again before grading.":
+        "Algunas actividades cambiaron de estado. Vuelve a aplicar los filtros antes de calificar.",
+    "Gradebook checks cover the whole class.": "La consulta de calificaciones incluye a todo el grupo.",
+    "Whole class": "Todo el grupo",
+    "Drafts only. Moodle marks stay unchanged.": "Solo borradores. Se conservan las calificaciones en Moodle.",
+    "Preview grades": "Ver borradores",
+    "Live grading recalculates marks from the pending work.":
+        "Al calificar en vivo, se vuelven a evaluar las entregas pendientes.",
+    "Imports the official Moodle grades into Gradebook.":
+        "Importa las calificaciones oficiales de Moodle al libro de calificaciones.",
+    "This run covered one student. The queue below uses the course filters.":
+        "Esta revisión abarcó a un estudiante. La lista de abajo usa los filtros del curso.",
+    "Check the marks in Moodle before grading again. Some marks may already be saved.":
+        "Revisa las calificaciones en Moodle antes de volver a calificar. Es posible que algunas ya se hayan guardado.",
+    "Check the saved grades in SEGA before trying another save.":
+        "Revisa las calificaciones guardadas en SEGA antes de volver a guardar.",
+    "Marks saved in Moodle": "Puntos guardados en Moodle",
     "Grading selected activities…": "Calificando las actividades seleccionadas…",
     "Generate preview": "Generar vista previa",
     "Generate and publish to Moodle": "Generar y publicar en Moodle",
@@ -1500,7 +1534,6 @@ CATALOGUE: dict[str, str] = {
     "Download it →": "Descargar →",
     "Download the .mbz": "Descargar el archivo .mbz",
     "Download the gradebook": "Descargar el libro de calificaciones",
-    "Draft submitted work with AI": "Preparar borradores de calificación con IA",
     "Dry run complete — nothing was saved": "Simulación terminada. No se guardaron cambios.",
     "Due {date}": "Fecha límite {date}",
     "English": "English",
@@ -1565,7 +1598,6 @@ CATALOGUE: dict[str, str] = {
     "Moves the closing date and shifts later dates by the same amount. Moodle is updated only after you apply the plan.": "Mueve la fecha de cierre y recorre las fechas posteriores por el mismo número de días. Moodle se actualiza cuando aplicas el plan.",
     "Never imported.": "Sin importaciones.",
     "Next": "Siguiente paso",
-    "Next slice · no AI call was made here.": "Esta revisión se hizo sin IA.",
     "No activities imported yet": "Aún no se han importado actividades",
     "No file attachment found": "No se encontró un archivo adjunto",
     "No grade or comment was changed.": "Las calificaciones y los comentarios se conservaron.",
@@ -1688,7 +1720,6 @@ CATALOGUE: dict[str, str] = {
     "The previous values can be restored with --restore": "Los valores anteriores pueden restablecerse con --restore",
     "The restore session counted <strong>{count}</strong> activities. <strong>The count may be inaccurate.</strong> Open the course and check before retrying.": "La sesión de restauración contó <strong>{count}</strong> actividades. <strong>El total puede ser impreciso.</strong> Abre el curso y revisa el resultado antes de volver a intentarlo.",
     "The small label next to Content. For example: A1 level.": "La etiqueta pequeña junto a «Contenido». Ej.: Nivel A1.",
-    "The vision draft is the next build slice": "Los borradores con IA aún no están disponibles aquí.",
     "The weights add up to {total}%. The expected total is 100%.": "La ponderación suma {total}%. El total esperado es 100%.",
     "The writer stopped before filling or submitting any grade.": "El proceso se detuvo antes de capturar o guardar calificaciones.",
     "The zero-grade check failed": "Falló la revisión de calificaciones de 0",

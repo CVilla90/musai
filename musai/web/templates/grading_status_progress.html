@@ -1,10 +1,12 @@
+{% from "job_feedback.html" import elapsed with context %}
 {% set running = status_job and status_job.running and not status_job.stale %}
 <div id="grading-status-progress"
      {% if running %}data-running hx-get="/courses/{{ course.id }}/grader/runs/{{ status_job.id }}"
      hx-trigger="load delay:1s" hx-swap="outerHTML"{% endif %}>
   {% if running %}
-  <p class="flex items-center gap-2">
+  <p class="grader-check">
     <span class="spin" aria-hidden="true"></span>
+    <span>
     {% if status_job.result.stage == 'checking' %}
       {{ t('Checking activity {current} of {total} in Moodle…',
            current=status_job.result.activity, total=status_job.result.total) }}
@@ -15,6 +17,8 @@
     {% else %}
       {{ t('Starting the status check…') }}
     {% endif %}
+    </span>
+    {{ elapsed(status_job, 'running') }}
   </p>
   {% elif status_job %}
     {% if status_job.stale %}
@@ -33,7 +37,7 @@
     {% set checked = status_job.result.get('activities', {}).values()
       | rejectattr('state', 'in', ['changed', 'unavailable']) | list | length %}
     {% set total = status_job.params.activities | length %}
-    <p>{{ t('Updated {checked} of {total} activity statuses.', checked=checked, total=total) }}</p>
+    <p {% if checked < total %}class="grader-attention"{% endif %}>{{ t('Updated {checked} of {total} activity statuses.', checked=checked, total=total) }}</p>
     {% endif %}
   {% elif notice == 'empty' %}
   <p>{{ t('No visible activities can be checked in Moodle.') }}</p>

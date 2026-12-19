@@ -1,71 +1,64 @@
+{% from "job_feedback.html" import heading, quick_log with context %}
 {% set result = job.result or {} %}
-{% set running = job.status in ('pending', 'running') %}
-
-<div class="card p-5 border-l-4"
-     style="border-left-color:{% if job.status == 'done' and result.outcome == 'saved' %}var(--success){% elif job.status == 'failed' or result.outcome in ('refused', 'unknown') %}var(--danger){% else %}var(--warning){% endif %}"
+{% set running = job.status in ('pending', 'running') and not job.stale %}
+{% set live = job.kind == 'activity_zero_apply' or result.mode == 'zero_apply' %}
+{% set state = 'running' if running else 'unknown' if job.stale and live
+               else 'failed' if job.stale or job.status == 'failed'
+               else 'refused' if result.outcome == 'refused'
+               else 'done' if result.mode == 'zero_dryrun' or result.outcome == 'saved' else 'unknown' %}
+{% set title = t('MUS+AI could not prove what Moodle saved') %}
+{% if running %}{% set title = t('Zero-grade check queued…') if job.status == 'pending' else t('Checking the live assignment…') %}
+{% elif state == 'failed' %}{% set title = t('The zero-grade check failed') %}
+{% elif state == 'refused' %}{% set title = t('Nothing was saved') %}
+{% elif state == 'done' %}{% set title = t('Zero grades saved and verified') if live else t('Review proposed zero grades') %}{% endif %}
+<div class="card-flat job-card grader-zero" data-job-state="{{ state }}" hx-history="false"
      {% if running %}
      hx-get="/courses/{{ course_id }}/activities/{{ activity_id }}/grader/zero-jobs/{{ job.id }}"
      hx-trigger="every 1s" hx-swap="outerHTML"
      {% endif %}>
-  <div class="flex items-center gap-3">
-    {% if running %}<span class="spin"></span>{% endif %}
-    <p class="font-semibold text-ink">
-      {% if job.status == 'pending' %}{{ t('Zero-grade check queued…') }}
-      {% elif job.status == 'running' %}{{ t('Checking the live assignment…') }}
-      {% elif job.status == 'failed' %}{{ t('The zero-grade check failed') }}
-      {% elif result.mode == 'zero_dryrun' %}{{ t('Review proposed zero grades') }}
-      {% elif result.outcome == 'saved' %}{{ t('Zero grades saved and verified') }}
-      {% elif result.outcome == 'refused' %}{{ t('Nothing was saved') }}
-      {% else %}{{ t('MUS+AI could not prove what Moodle saved') }}{% endif %}
-    </p>
-  </div>
-
-  {% if result.steps %}
-  <ol class="text-xs font-mono space-y-1 mt-3">
-    {% for item in result.steps %}
-    <li class="text-muted"><span style="opacity:.55">{{ item.t }}</span>
-      <span class="ml-2">{% if running and loop.last %}▸{% else %}✓{% endif %} {{ msg(item.msg) }}</span>
-    </li>
-    {% endfor %}
-  </ol>
-  {% endif %}
-
-  {% if job.status == 'failed' %}
-  <p class="text-sm text-ink mt-3">{{ msg(result.error) or t('The browser stopped before a verified result.') }}</p>
-  <p class="text-xs text-muted mt-2">{{ t('Do not retry a live save from this message; refresh Moodle first.') }}</p>
+  {{ heading(title, state, job, 'live' if live else 'dry') }}
+  <div class="job-body">
+  {% if result.activity_name %}<h4 class="font-semibold">{{ result.activity_name }}</h4>{% endif %}
+  {% if running %}
+    {% if result.steps %}<p>{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+  {% elif state == 'failed' or job.stale %}
+    <p>{{ msg(result.error) or t('The browser stopped before a verified result.') }}</p>
+    <p class="job-hint">{{ t('Do not retry a live save from this message; refresh Moodle first.') if live else t('No grade or comment was changed.') }}</p>
 
   {% elif job.status == 'done' and result.mode == 'zero_dryrun' %}
-  <div class="mt-4 flex flex-wrap gap-2">
-    <span class="chip chip-quiet">{{ t('{count} proposed zeroes', count=result.target_count) }}</span>
-    <span class="chip chip-quiet">{{ t('{count} with submissions · unchanged', count=result.submitted_count) }}</span>
+  <div class="grader-counts">
+    <span>{{ t('{count} proposed zeroes', count=result.target_count) }}</span>
+    <span>{{ t('{count} with submissions · unchanged', count=result.submitted_count) }}</span>
     {% if result.already_graded_missing_count %}
-    <span class="chip">{{ t('{count} existing grades · skipped', count=result.already_graded_missing_count) }}</span>
+    <span>{{ t('{count} existing grades · skipped', count=result.already_graded_missing_count) }}</span>
     {% endif %}
+    {% if result.other_count %}<span class="grader-attention">{{ t('{count} need attention', count=result.other_count) }}</span>{% endif %}
   </div>
 
+  {% if result.target_count %}
   {% if result.before_deadline %}
-  <div class="mt-4 rounded-lg p-3 text-sm" style="background:var(--danger-tint);color:var(--danger-deep)">
+  <div class="grader-note grader-error">
     <strong>{{ t('The deadline has not passed.') }}</strong> {{ t('Moodle says {date}.', date=result.deadline) }}
     {{ t('Saving now makes these zeroes visible before the submission window closes.') }}
   </div>
+  {% elif result.deadline %}
+  <p>{{ t('Due {date}', date=result.deadline) }}</p>
   {% endif %}
 
-  <details class="mt-4 border border-line rounded-lg p-3" open>
-    <summary class="text-sm font-semibold text-ink cursor-pointer">
-      {{ t('Review all {count} students', count=result.target_count) }}
-    </summary>
-    <div class="grid sm:grid-cols-2 gap-x-5 gap-y-1 mt-3 text-xs text-muted">
+  <details class="grader-review" open>
+    <summary>{{ t('Review all {count} students', count=result.target_count) }}</summary>
+    <ul class="grader-names">
       {% for row in result.targets %}
-      <span>{{ row.full_name }} <span class="val">→ 0</span></span>
+      <li><span>{{ row.full_name }}</span><strong>→ 0</strong></li>
       {% endfor %}
-    </div>
+    </ul>
   </details>
 
-  {% if result.target_count %}
   <form method="post"
         action="/courses/{{ course_id }}/activities/{{ activity_id }}/grader/zeros/apply"
         class="mt-4 space-y-3" data-loading="{{ t('Saving and verifying Moodle grades…') }}">
     <input type="hidden" name="plan_job_id" value="{{ job.id }}">
+    <span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
     <label class="flex items-start gap-2 text-sm text-ink">
       <input type="checkbox" name="confirm" value="save" required class="mt-1">
       <span>{{ t('I reviewed these {count} names and approve a grade of 0 for each row currently marked <em>Sin entrega</em>.', count=result.target_count) }}</span>
@@ -79,8 +72,10 @@
     <button type="submit" class="btn btn-accent">
       {{ t('Save {count} zero grades to Moodle', count=result.target_count) }}
     </button>
-    <span class="text-xs text-muted ml-2">{{ t('One save · then every value is fetched again.') }}</span>
+    <p class="job-hint">{{ t('One save · then every value is fetched again.') }}</p>
   </form>
+  {% else %}
+  <p>{{ t('No grade or comment was changed.') }}</p>
   {% endif %}
 
   {% elif job.status == 'done' and result.mode == 'zero_apply' %}
@@ -88,17 +83,27 @@
     <p class="text-sm text-ink mt-3">
       {{ t('A fresh Moodle read verified <strong>{verified} of {total}</strong> intended grades as zero.', verified=result.verified_count, total=result.target_count) }}
     </p>
-    <p class="text-xs text-muted mt-2">
+    <p class="job-hint">
       {{ t('Submitted work and feedback comments were untouched.') }}
       {% if result.save_timed_out %}{{ t('Moodle timed out when saving. A separate read verified the saved values.') }}{% endif %}
     </p>
     {% elif result.outcome == 'refused' %}
-    <p class="text-sm text-ink mt-3">{{ result.reason }}</p>
-    <p class="text-xs text-muted mt-2">{{ t('The writer stopped before filling or submitting any grade.') }}</p>
+    <p>
+      {% if result.reason == 'The Moodle roster, submission states, files or grades changed since the dry run. Refresh and review a new plan.' %}
+        {{ t('The Moodle roster, submission states, files or grades changed since the dry run. Refresh and review a new plan.') }}
+      {% elif result.reason == 'The assignment deadline has not passed. Early zeroes require the separate confirmation.' %}
+        {{ t('The assignment deadline has not passed. Early zeroes require the separate confirmation.') }}
+      {% elif result.reason == 'There are no ungraded no-submission rows left to save.' %}
+        {{ t('There are no ungraded no-submission rows left to save.') }}
+      {% else %}{{ msg(result.reason) }}{% endif %}
+    </p>
+    <p class="job-hint">{{ t('The writer stopped before filling or submitting any grade.') }}</p>
     {% else %}
     <p class="text-sm text-ink mt-3">
       {{ t('Moodle showed {verified} of {total} intended values. The outcome for {unverified} grades is <strong>unknown</strong>. Refresh Moodle before trying again. MUS+AI does not retry saves automatically.', verified=result.verified_count, total=result.target_count, unverified=result.unverified_count) }}
     </p>
     {% endif %}
   {% endif %}
+  </div>
+  {{ quick_log(result.steps, state) }}
 </div>

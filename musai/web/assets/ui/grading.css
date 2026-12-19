@@ -1,0 +1,181 @@
+/* Grading and activity setup. The Gradebook sheet has its own layout. */
+.grader {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.grader [hidden] { display: none; }
+.grader .btn { min-height: 2.75rem; border-radius: 2rem; text-align: center; }
+.grader .btn-accent { background: var(--ink); color: var(--paper); }
+[data-theme="campus"] .grader .btn-accent { background: var(--brand); color: var(--accent-on); }
+.grader .btn-accent:hover:not(:disabled) { background: var(--brand-ink); color: var(--accent-on); }
+.grader .btn-ghost { border-color: var(--line-strong); }
+.grader .btn-tint { border-color: var(--accent); }
+.grader .chip { font-size: .8rem; }
+.grader .chip-quiet { color: var(--ink-soft); }
+.grader :is(a, button, select, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--brand-ink); outline-offset: 2px;
+}
+.grader summary { cursor: pointer; font-size: .93rem; font-weight: 620; }
+.grader-link {
+  display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--brand-ink);
+  font-size: .9rem; font-weight: 620; text-underline-offset: .18em;
+}
+.grader-link:hover { text-decoration: underline; }
+.grader-heading, .grader-toolbar, .grader-actions, .grader-check, .grader-counts, .grader-note,
+.grader-result > header, .grader-submission {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .9rem;
+}
+.grader-heading, .grader-toolbar, .grader-result > header, .grader-submission { justify-content: space-between; }
+.grader-heading { margin-bottom: 1.1rem; }
+.grader-heading h2 {
+  font: 690 clamp(1.9rem, 4.8cqw, 3.25rem)/1.1 var(--sans);
+  letter-spacing: -.055em; text-wrap: balance;
+}
+.grader-heading nav { margin: 0; gap: .25rem; }
+.grader-heading nav .btn { padding-inline: .8rem; background: transparent; color: var(--ink-soft); border: 0; }
+.grader-heading nav .btn[aria-current] { background: var(--accent-tint); color: var(--accent-deep); }
+.grader-heading nav .btn:hover { color: var(--brand-ink); background: var(--brand-tint); }
+.grader-note { background: var(--warning-tint); color: var(--warning); padding: .8rem 1rem; border-radius: .9rem; font-size: .91rem; }
+.grader-note.grader-error { background: var(--danger-tint); color: var(--danger-deep); }
+.grader-note .grader-link { margin-left: auto; color: inherit; text-decoration: underline; }
+.grader-empty { padding: 2.5rem 1rem; text-align: center; }
+.grader-foot { text-align: right; }
+.grader > :is(.job-card, .grader-note, .grader-filters), .grader-toolbar, [data-status-changed] { margin-bottom: .9rem; }
+
+/* Keep active filters and the scope above the work they affect. */
+.grader-filters summary { padding: .8rem 1rem; }
+.grader-filters summary span { margin-left: .6rem; font-size: .86rem; font-weight: 500; color: var(--ink-soft); }
+.grader-filters form {
+  border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: .7rem; align-items: end; padding: 0 1rem 1rem;
+}
+.grader-filters label { font-size: .83rem; font-weight: 570; color: var(--ink-soft); }
+.grader-filters form > div:last-child { grid-column: 1 / -1; }
+.grader :is(select, textarea, input[name=moodle_ref]) {
+  border-radius: .75rem; min-height: 2.75rem; width: 100%; min-width: 0;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  padding: .55rem .7rem; font-weight: 450; font-size: .925rem; text-overflow: ellipsis;
+}
+.grader-toolbar { align-items: start; gap: .85rem; color: var(--ink-soft); font-size: .86rem; }
+.grader-batch { margin-left: auto; text-align: right; }
+.grader-batch p { margin-top: .4rem; }
+.grader-refresh [role=status] p { margin-top: .45rem; }
+.grader-start {
+  position: fixed; inset: auto 1rem max(1rem, env(safe-area-inset-bottom)); z-index: 20;
+  display: flex; align-items: center; justify-content: center; gap: .65rem;
+  margin-inline: auto; width: fit-content; max-width: calc(100% - 2rem);
+  padding: .75rem 1.1rem; border: 1px solid var(--line-strong); border-radius: 1rem;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow);
+}
+.grader-check, #grading-status-starting { gap: .5rem; }
+.grader-check .job-clock { font-size: inherit; }
+#grading-status-starting, #grading-status-starting.htmx-request + #grading-status-progress { display: none; }
+#grading-status-starting.htmx-request { display: flex; align-items: center; }
+.grader-row {
+  display: grid; align-items: center; gap: 1rem;
+  grid-template-columns: minmax(0,1fr) 24% 29%;
+  padding: 1rem clamp(1rem, 2cqw, 1.5rem);
+}
+.grader-row + .grader-row, .grader-result, .grader-plan, .grader-submission, .grader-exception {
+  border-top: 1px solid var(--line);
+}
+.grader-item { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .3rem .5rem; }
+.grader-item > a { grid-column: 2; grid-row: 1 / 3; width: 2.75rem; height: 2.75rem; font-size: 1.08rem; }
+.grader-item > a:hover { color: var(--brand-ink); background: var(--brand-tint); text-decoration: none; }
+.grader-item h3, .grader-result h4 { font-size: 1.03rem; line-height: 1.36; font-weight: 670; letter-spacing: -.016em; }
+.grader-meta, .grader-status, .grader-row-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .65rem; color: var(--ink-soft); font-size: .84rem;
+}
+.grader-meta span:first-child { font-weight: 600; }
+.grader-meta { grid-column: 1; }
+.grader-status small { width: 100%; font-size: .8rem; color: var(--muted); }
+[data-grading-status=fully_graded] .chip { background: var(--success-tint); color: var(--success); border-color: transparent; }
+.grader-row-actions { justify-content: end; }
+.grader-row-actions .btn { padding-inline: .9rem; }
+
+/* Confirmation is scoped to the current request. Dry runs never post confirm_grading. */
+.grader-dialog {
+  width: min(35rem, calc(100vw - 2rem)); max-height: 92dvh; overflow: auto; margin: auto;
+  padding: clamp(1rem, 4vw, 1.5rem); color: var(--ink); font-size: .91rem;
+  overscroll-behavior: contain;
+}
+.grader-dialog::backdrop { background: rgb(19 17 16 / .55); }
+.grader-dialog header { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
+.grader-dialog h3 { font-size: 1.35rem; font-weight: 680; letter-spacing: -.03em; line-height: 1.25; }
+.grader-dialog p { margin-top: .5rem; color: var(--ink-soft); }
+.grader-dialog ul { overflow: auto; max-height: 23dvh; margin-top: .85rem; padding-inline: .85rem; background: var(--paper); border-radius: .8rem; }
+.grader-dialog li { padding-block: .6rem; font-weight: 600; }
+.grader-dialog li + li, .grader-choice { border-top: 1px solid var(--line); }
+.grader-dialog small { display: block; font-weight: 450; font-size: .84rem; color: var(--ink-soft); }
+.grader-choice { display: flex; align-items: center; gap: .7rem; padding-block: .85rem; }
+.grader-choice:first-of-type { margin-top: .85rem; }
+.grader-choice p { margin-top: 0; }
+.grader-choice .btn { flex: none; max-width: 48%; margin-left: auto; }
+.grader-choice .job-mode { margin-right: .25rem; }
+.grader-dialog .btn-quiet { flex: none; color: var(--ink-soft); padding-inline: .65rem; margin-top: -.45rem; }
+.grader-choice:last-child { padding-bottom: 0; }
+
+/* Run receipts, supporting files and reviewable zeroes. */
+.grader-run[data-job-state=review] { --job-color: var(--warning); --job-tint: var(--warning-tint); }
+.grader-result { padding: 1rem var(--job-pad); font-size: .91rem; color: var(--ink-soft); }
+.grader-result > header { margin-bottom: .65rem; color: var(--ink); }
+.grader-result > header > div, .grader-submission > div { flex: 1 1 14rem; min-width: 0; }
+.grader-outcome, .grader-attention { font-weight: 570; color: var(--ink-soft); }
+.grader-attention { color: var(--warning); }
+.grader-counts { gap: .5rem; margin-block: .4rem; font-size: .85rem; }
+.grader-counts > span { border-radius: .55rem; background: var(--line-soft); padding: .35rem .65rem; }
+.grader-counts .grader-link { margin-left: auto; }
+.grader-plan, .grader-exception { margin-block: .65rem; }
+.grader-plan[open] { padding-bottom: .5rem; }
+.grader-plan summary { display: flex; gap: .65rem; align-items: center; min-height: 3rem; color: var(--ink); }
+.grader-plan summary::before {
+  content: ""; flex: none; width: .5rem; height: .5rem; border: solid var(--ink-soft);
+  border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+.grader-plan[open] summary::before { transform: rotate(135deg); }
+.grader-plan summary strong { margin-left: auto; white-space: nowrap; }
+.grader-evidence { margin-bottom: .65rem; padding: .65rem .85rem; border-radius: .8rem; background: var(--paper); }
+.grader-exception, .grader-submission { padding-top: .85rem; }
+.grader-exception strong { margin-left: .4rem; }
+.grader-exception p, .grader-submission p { margin-top: .25rem; color: var(--ink-soft); }
+.grader-review { padding: 0 1rem; border: 1px solid var(--line); border-radius: .9rem; }
+.grader-review summary { padding-block: .75rem; }
+.grader-review[open] { padding-bottom: 1rem; }
+.grader-names { display: grid; gap: .3rem 1.4rem; grid-template-columns: repeat(auto-fit,minmax(min(15rem,100%),1fr)); }
+.grader-names li { display: flex; gap: .75rem; justify-content: space-between; border-top: 1px solid var(--line); padding-block: .4rem; }
+.grader-names strong { white-space: nowrap; }
+.grader-zero label { min-height: 2.75rem; cursor: pointer; }
+.grader-zero input { flex: none; width: 1.25rem; height: 1.25rem; margin-top: 0; }
+.grader-setup { max-width: 54rem; margin-inline: auto; }
+.grader-setup .grader-heading > div { flex: 1 1 24rem; min-width: 0; }
+.grader-setup .grader-heading h2 { font-size: clamp(1.65rem, 4cqw, 2.35rem); }
+.grader-setup .grader-note:not(.grader-error) { color: var(--success); background: var(--success-tint); }
+#grading-method { padding: clamp(1rem, 3cqw, 1.75rem); scroll-margin-top: 10rem; }
+#grading-method textarea { display: block; resize: vertical; line-height: 1.6; }
+#grading-method .grader-actions { border-top: 1px solid var(--line); padding-top: 1rem; }
+
+@container (max-width: 51rem) {
+  .grader-row { grid-template-columns: minmax(0,1fr) 40%; gap: .65rem 1rem; }
+  .grader-status { grid-column: 1; }
+  .grader-row-actions { grid-column: 2; grid-row: 1 / 3; }
+}
+@container (max-width: 39rem) {
+  .grader-heading h2 { font-size: 1.65rem; }
+  .grader-row { display: flex; flex-direction: column; align-items: stretch; }
+  .grader-heading nav .btn { padding-inline: .65rem; }
+  .grader-row-actions { justify-content: start; }
+  .grader-toolbar, .grader-refresh, .grader-batch { display: grid; width: 100%; min-width: 0; text-align: left; }
+  .grader-row-actions .btn { width: 100%; }
+  .grader-heading nav { column-gap: 0; }
+  .grader-batch { margin-left: 0; }
+  .grader-filters summary span { display: block; margin-left: 1.1rem; }
+  .grader-counts .grader-link { margin-left: 0; }
+}
+@media (max-width: 36rem) {
+  .grader-choice { display: grid; }
+  .grader-choice .btn { max-width: none; margin: 0; }
+  .grader :is(select, textarea, input[name=moodle_ref]) { font-size: 1rem; }
+}

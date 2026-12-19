@@ -199,6 +199,26 @@ def _most_common(pairs: list) -> Optional[tuple]:
     return min(pair for pair, count in counts.items() if count == best)  # ties: the earliest
 
 
+def _window_pair(pairs: list, fallback: tuple) -> Optional[tuple]:
+    """The window most of these activities hold. When none has both dates (openings left off in
+    Moodle, say), the most common date of each end, the other end from `fallback`; activities that
+    differ keep their own dates, so the plan still holds what Moodle holds (Codex, December 19)."""
+    full = _most_common(pairs)
+    if full or not pairs:
+        return full
+    opens = Counter(pair[0] for pair in pairs if pair[0])
+    closes = Counter(pair[1] for pair in pairs if pair[1])
+    if not opens and not closes:
+        return None
+    first = lambda counts: min(day for day, count in counts.items() if count == max(counts.values()))  # noqa: E731
+    o, c = (first(opens) if opens else None), (first(closes) if closes else None)
+    if o is None:
+        o = fallback[0] if fallback[0] and fallback[0] < c else c - timedelta(days=7)
+    if c is None:
+        c = fallback[1] if fallback[1] and fallback[1] > o else o + timedelta(days=7)
+    return (o, c) if o < c else (o, o + timedelta(days=7))
+
+
 def schedule(sess, course, definitions: list[dict], data: dict, fallback):
     """The plan Moodle holds now, or None when the readings cannot make a valid one.
 
@@ -230,7 +250,9 @@ def schedule(sess, course, definitions: list[dict], data: dict, fallback):
             read.append((str(cmid), key, is_exam, pair, reading))
     windows, unread = {}, []
     for key, suggested in fallback.windows.items():
-        normal, test = _most_common(regular.get(key, [])), _most_common(exam.get(key, []))
+        normal = _window_pair(regular.get(key, []), editor.edges(suggested, False))
+        test = _window_pair(exam.get(key, []), (suggested.exam_opens, suggested.exam_closes)
+                            if suggested.exam_opens else editor.edges(suggested, False))
         if normal is None and test is None:
             windows[key] = suggested
             unread.append(key)

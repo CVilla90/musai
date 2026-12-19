@@ -295,3 +295,42 @@ def test_a_dates_job_that_fails_early_puts_the_plan_and_scheduled_runs_back(my_c
     with Session(engine) as sess:
         assert store.load(sess, course)["date_editor"] is None
         assert sess.get(ScheduledGradingRun, run_id).state == "scheduled"
+
+
+def test_openings_left_off_in_moodle_still_give_a_plan_that_writes_nothing(my_course, sign_in):
+    """Codex, December 19: both openings off and both deadlines on left no complete window, so the
+    plan fell back to the suggestion and would have turned the openings on."""
+    readings = _readings()
+    for cmid, field in (("11", "allowsubmissionsfromdate"), ("12", "timeopen")):
+        readings[cmid]["fields"][field] = {**readings[cmid]["fields"][field], "enabled": False}
+    _, _, course, terms, keys, plan, _ = _plan(my_course, sign_in, readings)
+    with Session(engine) as sess:
+        assert editor.load_with_source(sess, course, terms)[1] == "moodle"
+    assert plan.windows["PARCIAL 1"].closes == datetime(2026, 9, 13, 23, 59)
+    assert plan.activities["11"].opens is None and plan.activities["12"].opens is None
+    assert _writes(course, keys, plan) == {}
+    moved = course_dates.plan_date_change(plan, {"periods": [{"period": "PARCIAL 1", "extend_days": 1}]}, terms)
+    writes = _writes(course, keys, moved)
+    assert writes["12"] == {"timeopen": None, "timeclose": datetime(2026, 9, 14, 23, 59)}
+
+
+def test_the_receipt_keeps_the_writers_read_back_count(my_course, sign_in, monkeypatch):
+    from musai.automation import credentials
+    from musai.coursedates import apply
+    from musai.coursedates.plan import ActivityPlan, CoursePlan, FieldChange
+    from musai.moodle_spaces import course_host
+
+    _, professor, course, *_ = _plan(my_course, sign_in)
+    plan = CoursePlan(idc="117", activities=[ActivityPlan(
+        cmid="11", modname="assign", name="Short essay", section=8, tab_label="", status=PLANNED,
+        changes=[FieldChange("duedate", True, datetime(2026, 9, 20, 23, 55))])])
+    monkeypatch.setattr(credentials, "resolve_for_professor", lambda *args, **kwargs: object())
+    monkeypatch.setattr(routes_dates.jobs, "update", lambda *args, **kwargs: None)
+    monkeypatch.setattr(apply, "apply_plan", lambda **kwargs: {"ok": True, "failures": [], "verified": 3})
+    with Session(engine) as sess:
+        store.save_settings(sess, course.id, date_editor={"new": "plan"})
+    result = routes_dates._apply_editor(1, professor.id, course.id, ("117", course_host(course)), plan, {},
+                                        previous_plan=None)
+    assert result["verified"] == 3 and "_saved" not in result
+    with Session(engine) as sess:
+        assert store.load(sess, course)["date_editor"] == {"new": "plan"}  # a write was verified: the plan stays

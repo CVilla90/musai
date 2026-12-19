@@ -405,8 +405,10 @@ def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=
     finished = False
     try:
         result = _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, scheduled)
-        finished = result.get("verified", 0) > 0 or (not plan.writable and bool(result.get("ok")))
-        return {key: value for key, value in result.items() if key != "verified"}
+        # The rollback decision uses the activities outside the failures; the writer's own read-back
+        # count (`verified`) goes to the receipt untouched (Codex, December 19).
+        finished = result.get("_saved", 0) > 0 or (not plan.writable and bool(result.get("ok")))
+        return {key: value for key, value in result.items() if key != "_saved"}
     finally:
         if not finished and previous_plan is not False:
             _put_back(course_id, previous_plan, cancelled)
@@ -457,7 +459,7 @@ def _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, sche
         scheduled_grading.arm(sess, course, scheduled, verified)
         sess.commit()
     return {**{key: value for key, value in result.items() if key not in {"steps", "changes", "backup"}},
-            "total": len(plan.writable), "processed": len(plan.writable), "verified": len(verified)}
+            "total": len(plan.writable), "processed": len(plan.writable), "_saved": len(verified)}
 
 
 @router.post("/courses/{course_id}/cronograma/settings", response_class=HTMLResponse)

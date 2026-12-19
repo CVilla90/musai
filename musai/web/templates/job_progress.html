@@ -53,6 +53,13 @@
       {% endif %}
     </div>
     {% endif %}
+    {% if not running and not dry and state == 'done' and r.previous_backup_status %}
+    {# Codex, December 19: say what happened to the page that was replaced. #}
+    <p class="job-hint" data-backup-status="{{ r.previous_backup_status }}">
+      {%- if r.previous_backup_status == 'saved' %}{{ t('The previous page was backed up: {name}', name=r.previous_backup.split('\\')[-1].split('/')[-1]) }}
+      {%- elif r.previous_backup_status == 'failed' %}{{ t('The previous page could not be backed up to a file. The audit log keeps a copy of it.') }}
+      {%- else %}{{ t('The section was empty before publishing.') }}{% endif %}</p>
+    {% endif %}
     {{ quick_log(steps, state) }}
     {% if not running and (r.cmid or r.course_url or r.backup or r.written is defined or r.mode) %}
     <div class="job-footer">

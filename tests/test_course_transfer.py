@@ -428,3 +428,24 @@ def test_a_dirty_archive_is_refused_before_the_preflight_is_even_consulted(prof,
     with pytest.raises(TransferRefused) as e:
         transfer.run_restore(prof, _course_row(), path, preflight_job_id=999999)
     assert "user data" in str(e.value)
+
+
+def test_downloads_offer_only_backups_mus_ai_made_and_the_one_a_receipt_names(prof, tmp_path):
+    """Codex, December 19: the newest-file lookup could hand back an uploaded archive, and an old
+    receipt could download a newer backup."""
+    import os
+
+    course = Course(id=1, professor_id=prof.id, semester_id=1, subject="INGLES IV", level=4,
+                    group_code="4EF-A", moodle_course_id="9010")
+    folder = transfer.upload_dir(prof)
+    older = folder / "backup-moodle2-course-9010-ingles_iv-20261218-0900.mbz"
+    newer = folder / "backup-moodle2-course-9010-ingles_iv-20261219-0900.mbz"
+    uploaded = folder / "1797700000_backup-moodle2-course-9010-ingles_iv-20261219-1000.mbz"
+    other = folder / "backup-moodle2-course-9011-ingles_iii-20261219-0900.mbz"
+    for index, path in enumerate((older, newer, uploaded, other)):
+        path.write_bytes(b"\x1f\x8b")
+        os.utime(path, (1_797_000_000 + index, 1_797_000_000 + index))
+    assert transfer.last_backup_for(prof, course) == newer  # the upload is newest, but not a backup we made
+    assert transfer.backup_named(prof, course, older.name) == older
+    for refused in (uploaded.name, other.name, "../" + older.name, "missing.mbz", ""):
+        assert transfer.backup_named(prof, course, refused) is None

@@ -687,3 +687,44 @@ def test_the_bio_is_not_typed_twice():
 
 def test_the_template_page_is_still_moodle_safe():
     hub.render_hub_checked(TEMPLATE)          # raises if render.lint flags anything
+
+
+def test_publishing_sends_only_the_previewed_page(sign_in, monkeypatch):
+    """Codex, December 19: a page saved in another tab after the preview must not be published."""
+    from datetime import date
+    from uuid import uuid4
+
+    from fastapi.testclient import TestClient
+    from sqlmodel import Session
+
+    from musai.coursebuild import hub_store, jobs
+    from musai.db import engine
+    from musai.models import Course, Professor, Semester
+    from musai.web import routes_hub
+    from musai.web.app import app
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor = Professor(email=f"hub-{uuid4().hex}@uach.mx", full_name="Synthetic Professor")
+        term = Semester(name="2097-2", starts_on=date(2097, 7, 1), ends_on=date(2097, 12, 20))
+        sess.add_all([professor, term])
+        sess.flush()
+        course = Course(professor_id=professor.id, semester_id=term.id, subject="Synthetic English", level=1,
+                        group_code="HUB", moodle_course_id="4321", moodle_server="virtual3")
+        sess.add(course)
+        sess.commit()
+    client = sign_in(TestClient(app, follow_redirects=False), email=professor.email)
+    started = []
+    monkeypatch.setattr(jobs, "start_publish", lambda *args, **kwargs: started.append(args) or 5)
+    monkeypatch.setattr(jobs, "get_job", lambda job_id: {"status": "running", "result": {}, "params": {}})
+    preview = client.post(f"/courses/{course.id}/hub/save", data={"course_title": "Synthetic English"})
+    seen = re.search(r'name="revision" value="([0-9a-f]+)"', preview.text)[1]
+    with Session(engine, expire_on_commit=False) as sess:
+        hub_store.save_course(sess, course.id, {"course_title": "Changed in another tab"})
+    refused = client.post(f"/courses/{course.id}/hub/publish", data={"action": "publish", "revision": seen})
+    assert refused.status_code == 409 and not started
+    with Session(engine, expire_on_commit=False) as sess:
+        data = hub_store.load_merged(sess, sess.get(Course, course.id), hub_store.profile_owner_for(course))
+    fresh = routes_hub.revision(routes_hub.hub.render_hub(data))
+    assert client.post(f"/courses/{course.id}/hub/publish",
+                       data={"action": "publish", "revision": fresh}).status_code == 200
+    assert len(started) == 1

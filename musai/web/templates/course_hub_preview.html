@@ -30,6 +30,7 @@
     <p class="manage-hint">{{ moodle_course_host(course) or '' }}{% if course.moodle_course_id %} · idc {{ course.moodle_course_id }}{% endif %}</p>
     <p class="mt-3">{{ t('Publishing updates the <strong>section description</strong> in section 0, which serves as the course home page. Publishing again <strong>replaces</strong> that description.') }}</p>
     <form hx-post="/courses/{{ course.id }}/hub/publish" hx-target="#hub-preview" hx-swap="innerHTML">
+      <input type="hidden" name="revision" value="{{ revision }}">
       <label class="hub-overwrite">
         <input type="checkbox" name="overwrite" value="1" aria-describedby="hub-backup">
         <span>{{ t('Replace a page created outside MUS+AI') }}</span>

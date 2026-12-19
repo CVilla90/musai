@@ -72,7 +72,7 @@
           {% else %}{{ t('User data unknown') }}{% endif %}
         </p>
         {% endif %}
-        <a href="/courses/{{ course.id }}/backup/download" class="manage-link">{{ t('Download the .mbz') }} ↓</a>
+        <a href="{{ last_backup_url or ('/courses/%d/backup/download' % course.id) }}" class="manage-link">{{ t('Download the .mbz') }} ↓</a>
       </div>
       {% endif %}
       <a class="manage-link mt-3" id="refresh-archives" href="/courses/{{ course.id }}/transfer" hidden>{{ t('Refresh backups and recent jobs') }}</a>

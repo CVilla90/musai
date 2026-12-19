@@ -38,6 +38,11 @@ def test_publish_forms_require_explicit_publish_intent(sign_in, my_course, monke
 
     monkeypatch.setattr(publishing, "start_publish", start)
     monkeypatch.setattr(publishing, "get_job", lambda _: {"status": "pending", "result": {}})
+    if page == "hub":  # publishing names the previewed page (Codex, December 19)
+        import re
+
+        preview = client.post(f"/courses/{course_id}/hub/save", data={})
+        data = {**data, "revision": re.search(r'name="revision" value="([0-9a-f]+)"', preview.text)[1]}
     assert client.post(path, data=data).status_code == 409
     assert not launched
     assert client.post(path, data={**data, "action": "publish"}).status_code == 200

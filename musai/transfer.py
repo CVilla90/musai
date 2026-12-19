@@ -400,13 +400,29 @@ def cleanup_uploads(professor: Professor, *, keep: int = 5) -> int:
     return removed
 
 
-def last_backup_for(professor: Professor, course: Course) -> Optional[Path]:
-    """The most recent archive on disk for this course, if any. Used to offer a re-download."""
+#: Uploads are kept as `<unix time>_<name>` (`save_upload`); backups MUS+AI made keep Moodle's name.
+_UPLOADED = re.compile(r"^\d+_")
+
+
+def is_generated_backup(course: Course, path: Path) -> bool:
+    """A backup MUS+AI downloaded for this course, never a file the professor uploaded (Codex, December 19)."""
     idc = str(course.moodle_course_id or "")
-    if not idc:
-        return None
-    files = [p for p in upload_dir(professor).glob("*.mbz") if f"-course-{idc}-" in p.name]
+    return bool(idc) and path.suffix.lower() == ".mbz" and f"-course-{idc}-" in path.name \
+        and not _UPLOADED.match(path.name)
+
+
+def last_backup_for(professor: Professor, course: Course) -> Optional[Path]:
+    """The most recent backup MUS+AI made of this course, if any. Used to offer a re-download."""
+    files = [p for p in upload_dir(professor).glob("*.mbz") if is_generated_backup(course, p)]
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
+
+
+def backup_named(professor: Professor, course: Course, name: str) -> Optional[Path]:
+    """The backup of this course a receipt names, if it is still on disk."""
+    if not name or name != Path(name).name:
+        return None
+    path = upload_dir(professor) / name
+    return path if path.is_file() and is_generated_backup(course, path) else None
 
 
 def describe_archive(path: str | Path) -> dict:

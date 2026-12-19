@@ -244,7 +244,7 @@ JOB_MESSAGE_MODULES = (
     "musai/web/routes_content.py", "musai/web/routes_syllabus.py",
     "musai/grading/mapping_changes.py", "musai/grading/mapping_prompt.py",
     "musai/coursebuild/attachments.py", "musai/assistant/course_dates.py", "musai/assistant/course_mapping.py",
-    "musai/assistant/course_gradebook.py", "musai/assistant/course_grading.py",
+    "musai/assistant/course_gradebook.py", "musai/assistant/course_grading.py", "musai/web/routes_hub.py",
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
                   "HTTPException", "MappingError", "progress", "_unique", "PictureRefused",

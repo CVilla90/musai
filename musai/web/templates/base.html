@@ -355,6 +355,15 @@
 
       window.addEventListener("pageshow", hideLoader);
 
+      {% if native_form_loading %}
+      // These forms navigate normally. Keep the submitter and its value in the POST.
+      document.body.addEventListener("submit", (event) => {
+        if (event.defaultPrevented || !event.target.matches(".exam-page form[data-loading]:not([hx-post])")) return;
+        if (!loader.classList.contains("hidden")) return event.preventDefault();
+        showLoader(event.target.dataset.loading);
+      });
+      {% endif %}
+
       // Delegated, so forms swapped in LATER by htmx are covered too.
       document.body.addEventListener("htmx:beforeRequest", (e) => {
         const f = e.target.closest ? e.target.closest("[data-loading]") : null;

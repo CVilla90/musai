@@ -3,75 +3,79 @@
 {% set tab_title = t('Review SEGA grades') %}
 {% block feature %}grades{% endblock %}
 
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('exams.css') }}">
+{% endblock %}
+
 {% block course_content %}
-<div class="mb-5 flex items-center gap-3 flex-wrap">
-  <a href="/courses/{{ course.id }}/partial/{{ partial.id }}" class="text-muted hover:text-ink text-sm">← {{ partial.name }}</a>
-  <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('Review SEGA grades') }}</h2>
-  <span class="text-muted text-sm">{{ partial.sega_evaluacion }}</span>
-</div>
-
-<div class="card p-4 mb-5 text-sm" style="background:var(--warning-tint);color:var(--warning)">
-  {{ t("To compare these grades with the current SEGA roster, run") }}
-  <code class="bg-surface/60 px-1 rounded">python -m musai.automation.sega --group {{ course.group_code }} --partial "{{ partial.name }}"</code>.
-</div>
-
-{% if needs_recompute %}
-<p class="card p-4 mb-5 text-sm">{{ t('Recompute grades to use the current weights and activity mappings.') }}
-  <a class="underline" href="/courses/{{ course.id }}/partial/{{ partial.id }}">{{ t('Recompute grades') }}</a>
-</p>
-{% endif %}
-
-{% if results %}
-<div class="card overflow-hidden mb-4">
-  <table class="w-full text-sm">
-    <thead class="border-b border-line text-muted">
-      <tr class="text-left">
-        <th class="px-4 py-2.5 font-semibold">#</th>
-        <th class="px-4 py-2.5 font-semibold">{{ t('Matrícula') }}</th>
-        <th class="px-4 py-2.5 font-semibold">{{ t('Student') }}</th>
-        <th class="px-3 py-2.5 font-semibold text-right">{{ t('Exact') }}</th>
-        <th class="px-3 py-2.5 font-semibold text-right">{{ t('Uploads') }}</th>
-        <th class="px-3 py-2.5 font-semibold">{{ t('Curve') }}</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-line">
-      {% for r in results %}
-      <tr class="hover:bg-paper/60">
-        <td class="px-4 py-2 text-muted text-xs">{{ loop.index }}</td>
-        <td class="px-4 py-2 font-mono text-muted text-xs">{{ r.matricula }}</td>
-        <td class="px-4 py-2 text-ink">{{ r.name }}</td>
-        <td class="px-3 py-2 text-right font-mono text-muted">{{ "%.1f"|format(r.computed) }}</td>
-        <td class="px-3 py-2 text-right">
-          <span class="grade-pill" style="{{ grade_pill_style(r.grade_10) }}">{{ "%.1f"|format(r.grade_10) }}</span>
-        </td>
-        <td class="px-3 py-2">
-          {% if r.curve_mode == "auto" %}
-            <span class="text-[11px] px-2 py-0.5 rounded-full" style="background:var(--success-tint);color:var(--success)" title="{{ r.curve_note }}">{{ t('✦ auto') }}</span>
-          {% elif r.curve_mode == "manual" %}
-            <span class="text-[11px] px-2 py-0.5 rounded-full" style="background:var(--warning-tint);color:var(--warning)" title="{{ r.curve_note }}">✎ {{ r.curve_note }}</span>
-          {% else %}<span class="text-muted text-xs">—</span>{% endif %}
-          {% if r.extra %}<span class="text-[11px] ml-1" style="color:var(--warning)" title="{{ r.extra_note }}">+{{ "%.1f"|format(r.extra) }}</span>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-    <tfoot class="border-t border-line">
-      <tr>
-        <td colspan="4" class="px-4 py-2 text-xs text-muted font-semibold">{{ t('{count} students · sends the <em>adjusted</em> grade', count=results|length) }}</td>
-        <td class="px-3 py-2 text-right text-xs text-muted font-mono">
-          {{ t('avg {grade}', grade='%.1f'|format(results|map(attribute='grade_10')|list|sum / results|length)) }}
-        </td>
-        <td></td>
-      </tr>
-    </tfoot>
-  </table>
-</div>
-
-<p class="text-xs text-muted">
-  {{ t('SEGA receives <strong>Evaluación = {evaluation}</strong>', evaluation=partial.sega_evaluacion) }}{% if partial.sega_date %} · {{ t('Fecha = {date}', date=partial.sega_date) }}{% endif %}.
-  {{ t('“Uploads” shows the grade after adjustments. “Exact” shows the original calculated grade.') }}
-</p>
-{% else %}
-<div class="card p-8 text-center text-muted text-sm">{{ t('No partial grades computed yet. Click "Recompute" first.') }}</div>
-{% endif %}
+<section class="exam-page" hx-history="false">
+  <div class="exam-bar">
+    <a class="exam-link" href="/courses/{{ course.id }}/partial/{{ partial.id }}">← {{ partial.name }}</a>
+    <span class="exam-tag">{{ t('DRY-RUN') }}</span>
+  </div>
+  <header class="exam-heading">
+    <div>
+      <h2>{{ tab_title }}</h2>
+      <p>{{ partial.sega_evaluacion }}{% if partial.sega_date %} · {{ t('Fecha = {date}', date=partial.sega_date) }}{% endif %}</p>
+    </div>
+  </header>
+  <p class="exam-note">{{ t('This preview uses grades stored in MUS+AI. It does not read or save grades in SEGA.') }}</p>
+  {% if needs_recompute or not results %}
+  <div class="exam-note exam-caution">
+    <p>{{ t('Recompute grades to use the current weights and activity mappings.') if needs_recompute else t('No partial grades computed yet. Click "Recompute" first.') }}</p>
+    <a class="exam-link" href="/courses/{{ course.id }}/partial/{{ partial.id }}">{{ t('Recompute grades') }} →</a>
+  </div>
+  {% endif %}
+  {% if results %}
+  <div class="card-flat exam-panel">
+    <div class="exam-bar">
+      <strong>{{ t('1 student') if results|length == 1 else t('{count} students', count=results|length) }}</strong>
+      <strong>{{ t('avg {grade}', grade='%.1f'|format(results|map(attribute='grade_10')|sum / results|length)) }} / 10</strong>
+    </div>
+    <p>{{ t('The proposal includes adjustments and extra credit. SEGA status shows the last recorded result for each student.') }}</p>
+    <table class="exam-table">
+      <thead>
+        <tr>
+          <th scope="col">{{ t('Student') }}</th>
+          <th scope="col">{{ t('Exact') }}</th>
+          <th scope="col">{{ t('Proposed SEGA grade (/10)') }}</th>
+          <th scope="col">{{ t('Curve') }} · {{ t('Extra') }}</th>
+          <th scope="col">{{ t('SEGA status') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in results %}
+        <tr>
+          <th scope="row" class="exam-name">{{ r.name }}
+            <small>{{ t('Matrícula') }} {{ r.matricula }}</small>
+          </th>
+          <td data-label="{{ t('Exact') }}">{{ '%.1f'|format(r.computed) }}</td>
+          <td data-label="{{ t('Proposed SEGA grade (/10)') }}"><strong class="exam-score">{{ '%.1f'|format(r.grade_10) }}</strong></td>
+          <td data-label="{{ t('Curve') }} · {{ t('Extra') }}">
+            <span>
+              {% if r.curve_mode == 'auto' %}{{ t('Automatic') }}
+              {% elif r.curve_mode == 'manual' %}{{ t('Manual') }}{% if r.curve_note %} · {{ r.curve_note }}{% endif %}
+              {% elif not r.extra %}—{% endif %}
+              {% if r.extra %}+{{ '%.1f'|format(r.extra) }}{% if r.extra_note %} · {{ r.extra_note }}{% endif %}{% endif %}
+            </span>
+          </td>
+          <td data-label="{{ t('SEGA status') }}">
+            {% if r.sega_status == 'saved' %}<span class="exam-good">{{ t('Previously saved') }}</span>
+            {% elif r.sega_status == 'skipped_deactivated' %}<span class="exam-warn">{{ t('Skipped · inactive') }}</span>
+            {% elif r.sega_status == 'dry_run_ok' %}{{ t('Dry run complete — nothing was saved') }}
+            {% else %}{{ t('No save recorded') }}{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <details class="card-flat exam-panel">
+    <summary>{{ t('Compare with the current SEGA roster') }}</summary>
+    <p>{{ t("To compare these grades with the current SEGA roster, run") }}</p>
+    <code>python -m musai.automation.sega --group {{ course.group_code }} --partial "{{ partial.name }}"</code>
+  </details>
+</section>
 {% endblock %}

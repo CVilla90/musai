@@ -2,38 +2,104 @@
 {% set active_tab = 'grades' %}
 {% set tab_title = t('Recovery window') %}
 {% block feature %}grades{% endblock %}
+
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('exams.css') }}">
+{% endblock %}
+
 {% block course_content %}
-<a href="/courses/{{ course.id }}/grades" class="text-sm text-muted hover:text-ink">{{ t('← Grades') }}</a>
-<div class="mt-3 mb-6">
-  <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('A second chance, in the same partial') }}</h2>
-  <p class="text-sm text-muted mt-2 max-w-2xl">{{ t('Original grades stay recorded. Late work earns 80% of its rubric score. Grading and SEGA updates start only when you request them.') }}</p>
-</div>
-{% for card in cards %}
-<section class="card p-5 mb-6">
-  <div class="flex flex-wrap justify-between items-center gap-3">
-    <h3 class="font-serif text-xl font-semibold">{{ card.baseline.partial.name }}</h3>
-    <span class="chip">{{ {'prepared':t('Preparing recovery'), 'ready':t('Ready to open'), 'open':t('Recovery open'), 'unknown':t('Opening needs verification'), 'awaiting_grading':t('Closed · awaiting manual grading')}.get(card.status, card.status) }}</span>
+<section class="exam-page" hx-history="false">
+  <a class="exam-link" href="/courses/{{ course.id }}/grades">← {{ t('Back to Gradebook') }}</a>
+  <header class="exam-heading">
+    <div>
+      <h2>{{ tab_title }}</h2>
+      <p>{{ t('Original grades stay recorded. Late work earns 80% of its rubric score. Grading and SEGA updates start only when you request them.') }}</p>
+    </div>
+  </header>
+  {% set statuses = {
+    'prepared': t('Preparing recovery'), 'ready': t('Ready to open'),
+    'open': t('Recovery open'), 'unknown': t('Opening needs verification'),
+    'awaiting_grading': t('Closed · awaiting manual grading')
+  } %}
+  {% for card in cards %}
+  <section class="card-flat exam-panel">
+    <div class="exam-bar">
+      <h3>{{ card.baseline.partial.name }}</h3>
+      <span class="exam-tag{% if card.status not in statuses or card.status == 'unknown' %} exam-caution{% endif %}">
+        {{ statuses.get(card.status, statuses.unknown) }}
+      </span>
+    </div>
+    {% if card.status == 'unknown' or card.status not in statuses %}
+    <p class="exam-note exam-caution">{{ t('Check the closing dates in Moodle before trying to open recovery again.') }}</p>
+    {% endif %}
+    <dl class="exam-facts">
+      <div>
+        <dt>{{ t('Recovery closes') }}</dt>
+        <dd>{{ card.close|recovery_deadline if card.close else t('Awaiting live date check') }}
+          <small>{{ t('Campus time (UTC−06:00)') }}</small>
+        </dd>
+      </div>
+      <div><dt>{{ t('Recorded grades') }}</dt><dd>{{ t('1 preserved') if card.rows|length == 1 else card.rows|length ~ ' ' ~ t('preserved') }}</dd></div>
+      <div><dt>{{ t('Late work maximum') }}</dt><dd>80 / 100</dd></div>
+    </dl>
+    <p>{{ t('First Term activities, Workbook Activity #1 and Exam 1 remain in Partial 1. On-time work keeps its original grade.') }}</p>
+    <details>
+      <summary>{{ t('Activities and original deadlines') }} · {{ card.baseline.activities|length }}</summary>
+      {% if card.inspection.get('activities') %}
+      <table class="exam-table">
+        <thead><tr>
+          <th scope="col">{{ t('Activity') }}</th>
+          <th scope="col">{{ t('Original deadline') }}</th>
+          <th scope="col">{{ t('Recovery closes') }}</th>
+        </tr></thead>
+        <tbody>
+          {% for a in card.inspection.activities %}
+          <tr>
+            <th scope="row">{{ a.name }}</th>
+            <td data-label="{{ t('Original deadline') }}">{{ a.original_due|recovery_deadline }}</td>
+            <td data-label="{{ t('Recovery closes') }}">{{ a.recovery_close|recovery_deadline }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p>{{ t('Awaiting live date check') }}</p>
+      {% endif %}
+    </details>
+    {% if not card.proposal %}
+    <p class="exam-note">{{ t('No recovery grading has been requested. New submissions may arrive during the window; this is not a live submission count.') }}</p>
+    {% else %}
+    <p class="exam-note">{{ t('Review the proposed grades alongside the preserved grades. This page makes no changes.') }}</p>
+    {% endif %}
+    <table class="exam-table">
+      <thead><tr>
+        <th scope="col">{{ t('Student') }}</th>
+        <th scope="col">{{ t('Recorded · /10') }}</th>
+        <th scope="col">{{ t('Recovery proposal · /10') }}</th>
+      </tr></thead>
+      <tbody>
+        {% for row in card.rows %}
+        <tr>
+          <th scope="row">{{ row.student.full_name }}</th>
+          <td data-label="{{ t('Recorded · /10') }}">{{ '%.1f'|format(row.recorded) }}</td>
+          <td data-label="{{ t('Recovery proposal · /10') }}">
+            {% if row.proposal %}
+            <span><strong class="exam-score">{{ '%.1f'|format(row.proposal.proposed_exact) }}</strong>
+              {% if row.proposal.adjustment_review %}<span class="exam-warn">{{ t('Review existing adjustment') }}</span>{% endif %}
+            </span>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% else %}
+  <div class="card-flat exam-panel">
+    <h3>{{ t('No recovery window prepared') }}</h3>
+    <p>{{ t('Prepare recovery with the local runner to preserve grades and check live deadlines first.') }}</p>
   </div>
-  <div class="grid sm:grid-cols-3 gap-4 my-5">
-    <div><p class="text-xs text-muted">{{ t('Recorded grades') }}</p><p class="text-xl font-semibold">{{ card.rows|length }} {{ t('preserved') }}</p></div>
-    <div><p class="text-xs text-muted">{{ t('Late work maximum') }}</p><p class="text-xl font-semibold">80 / 100</p></div>
-    <div><p class="text-xs text-muted">{{ t('Recovery closes') }}</p><p class="font-semibold">{{ card.close|recovery_deadline if card.close else t('Awaiting live date check') }}</p><p class="text-xs text-muted">{{ t('Campus time (UTC−06:00)') }}</p></div>
-  </div>
-  <p class="text-sm text-muted">{{ t('First Term activities, Workbook Activity #1 and Exam 1 remain in Partial 1. On-time work keeps its original grade.') }}</p>
-  {% if not card.proposal %}<div class="mt-4 rounded-lg bg-paper p-4 text-sm">{{ t('No recovery grading has been requested. New submissions may arrive during the window; this is not a live submission count.') }}</div>{% endif %}
-  <details class="mt-5">
-    <summary class="cursor-pointer text-sm font-semibold">{{ t('Activities and original deadlines') }} · {{ card.baseline.activities|length }}</summary>
-    <div class="overflow-x-auto mt-3"><table class="w-full text-sm text-left">
-      <thead><tr class="border-b border-line"><th class="py-2">{{ t('Activity') }}</th><th>{{ t('Original deadline') }}</th><th>{{ t('Recovery closes') }}</th></tr></thead>
-      <tbody>{% for a in card.inspection.get('activities', []) %}<tr class="border-b border-line"><td class="py-2">{{ a.name }}</td><td class="pr-3 whitespace-nowrap">{{ a.original_due|recovery_deadline }}</td><td class="whitespace-nowrap">{{ a.recovery_close|recovery_deadline }}</td></tr>{% endfor %}</tbody>
-    </table></div>
-  </details>
+  {% endfor %}
 </section>
-<div class="card overflow-x-auto mb-6"><table class="w-full text-sm text-left">
-  <thead class="border-b border-line"><tr><th class="px-5 py-3">{{ t('Student') }}</th><th class="px-5 py-3 text-right">{{ t('Recorded · /10') }}</th><th class="px-5 py-3 text-right">{{ t('Recovery proposal · /10') }}</th></tr></thead>
-  <tbody>{% for row in card.rows %}<tr class="border-b border-line"><td class="px-5 py-3">{{ row.student.full_name }}</td><td class="px-5 py-3 text-right val">{{ '%.1f'|format(row.recorded) }}</td><td class="px-5 py-3 text-right val">{% if row.proposal %}{{ '%.1f'|format(row.proposal.proposed_exact) }}{% if row.proposal.adjustment_review %} · {{ t('Review existing adjustment') }}{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td></tr>{% endfor %}</tbody>
-</table></div>
-{% else %}
-<div class="card p-6"><h3 class="font-semibold">{{ t('No recovery window prepared') }}</h3><p class="mt-2 text-sm text-muted">{{ t('Prepare recovery with the local runner to preserve grades and check live deadlines first.') }}</p></div>
-{% endfor %}
 {% endblock %}

@@ -152,7 +152,7 @@
   {% elif proposal %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
-  {{ answer_body(result.answer) }}
+  {{ answer_body(result.answer, result.gradebook or result.mapping) }}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   {# Task 23 step 2: the card above was the review; this confirms it (the same seal as the Dates page). #}
   <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
@@ -167,9 +167,9 @@
   {% elif result.mapping and not result.mapping.saved %}
   {# Task 23 step 3: where activities count, saved in MUS+AI only, so the card's Approve is enough. #}
   <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/mapping/apply"
-        hx-post="{{ assistant_url }}/{{ content_job.id }}/mapping/apply" hx-swap="outerHTML" data-mapping-apply>
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/mapping/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-mapping-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn btn-accent" type="submit">{{ t('Approve and save') }}</button>
+    <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and save') }}</button>
   </form>
   {% elif result.mapping and result.mapping.saved %}
   <p class="mt-2 text-sm" data-mapping-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}
@@ -179,9 +179,9 @@
   {% elif result.gradebook and not result.gradebook.saved %}
   {# Task 23 step 3 turn B: marks and activities outside Moodle, saved in MUS+AI only. #}
   <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/gradebook/apply"
-        hx-post="{{ assistant_url }}/{{ content_job.id }}/gradebook/apply" hx-swap="outerHTML" data-gradebook-apply>
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/gradebook/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-gradebook-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn btn-accent" type="submit">{{ t('Approve and save') }}</button>
+    <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and save') }}</button>
   </form>
   {% elif result.gradebook and result.gradebook.saved %}
   <p class="mt-2 text-sm" data-gradebook-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}

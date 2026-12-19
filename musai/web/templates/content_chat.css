@@ -165,6 +165,24 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat .content-status-card[data-answer] .content-run-details { display: none; }
 .chat .content-status-card[data-state="working"] .content-run-step { background: transparent; }
 .chat .content-status-card:has(.content-run-details) > h3:not(.sr-only) { padding-inline-end: 2.5rem; }
+/* Saved and declined local changes retain the original proposal for reference. */
+.chat-local-proposal { border-inline-start: 3px solid var(--line-strong); padding-inline-start: .9rem; }
+.chat-local-proposal summary { cursor: pointer; font-size: .9rem; font-weight: 620; padding-block: .7rem; }
+.chat .chat-local-proposal + p:has([data-answer-review]), .chat :is([data-gradebook-apply], [data-mapping-apply]) {
+  display: inline-block; vertical-align: middle; margin: .75rem .4rem 0 0;
+}
+.chat :is([data-answer-review], [data-gradebook-apply] button, [data-mapping-apply] button) {
+  min-height: 2.75rem; border-radius: 2rem; text-align: center;
+}
+.chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
+.chat :is([data-gradebook-saved], [data-mapping-saved], [data-gradebook-declined], [data-mapping-declined],
+          [data-gradebook-refused], [data-mapping-refused], .chat-local-outcome) {
+  padding: .8rem 1rem; margin-top: .8rem; border-radius: .9rem;
+  background: var(--line-soft); color: var(--ink-soft); font-size: .92rem;
+}
+.chat :is([data-gradebook-saved], [data-mapping-saved]) { background: var(--success-tint); color: var(--success); }
+.chat :is([data-gradebook-refused], [data-mapping-refused]) { background: var(--danger-tint); }
+.chat :is([data-gradebook-refused], [data-mapping-refused]) p { color: var(--danger-deep); }
 .chat [data-reviewing] .content-run-details { margin-top: .75rem; }
 .chat [data-reviewing] .content-run-details > summary {
   position: static;

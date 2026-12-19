@@ -385,6 +385,12 @@
     })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
+      // Keep the original instructions available as history after a local save.
+      root.addEventListener('htmx:afterSwap', event => {
+        if (!event.target.hasAttribute('data-gradebook-saved') && !event.target.hasAttribute('data-mapping-saved')) return;
+        const proposal = event.target.closest('[data-answer]')?.querySelector('.chat-local-proposal');
+        if (proposal) proposal.open = false;
+      });
       const thread = document.getElementById('content-thread');
       const empty = root.querySelector('[data-chat-empty]');
       const header = root.querySelector('.chat-head');

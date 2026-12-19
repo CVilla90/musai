@@ -38,10 +38,10 @@
   </div>
   {% block course_links %}{% endblock %}
   <nav class="menu-global" aria-label="{{ brand_name }}">
-    <a href="/" class="menu-link"{% if not course %} aria-current="page"{% endif %}>
+    <a href="/" class="menu-link"{% if not course and nav_section != 'special-exams' %} aria-current="page"{% endif %}>
       {{ icon('courses') }} {{ t("Courses") }}
     </a>
-    <a href="/special-exams" class="menu-link">{{ icon('exams') }} {{ t("Special Exams") }}</a>
+    <a href="/special-exams" class="menu-link"{% if nav_section == 'special-exams' %} aria-current="page"{% endif %}>{{ icon('exams') }} {{ t("Special Exams") }}</a>
     {% if is_panel_owner(request) %}
     <a href="/admin" class="menu-link">{{ icon('admin') }} {{ t("Admin") }}</a>
     {% endif %}

@@ -32,7 +32,11 @@
   <span class="chat-file" data-expired><span>{{ name }}</span> · {{ t('File expired') }}</span>
 {%- endmacro %}
 
-{% macro answer_body(answer) -%}
+{% macro answer_body(answer, decision=none) -%}
+  {% if decision %}
+  <details class="chat-local-proposal"{% if not (decision.saved or decision.declined) %} open{% endif %}>
+    <summary>{{ t('Original proposal') }}</summary>
+  {% endif %}
   <div class="assistant-markdown prose text-ink" data-answer-text>{{ answer.text | assistant_markdown }}</div>
   {% if answer.sources %}
   <p class="text-sm text-muted" data-answer-sources>
@@ -40,6 +44,7 @@
     {% for source in answer.sources %}<span data-source-id="{{ source.id }}">{{ source.title }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
   </p>
   {% endif %}
+  {% if decision %}</details>{% endif %}
   {% if answer.review_url %}
   <p class="mt-3"><a class="btn {{ 'btn-ghost' if answer.applicable else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
   {% endif %}
@@ -112,7 +117,11 @@
       <p class="text-sm">{{ msg(result.error) }}</p>
     {% elif state == 'answer' %}
       {% if result.answer %}
-      {{ answer_body(result.answer) }}
+      {% set local = result.gradebook or result.mapping %}
+      {{ answer_body(result.answer, local) }}
+      {% if local and (local.saved or local.declined) %}
+      <p class="chat-local-outcome">{{ msg('Declined. Nothing was saved.') if local.declined else msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}</p>
+      {% endif %}
       {% else %}
       <p class="text-sm">{{ proposal.message if proposal else t('No changes were proposed.') }}</p>
       {% endif %}

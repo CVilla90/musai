@@ -1,14 +1,20 @@
-{% extends "base.html" %}
+{% extends "workspace_shell.html" %}
+{% set native_form_loading = true %}
 {% from "chrome.html" import sega_period with context %}
 {% set nav_section = 'special-exams' %}
 {% set title = t('Special Exams') %}
 {% block title %}{{ title }} · {% endblock %}
 {% block feature %}{{ 'dates' }}{% endblock %}
 
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('exams.css') }}">
+{% endblock %}
+
 {% macro field(name, label, choices, default=None, render=None, labels={}) %}
 <div class="min-w-0 text-sm">
   <label for="exam-filter-{{ name }}" class="mb-1 block font-medium text-ink">{{ label }}</label>
-  <select id="exam-filter-{{ name }}" name="{{ name }}" class="w-full min-h-10 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink">
+  <select id="exam-filter-{{ name }}" name="{{ name }}">
     {% if default %}<option value="">{{ default }}</option>{% endif %}
     {% for value in choices %}
     <option value="{{ value }}" {% if filters[name] == value %}selected{% endif %}>{{ render(value) if render else choices[value] if choices is mapping else labels.get(value, value) }}</option>
@@ -35,17 +41,17 @@
 } %}
 {% set more_count = [filters.level, filters.major, filters.space, filters.faculty, filters.period] | select | list | length %}
 {% set filters_active = filters.values() | select | list %}
-<section id="special-exams-board" class="mx-auto max-w-5xl space-y-4"
+<section id="special-exams-board" class="exam-page" hx-history="false"
          {% if running %}hx-get="{{ page_url }}" hx-trigger="every 3s"
          hx-select="#special-exams-board" hx-swap="outerHTML"{% endif %}>
-  <header class="flex flex-wrap items-start justify-between gap-3">
+  <header class="exam-heading">
     <div>
-      <h1 class="font-serif text-3xl font-semibold text-ink">{{ title }}</h1>
-      <p class="mt-1 text-sm text-muted">{{ t("SEGA registrations across all your groups") }} · {{ term_label }}</p>
+      <h1>{{ title }}</h1>
+      <p>{{ t("SEGA registrations across all your groups") }} · {{ term_label }}</p>
     </div>
     {% if current_term and has_credentials %}
     <form method="post" action="{{ page_url | replace('/special-exams', '/special-exams/refresh', 1) }}"
-          class="flex items-center gap-2">
+          class="exam-actions" data-loading="{{ t('Working…') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if refresh_result %}
       {% set successful = refresh_result == 'success' %}
@@ -56,7 +62,7 @@
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="{{ 'm5 12 4 4L19 6' if successful else 'm6 6 12 12M18 6 6 18' }}" />
         </svg>
-        <span class="sr-only">{{ result_label }}</span>
+        <span class="text-sm font-medium">{{ result_label }}</span>
       </span>
       {% endif %}
       <button type="submit" class="btn btn-accent" {% if running %}disabled{% endif %}>{{ t("Refresh from SEGA") }}</button>
@@ -68,12 +74,13 @@
     {% endif %}
   </header>
 
-  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted" role="status">
+  <div class="exam-read" role="status">
     {% if checked_at %}<p>{{ t("Last schedule check {time}", time=checked_at) }}</p>{% endif %}
     {% if running %}
     <p class="flex items-center gap-2 font-medium text-ink"><span class="spin" aria-hidden="true"></span>{{ t("Checking the schedule and registrations in SEGA…") }}</p>
+    <p class="job-connection" hidden>{{ t('Reconnecting to check progress…') }}</p>
     {% elif failed or interrupted %}
-    <p class="font-medium text-ink">{{ t("The refresh did not finish. Try again to check the latest registrations.") }}</p>
+    <p class="exam-note exam-error">{{ t("The refresh did not finish. Try again to check the latest registrations.") }}</p>
     {% elif not checked_at and not current_term %}
     <p>{{ t("There is no saved SEGA schedule for this semester.") }}</p>
     {% elif not checked_at and has_credentials %}
@@ -82,107 +89,109 @@
     <p>{{ t("Save your SEGA login in Settings to check registrations.") }}</p>
     {% endif %}
     {% if partial %}
-    <p class="font-medium text-ink">{{ t("Some registration lists could not be checked. Those exams are marked below.") }}</p>
+    <p class="exam-note exam-caution">{{ t("Some registration lists could not be checked. Those exams are marked below.") }}</p>
     {% endif %}
   </div>
 
   {% if total_exams or filters_active or semesters|length > 1 %}
-  <form class="card-flat space-y-3 p-3 sm:p-4" action="/special-exams/filters" method="post" aria-label="{{ t('Filter exams') }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if total_exams or filters_active %}
-    <div class="grid grid-cols-2 items-end gap-3 lg:grid-cols-4">
-      {{ field('subject', t('Subject'), options.subject, t('All subjects')) }}
-      {{ field('group', t('Group'), options.group, t('All groups')) }}
-      {{ field('registrations', t('Registrations'), registration_choices) }}
-      {{ field('sort', t('Sort by'), sort_choices) }}
-    </div>
-    <details {% if more_count %}open{% endif %}>
-      <summary class="cursor-pointer text-sm font-medium" style="color:var(--accent-deep)">
-        {{ t("More filters") }}{% if more_count %} <span class="chip chip-quiet">{{ more_count }}</span>{% endif %}
-      </summary>
-      <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {{ field('level', t('Course level'), options.level, t('All levels'), level_name) }}
-        {{ field('major', t('Degree program'), options.major, t('All programs'), labels=majors) }}
-        {{ field('space', t('Moodle space'), options.space, t('All spaces'), labels=spaces) }}
-        {{ field('faculty', t('Faculty or school'), options.faculty, t('All faculties')) }}
-        {{ field('period', t('Exam type'), options.period, t('All exam types'), sega_period) }}
+  <form class="card-flat exam-panel exam-filters" action="/special-exams/filters" method="post" aria-label="{{ t('Filter exams') }}">
+    <details {% if filters_active %}open{% endif %}>
+      <summary>{{ t('Filter exams') }}</summary>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if total_exams or filters_active %}
+      <div class="exam-fields">
+        {{ field('subject', t('Subject'), options.subject, t('All subjects')) }}
+        {{ field('group', t('Group'), options.group, t('All groups')) }}
+        {{ field('registrations', t('Registrations'), registration_choices) }}
+        {{ field('sort', t('Sort by'), sort_choices) }}
+      </div>
+      <details {% if more_count %}open{% endif %}>
+        <summary>
+          {{ t("More filters") }}{% if more_count %} <span class="chip chip-quiet">{{ more_count }}</span>{% endif %}
+        </summary>
+        <div class="exam-fields">
+          {{ field('level', t('Course level'), options.level, t('All levels'), level_name) }}
+          {{ field('major', t('Degree program'), options.major, t('All programs'), labels=majors) }}
+          {{ field('space', t('Moodle space'), options.space, t('All spaces'), labels=spaces) }}
+          {{ field('faculty', t('Faculty or school'), options.faculty, t('All faculties')) }}
+          {{ field('period', t('Exam type'), options.period, t('All exam types'), sega_period) }}
+        </div>
+      </details>
+      {% endif %}
+      <div class="exam-actions">
+        {% if semesters|length > 1 %}
+        <div class="text-sm">
+          <label for="exam-filter-semester" class="mb-1 block font-medium text-ink">{{ t("Semester") }}</label>
+          <select id="exam-filter-semester" name="semester_id">
+            {% for id, label in semesters %}<option value="{{ id }}" {% if id == term.id %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        {% else %}
+        <input type="hidden" name="semester_id" value="{{ term.id }}">
+        {% endif %}
+        <button class="btn btn-accent" type="submit">{{ t("Apply filters") }}</button>
+        {% if filters_active %}
+        <button class="btn btn-ghost" type="submit" name="intent" value="clear">{{ t("Clear filters") }}</button>
+        {% endif %}
       </div>
     </details>
-    {% endif %}
-    <div class="flex flex-wrap items-end gap-3">
-      {% if semesters|length > 1 %}
-      <div class="text-sm">
-        <label for="exam-filter-semester" class="mb-1 block font-medium text-ink">{{ t("Semester") }}</label>
-        <select id="exam-filter-semester" name="semester_id" class="min-h-10 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink">
-          {% for id, label in semesters %}<option value="{{ id }}" {% if id == term.id %}selected{% endif %}>{{ label }}</option>{% endfor %}
-        </select>
-      </div>
-      {% else %}
-      <input type="hidden" name="semester_id" value="{{ term.id }}">
-      {% endif %}
-      <button class="btn btn-accent" type="submit">{{ t("Apply filters") }}</button>
-      {% if filters_active %}
-      <button class="btn btn-tint" type="submit" name="intent" value="clear">{{ t("Clear filters") }}</button>
-      {% endif %}
-    </div>
   </form>
   {% endif %}
 
   {% if total_exams %}
-  <p class="text-sm text-muted">
-    {{ t("{shown} of {total} exams", shown=exams|length, total=total_exams) }} ·
+  <p class="exam-counts">
+    <strong>{{ t("{shown} of 1 exam", shown=exams|length) if total_exams == 1 else t("{shown} of {total} exams", shown=exams|length, total=total_exams) }}</strong>
     {% if registrations == 1 %}{{ t("1 verified registration") }}
     {% else %}{{ t("{count} verified registrations", count=registrations) }}{% endif %}
   </p>
   {% endif %}
   {% if exams %}
-  <div class="card-flat divide-y divide-line">
+  <div class="card-flat exam-list">
     {% for exam in exams %}
-    <article class="grid min-w-0 gap-x-6 gap-y-2 px-4 py-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1.1fr)]"
-             data-exam-key="{{ exam.key }}">
+    <article class="exam-entry" data-exam-key="{{ exam.key }}">
       <div class="min-w-0">
-        <h2 class="break-words font-semibold text-ink">{{ exam.subject }} <span class="chip chip-quiet">{{ exam.group }}</span></h2>
-        <p class="mt-1 break-words text-sm text-muted">
+        <h2 class="exam-subject">{{ exam.subject }} <span class="chip chip-quiet">{{ exam.group }}</span></h2>
+        <p class="mt-1 text-sm text-muted">
           {{ sega_period(exam.period) }}
           {% if exam.major %} · <abbr title="{{ majors[exam.major] }}">{{ exam.major }}</abbr>{% endif %}
           {% if exam.space != 'unavailable' %} · {{ exam.space }}{% endif %}
         </p>
         {% if exam.course_id %}
-        <a href="/courses/{{ exam.course_id }}/overview" class="mt-1 inline-flex text-sm font-medium hover:underline"
-           style="color:var(--accent-deep)" aria-label="{{ t('Open course {course}', course=exam.subject ~ ' · ' ~ exam.group) }}">{{ t("Open course") }} →</a>
+        <a href="/courses/{{ exam.course_id }}/overview" class="exam-link"
+           aria-label="{{ t('Open course {course}', course=exam.subject ~ ' · ' ~ exam.group) }}">{{ t("Open course") }} →</a>
         {% endif %}
       </div>
       <div class="text-sm">
         <p class="font-medium text-ink"><time datetime="{{ exam.date }}T{{ exam.starts }}">{{ exam.date_label }} · {{ exam.starts }}</time>–{{ exam.ends }}</p>
-        {% if exam.location %}<p class="mt-1 break-words text-muted">{{ exam.location }}</p>{% endif %}
+        {% if exam.location %}<p class="mt-1 text-muted">{{ exam.location }}</p>{% endif %}
       </div>
-      <div class="min-w-0 text-sm sm:col-span-2 lg:col-span-1">
+      <div class="exam-registrations">
         {% if not exam.current %}
-        <p class="text-muted">{{ t("Roster could not be checked") }}</p>
+        <p class="exam-warn">{{ t("Roster could not be checked") }}</p>
         {% if exam.checked_label %}
-        <p class="mt-1 text-xs text-muted">{{ t("Last verified roster {time}", time=exam.checked_label) }}</p>
+        <p class="mt-1 text-sm text-muted">{{ t("Last verified roster {time}", time=exam.checked_label) }}</p>
         {% endif %}
         {% endif %}
         {% if exam.students %}
         <details>
-          <summary class="cursor-pointer rounded font-medium text-ink">
+          <summary class="exam-enrolled">
             {% if not exam.current %}{{ t("Previous roster") }}
             {% elif exam.count == 1 %}{{ t("1 registered student") }}
             {% else %}{{ t("{count} registered students", count=exam.count) }}{% endif %}
-            {% if exam.new_count %}<span class="chip ml-1">{{ t("{count} new", count=exam.new_count) }}</span>{% endif %}
+            {% if exam.new_count %}<span class="chip ml-1">{{ t("1 new") if exam.new_count == 1 else t("{count} new", count=exam.new_count) }}</span>{% endif %}
           </summary>
-          <ul class="mt-1 divide-y divide-line">
+          <ul class="exam-people">
             {% for student in exam.students %}
-            <li class="flex flex-wrap items-baseline gap-x-2 py-1.5">
-              <span class="val font-semibold text-ink">{{ student.matricula }}</span>
-              <span class="break-words text-ink">{{ student.name }}</span>
+            <li class="flex flex-wrap items-baseline gap-x-2">
+              <span class="font-semibold">{{ student.matricula }}</span>
+              <span>{{ student.name }}</span>
               {% if exam.current and student.new %}<span class="chip">{{ t("New registration") }}</span>{% endif %}
             </li>
             {% endfor %}
           </ul>
         </details>
         {% elif exam.current %}
-        <p class="text-muted">{{ t("No registrations") }}</p>
+        <p class="exam-none">{{ t("No registrations") }}</p>
         {% endif %}
         {% if exam.current and exam.removed %}
         <p class="mt-1 text-xs text-muted">{{ t("{count} fewer from the previous roster", count=exam.removed) }}</p>
@@ -192,9 +201,9 @@
     {% endfor %}
   </div>
   {% elif total_exams %}
-  <p class="card-flat px-4 py-4 text-sm text-muted">{{ t("No exams match these filters.") }}</p>
+  <p class="card-flat exam-panel">{{ t("No exams match these filters.") }}</p>
   {% elif checked_at %}
-  <p class="card-flat px-4 py-4 text-sm text-muted">{{ t("SEGA listed no special exams for this semester.") }}</p>
+  <p class="card-flat exam-panel">{{ t("SEGA listed no special exams for this semester.") }}</p>
   {% endif %}
 </section>
 {% endblock %}

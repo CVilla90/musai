@@ -195,12 +195,18 @@ def plan_date_change(current, edits: dict, definitions: list[dict]):
 
 # ── what changes, in words ────────────────────────────────────────────────────
 
-#: The sentences `describe` builds the chat's text from, for the Spanish audit (`i18n.audit`).
-WORDS = (
+#: Why a confirm from the chat card is refused (`routes_dates.apply_chat_draft`).
+GONE = "This date proposal can't be applied any more. Ask again in the chat."
+CHANGED = "The course's dates changed since this proposal. Review them on the Dates page."
+BUSY = "A date update is already running for this course."
+
+#: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
+WORDS = (GONE, CHANGED, BUSY,
     "**Proposed date changes.** Nothing is saved yet.", "- **Course**: {before} → {after}",
     "{field} {before} → {after}", "opens", "closes", "exam {opens} to {closes}",
     "The Dates page shows which Moodle activities change.", "{count} Moodle activities would get new dates.",
     "Open the Dates page to review the plan, then save and apply it there.",
+    "Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first.",
     "Applying the plan also sets {count} activities in other periods to the plan's dates.",
     "This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests.",
     "No Moodle activity in these periods would change: graded, hidden or unmatched activities keep their dates. "
@@ -226,8 +232,15 @@ def changed_periods(current, draft, definitions: list[dict]) -> list[dict]:
     return rows
 
 
+def moved_scope(current, draft, rows: list[dict]) -> set:
+    """The periods a change touches: every one when the course dates move, else the moved rows."""
+    if (current.starts, current.ends) != (draft.starts, draft.ends):
+        return set(current.windows)
+    return {row["key"] for row in rows}
+
+
 def describe(current, draft, rows: list[dict], writable: Optional[int], lang: str, *, others: int = 0,
-             saved: bool = True) -> str:
+             saved: bool = True, applicable: bool = False) -> str:
     """The chat's Markdown: each moved window, the course dates if they moved, and the counts.
 
     `others` are activities outside the moved periods that applying the plan would also set, because
@@ -265,7 +278,8 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
                            count=others))
     if not saved:
         lines.append(t("This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests."))
-    lines.append(t("Open the Dates page to review the plan, then save and apply it there."))
+    lines.append(t("Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first."
+                   if applicable else "Open the Dates page to review the plan, then save and apply it there."))
     return "\n".join(lines)
 
 
@@ -323,7 +337,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         answer = {"text": text, "sources": [], "tools": []}
         if extra.get("review_url"):
             answer |= {"review_url": extra.pop("review_url"),
-                       "review_label": i18n.translate("Review on the Dates page", lang)}
+                       "review_label": i18n.translate("Review on the Dates page", lang),
+                       "applicable": bool((extra.get("dates") or {}).get("approval"))}
         return {"ok": True, "route": "dates", "answer": answer, **extra,
                 "proposal": {"message": _clip(text, 500), "actions": [], "notes": [], "memo": _clip(memo, 300)}}
 
@@ -369,19 +384,29 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     if not rows and (current.starts, current.ends) == (draft.starts, draft.ends):
         return turn(i18n.translate("Those dates are already set. Nothing would change.", lang),
                     "No date change needed for: " + prompt)
+    from musai.coursedates import scheduled_grading
+
     with Session(engine, expire_on_commit=False) as sess:
-        plan, _late, has_inventory = editor.preview(sess, course, editor.within_scheduled_work(sess, draft), keys)
-    moved_keys = set(current.windows) if (current.starts, current.ends) != (draft.starts, draft.ends) else {
-        row["key"] for row in rows}
+        schedule = editor.within_scheduled_work(sess, draft)
+        plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
+        planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late) if has_inventory else []
+        writes_elsewhere = sum(1 for item in plan.writable if item.period not in moved_scope(current, draft, rows))
+        # The card is the review: this seal is checked again when the professor confirms from it.
+        # Only for a change confined to what was asked, on a plan the professor already saved: when
+        # applying would also re-date other periods, or the plan is still a suggestion, the Dates
+        # page's activity-by-activity review comes first.
+        seal = editor.approval(sess, course, schedule, plan, late, planned) if (
+            has_inventory and saved and not writes_elsewhere and (plan.writable or planned)) else ""
+    moved_keys = moved_scope(current, draft, rows)
     writable = sum(1 for item in plan.writable if item.period in moved_keys) if has_inventory else None
     others = len(plan.writable) - writable if has_inventory else 0
     summary = "; ".join(f"{row['label']} {row['opens'][1]}–{row['closes'][1]}" for row in rows) or "course dates"
-    return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved),
+    return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved, applicable=bool(seal)),
                 "Proposed date changes, not saved: " + summary,
                 review_url=review_url,
                 dates={"edits": {key: value for key, value in edits.items() if key != "unclear"},
                        "periods": [row["key"] for row in rows], "writable": writable, "others": others,
-                       "saved_plan": saved})
+                       "saved_plan": saved, "approval": seal})
 
 
 def _clip(text: str, limit: int) -> str:

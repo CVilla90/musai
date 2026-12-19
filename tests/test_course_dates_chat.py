@@ -216,3 +216,84 @@ def test_the_text_says_when_other_periods_change_too_and_when_the_plan_is_a_sugg
     assert "also sets 3 activities in other periods" in text and "no saved date plan yet" in text
     none = course_dates.describe(current, draft, rows, 0, "en")
     assert "No Moodle activity in these periods would change" in none and "other periods" not in none
+
+
+# ── turn B: confirming from the chat card ─────────────────────────────────────
+
+def _dated_chat(my_course, sign_in, monkeypatch, edits, *, saved_plan=True):
+    from tests.test_dates_editor import _course
+
+    monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
+    client, professor, course, _assignment = _course(my_course, sign_in)
+    if saved_plan:
+        from musai.coursedates import store
+        from musai.db import engine
+
+        with Session(engine) as sess:
+            terms, _ = editor.definitions(sess, course)
+            store.save_settings(sess, course.id, date_editor=editor.load(sess, course, terms).model_dump(mode="json"))
+    _fake(monkeypatch, edits)
+    csrf = routes_content._csrf(professor.id, course.id)
+    client.post(f"/courses/{course.id}/content-assistant/propose",
+                data={"prompt": "Extend Parcial 1 by two days", "csrf": csrf})
+    job = wait(professor.email)
+    launched = []  # the Moodle job is not run: only that it starts, once (the chat job itself has finished)
+    monkeypatch.setattr(routes_dates.jobs, "launch", lambda job_id, *args, **kwargs: launched.append(job_id))
+    return client, professor, course, job, csrf, launched
+
+
+def test_the_chat_card_confirms_the_date_change_with_the_pages_seal(my_course, sign_in, monkeypatch):
+    from musai import jobs
+    from musai.db import engine
+
+    client, professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]})
+    dates = job["result"]["dates"]
+    assert dates["approval"] and dates["writable"] >= 1 and job["result"]["answer"]["applicable"]
+    with Session(engine) as sess:
+        terms, _ = editor.definitions(sess, course)
+        before = editor.load(sess, course, terms).windows["PARCIAL 1"].closes
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-dates-apply" in card and "Confirm and apply" in card and "Confirm to save the plan" in card
+
+    apply = f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply"
+    assert client.post(apply, data={"csrf": "nope"}, headers={"HX-Request": "true"}).status_code == 403
+    assert not launched
+    done = client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert done.status_code == 200 and 'id="dates-progress"' in done.text and len(launched) == 1
+    with Session(engine) as sess:
+        assert editor.load(sess, course, terms).windows["PARCIAL 1"].closes == before + timedelta(days=2)
+    after = jobs.get(job["id"], owner=professor.email)["result"]
+    assert after["dates"]["applied"] == launched[0] and after["proposal"]["memo"].startswith("Date changes confirmed")
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-dates-applied" in card and "data-dates-apply " not in card
+    again = client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "data-dates-refused" in again.text and "Ask again in the chat" in again.text and len(launched) == 1
+
+
+def test_a_plan_saved_after_the_proposal_refuses_the_chat_confirm(my_course, sign_in, monkeypatch):
+    from musai.coursedates import store
+    from musai.db import engine
+
+    client, _professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]})
+    with Session(engine) as sess:
+        store.save_settings(sess, course.id, shifts=[])  # the plan row moves on after the card was shown
+    apply = f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply"
+    refused = client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "data-dates-refused" in refused.text and "changed since this proposal" in refused.text and not launched
+    plain = client.post(apply, data={"csrf": csrf})
+    assert plain.status_code == 303 and plain.headers["location"].endswith(f"/cronograma?draft={job['id']}")
+
+
+def test_a_suggested_plan_is_never_confirmed_from_the_chat(my_course, sign_in, monkeypatch):
+    client, _professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]}, saved_plan=False)
+    result = job["result"]
+    assert not result["dates"]["approval"] and not result["answer"]["applicable"] and not result["dates"]["saved_plan"]
+    assert "no saved date plan yet" in result["answer"]["text"] and "Open the Dates page" in result["answer"]["text"]
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-dates-apply" not in card and "data-answer-review" in card
+    apply = f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply"
+    assert "data-dates-refused" in client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"}).text
+    assert not launched

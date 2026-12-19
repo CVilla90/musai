@@ -219,6 +219,24 @@ def parse(form, terms, *, recalculate=False):
     return Schedule.model_validate(current.model_dump() | {"windows": windows})
 
 
+def approval(sess, course, schedule, plan, late, runs):
+    """The seal on a reviewed date plan: the course, its saved plan row, the plan, every Moodle write,
+    the late windows and the scheduled runs. Shared by the Dates page and the chat (task 23 step 2)."""
+    from dataclasses import asdict
+    import hmac
+    import json
+
+    from musai.config import settings
+    from musai.models import CourseSchedule
+
+    row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course.id)).first()
+    payload = [course.id, course.professor_id, course.moodle_course_id, course_host(course),
+               row.updated_at if row else None, schedule.model_dump(mode="json"),
+               [asdict(activity) for activity in plan.writable], late, runs]
+    body = json.dumps(payload, sort_keys=True, default=str).encode()
+    return hmac.digest(settings.session_secret.encode(), b"dates-review:" + body, "sha256").hex()
+
+
 def within_scheduled_work(sess, schedule):
     """While the owner's "Scheduled work" switch is off, a date plan schedules nothing.
 

@@ -1,0 +1,5 @@
+{# Task 23 step 2: the chat's date proposal could not be confirmed. Replaces the Confirm form. #}
+<div class="mt-2 space-y-2" role="alert" data-dates-refused>
+  <p class="text-sm text-danger">{{ msg(error) }}</p>
+  <p class="text-sm"><a class="underline" href="/courses/{{ course.id }}/cronograma?draft={{ job_id }}">{{ t('Review on the Dates page') }}</a></p>
+</div>

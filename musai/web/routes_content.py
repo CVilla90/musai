@@ -427,6 +427,36 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
     return _redirect(course_id, job_id)
 
 
+@router.post("/{job_id}/dates/apply")
+def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Confirm the chat's date proposal: save the plan and start the Moodle job (task 23 step 2)."""
+    from musai.web import routes_dates
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        job = _job(professor.email, course.id, job_id)
+        run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
+        if run_id:
+            dates = {**job["result"]["dates"], "applied": run_id}
+            proposal = {**job["result"]["proposal"],
+                        "memo": job["result"]["proposal"]["memo"].replace(
+                            "Proposed date changes, not saved:", "Date changes confirmed, Moodle job started:", 1)}
+            jobs.update(job_id, result={"dates": dates, "proposal": proposal})
+            progress = routes_dates._editor_job(professor, course, run_id)
+    if request.headers.get("HX-Request") != "true":
+        target = f"job_id={run_id}" if run_id else f"draft={job_id}"
+        return RedirectResponse(f"/courses/{course_id}/cronograma?{target}", status_code=303)
+    if run_id:
+        return templates.TemplateResponse(request, "course_dates_progress.html",
+                                          {"course": course, "job": progress}, headers={"Cache-Control": "no-store"})
+    return templates.TemplateResponse(request, "content_dates_refused.html",
+                                      {"course": course, "error": error, "job_id": job_id},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.get("/history")
 def earlier_turns(request: Request, course_id: int, before: int | None = Query(None, ge=1)):
     """Older turns of this professor in this course, oldest first, for "Earlier messages".

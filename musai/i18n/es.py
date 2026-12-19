@@ -2208,4 +2208,9 @@ CATALOGUE: dict[str, str] = {
     "Applying the plan also sets {count} activities in other periods to the plan's dates.": "Al aplicar el plan, también se ajustan a sus fechas {count} actividades de otros periodos.",
     "This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests.": "Este curso todavía no tiene un plan de fechas guardado, así que estas fechas parten del plan que sugiere MUS+AI.",
     "No Moodle activity in these periods would change: graded, hidden or unmatched activities keep their dates. The Dates page shows each one.": "Ninguna actividad de Moodle de estos periodos cambiaría: las actividades ya calificadas, ocultas o sin vincular conservan sus fechas. La página Fechas muestra cada una.",
+    "Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first.": "Confirma para guardar el plan y aplicarlo en Moodle, o revisa antes cada actividad en la página Fechas.",
+    "See the date update": "Ver la actualización de fechas",
+    "This date proposal can't be applied any more. Ask again in the chat.": "Esta propuesta de fechas ya no se puede aplicar. Pídela de nuevo en el chat.",
+    "The course's dates changed since this proposal. Review them on the Dates page.": "Las fechas del curso cambiaron desde esta propuesta. Revísalas en la página Fechas.",
+    "A date update is already running for this course.": "Ya hay una actualización de fechas en curso en este curso.",
 }

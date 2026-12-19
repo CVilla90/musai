@@ -153,6 +153,16 @@
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
   {{ answer_body(result.answer) }}
+  {% if result.dates and result.dates.approval and not result.dates.applied %}
+  {# Task 23 step 2: the card above was the review; this confirms it (the same seal as the Dates page). #}
+  <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/dates/apply" hx-swap="outerHTML" data-dates-apply>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-accent" type="submit">{{ t('Confirm and apply') }}</button>
+  </form>
+  {% elif result.dates and result.dates.applied %}
+  <p class="mt-2 text-sm"><a class="underline" href="/courses/{{ course.id }}/cronograma?job_id={{ result.dates.applied }}" data-dates-applied>{{ t('See the date update') }}</a></p>
+  {% endif %}
   {% else %}
   <p class="{{ '' if answer else 'mt-2 text-sm ' }}text-ink">{{ proposal.message }}</p>
   {% endif %}

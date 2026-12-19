@@ -1,6 +1,5 @@
 """Review and apply Moodle activity dates for a professor's mapped grading periods."""
 
-from dataclasses import asdict
 from datetime import date, timedelta
 import hmac
 import json
@@ -14,7 +13,7 @@ from musai import checklists, i18n, jobs, scheduled_work
 from musai.config import settings
 from musai.coursedates import editor, periods, scheduled_grading, store, tabmap
 from musai.db import engine
-from musai.models import Course, CourseSchedule, JobRequest, Partial, Professor, ScheduledGradingRun
+from musai.models import Course, JobRequest, Partial, Professor, ScheduledGradingRun
 from musai.moodle_spaces import PORTAL, course_host
 from musai.semesters import active_semester
 from musai.web.app import templates
@@ -101,13 +100,7 @@ def _date_csrf(professor_id, course_id):
     return hmac.digest(settings.session_secret.encode(), f"dates:{professor_id}:{course_id}".encode(), "sha256").hex()
 
 
-def _approval(sess, course, schedule, plan, late, runs):
-    row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course.id)).first()
-    payload = [course.id, course.professor_id, course.moodle_course_id, course_host(course),
-               row.updated_at if row else None, schedule.model_dump(mode="json"),
-               [asdict(activity) for activity in plan.writable], late, runs]
-    body = json.dumps(payload, sort_keys=True, default=str).encode()
-    return hmac.digest(settings.session_secret.encode(), b"dates-review:" + body, "sha256").hex()
+_approval = editor.approval
 
 
 def _editor_job(professor, course, job_id):
@@ -188,15 +181,7 @@ async def edit_dates(request: Request, course_id: int):
         if running:
             return _render_editor(request, sess, professor, course, schedule=schedule, action="preview",
                                   error="A date update is already running for this course.")
-        params = {"target": course.id, "action": "schedule", "total": len(plan.writable)}
-        run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
-        sess.add(run)
-        scheduled_grading.cancel_pending(sess, course.id)
-        store.save_settings(sess, course.id, date_editor=schedule.model_dump(mode="json"))
-        professor_id, course_id, owner, job_id = professor.id, course.id, professor.email, run.id
-        scope = (str(course.moodle_course_id), course_host(course))
-        jobs.launch(job_id, COURSE_DATES, owner=owner, params=params,
-                    work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned))
+        job_id = _launch(sess, professor, course, schedule, plan, late, planned)
         if request.headers.get("HX-Request") == "true":
             response = _render_editor(request, sess, professor, course, schedule=schedule,
                                       job=_editor_job(professor, course, job_id))
@@ -206,6 +191,52 @@ async def edit_dates(request: Request, course_id: int):
 
 
 _date_error = editor.error_message
+
+
+def _launch(sess, professor, course, schedule, plan, late, planned):
+    """Save the reviewed plan and start the Moodle job. The caller checked the approval and the lock."""
+    params = {"target": course.id, "action": "schedule", "total": len(plan.writable)}
+    run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
+    sess.add(run)
+    scheduled_grading.cancel_pending(sess, course.id)
+    store.save_settings(sess, course.id, date_editor=schedule.model_dump(mode="json"))
+    professor_id, course_id, owner, job_id = professor.id, course.id, professor.email, run.id
+    scope = (str(course.moodle_course_id), course_host(course))
+    jobs.launch(job_id, COURSE_DATES, owner=owner, params=params,
+                work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned))
+    return job_id
+
+
+def apply_chat_draft(request, sess, professor, course, chat_job):
+    """Confirm, from the chat card, the date change the chat proposed (task 23 step 2, turn B).
+
+    The card was the review: its windows and counts came from the plan, the Moodle copy and the
+    scheduled runs at proposal time, sealed in `dates.approval`. Here the same edits are applied
+    again to the plan as it is now and sealed again; any difference (a plan saved since, a new
+    Moodle read, a changed course) refuses and sends the professor to review. Then it is the
+    page's own confirm: the same lock, the same running-job check, the same job.
+    """
+    from musai.assistant.course_dates import BUSY, CHANGED, GONE, plan_date_change
+
+    dates = (chat_job.get("result") or {}).get("dates") or {}
+    sealed = dates.get("approval")
+    if not isinstance(dates.get("edits"), dict) or not isinstance(sealed, str) or dates.get("applied"):
+        return None, GONE
+    sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
+    definitions, keys = editor.definitions(sess, course)
+    try:
+        schedule = _within_scheduled_work(sess, plan_date_change(editor.load(sess, course, definitions),
+                                                                 dates["edits"], definitions))
+    except (ValueError, OverflowError) as exc:
+        return None, _date_error(exc)
+    plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
+    planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late) if has_inventory else []
+    if not has_inventory or not hmac.compare_digest(sealed.encode(),
+                                                    _approval(sess, course, schedule, plan, late, planned).encode()):
+        return None, CHANGED
+    if jobs.running_for(professor.email, COURSE_DATES, target=course.id):
+        return None, BUSY
+    return _launch(sess, professor, course, schedule, plan, late, planned), ""
 
 
 def assistant_dates(request, sess, professor, course, instruction):

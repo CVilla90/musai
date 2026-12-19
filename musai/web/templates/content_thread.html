@@ -41,7 +41,7 @@
   </p>
   {% endif %}
   {% if answer.review_url %}
-  <p class="mt-3"><a class="btn btn-accent" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
+  <p class="mt-3"><a class="btn {{ 'btn-ghost' if answer.applicable else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
   {% endif %}
 {%- endmacro %}
 

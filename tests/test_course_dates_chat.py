@@ -271,6 +271,45 @@ def test_the_chat_card_confirms_the_date_change_with_the_pages_seal(my_course, s
     assert "data-dates-refused" in again.text and "Ask again in the chat" in again.text and len(launched) == 1
 
 
+def test_an_applied_proposal_is_not_offered_again(my_course, sign_in, monkeypatch):
+    """Codex's 22F review: replaying "two days more" on the plan that already holds them gave four."""
+    client, _professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]})
+    draft = f"/courses/{course.id}/cronograma?draft={job['id']}"
+    done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply",
+                       data={"csrf": csrf}, headers={"HX-Request": "true"})
+    # The card's review link goes, in the page now (htmx out-of-band) and in the stored turn.
+    assert f'delete:a[data-answer-review][href$="?draft={job["id"]}"]' in done.text
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-answer-review" not in card and "data-dates-applied" in card
+    # An old link, or the card in another tab, opens the Moodle run instead of a second preview.
+    old = client.get(draft, follow_redirects=False)
+    assert old.status_code == 303 and old.headers["location"].endswith(f"/cronograma?job_id={launched[0]}")
+
+
+def test_a_proposal_saved_on_the_dates_page_is_not_replayed(my_course, sign_in, monkeypatch):
+    """Applied from the Dates page instead: the chat job never hears of it, the plan's hash does."""
+    from musai.coursedates import store
+    from musai.db import engine
+
+    client, _professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]})
+    draft = f"/courses/{course.id}/cronograma?draft={job['id']}"
+    with Session(engine) as sess:
+        terms, _ = editor.definitions(sess, course)
+        planned = course_dates.plan_date_change(editor.load(sess, course, terms), job["result"]["dates"]["edits"],
+                                                terms)
+        store.save_settings(sess, course.id, date_editor=planned.model_dump(mode="json"))
+    page = client.get(draft).text
+    assert "changed since this chat proposal" in page
+    shown = planned.windows["PARCIAL 1"].closes
+    assert shown.strftime("%Y-%m-%d") in page
+    assert (shown + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M") not in page  # not moved a second time
+    refused = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply",
+                          data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "changed since this proposal" in refused.text and not launched
+
+
 def test_a_plan_saved_after_the_proposal_refuses_the_chat_confirm(my_course, sign_in, monkeypatch):
     from musai.coursedates import store
     from musai.db import engine

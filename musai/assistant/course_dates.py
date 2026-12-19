@@ -23,6 +23,7 @@ the arithmetic is done here, not by the model. Exact dates are used only when th
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from datetime import date, datetime, timedelta
@@ -199,9 +200,12 @@ def plan_date_change(current, edits: dict, definitions: list[dict]):
 GONE = "This date proposal can't be applied any more. Ask again in the chat."
 CHANGED = "The course's dates changed since this proposal. Review them on the Dates page."
 BUSY = "A date update is already running for this course."
+#: On the Dates page, for a chat proposal whose plan has changed since (applied, or saved there).
+STALE = ("The course's dates changed since this chat proposal, so this page shows the current plan. "
+         "Ask in the chat again for a new proposal.")
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
-WORDS = (GONE, CHANGED, BUSY,
+WORDS = (GONE, CHANGED, BUSY, STALE,
     "**Proposed date changes.** Nothing is saved yet.", "- **Course**: {before} → {after}",
     "{field} {before} → {after}", "opens", "closes", "exam {opens} to {closes}",
     "The Dates page shows which Moodle activities change.", "{count} Moodle activities would get new dates.",
@@ -212,6 +216,16 @@ WORDS = (GONE, CHANGED, BUSY,
     "No Moodle activity in these periods would change: graded, hidden or unmatched activities keep their dates. "
     "The Dates page shows each one.",
 )
+
+def fingerprint(schedule) -> str:
+    """A short hash of the plan a proposal was made from (`dates.base`).
+
+    Relative edits ("a week later") are replayed on the plan as it is when the professor opens
+    or confirms the proposal; on a plan that already holds them they would move the dates twice.
+    So a proposal stands only while the plan it was made from does.
+    """
+    return hashlib.sha256(schedule.model_dump_json().encode()).hexdigest()[:16]
+
 
 def _stamp(value) -> str:
     return value.strftime("%Y-%m-%d %H:%M") if value else "—"
@@ -324,7 +338,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     """One dates turn for the chat. The job result shape of an answer turn, plus `dates`.
 
     `answer.review_url` opens the Dates page with these edits in Preview; the edits ride in
-    `dates.edits` so the page can apply them again to the plan as it is when it opens.
+    `dates.edits` and are applied again there, as long as the plan is still the one they were
+    planned on (`dates.base`).
     """
     from sqlmodel import Session
 
@@ -406,7 +421,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                 review_url=review_url,
                 dates={"edits": {key: value for key, value in edits.items() if key != "unclear"},
                        "periods": [row["key"] for row in rows], "writable": writable, "others": others,
-                       "saved_plan": saved, "approval": seal})
+                       "saved_plan": saved, "approval": seal, "base": fingerprint(current)})
 
 
 def _clip(text: str, limit: int) -> str:

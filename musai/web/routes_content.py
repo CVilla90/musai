@@ -444,14 +444,18 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
             proposal = {**job["result"]["proposal"],
                         "memo": job["result"]["proposal"]["memo"].replace(
                             "Proposed date changes, not saved:", "Date changes confirmed, Moodle job started:", 1)}
-            jobs.update(job_id, result={"dates": dates, "proposal": proposal})
+            # The turn's review link would offer the applied edits again; the card links the run instead.
+            answer = {key: value for key, value in job["result"]["answer"].items()
+                      if key not in ("review_url", "review_label", "applicable")}
+            jobs.update(job_id, result={"dates": dates, "proposal": proposal, "answer": answer})
             progress = routes_dates._editor_job(professor, course, run_id)
     if request.headers.get("HX-Request") != "true":
         target = f"job_id={run_id}" if run_id else f"draft={job_id}"
         return RedirectResponse(f"/courses/{course_id}/cronograma?{target}", status_code=303)
     if run_id:
-        return templates.TemplateResponse(request, "course_dates_progress.html",
-                                          {"course": course, "job": progress}, headers={"Cache-Control": "no-store"})
+        return templates.TemplateResponse(request, "content_dates_applied.html",
+                                          {"course": course, "job": progress, "chat_job_id": job_id},
+                                          headers={"Cache-Control": "no-store"})
     return templates.TemplateResponse(request, "content_dates_refused.html",
                                       {"course": course, "error": error, "job_id": job_id},
                                       headers={"Cache-Control": "no-store"})

@@ -1,0 +1,4 @@
+{# Task 23 step 2: the chat's date proposal was confirmed. Replaces the Confirm form with the run's progress. #}
+{% include "course_dates_progress.html" %}
+{# The card's "Review on the Dates page" link now leads to this run; drop it from the card too. #}
+<span hx-swap-oob='delete:a[data-answer-review][href$="?draft={{ chat_job_id }}"]' hidden></span>

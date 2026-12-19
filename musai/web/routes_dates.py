@@ -78,19 +78,28 @@ def page(request: Request, course_id: int, job_id: int | None = None, draft: int
 def _chat_draft(request, sess, professor, course, chat_job_id):
     """A date change proposed in the Course Assistant chat, opened in Preview (task 23 step 2).
 
-    The chat's edits are applied again to the plan **as it is now**, so a change saved since the
-    chat turn is kept. From here the page's own review and confirmation decide; nothing is saved.
+    The chat's edits are applied again to the plan, which must still be the one they were planned
+    on: replaying "a week later" on a plan that already holds it would move the dates twice. An
+    applied proposal opens its Moodle run instead, and one whose plan changed since (saved here,
+    or by another proposal) shows the current plan with a notice. From here the page's own review
+    and confirmation decide; nothing is saved.
     """
-    from musai.assistant.course_dates import plan_date_change
+    from musai.assistant.course_dates import STALE, fingerprint, plan_date_change
     from musai.web.routes_content import KIND as CHAT
 
     job = jobs.get(chat_job_id, owner=professor.email)
-    edits = ((job or {}).get("result") or {}).get("dates", {}).get("edits")
+    dates = ((job or {}).get("result") or {}).get("dates") or {}
+    edits = dates.get("edits")
     if not job or job["kind"] != CHAT or job["params"].get("target") != course.id or not isinstance(edits, dict):
         raise HTTPException(404, "No such date proposal.")
+    if dates.get("applied"):
+        return RedirectResponse(f"/courses/{course.id}/cronograma?job_id={int(dates['applied'])}", status_code=303)
     definitions, _ = editor.definitions(sess, course)
+    current = editor.load(sess, course, definitions)
+    if dates.get("base") != fingerprint(current):
+        return _render_editor(request, sess, professor, course, error=STALE)
     try:
-        draft = plan_date_change(editor.load(sess, course, definitions), edits, definitions)
+        draft = plan_date_change(current, edits, definitions)
     except (ValueError, OverflowError) as exc:
         return _render_editor(request, sess, professor, course, error=_date_error(exc))
     return _render_editor(request, sess, professor, course, schedule=draft, action="preview")
@@ -216,7 +225,7 @@ def apply_chat_draft(request, sess, professor, course, chat_job):
     Moodle read, a changed course) refuses and sends the professor to review. Then it is the
     page's own confirm: the same lock, the same running-job check, the same job.
     """
-    from musai.assistant.course_dates import BUSY, CHANGED, GONE, plan_date_change
+    from musai.assistant.course_dates import BUSY, CHANGED, GONE, fingerprint, plan_date_change
 
     dates = (chat_job.get("result") or {}).get("dates") or {}
     sealed = dates.get("approval")
@@ -224,9 +233,11 @@ def apply_chat_draft(request, sess, professor, course, chat_job):
         return None, GONE
     sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
     definitions, keys = editor.definitions(sess, course)
+    current = editor.load(sess, course, definitions)
+    if dates.get("base") != fingerprint(current):
+        return None, CHANGED
     try:
-        schedule = _within_scheduled_work(sess, plan_date_change(editor.load(sess, course, definitions),
-                                                                 dates["edits"], definitions))
+        schedule = _within_scheduled_work(sess, plan_date_change(current, dates["edits"], definitions))
     except (ValueError, OverflowError) as exc:
         return None, _date_error(exc)
     plan, late, has_inventory = editor.preview(sess, course, schedule, keys)

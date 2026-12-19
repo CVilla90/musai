@@ -2216,5 +2216,6 @@ CATALOGUE: dict[str, str] = {
     "See the date update": "Ver la actualización de fechas",
     "This date proposal can't be applied any more. Ask again in the chat.": "Esta propuesta de fechas ya no se puede aplicar. Pídela de nuevo en el chat.",
     "The course's dates changed since this proposal. Review them on the Dates page.": "Las fechas del curso cambiaron desde esta propuesta. Revísalas en la página Fechas.",
+    "The course's dates changed since this chat proposal, so this page shows the current plan. Ask in the chat again for a new proposal.": "Las fechas del curso cambiaron desde esta propuesta del chat, así que esta página muestra el plan actual. Pide una nueva propuesta en el chat.",
     "A date update is already running for this course.": "Ya hay una actualización de fechas en curso en este curso.",
 }

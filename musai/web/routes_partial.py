@@ -114,6 +114,8 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
             "curve_note": existing.curve_note if existing else None,
             "components": components,
             "breakdown": breakdown,
+            # Override and extra credit edit the saved row: none until the partial is recomputed (Codex, December 19).
+            "editable": existing is not None,
             "has_marks": any(result.value_pct is not None and coefficients[result.activity_id] for result in results),
             "sega_status": existing.sega_status if existing and weights.matches_computation(existing, binding) else "none",
         })
@@ -122,8 +124,27 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
     return rows
 
 
+#: Why an override or extra-credit save was refused; the page names it (`?refused=`).
+REFUSED = ("recompute", "invalid")
+
+
+def _number(text: str) -> float | None:
+    """A mark from 0 to 10 (comma or point), rounded to one decimal; None for anything else."""
+    import math
+
+    try:
+        value = float(text.replace(",", "."))
+    except ValueError:
+        return None
+    return max(0.0, min(10.0, round(value, 1))) if math.isfinite(value) else None
+
+
+def _refused(course_id: int, partial_id: int, why: str) -> RedirectResponse:
+    return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}?refused={why}", status_code=303)
+
+
 @router.get("/{course_id}/partial/{partial_id}", response_class=HTMLResponse)
-def partial_view(request: Request, course_id: int, partial_id: int):
+def partial_view(request: Request, course_id: int, partial_id: int, refused: str = ""):
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         partial = _owned_partial(sess, course, partial_id)
@@ -157,6 +178,8 @@ def partial_view(request: Request, course_id: int, partial_id: int):
         "n_extra": n_extra,
         "n_pass": n_pass,
         "n_graded": len(graded),
+        "n_editable": sum(1 for r in rows if r["editable"]),
+        "refused": refused if refused in REFUSED else "",
     })
 
 
@@ -269,25 +292,25 @@ def set_override(request: Request, course_id: int, partial_id: int,
         pg = sess.exec(select(PartialGrade).where(
             PartialGrade.student_id == student_id, PartialGrade.partial_id == partial_id,
         )).first()
-        if pg is not None:
-            if final.strip() == "":
-                pg.curve_mode = "none"
-                pg.final_value_0_10 = None
-                pg.curve_note = None
-            else:
-                try:
-                    val = max(0.0, min(10.0, round(float(final.replace(",", ".")), 1)))
-                except ValueError:
-                    return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
-                pg.curve_mode = "manual"
-                pg.final_value_0_10 = val
-                pg.curve_note = reason.strip() or "Manual override"
-            sess.add(pg)
-            audit_log(sess, "curve_override", actor=_actor(request),
-                      target=f"student:{student_id} partial:{partial_id}",
-                      env=course.moodle_env, dry_run=False,
-                      detail={"final": pg.final_value_0_10, "reason": pg.curve_note})
-            sess.commit()
+        if pg is None:
+            return _refused(course_id, partial_id, "recompute")
+        if final.strip() == "":
+            pg.curve_mode = "none"
+            pg.final_value_0_10 = None
+            pg.curve_note = None
+        else:
+            val = _number(final)
+            if val is None:
+                return _refused(course_id, partial_id, "invalid")
+            pg.curve_mode = "manual"
+            pg.final_value_0_10 = val
+            pg.curve_note = reason.strip() or "Manual override"
+        sess.add(pg)
+        audit_log(sess, "curve_override", actor=_actor(request),
+                  target=f"student:{student_id} partial:{partial_id}",
+                  env=course.moodle_env, dry_run=False,
+                  detail={"final": pg.final_value_0_10, "reason": pg.curve_note})
+        sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 
 
@@ -301,20 +324,20 @@ def set_extra(request: Request, course_id: int, partial_id: int,
         pg = sess.exec(select(PartialGrade).where(
             PartialGrade.student_id == student_id, PartialGrade.partial_id == partial_id,
         )).first()
-        if pg is not None:
-            try:
-                pts = round(float(extra.replace(",", ".")), 1) if extra.strip() else 0.0
-            except ValueError:
-                pts = 0.0
-            pts = max(0.0, min(10.0, pts))
-            pg.extra_points = pts
-            pg.extra_note = (reason.strip() or "Extra credit") if pts else None
-            sess.add(pg)
-            audit_log(sess, "extra_credit", actor=_actor(request),
-                      target=f"student:{student_id} partial:{partial_id}",
-                      env=course.moodle_env, dry_run=False,
-                      detail={"extra": pts, "reason": pg.extra_note})
-            sess.commit()
+        if pg is None:
+            return _refused(course_id, partial_id, "recompute")
+        pts = _number(extra) if extra.strip() else 0.0
+        if pts is None:
+            # A typo used to clear the student's extra credit; now it saves nothing.
+            return _refused(course_id, partial_id, "invalid")
+        pg.extra_points = pts
+        pg.extra_note = (reason.strip() or "Extra credit") if pts else None
+        sess.add(pg)
+        audit_log(sess, "extra_credit", actor=_actor(request),
+                  target=f"student:{student_id} partial:{partial_id}",
+                  env=course.moodle_env, dry_run=False,
+                  detail={"extra": pts, "reason": pg.extra_note})
+        sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 
 

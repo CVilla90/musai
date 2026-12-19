@@ -44,6 +44,11 @@
     </div>
     <p>{{ t('Recompute to store exact grades in MUS+AI before making adjustments. The curve preserves manual grades.') }}
       {{ t('Missing activities count as 0.') }}</p>
+    {% if refused %}
+    <p class="manage-warning" role="alert" data-partial-refused="{{ refused }}">
+      {%- if refused == 'recompute' %}{{ t('Nothing was saved. Recompute exact grades first, then adjust this student.') }}
+      {%- else %}{{ t('Nothing was saved. Enter a number from 0 to 10.') }}{% endif %}</p>
+    {% endif %}
     <details class="exam-curves">
       <summary>{{ t('Group adjustments') }}</summary>
       <p>{{ t('The square-root curve raises lower grades the most and keeps 10 at 10. Extra credit is added afterwards.') }}</p>
@@ -72,7 +77,7 @@
       <span>{{ t('Extra') }}</span><span>{{ t('Final') }}</span>
     </div>
     {% for row in rows %}
-    <details class="exam-student">
+    <details class="exam-student" data-partial-editable="{{ 'true' if row.editable else 'false' }}">
       <summary class="exam-line">
         <span class="exam-name">{{ row.student.full_name }}
           <small><span class="sr-only">{{ t('Matrícula') }}</span> {{ row.student.matricula }}</small>
@@ -88,6 +93,7 @@
         <span class="exam-toggle">{{ t('Adjust') }} <span aria-hidden="true">⌄</span></span>
       </summary>
       <div class="exam-adjust">
+        {% if not row.editable %}<p class="manage-hint" data-partial-not-ready>{{ t('Recompute exact grades before adjusting this student.') }}</p>{% endif %}
         <dl class="exam-facts">
           {% for key in shares %}
           <div>

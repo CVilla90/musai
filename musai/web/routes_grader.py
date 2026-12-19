@@ -188,10 +188,6 @@ async def run_queue(request: Request, course_id: int, csrf: str = Form(""), run:
             if inline:
                 return _status_progress(request, course, notice="empty")
             raise HTTPException(409, "Choose an activity that can be graded.")
-    params = {"target": course_id, "activities": list(targets), "one_student": bool(student.strip())}
-    if apply:
-        params["live_grading"] = True
-    scope = (course_host(course), course.moodle_course_id)
     with _queue_lock:
         active_status = jobs.running_for(professor.email, STATUS_KIND, target=course_id)
         if active_status or jobs.running_for(professor.email, QUEUE_KIND, target=course_id):
@@ -201,15 +197,72 @@ async def run_queue(request: Request, course_id: int, csrf: str = Form(""), run:
                 return _status_progress(request, course, notice="busy")
             raise HTTPException(409, "A grading check is already running for this course.")
         if checking:
+            params = {"target": course_id, "activities": list(targets), "one_student": bool(student.strip()),
+                      "mode": "status"}
             job_id = jobs.start(STATUS_KIND, owner=professor.email, params=params,
                                 work=lambda jid: _run_status(jid, professor.id, course_id, targets))
         else:
-            job_id = jobs.start(QUEUE_KIND, owner=professor.email, params=params,
-                                work=lambda jid: _run_queue(jid, professor.id, course_id, scope, targets, student.strip(), apply=apply))
+            job_id = _start_queue(professor, course, targets, student.strip(), apply=apply)
     if inline:
         return _status_progress(request, course, job=_queue_job(professor, course_id, job_id))
     return RedirectResponse(activity_views.url(course_id, "grader", filters, job_id=job_id),
                             status_code=303, headers=_PRIVATE)
+
+
+def grading_mode(targets: dict, *, apply: bool) -> str:
+    """What a grading run does, recorded in its parameters (Codex, December 19, 2026): "live" saves
+    marks in Moodle, "preview" drafts them and saves nothing, "gradebook_check" only reads Moodle's
+    marks into the Gradebook, and "preview_and_check" does both of the last two."""
+    if apply:
+        return "live"
+    actions = {target[0] for target in targets.values()}
+    return {"draft": "preview", "check": "gradebook_check"}.get(actions.pop(), "preview") if len(actions) == 1 \
+        else "preview_and_check"
+
+
+def _start_queue(professor, course, targets, student, *, apply, origin="grades"):
+    """Start a grading run. The caller holds `_queue_lock` and checked that none is running.
+
+    `targets` is `{activity_id: (action, cmid, modname)}`, re-checked by the job against the course's
+    rows when it starts. Shared by the Grades page and the Course Assistant (task 23 step 4)."""
+    params = {"target": course.id, "activities": list(targets), "one_student": bool(student),
+              "mode": grading_mode(targets, apply=apply), "origin": origin}
+    if apply:
+        params["live_grading"] = True
+    scope = (course_host(course), course.moodle_course_id)
+    professor_id, course_id = professor.id, course.id
+    return jobs.start(QUEUE_KIND, owner=professor.email, params=params,
+                      work=lambda jid: _run_queue(jid, professor_id, course_id, scope, targets, student, apply=apply))
+
+
+def start_from_chat(professor, course, targets, student, *, apply):
+    """A grading run asked in the chat (task 23 step 4): the Grades page's own preview, or its live
+    run after the card's second confirmation. None when a grading run or check is already running."""
+    with _queue_lock:
+        if (jobs.running_for(professor.email, STATUS_KIND, target=course.id)
+                or jobs.running_for(professor.email, QUEUE_KIND, target=course.id)):
+            return None
+        return _start_queue(professor, course, targets, student, apply=apply, origin="assistant")
+
+
+def preview_drafts(professor, course, activities, student, on_step, identity=None):
+    """`{activity_id: result}`: the Grades page's preview for these activities. Saves nothing in Moodle.
+
+    Shared with the Course Assistant's grading card (task 23 step 4). Raises `CredentialsMissing`."""
+    results = {}
+    identity = identity or credentials.resolve_for_professor(professor)
+    for activity in activities:
+        try:
+            grader = quiz_drafts if activity.moodle_modname == "quiz" else assignment_drafts
+            draft = grader.draft(course, activity, identity, owner=professor.email,
+                                 is_admin=professor.is_admin, student=student, on_step=on_step)
+        except activity_grader.InventoryRefused as exc:
+            results[str(activity.id)] = {"state": "unavailable", "reason": str(exc)}
+        except (BrowserError, RuntimeError):
+            results[str(activity.id)] = {"state": "unavailable"}
+        else:
+            results[str(activity.id)] = {"state": "drafted" if draft["plans"] else "no_pending", **draft}
+    return results
 
 
 def _run_status(job_id, professor_id, course_id, targets):
@@ -278,17 +331,8 @@ def _run_queue(job_id, professor_id, course_id, scope, targets, student, *, appl
     if apply:
         return automatic.run(engine, job_id, professor, course, records, results, identity, student,
                              lambda ids, **options: _gradebook_work(job_id, professor_id, course_id, ids, **options))
-    for activity in drafts:
-        try:
-            grader = quiz_drafts if activity.moodle_modname == "quiz" else assignment_drafts
-            draft = grader.draft(course, activity, identity, owner=professor.email,
-                                 is_admin=professor.is_admin, student=student, on_step=step)
-        except activity_grader.InventoryRefused as exc:
-            results[str(activity.id)] = {"state": "unavailable", "reason": str(exc)}
-        except (BrowserError, RuntimeError):
-            results[str(activity.id)] = {"state": "unavailable"}
-        else:
-            results[str(activity.id)] = {"state": "drafted" if draft["plans"] else "no_pending", **draft}
+    if drafts:
+        results.update(preview_drafts(professor, course, drafts, student, step, identity))
     if moodle:
         try:
             checked = _gradebook_work(job_id, professor_id, course_id, [activity.id for activity in moodle])

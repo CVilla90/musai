@@ -15,7 +15,8 @@ GRADER_FILTERS = (*FILTERS, "status")
 SORTS = ("name", "method", "period", "category")
 UNASSIGNED_PERIOD = "unassigned"
 ASSISTED_MODULES = {"assign", "quiz"}
-_PROMPT = re.compile(r"^(?:(?:please|por favor)[ ,]+|(?:go ahead and|can you|could you)\s+)?(?:grade|califica|calificar)\s+(.+)", re.I)
+_PROMPT = re.compile(r"^¿?\s*(?:(?:please|por favor)[ ,]+|(?:go ahead and|can you|could you|puedes|podrías|podrias)\s+)?"
+                     r"(?:grade|califica|calificar|calificame|califícame)\s+(.+?)\??$", re.I)
 _TARGET = re.compile(r"\s+(?:only\s+for\b|just\s+for\b|for\b|solo\s+para\b|para\b)\s+", re.I)
 _ALL_STUDENTS = re.compile(
     r"(?:all(?:(?: my| the)? students)?|everyone)(?: who submit(?:t)?ed(?: it)?)?"

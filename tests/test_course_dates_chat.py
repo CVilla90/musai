@@ -1,0 +1,218 @@
+"""Task 23 step 2: date changes asked in the Course Assistant chat, applied on the Dates page."""
+
+import json
+import re
+from datetime import date, datetime, timedelta
+
+import pytest
+from pydantic import ValidationError
+from sqlmodel import Session, select
+
+from musai.ai import gemini
+from musai.assistant import course_dates, course_reader
+from musai.config import settings
+from musai.coursedates import editor
+from musai.models import Course, CourseSchedule
+import musai.web.app  # noqa: F401  (register routes before importing their modules)
+from musai.web import routes_content, routes_dates
+from tests.test_content_assistant import pilot, wait  # noqa: F401  (pytest fixture)
+from tests.test_course_questions import REAL_ROUTE
+
+DEFINITIONS = [{"key": "PARCIAL 1", "label": "Partial 1", "special": False},
+               {"key": "PARCIAL 2", "label": "Partial 2", "special": False},
+               {"key": "EXAMEN FINAL ORDINARIO", "label": "Ordinary Final Exam", "special": False}]
+
+
+def _plan():
+    return editor.Schedule(starts=date(2027, 1, 11), ends=date(2027, 5, 2), windows={
+        "PARCIAL 1": editor.Window(opens=datetime(2027, 1, 11), closes=datetime(2027, 2, 21, 23, 59),
+                                   exam_opens=datetime(2027, 2, 20), exam_closes=datetime(2027, 2, 21, 23, 59)),
+        "PARCIAL 2": editor.Window(opens=datetime(2027, 2, 22), closes=datetime(2027, 4, 4, 23, 59)),
+        "EXAMEN FINAL ORDINARIO": editor.Window(opens=datetime(2027, 4, 5), closes=datetime(2027, 5, 2, 23, 59)),
+    })
+
+
+def test_moving_a_period_moves_its_whole_window_and_nothing_else():
+    current = _plan()
+    draft = course_dates.plan_date_change(current, {"periods": [{"period": "PARCIAL 2", "move_days": 7}]}, DEFINITIONS)
+    assert draft.windows["PARCIAL 2"].opens == datetime(2027, 3, 1)
+    assert draft.windows["PARCIAL 2"].closes == datetime(2027, 4, 11, 23, 59)
+    assert draft.windows["PARCIAL 1"] == current.windows["PARCIAL 1"]
+    assert (draft.starts, draft.ends) == (current.starts, current.ends)
+    rows = course_dates.changed_periods(current, draft, DEFINITIONS)
+    assert [row["key"] for row in rows] == ["PARCIAL 2"]
+    assert rows[0]["closes"] == ["2027-04-04 23:59", "2027-04-11 23:59"]
+
+
+def test_extending_moves_the_close_and_an_exam_that_ends_there_keeps_its_length():
+    draft = course_dates.plan_date_change(_plan(), {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]},
+                                          DEFINITIONS)
+    window = draft.windows["PARCIAL 1"]
+    assert window.opens == datetime(2027, 1, 11) and window.closes == datetime(2027, 2, 23, 23, 59)
+    assert window.exam_closes == window.closes and window.exam_opens == datetime(2027, 2, 22)
+
+
+def test_exact_dates_and_a_whole_calendar_slide():
+    exact = course_dates.plan_date_change(_plan(), {"periods": [
+        {"period": "PARCIAL 2", "opens": "2027-02-23 08:00", "closes": "2027-04-09"}]}, DEFINITIONS)
+    assert exact.windows["PARCIAL 2"].opens == datetime(2027, 2, 23, 8, 0)
+    assert exact.windows["PARCIAL 2"].closes == datetime(2027, 4, 9, 23, 59)
+    slid = course_dates.plan_date_change(_plan(), {"course_move_days": 7, "periods": []}, DEFINITIONS)
+    assert (slid.starts, slid.ends) == (date(2027, 1, 18), date(2027, 5, 9))
+    assert all(slid.windows[key].opens == _plan().windows[key].opens + timedelta(days=7) for key in slid.windows)
+
+
+@pytest.mark.parametrize("edits, words", [
+    ({"periods": [{"period": "PARCIAL 9", "move_days": 1}]}, "Choose a grading period"),
+    ({"periods": [{"period": "PARCIAL 1", "move_days": 1}, {"period": "PARCIAL 1", "move_days": 2}]},
+     "Choose a grading period"),
+    ({"periods": [{"period": "PARCIAL 1", "move_days": 121}]}, "at most 120 days"),
+    ({"periods": [{"period": "PARCIAL 1", "move_days": True}]}, "whole days"),
+    ({"periods": [{"period": "PARCIAL 1", "shift": 3}]}, "could not be read"),
+    ({"periods": [], "delete_everything": True}, "could not be read"),
+    ({"periods": [{"period": "PARCIAL 1", "closes": "next Friday"}]}, "year-month-day"),
+    ({"periods": [{"period": "EXAMEN FINAL ORDINARIO", "extend_days": 10}]}, "fit inside the course dates"),
+])
+def test_the_planner_refuses_before_anything_else_runs(edits, words):
+    with pytest.raises((editor.DateError, ValidationError)) as refused:
+        course_dates.plan_date_change(_plan(), edits, DEFINITIONS)
+    assert words in editor.error_message(refused.value)
+
+
+def test_the_proposal_text_is_spanish_for_a_spanish_professor():
+    current = _plan()
+    draft = course_dates.plan_date_change(current, {"periods": [{"period": "PARCIAL 2", "move_days": 7}]}, DEFINITIONS)
+    text = course_dates.describe(current, draft, course_dates.changed_periods(current, draft, DEFINITIONS), 4, "es")
+    assert "Cambios de fechas propuestos" in text and "**Parcial 2**" in text and "abre 2027-02-22 00:00 → 2027-03-01 00:00" in text
+    assert "4 actividades de Moodle" in text and "Proposed" not in text and "would" not in text
+
+
+def test_date_commands_reach_the_router_and_plain_commands_do_not():
+    for prompt in ("Move Parcial 2 a week later", "Extiende el primer parcial dos días", "Push the final exam back 3 days",
+                   "Close Parcial 2 on Friday at 11pm", "Recorre todo el calendario una semana"):
+        assert course_reader.needs_router(prompt), prompt
+    for prompt in ("Add a quiz on present perfect", "Hide the Unit 2 forum", "Move the Unit 3 forum to tab 2"):
+        assert not course_reader.needs_router(prompt), prompt
+
+
+def test_the_router_can_answer_dates(monkeypatch):
+    replies = iter(['{"kind": "dates"}', '{"kind": "delete"}'])
+    monkeypatch.setattr(gemini, "generate", lambda **kwargs: gemini.AiResult(ok=True, text=next(replies), calls=1))
+    assert REAL_ROUTE("Move Parcial 2 a week later")[0] == course_reader.DATES
+    assert REAL_ROUTE("Something odd")[0] == course_reader.CHANGE
+
+
+def _fake(monkeypatch, edits):
+    calls = []
+
+    def generate(**kwargs):
+        profile = kwargs["profile"].name
+        calls.append((profile, kwargs))
+        if profile == "course_router":
+            return gemini.AiResult(ok=True, text=json.dumps({"kind": "dates"}), calls=1, tokens_in=80, tokens_out=3)
+        assert profile == "course_dates", profile
+        return gemini.AiResult(ok=True, text=json.dumps(edits), calls=1, tokens_in=400, tokens_out=30)
+
+    monkeypatch.setattr(routes_content.gemini, "generate", generate)
+    return calls
+
+
+@pytest.fixture
+def chat(pilot, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
+    engine = routes_content.engine
+    monkeypatch.setattr(course_dates, "engine", engine)
+    monkeypatch.setattr(routes_dates, "engine", engine)
+    return pilot, engine
+
+
+def test_a_date_change_is_planned_in_the_chat_and_opened_on_the_dates_page(chat, monkeypatch):
+    (client, _, (professor_id, _staging, course_id), writes, _), engine = chat
+    calls = _fake(monkeypatch, {"periods": [{"period": "PARCIAL 2", "move_days": 7}]})
+    csrf = routes_content._csrf(professor_id, course_id)
+    client.post(f"/courses/{course_id}/content-assistant/propose",
+                data={"prompt": "Move Parcial 2 a week later", "csrf": csrf}, headers={"X-MUSAI-Fragment": "turn"})
+    job = wait(settings.owner_email)
+
+    assert [name for name, _ in calls] == ["course_router", "course_dates"]
+    sent = json.loads(calls[1][1]["contents"])
+    assert sent["request"] == "Move Parcial 2 a week later" and "PARCIAL 2" in [p["key"] for p in sent["plan"]["periods"]]
+    assert calls[1][1]["response_schema"]["properties"]["periods"]["items"]["properties"]["period"]["enum"][:2] == [
+        "PARCIAL 1", "PARCIAL 2"]
+    result = job["result"]
+    assert result["ok"] and result["route"] == "dates" and result["proposal"]["actions"] == [] and writes == []
+    assert result["dates"]["periods"] == ["PARCIAL 2"]
+    assert result["answer"]["review_url"] == f"/courses/{course_id}/cronograma?draft={job['id']}"
+    # Nothing saved: the plan row holds no date plan yet.
+    with Session(engine) as sess:
+        row = sess.exec(select(CourseSchedule).where(CourseSchedule.course_id == course_id)).first()
+        assert row is None or "date_editor" not in json.loads(row.data_json or "{}")
+        course = sess.get(Course, course_id)
+        terms, _ = editor.definitions(sess, course)
+        saved = editor.load(sess, course, terms)
+    card = client.get(f"/courses/{course_id}/content-assistant/{job['id']}").text
+    assert "data-answer-review" in card and "Proposed date changes" in card and "Review proposal" not in card
+
+    page = client.get(result["answer"]["review_url"])
+    moved = (saved.windows["PARCIAL 2"].closes + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M")
+    assert page.status_code == 200
+    assert re.search(r'name="period_PARCIAL 2_closes"[^>]*value="' + moved, page.text)
+    assert 'value="confirm"' not in page.text  # Preview only: saving is the page's own review
+
+
+def test_a_draft_belongs_to_its_course_and_professor(chat, monkeypatch):
+    (client, _, (professor_id, staging_id, course_id), _, _), engine = chat
+    _fake(monkeypatch, {"periods": [{"period": "PARCIAL 1", "extend_days": 2}]})
+    csrf = routes_content._csrf(professor_id, course_id)
+    client.post(f"/courses/{course_id}/content-assistant/propose", data={"prompt": "Extend Parcial 1 by two days", "csrf": csrf})
+    job = wait(settings.owner_email)
+    assert job["result"]["answer"]["review_url"]
+    with Session(engine) as sess:  # another course of the same professor: not this draft's
+        other = Course(professor_id=professor_id, semester_id=sess.get(Course, course_id).semester_id,
+                       subject="English II", level=2, group_code="OTHER", moodle_course_id="163",
+                       moodle_server="virtual3")
+        sess.add(other)
+        sess.commit()
+        other_id = other.id
+    assert client.get(f"/courses/{other_id}/cronograma?draft={job['id']}").status_code == 404
+    assert client.get(f"/courses/{course_id}/cronograma?draft={job['id'] + 999}").status_code == 404
+
+
+def test_an_unclear_request_gets_a_question_back_and_no_link(chat, monkeypatch):
+    (client, _, (professor_id, _staging, course_id), writes, _), _engine = chat
+    _fake(monkeypatch, {"periods": [], "unclear": "Which partial do you mean?"})
+    csrf = routes_content._csrf(professor_id, course_id)
+    client.post(f"/courses/{course_id}/content-assistant/propose", data={"prompt": "Move the exam later", "csrf": csrf})
+    result = wait(settings.owner_email)["result"]
+    assert result["ok"] and result["answer"]["text"] == "Which partial do you mean?"
+    assert "review_url" not in result["answer"] and "dates" not in result and writes == []
+
+
+def test_a_refused_change_is_explained_in_the_chat(chat, monkeypatch):
+    (client, _, (professor_id, _staging, course_id), _, _), _engine = chat
+    _fake(monkeypatch, {"periods": [{"period": "PARCIAL 1", "move_days": 500}]})
+    csrf = routes_content._csrf(professor_id, course_id)
+    client.post(f"/courses/{course_id}/content-assistant/propose", data={"prompt": "Move Parcial 1 way later", "csrf": csrf})
+    result = wait(settings.owner_email)["result"]
+    assert result["ok"] and "at most 120 days" in result["answer"]["text"] and "review_url" not in result["answer"]
+
+
+def test_a_course_the_dates_page_refuses_gets_a_plain_no_without_a_gemini_call(chat, monkeypatch):
+    (client, _, (professor_id, staging_id, _prod), _, _), _engine = chat
+    calls = _fake(monkeypatch, {"periods": [{"period": "PARCIAL 1", "move_days": 1}]})
+    csrf = routes_content._csrf(professor_id, staging_id)
+    client.post(f"/courses/{staging_id}/content-assistant/propose", data={"prompt": "Move Parcial 1 a day later", "csrf": csrf})
+    result = wait(settings.owner_email)["result"]
+    assert [name for name, _ in calls] == ["course_router"]
+    assert "can't be changed through MUS+AI" in result["answer"]["text"] and "review_url" not in result["answer"]
+
+
+def test_the_text_says_when_other_periods_change_too_and_when_the_plan_is_a_suggestion():
+    current = _plan()
+    draft = course_dates.plan_date_change(current, {"periods": [{"period": "PARCIAL 2", "move_days": 7}]}, DEFINITIONS)
+    rows = course_dates.changed_periods(current, draft, DEFINITIONS)
+    text = course_dates.describe(current, draft, rows, 5, "en", others=3, saved=False)
+    assert "5 Moodle activities would get new dates." in text
+    assert "also sets 3 activities in other periods" in text and "no saved date plan yet" in text
+    none = course_dates.describe(current, draft, rows, 0, "en")
+    assert "No Moodle activity in these periods would change" in none and "other periods" not in none

@@ -188,6 +188,9 @@ def python_strings() -> set[str]:
     # work_progress.html and partial_grades.html use these internal display labels.
     out |= {step.label for steps in checklists.CHECKLISTS.values() for step in steps}
     out |= set(checklists.DURATION.values())
+    # The chat's date proposals (content_assistant_status.html, through answer text).
+    from musai.assistant import course_dates
+    out |= set(course_dates.WORDS)
     out.add(PROTOCOL_LABELS[STANDARD])
     # The course home editor keeps the field descriptions alongside the saved field names.
     out |= {text for field in hub.FIELDS for text in (field.label, field.help)}
@@ -238,11 +241,11 @@ JOB_MESSAGE_MODULES = (
     "musai/coursebuild/activity_restore.py", "musai/coursebuild/activity_backup.py",
     "musai/web/routes_content.py", "musai/web/routes_syllabus.py",
     "musai/grading/mapping_changes.py", "musai/grading/mapping_prompt.py",
-    "musai/coursebuild/attachments.py",
+    "musai/coursebuild/attachments.py", "musai/assistant/course_dates.py",
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
                   "HTTPException", "MappingError", "progress", "_unique", "PictureRefused",
-                  "FileRefused"}
+                  "FileRefused", "DateError", "translate"}
 #: Elsewhere, only these calls' `error=` reach a page: the Course Assistant's mapping review.
 _ERROR_PAGES = {"musai/web/routes_course.py": {"_mapping_page"}}
 

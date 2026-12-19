@@ -7,7 +7,6 @@ import json
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import ValidationError
 from sqlalchemy import update
 from sqlmodel import Session, select
 
@@ -68,11 +67,34 @@ def _context(request: Request, course: Course, **extra) -> dict:
 
 
 @router.get("/courses/{course_id}/cronograma", response_class=HTMLResponse)
-def page(request: Request, course_id: int, job_id: int | None = None):
+def page(request: Request, course_id: int, job_id: int | None = None, draft: int | None = None):
     with Session(engine, expire_on_commit=False) as sess:
         professor, course = owned_course(request, sess, course_id)
+        if draft:
+            return _chat_draft(request, sess, professor, course, draft)
         job = _editor_job(professor, course, job_id) if job_id else None
         return _render_editor(request, sess, professor, course, job=job)
+
+
+def _chat_draft(request, sess, professor, course, chat_job_id):
+    """A date change proposed in the Course Assistant chat, opened in Preview (task 23 step 2).
+
+    The chat's edits are applied again to the plan **as it is now**, so a change saved since the
+    chat turn is kept. From here the page's own review and confirmation decide; nothing is saved.
+    """
+    from musai.assistant.course_dates import plan_date_change
+    from musai.web.routes_content import KIND as CHAT
+
+    job = jobs.get(chat_job_id, owner=professor.email)
+    edits = ((job or {}).get("result") or {}).get("dates", {}).get("edits")
+    if not job or job["kind"] != CHAT or job["params"].get("target") != course.id or not isinstance(edits, dict):
+        raise HTTPException(404, "No such date proposal.")
+    definitions, _ = editor.definitions(sess, course)
+    try:
+        draft = plan_date_change(editor.load(sess, course, definitions), edits, definitions)
+    except (ValueError, OverflowError) as exc:
+        return _render_editor(request, sess, professor, course, error=_date_error(exc))
+    return _render_editor(request, sess, professor, course, schedule=draft, action="preview")
 
 
 def _date_csrf(professor_id, course_id):
@@ -96,20 +118,8 @@ def _editor_job(professor, course, job_id):
     return job
 
 
-def _within_scheduled_work(sess, schedule):
-    """While the owner's "Scheduled work" switch is off, a date plan schedules nothing.
-
-    Late extensions open later, on their own, and scheduled grading runs later too; both are
-    switched off in the plan, so the preview, the approval and the saved plan all agree.
-    """
-    if scheduled_work.enabled(sess):
-        return schedule
-    return schedule.model_copy(update={
-        "late": schedule.late.model_copy(update={"enabled": False}),
-        "scheduled_grading": False, "auto_sega": False,
-        "windows": {key: window.model_copy(update={"late": window.late.model_copy(update={"enabled": False})})
-                    if window.late is not None else window for key, window in schedule.windows.items()},
-    })
+#: Shared with the chat's date proposals (task 23 step 2).
+_within_scheduled_work = editor.within_scheduled_work
 
 
 def _render_editor(request, sess, professor, course, *, schedule=None, action="", error="", job=None):
@@ -195,13 +205,7 @@ async def edit_dates(request: Request, course_id: int):
     return RedirectResponse(f"/courses/{course_id}/cronograma?job_id={job_id}", status_code=303)
 
 
-def _date_error(exc):
-    if isinstance(exc, ValidationError):
-        first = exc.errors()[0]
-        if first["type"] == "value_error" and first.get("ctx", {}).get("error"):
-            return str(first["ctx"]["error"])
-        return "Check the course dates and durations."
-    return str(exc) if isinstance(exc, editor.DateError) else "Check the course dates and durations."
+_date_error = editor.error_message
 
 
 def assistant_dates(request, sess, professor, course, instruction):

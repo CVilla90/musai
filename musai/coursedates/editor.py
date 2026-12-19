@@ -219,6 +219,36 @@ def parse(form, terms, *, recalculate=False):
     return Schedule.model_validate(current.model_dump() | {"windows": windows})
 
 
+def within_scheduled_work(sess, schedule):
+    """While the owner's "Scheduled work" switch is off, a date plan schedules nothing.
+
+    Late extensions open later, on their own, and scheduled grading runs later too; both are
+    switched off in the plan, so the preview, the approval and the saved plan all agree.
+    """
+    from musai import scheduled_work
+
+    if scheduled_work.enabled(sess):
+        return schedule
+    return schedule.model_copy(update={
+        "late": schedule.late.model_copy(update={"enabled": False}),
+        "scheduled_grading": False, "auto_sega": False,
+        "windows": {key: window.model_copy(update={"late": window.late.model_copy(update={"enabled": False})})
+                    if window.late is not None else window for key, window in schedule.windows.items()},
+    })
+
+
+def error_message(exc):
+    """The professor-facing sentence for a refused date plan (the Dates page and the chat)."""
+    from pydantic import ValidationError
+
+    if isinstance(exc, ValidationError):
+        first = exc.errors()[0]
+        if first["type"] == "value_error" and first.get("ctx", {}).get("error"):
+            return str(first["ctx"]["error"])
+        return "Check the course dates and durations."
+    return str(exc) if isinstance(exc, DateError) else "Check the course dates and durations."
+
+
 def preview(sess, course, schedule, keys):
     from musai.grading.ingest import protected_activity_ids
 

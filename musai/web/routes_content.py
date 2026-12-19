@@ -22,7 +22,7 @@ from sqlmodel import Session
 
 from musai import access, activitysync, audit, jobs, metering
 from musai.ai import budget, gemini
-from musai.assistant import course_reader
+from musai.assistant import course_dates, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
@@ -800,6 +800,19 @@ def _answer(job_id, professor, course, params, memory, files):
     return result
 
 
+def _dates(job_id, professor, course, params, memory):
+    """A date change: the plan's new windows in the chat, applied on the Dates page. Nothing is written."""
+    started = monotonic()
+    trace(job_id, "dates_started", course_id=course.id, result={"route": course_reader.DATES},
+          message="Working out the new dates…")
+    result = course_dates.propose(professor=professor, course=course, prompt=params["prompt"],
+                                  lang=params.get("language") or "en", conversation=memory,
+                                  review_url=f"/courses/{course.id}/cronograma?draft={job_id}")
+    trace(job_id, "dates_finished", ok=result["ok"], periods=(result.get("dates") or {}).get("periods", []),
+          writable=(result.get("dates") or {}).get("writable"), elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _propose(job_id, professor_id, params):
     started = monotonic()
     try:
@@ -816,10 +829,13 @@ def _propose(job_id, professor_id, params):
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
             raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
-        if not params.get("picture") and not params.get("documents") and not course_reader.is_command(params["prompt"]):
+        if not params.get("picture") and not params.get("documents") and course_reader.needs_router(params["prompt"]):
             memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
-            if _routed(job_id, actor, params["prompt"], memory) == course_reader.QUESTION:
+            kind = _routed(job_id, actor, params["prompt"], memory)
+            if kind == course_reader.QUESTION:
                 return _answer(job_id, professor, course, params, memory, files)
+            if kind == course_reader.DATES:
+                return _dates(job_id, professor, course, params, memory)
         trace(job_id, "proposal_started", course_id=course.id, moodle_id=course.moodle_course_id,
               message="Reading the current Moodle course…")
         host = course_host(course)

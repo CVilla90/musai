@@ -28,7 +28,11 @@ _PERIOD = re.compile(r"\b(?:PARCIAL\w*|PARTIAL\w*|PERIODO\w*|PERIOD\w*|EXTRAORDI
 _VERB = re.compile(r"\b(?:MOVE|MUEVE|MOVER|PASA|PASAR|CAMBIA|CAMBIAR|CHANGE|ASIGNA|ASIGNAR|ASSIGN|PON|PONER|PUT"
                    r"|SET|MARCA|MARK|QUITA|QUITAR|SACA|SACAR|TAKE)\b")
 _OTHER = re.compile(r"\b(?:PESTANA\w*|TAB|TABS|SECCION\w*|SECTION\w*|CALIFICA\w*|GRADE|GRADES|NOTA|NOTAS|SCORE\w*"
-                    r"|FECHA\w*|DATE|DATES|DUE|SEGA)\b")
+                    r"|FECHA\w*|DATE|DATES|DUE|SEGA"
+                    # Time words make it a date change ("move Parcial 2 a week later"): the chat's
+                    # router sends those to the date planner (task 23 step 2).
+                    r"|WEEKS?|SEMANAS?|DAYS?|DIAS?|HOURS?|HORAS?|LATER|EARLIER|SOONER|ANTES|DESPUES"
+                    r"|CALENDAR\w*|CALENDARIO|CRONOGRAMA)\b")
 
 SYSTEM = """You map a professor's request onto how their course's activities count toward grades
 in MUS+AI. Each activity belongs to one grading period (or none) and one category in it.

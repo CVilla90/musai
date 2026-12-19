@@ -86,8 +86,8 @@ CATALOGUE: dict[str, str] = {
     "Days": "Días",
     "Hours": "Horas",
     "Suggest dates": "Sugerir fechas",
-    "Clear the last day to suggest it from the term length. You can set exam times in any period below.":
-        "Borra el último día para sugerirlo según la duración del ciclo. Puedes fijar las horas de examen en cada periodo.",
+    "Suggest dates replaces the period dates in this draft. Clear the last day to calculate it from the term length.":
+        "Al elegir «Sugerir fechas» se reemplazan las fechas de los periodos en este borrador. Borra el último día para calcularlo según la duración del ciclo.",
     "Extend late submissions automatically": "Ampliar automáticamente las entregas tardías",
     "Extension length": "Duración de la prórroga",
     "Late grading base (%)": "Base de calificación tardía (%)",
@@ -121,9 +121,51 @@ CATALOGUE: dict[str, str] = {
     "Read the activities from Moodle to preview their dates.": "Lee las actividades de Moodle para ver sus fechas propuestas.",
     "Assign Moodle activities to grading periods to include them in the date plan.":
         "Asigna las actividades de Moodle a un periodo de evaluación para incluirlas en el plan de fechas.",
-    "Save and apply dates": "Guardar y aplicar fechas",
+    "Activity unavailable for date changes.": "No se pueden cambiar las fechas de esta actividad.",
+    "Exam dates left as they are.": "Se conservan las fechas del examen.",
+    "This resource has no activity dates.": "Este recurso no tiene fechas de actividad.",
+    "This Moodle activity has no supported date fields.": "MUS+AI no admite los campos de fecha de esta actividad de Moodle.",
+    "The selected course changed.": "Cambió el curso seleccionado.",
+    "Review the updated date plan before applying it.": "Revisa el plan de fechas actualizado antes de aplicarlo.",
+    "Use local course dates and whole minutes.": "Usa la hora local del curso y minutos enteros.",
+    "The late window cannot start before the original deadline.": "El periodo de entregas tardías no puede empezar antes de la fecha límite original.",
+    "The late window must close after it opens.": "El periodo de entregas tardías debe terminar después de su apertura.",
+    "Each period must close after it opens.": "Cada periodo debe terminar después de su apertura.",
+    "Enter both exam times or leave both blank.": "Indica la apertura y el cierre del examen o deja ambos campos en blanco.",
+    "The exam must fit inside the grading period.": "El examen debe quedar dentro del periodo de evaluación.",
+    "Choose a course end within one year of its start.": "Elige una fecha de cierre dentro del año siguiente al inicio del curso.",
+    "Special exams must start after the regular course ends.": "Los exámenes especiales deben comenzar después de que termine el curso regular.",
+    "Regular grading periods must fit inside the course dates.": "Los periodos de evaluación regulares deben quedar dentro de las fechas del curso.",
+    "Enter a duration in days, hours, or minutes.": "Indica la duración en días, horas o minutos.",
+    "Choose a term length.": "Elige la duración del ciclo.",
+    "Check the course dates and durations.": "Revisa las fechas y las duraciones del curso.",
+    "Review changes": "Revisar cambios",
+    "Only confirmation applies changes in Moodle.": "Moodle solo se actualiza cuando confirmas los cambios.",
+    "Edit dates": "Editar fechas",
+    "To change": "Por cambiar",
+    "Already set": "Ya coinciden",
+    "Other exclusions": "Otras actividades excluidas",
+    "Review every period. Activities in the same period can have different dates in Moodle.":
+        "Revisa cada periodo. Las actividades de un mismo periodo pueden tener fechas distintas en Moodle.",
+    "No activity dates will change in Moodle.": "No se cambiarán las fechas de ninguna actividad en Moodle.",
+    "Cut-off date": "Fecha límite de entrega",
+    "Period window": "Fechas del periodo",
+    "An arrow points from the last recorded value to the proposed date.":
+        "La flecha va del último valor registrado a la fecha propuesta.",
+    "Confirming saves this date plan in MUS+AI.": "Al confirmar, se guarda este plan de fechas en MUS+AI.",
+    "Confirming cancels any pending grading runs before setting up this plan.":
+        "Al confirmar, se cancelan las calificaciones automáticas pendientes antes de configurar este plan.",
+    "Date plan saved": "Plan de fechas guardado",
+    "Verified after saving": "Verificadas después de guardar",
+    "Check the affected activities in Moodle before applying dates again. The plan in MUS+AI may differ.":
+        "Revisa las actividades afectadas en Moodle antes de volver a aplicar las fechas. El plan en MUS+AI puede ser distinto.",
+    "Return to Dates": "Volver a Fechas",
     "Confirm date changes": "Confirmar cambios de fechas",
     "Confirm and apply": "Confirmar y aplicar",
+    "Moodle will check the dates for one activity and save the changes.":
+        "Se revisarán las fechas de una actividad en Moodle y se guardarán los cambios.",
+    "One assignment will be checked for automatic late extensions.":
+        "Se revisará una tarea para aplicar prórrogas automáticamente.",
     "Moodle will check the dates for {count} activities and save the changes.":
         "Se revisarán las fechas de {count} actividades en Moodle y se guardarán los cambios.",
     "{count} assignments will be checked for automatic late extensions.":
@@ -137,6 +179,7 @@ CATALOGUE: dict[str, str] = {
     "Some dates could not be applied": "No se pudieron aplicar algunas fechas",
     "The date update was interrupted.": "La actualización de fechas se interrumpió.",
     "Date update progress": "Progreso de actualización de fechas",
+    "{current} of 1 activity checked": "{current} de 1 actividad revisada",
     "{current} of {total} activities checked": "{current} de {total} actividades revisadas",
     "Activities that need attention": "Actividades que requieren atención",
     "No grading notes have been recorded yet.": "Todavía no hay notas de calificación.",

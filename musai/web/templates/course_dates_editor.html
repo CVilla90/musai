@@ -3,11 +3,11 @@
   <fieldset class="flex min-w-0 items-end gap-2">
     <label class="min-w-0 flex-1 text-sm">
       <span class="block mb-1 font-medium">{{ label }}</span>
-      <input class="w-full rounded border border-line bg-surface p-2" type="number" min="{{ minimum }}"
+      <input type="number" min="{{ minimum }}"
              max="{{ maximum }}" name="{{ name }}_duration" value="{{ amount if value is not none else '' }}"
              {% if value is not none and name == 'exam' %}required{% endif %}>
     </label>
-    <select name="{{ name }}_unit" aria-label="{{ t('Duration unit') }}" class="rounded border border-line bg-surface p-2">
+    <select name="{{ name }}_unit" aria-label="{{ t('Duration unit') }}">
       <option value="day" {% if unit == 'day' %}selected{% endif %}>{{ t('Days') }}</option>
       <option value="hour" {% if unit == 'hour' %}selected{% endif %}>{{ t('Hours') }}</option>
       <option value="minute" {% if unit == 'minute' %}selected{% endif %}>{{ t('Minutes') }}</option>
@@ -17,18 +17,18 @@
 
 {% macro late_controls(policy, prefix='') %}
   <div class="space-y-2" data-late-scope>
-    <label class="flex items-center gap-2 text-sm font-medium">
+    <label class="dates-check">
       <input type="checkbox" name="{{ prefix }}late_enabled" value="yes" data-late-toggle
              {% if policy.enabled %}checked{% endif %} {% if not scheduled_work %}disabled{% endif %}>
-      {{ t('Extend late submissions automatically') }}{% if not scheduled_work %} <span class="chip ml-1">{{ t('Currently unavailable') }}</span>{% endif %}
+      {{ t('Extend late submissions automatically') }}{% if not scheduled_work %} <span class="dates-badge">{{ t('Currently unavailable') }}</span>{% endif %}
     </label>
-    <div class="flex-wrap items-end gap-3" data-late-options>
+    <div class="dates-fields" data-late-options>
       {{ duration(prefix ~ 'late', policy.minutes, t('Extension length'), 1, 86400) }}
       <label class="text-sm">{{ t('Late grading base (%)') }}
-        <input class="block w-28 rounded border border-line bg-surface p-2 mt-1" type="number" min="0" max="100"
+        <input type="number" min="0" max="100"
                name="{{ prefix }}late_base" value="{{ policy.base }}">
       </label>
-      <p class="w-full text-xs text-muted">{{ t('Leave the extension length blank to accept late work until the last day of classes. The window opens after the deadline and once on-time grades are captured.') }}</p>
+      <p class="dates-hint">{{ t('Leave the extension length blank to accept late work until the last day of classes. The window opens after the deadline and once on-time grades are captured.') }}</p>
     </div>
   </div>
 {% endmacro %}
@@ -36,7 +36,7 @@
 {% macro datetime_field(prefix, field, value, label, required=false) %}
   <label class="min-w-0 text-sm">
     <span class="block font-medium mb-1">{{ label }}</span>
-    <input class="w-full rounded border border-line bg-surface p-2" type="datetime-local"
+    <input type="datetime-local"
            name="{{ prefix }}{{ field }}" value="{{ value.isoformat(timespec='minutes') if value else '' }}"
            {% if required %}required{% endif %}>
   </label>
@@ -47,122 +47,145 @@
   <input type="hidden" name="{{ prefix }}{{ field }}_suggested" value="{{ 'no' if explicit else 'yes' }}">
 {% endmacro %}
 
-<section id="dates-editor" class="space-y-4" hx-history="false">
-  {% if error %}<p class="card p-3 text-danger" role="alert">{{ msg(error) }}</p>{% endif %}
-  {% if job %}{% include "course_dates_progress.html" %}{% endif %}
+<section id="dates-editor" class="dates-scope" tabindex="-1" hx-history="false">
+  {% if error %}
+  {# The editor sends validation sentences as data. Keep each known reply in the catalogue audit. #}
+  <p class="dates-alert" role="alert" tabindex="-1" data-date-error>
+    {% if error == 'Review the updated date plan before applying it.' %}{{ t('Review the updated date plan before applying it.') }}
+    {% elif error == 'Use local course dates and whole minutes.' %}{{ t('Use local course dates and whole minutes.') }}
+    {% elif error == 'The late window cannot start before the original deadline.' %}{{ t('The late window cannot start before the original deadline.') }}
+    {% elif error == 'The late window must close after it opens.' %}{{ t('The late window must close after it opens.') }}
+    {% elif error == 'Each period must close after it opens.' %}{{ t('Each period must close after it opens.') }}
+    {% elif error == 'Enter both exam times or leave both blank.' %}{{ t('Enter both exam times or leave both blank.') }}
+    {% elif error == 'The exam must fit inside the grading period.' %}{{ t('The exam must fit inside the grading period.') }}
+    {% elif error == 'Choose a course end within one year of its start.' %}{{ t('Choose a course end within one year of its start.') }}
+    {% elif error == 'Special exams must start after the regular course ends.' %}{{ t('Special exams must start after the regular course ends.') }}
+    {% elif error == 'Regular grading periods must fit inside the course dates.' %}{{ t('Regular grading periods must fit inside the course dates.') }}
+    {% elif error == 'Enter a duration in days, hours, or minutes.' %}{{ t('Enter a duration in days, hours, or minutes.') }}
+    {% elif error == 'Choose a term length.' %}{{ t('Choose a term length.') }}
+    {% elif error == 'Check the course dates and durations.' %}{{ t('Check the course dates and durations.') }}
+    {% else %}{{ msg(error) }}{% endif %}
+  </p>
+  {% endif %}
+  {% if job %}
+  {% include "course_dates_progress.html" %}
+  {% else %}
   <form method="post" action="/courses/{{ course.id }}/cronograma/editor"
         hx-post="/courses/{{ course.id }}/cronograma/editor" hx-target="#dates-editor"
-        hx-swap="outerHTML show:none" hx-indicator="#dates-request" class="space-y-4">
+        hx-swap="outerHTML show:none" hx-indicator="#dates-request" class="dates-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if approval %}<input type="hidden" name="approval" value="{{ approval }}">{% endif %}
-    <div class="card p-4 sm:p-5 space-y-4">
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <label class="text-sm font-medium">{{ t('First day of classes') }}
-          <input type="date" name="starts" value="{{ schedule.starts.isoformat() }}" required
-                 class="block w-full rounded border border-line bg-surface p-2 mt-1">
+    {# Enter on a field should preview, never recalculate the period dates. #}
+    <button type="submit" name="action" value="preview" hidden>{{ t('Preview') }}</button>
+    <section class="card-flat dates-panel">
+      <div class="dates-fields dates-term">
+        <label>{{ t('First day of classes') }}
+          <input type="date" name="starts" value="{{ schedule.starts.isoformat() }}" required>
         </label>
-        <label class="text-sm font-medium">{{ t('Last day of classes') }}
-          <input type="date" name="ends" value="{{ schedule.ends.isoformat() }}"
-                 class="block w-full rounded border border-line bg-surface p-2 mt-1">
+        <label>{{ t('Last day of classes') }}
+          <input type="date" name="ends" value="{{ schedule.ends.isoformat() }}">
         </label>
-        <label class="text-sm font-medium">{{ t('Term length') }}
-          <select name="term" class="block w-full rounded border border-line bg-surface p-2 mt-1">
+        <label>{{ t('Term length') }}
+          <select name="term">
             {% for key, label in term_labels.items() %}
             <option value="{{ key }}" {% if schedule.term == key %}selected{% endif %}>{{ t(label) }}</option>
             {% endfor %}
           </select>
         </label>
-        <div class="space-y-2" data-late-scope>
-          <label class="flex items-center gap-2 text-sm font-medium">
+        <button class="btn btn-ghost" type="submit" name="action" value="calculate" formnovalidate>{{ t('Suggest dates') }}</button>
+      </div>
+      <p class="dates-hint">{{ t('Suggest dates replaces the period dates in this draft. Clear the last day to calculate it from the term length.') }}</p>
+      <div class="dates-defaults">
+        <div data-late-scope>
+          <label class="dates-check">
             <input type="checkbox" name="suggest_exams" value="yes" data-late-toggle data-exam-toggle
                    {% if schedule.exam_minutes %}checked{% endif %}>
             {{ t('Suggest exam windows') }}
           </label>
           <div data-late-options>
-            <label class="text-sm">{{ t('Exam window (days)') }}
-              <input type="number" name="exam_days" min="1" max="60" value="{{ schedule.exam_minutes // 1440 or 7 }}"
-                     class="block w-full rounded border border-line bg-surface p-2 mt-1">
+            <label>{{ t('Exam window (days)') }}
+              <input type="number" name="exam_days" min="1" max="60" value="{{ schedule.exam_minutes // 1440 or 7 }}">
             </label>
           </div>
         </div>
+        {{ late_controls(schedule.late) }}
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <button class="btn btn-tint" type="submit" name="action" value="calculate" formnovalidate>{{ t('Suggest dates') }}</button>
-        <p class="text-xs text-muted">{{ t('Clear the last day to suggest it from the term length. You can set exam times in any period below.') }}</p>
-      </div>
-      {{ late_controls(schedule.late) }}
-    </div>
-    <div class="card p-4 sm:p-5 space-y-3">
-      <h3 class="font-serif text-xl font-semibold">{{ t('Grading periods') }}</h3>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-sm" aria-label="{{ t('Grading periods') }}">
-        {% for period in definitions %}
-        <div class="rounded-lg border border-line p-2.5 flex flex-col gap-1">
-          <button type="button" class="btn btn-ghost self-start" data-period-tab="{{ period.key }}"
-                  aria-controls="date-period-{{ loop.index }}" aria-pressed="false">{{ period.label if period.custom else t(period.label) }}</button>
-          <span class="text-muted">{{ period.window.opens.date().isoformat() }} → {{ period.window.closes.date().isoformat() }}</span>
-          {% if period.window.exam_opens %}
-          <span class="text-xs text-muted">{{ t('Exam') }} · {{ period.window.exam_opens.strftime('%Y-%m-%d %H:%M') }} → {{ period.window.exam_closes.strftime('%Y-%m-%d %H:%M') }}</span>
-          {% endif %}
+    </section>
+
+    <section class="card-flat dates-panel">
+      <h3>{{ t('Grading periods') }}</h3>
+      <div class="dates-periods">
+        <div class="dates-list" role="group" aria-label="{{ t('Grading periods') }}">
+          {% for period in definitions %}
+          <button type="button" class="btn btn-ghost" data-period-tab="{{ period.key }}"
+                  aria-controls="date-period-{{ loop.index }}" aria-pressed="false">
+            <span>{{ period.label if period.custom else t(period.label) }}</span>
+            <small data-period-range>{{ period.window.opens.date().isoformat() }} → {{ period.window.closes.date().isoformat() }}</small>
+            <small data-period-exam {% if not period.window.exam_opens %}hidden{% endif %}>{{ t('Exam') }} · <span>{% if period.window.exam_opens %}{{ period.window.exam_opens.strftime('%Y-%m-%d %H:%M') }} → {{ period.window.exam_closes.strftime('%Y-%m-%d %H:%M') }}{% endif %}</span></small>
+          </button>
+          {% endfor %}
         </div>
-        {% endfor %}
-      </div>
-      {% for period in definitions %}
-      {% set window = period.window %}
-      {% set prefix = 'period_' ~ period.key ~ '_' %}
-      <div id="date-period-{{ loop.index }}" class="pt-3 space-y-3" data-period-panel="{{ period.key }}"
-           {% if period.suggested_exam %}data-exam-suggested{% endif %}>
-        <h4 class="text-sm font-semibold">{{ period.label if period.custom else t(period.label) }}</h4>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {{ datetime_field(prefix, 'opens', window.opens, t('Opens'), true) }}
-          {{ datetime_field(prefix, 'closes', window.closes, t('Deadline'), true) }}
-          {{ datetime_field(prefix, 'exam_opens', window.exam_opens, t('Exam opens')) }}
-          {{ datetime_field(prefix, 'exam_closes', window.exam_closes, t('Exam closes')) }}
-        </div>
-        {% if not period.special %}
-        {% set effective_late = window.late or schedule.late %}
-        <fieldset data-late-scope data-period-late class="space-y-2">
-          <input type="hidden" name="{{ prefix }}late_inherits" value="{{ 'no' if window.late is not none else 'yes' }}" data-late-inherits>
-          {% if window.late is not none and window.late.minutes is not none %}
-          <input type="hidden" name="{{ prefix }}late_duration" value="{{ window.late.minutes }}">
-          <input type="hidden" name="{{ prefix }}late_unit" value="minute">
-          {% endif %}
-          <label class="flex gap-2 items-center text-sm">
-            <input type="checkbox" name="{{ prefix }}late_enabled" value="yes" data-late-toggle
-                   {% if effective_late.enabled %}checked{% endif %} {% if not scheduled_work %}disabled{% endif %}>
-            {{ t('Extend late submissions for this period') }}{% if not scheduled_work %} <span class="chip ml-1">{{ t('Currently unavailable') }}</span>{% endif %}
-          </label>
-          <div data-late-options class="flex-wrap items-end gap-3">
-            {{ late_datetime_field(prefix, 'late_opens', period.late_input_times[0], effective_late.opens, t('Custom late start')) }}
-            {{ late_datetime_field(prefix, 'late_ends', period.late_input_times[1], effective_late.ends, t('Custom late end')) }}
-            <label class="text-sm">{{ t('Late grading base (%)') }}
-              <input type="number" min="0" max="100" name="{{ prefix }}late_base" value="{{ effective_late.base }}"
-                     class="block w-28 rounded border border-line bg-surface p-2 mt-1">
-            </label>
-            <p class="w-full text-xs text-muted">{{ t('Edit either date to set a custom time. Clear it to use the suggested time.') }}</p>
+        <div>
+          {% for period in definitions %}
+          {% set window = period.window %}
+          {% set prefix = 'period_' ~ period.key ~ '_' %}
+          <div id="date-period-{{ loop.index }}" class="dates-period" tabindex="-1" data-period-panel="{{ period.key }}"
+               {% if period.suggested_exam %}data-exam-suggested{% endif %}>
+            <h4 tabindex="-1">{{ period.label if period.custom else t(period.label) }}</h4>
+            <div class="dates-fields">
+              {{ datetime_field(prefix, 'opens', window.opens, t('Opens'), true) }}
+              {{ datetime_field(prefix, 'closes', window.closes, t('Deadline'), true) }}
+              {{ datetime_field(prefix, 'exam_opens', window.exam_opens, t('Exam opens')) }}
+              {{ datetime_field(prefix, 'exam_closes', window.exam_closes, t('Exam closes')) }}
+            </div>
+            {% if not period.special %}
+            {% set effective_late = window.late or schedule.late %}
+            <fieldset data-late-scope data-period-late class="space-y-2">
+              <input type="hidden" name="{{ prefix }}late_inherits" value="{{ 'no' if window.late is not none else 'yes' }}" data-late-inherits>
+              {% if window.late is not none and window.late.minutes is not none %}
+              <input type="hidden" name="{{ prefix }}late_duration" value="{{ window.late.minutes }}">
+              <input type="hidden" name="{{ prefix }}late_unit" value="minute">
+              {% endif %}
+              <label class="dates-check">
+                <input type="checkbox" name="{{ prefix }}late_enabled" value="yes" data-late-toggle
+                       {% if effective_late.enabled %}checked{% endif %} {% if not scheduled_work %}disabled{% endif %}>
+                {{ t('Extend late submissions for this period') }}{% if not scheduled_work %} <span class="dates-badge">{{ t('Currently unavailable') }}</span>{% endif %}
+              </label>
+              <div data-late-options class="dates-fields">
+                {{ late_datetime_field(prefix, 'late_opens', period.late_input_times[0], effective_late.opens, t('Custom late start')) }}
+                {{ late_datetime_field(prefix, 'late_ends', period.late_input_times[1], effective_late.ends, t('Custom late end')) }}
+                <label class="text-sm">{{ t('Late grading base (%)') }}
+                  <input type="number" min="0" max="100" name="{{ prefix }}late_base" value="{{ effective_late.base }}">
+                </label>
+                <p class="dates-hint">{{ t('Edit either date to set a custom time. Clear it to use the suggested time.') }}</p>
+              </div>
+            </fieldset>
+            {% endif %}
           </div>
-        </fieldset>
-        {% endif %}
+          {% endfor %}
+        </div>
       </div>
-      {% endfor %}
-    </div>
-    <section class="card p-4 sm:p-5 space-y-3" data-late-scope aria-labelledby="scheduled-grading-title">
-      <h3 id="scheduled-grading-title" class="font-serif text-xl font-semibold">{{ t('Scheduled grading') }}</h3>
+    </section>
+
+    <section class="card-flat dates-panel" data-late-scope aria-labelledby="scheduled-grading-title">
+      <h3 id="scheduled-grading-title">{{ t('Scheduled grading') }}</h3>
       {% if not scheduled_work %}
-      <p class="text-sm text-muted">{{ t('Late extensions and scheduled grading run on their own later, so they are currently unavailable. Dates are saved to Moodle as usual.') }}</p>
+      <p class="dates-hint">{{ t('Late extensions and scheduled grading run on their own later, so they are currently unavailable. Dates are saved to Moodle as usual.') }}</p>
       {% endif %}
-      <label class="flex items-center gap-2 text-sm font-medium">
+      <label class="dates-check">
         <input type="checkbox" name="scheduled_grading" value="yes" data-late-toggle
                {% if schedule.scheduled_grading %}checked{% endif %} {% if not scheduled_work %}disabled{% endif %}>
-        {{ t('Grade at period deadlines') }}{% if not scheduled_work %} <span class="chip ml-1">{{ t('Currently unavailable') }}</span>{% endif %}
+        {{ t('Grade at period deadlines') }}{% if not scheduled_work %} <span class="dates-badge">{{ t('Currently unavailable') }}</span>{% endif %}
       </label>
-      <div data-late-options class="flex-col gap-2">
-        <p class="text-sm text-muted">{{ t('Run grading at each original deadline and again when its late window closes.') }}</p>
-        <label class="flex items-center gap-2 text-sm font-medium">
+      <div data-late-options class="dates-scheduled">
+        <p class="dates-hint">{{ t('Run grading at each original deadline and again when its late window closes.') }}</p>
+        <label class="dates-check">
           <input type="checkbox" name="auto_sega" value="yes" {% if schedule.auto_sega %}checked{% endif %}>
           {{ t('Auto upload to SEGA') }}
         </label>
-        <p class="text-xs text-muted">{{ t('Save grades in SEGA after Gradebook capture succeeds. Both runs use the original deadline as FECHA.') }}</p>
-        {% if scheduled_runs %}
+        <p class="dates-hint">{{ t('Save grades in SEGA after Gradebook capture succeeds. Both runs use the original deadline as FECHA.') }}</p>
+      </div>
+      {% if scheduled_runs %}
         <ul class="divide-y divide-line text-sm">
           {% for run in scheduled_runs %}
           <li class="flex flex-wrap justify-between items-center gap-2 py-2">
@@ -177,60 +200,121 @@
           </li>
           {% endfor %}
         </ul>
-        {% endif %}
-      </div>
+      {% endif %}
     </section>
-    <div class="flex flex-wrap items-center gap-2">
-      <button class="btn btn-ghost" type="submit" name="action" value="preview">{{ t('Preview') }}</button>
-      {% if not approval %}
-      <button class="btn btn-accent" type="submit" name="action" value="review">{{ t('Save and apply dates') }}</button>
-      {% endif %}
-      <p id="dates-request" class="items-center gap-2 text-sm text-muted" role="status">
-        <span class="spin" aria-hidden="true"></span>{{ t('Preparing activity dates…') }}
-      </p>
+
+    <div class="dates-actions">
+      <button class="btn btn-accent" type="submit" name="action" value="preview">{{ t('Preview') }}</button>
+      <button class="btn btn-ghost" type="submit" name="action" value="review" {% if approval %}hidden{% endif %}>{{ t('Review changes') }}</button>
+      <p class="dates-hint">{{ t('Only confirmation applies changes in Moodle.') }}</p>
     </div>
-    {% if approval %}
-    <section class="card p-4 space-y-2 border border-[color:var(--accent)]" aria-label="{{ t('Confirm date changes') }}">
-      <h3 class="font-semibold">{{ t('Confirm date changes') }}</h3>
-      <p class="text-sm text-muted">{{ t('Moodle will check the dates for {count} activities and save the changes.', count=targets) }}
-        {% if late_count %}{{ t('{count} assignments will be checked for automatic late extensions.', count=late_count) }}{% endif %}
+    <p class="dates-alert" role="alert" tabindex="-1" data-date-connection hidden>{{ t('The connection was interrupted. Check the request and Moodle before trying again.') }}</p>
+    {% if show_preview %}
+    {% set activities = groups.values()|sum(start=[]) %}
+    {% set matched = activities|selectattr('status','equalto','skipped')|selectattr('note','equalto','Already has these dates in Moodle.')|list|length %}
+    <section class="card-flat dates-panel" data-date-preview tabindex="-1">
+      <div class="dates-bar">
+        <h3>{{ t('Activity preview') }} <span class="dates-badge">{{ t('DRY-RUN') }}</span></h3>
+        <a href="#dates-editor" class="dates-link">{{ t('Edit dates') }} ↑</a>
+      </div>
+      {% if not has_inventory %}
+      <p class="dates-notice">{{ t('Read the activities from Moodle to preview their dates.') }}
+        <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('Activities') }}</a>
       </p>
+      {% elif not activities %}
+      <p class="dates-notice">{{ t('Assign Moodle activities to grading periods to include them in the date plan.') }}
+        <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('Activities') }}</a>
+      </p>
+      {% else %}
+      <p class="dates-counts">
+        <strong>{{ t('To change') }} · {{ targets }}</strong>
+        <span>{{ t('Already set') }} · {{ matched }}</span>
+        <span>{{ t('Other exclusions') }} · {{ activities|length - targets - matched }}</span>
+      </p>
+      {% if targets %}
+      <p class="dates-hint">{{ t('Review every period. Activities in the same period can have different dates in Moodle.') }}
+        {% if activities|selectattr('expected_dates')|first is defined %}{{ t('An arrow points from the last recorded value to the proposed date.') }}{% endif %}
+      </p>
+      {% else %}
+      <p class="dates-hint">{{ t('No activity dates will change in Moodle.') }}</p>
+      {% endif %}
+      {% for period in definitions if groups.get(period.key) %}
+      {% set items = groups[period.key] %}
+      <details class="dates-group">
+        <summary>{{ period.label if period.custom else t(period.label) }}
+          <span>{{ t('To change') }} · {{ items|selectattr('status','equalto','planned')|list|length }} / {{ items|length }}</span>
+        </summary>
+        <ul>
+          {% for activity in items %}
+          {% set same = activity.status == 'skipped' and activity.note == 'Already has these dates in Moodle.' %}
+          <li>
+            <div>
+              <strong>{{ activity.name }}</strong>
+              {% if same %}<p class="dates-match">{{ t('Already has these dates in Moodle.') }}</p>
+              {% elif activity.status == 'planned' %}<p class="dates-change">{{ t('To change') }}</p>
+              {% else %}
+              <p class="dates-hint">
+                {% if activity.note == 'Activity unavailable for date changes.' %}{{ t('Activity unavailable for date changes.') }}
+                {% elif activity.note == 'Exam dates left as they are.' %}{{ t('Exam dates left as they are.') }}
+                {% elif activity.note == 'This resource has no activity dates.' %}{{ t('This resource has no activity dates.') }}
+                {% elif activity.note == 'This Moodle activity has no supported date fields.' %}{{ t('This Moodle activity has no supported date fields.') }}
+                {% else %}{{ msg(activity.note) }}{% endif %}
+              </p>
+              {% endif %}
+            </div>
+            {% if activity.status == 'planned' %}
+            <dl class="dates-diff">
+              {% for change in activity.changes %}
+              {% set previous = activity.expected_dates.get(change.field) %}
+              <div>
+                <dt>{{ t('Opens') if change.field in ('allowsubmissionsfromdate', 'timeopen') else t('Cut-off date') if change.field == 'cutoffdate' else t('Deadline') }}</dt>
+                <dd>{% if previous %}<span>{{ previous[0].strftime('%Y-%m-%d %H:%M') if previous[0] else t('Off') }} → </span>{% endif %}<strong>{{ change.when.strftime('%Y-%m-%d %H:%M') }}</strong></dd>
+              </div>
+              {% endfor %}
+            </dl>
+            {% elif same and activity.close_at %}
+            <span>{{ t('Period window') }} · {{ activity.changes[0].when.strftime('%Y-%m-%d %H:%M') }} – {{ activity.close_at.strftime('%Y-%m-%d %H:%M') }}</span>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endfor %}
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if approval %}
+    <section class="card-flat dates-panel dates-confirm" aria-label="{{ t('Confirm date changes') }}">
+      <div class="dates-bar">
+        <h3>{{ t('Confirm date changes') }}</h3>
+        <span class="dates-live">{{ t('LIVE') }}</span>
+      </div>
+      {% if targets %}
+      <p>{{ t('Moodle will check the dates for one activity and save the changes.') if targets == 1 else t('Moodle will check the dates for {count} activities and save the changes.', count=targets) }}
+        {% if late_count == 1 %}{{ t('One assignment will be checked for automatic late extensions.') }}
+        {% elif late_count %}{{ t('{count} assignments will be checked for automatic late extensions.', count=late_count) }}{% endif %}
+      </p>
+      {% else %}
+      <p>{{ t('Confirming saves this date plan in MUS+AI.') }}</p>
+      {% endif %}
       {% if schedule.scheduled_grading %}
-      <p class="text-sm text-muted">{{ t('Upcoming grading runs will be scheduled when the dates are verified.') }}
-        {% if schedule.auto_sega %}{{ t('Successful runs will also save grades in SEGA.') }}{% endif %}
+      <p>{{ t('Upcoming grading runs will be scheduled when the dates are verified.') }}
+        {% if schedule.auto_sega %}<strong>{{ t('Successful runs will also save grades in SEGA.') }}</strong>{% endif %}
       </p>
       {% endif %}
-      <button class="btn btn-accent" type="submit" name="action" value="confirm">{{ t('Confirm and apply') }}</button>
-      <button class="btn btn-ghost" type="submit" name="action" value="preview">{{ t('Cancel') }}</button>
+      {% if scheduled_runs %}
+      <p class="dates-notice">{{ t('Confirming cancels any pending grading runs before setting up this plan.') }}</p>
+      {% endif %}
+      <div class="dates-actions">
+        <button class="btn btn-change" type="submit" name="action" value="confirm">{{ t('Confirm and apply') }}</button>
+        <button class="btn btn-ghost" type="submit" name="action" value="preview">{{ t('Cancel') }}</button>
+      </div>
     </section>
     {% endif %}
   </form>
-  {% if show_preview %}
-  <section class="card p-4 sm:p-5 space-y-3">
-    <h3 class="font-serif text-xl font-semibold">{{ t('Activity preview') }}</h3>
-    {% if not has_inventory %}
-    <p class="text-sm text-muted">{{ t('Read the activities from Moodle to preview their dates.') }}
-      <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('Activities') }}</a>
-    </p>
-    {% elif targets == 0 %}
-    <p class="text-sm text-muted">{{ t('Assign Moodle activities to grading periods to include them in the date plan.') }}
-      <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('Activities') }}</a>
-    </p>
-    {% endif %}
-    {% for period in definitions if groups.get(period.key) %}
-    <details class="card-flat p-3 space-y-2">
-      <summary class="cursor-pointer font-medium">{{ period.label if period.custom else t(period.label) }} · {{ groups[period.key]|length }}</summary>
-      <ul class="text-sm divide-y divide-line">
-        {% for activity in groups[period.key] %}
-        <li class="py-2 flex flex-wrap justify-between gap-1">
-          <span>{{ activity.name }}</span>
-          {% if activity.close_at %}<span class="text-muted">{{ activity.changes[0].when.strftime('%Y-%m-%d %H:%M') }} → {{ activity.close_at.strftime('%Y-%m-%d %H:%M') }}</span>
-          {% else %}<span class="text-muted">{{ t(activity.note) }}</span>{% endif %}
-        </li>
-        {% endfor %}
-      </ul>
-    </details>
-    {% endfor %}
-  </section>
+  <p id="dates-request" class="dates-notice" role="status">
+    <span class="spin" aria-hidden="true"></span>{{ t('Preparing activity dates…') }}
+  </p>
   {% endif %}
 </section>

@@ -3,31 +3,30 @@
   because all three are views of the same decision and showing a stale one next to a fresh
   one is how a professor approves a plan they did not actually read.
 #}
-<div id="plan">
+<div id="plan" class="dates-scope" hx-history="false">
 
 {% if error %}
-  <div class="card p-5 mb-5 border-l-4" style="border-left-color:var(--danger)">
-    <p class="text-sm text-ink">{{ error }}</p>
+  <div class="dates-alert" role="alert">
+    <p>{{ msg(error) }}</p>
   </div>
 {% elif calendar %}
-  <div class="card p-5 mb-5">
-    <div class="flex flex-wrap gap-3 mb-3">
+  <div class="card-flat dates-panel">
+    <div class="dates-calendar">
       {% for p in calendar.periods %}
-      <div class="rounded-lg px-3 py-2 text-xs"
-           style="background:var(--accent-tint);color:var(--accent-deep)">
+      <div>
         <div class="font-bold">{{ t('Period {count}', count=p.index) }} · {{ t('{count} wk', count=p.weeks) }}</div>
         <div>{{ p.starts_on }} → {{ p.ends_on }}</div>
-        <div style="opacity:.75">{{ t('Exam opens {date}', date=p.exam_opens_on) }}</div>
+        <div>{{ t('Exam opens {date}', date=p.exam_opens_on) }}</div>
       </div>
       {% endfor %}
       {% set mo, mc = calendar.makeup_window() %}
-      <div class="rounded px-3 py-2 text-xs" style="background:var(--warning-tint);color:var(--warning)">
+      <div class="dates-notice">
         <div class="font-bold">{{ t('Recovery') }}</div>
         <div>{{ mo.date() }} → {{ mc.date() }}</div>
       </div>
     </div>
     {% for n in calendar.notes %}
-    <p class="text-xs text-muted">⚠ {{ n }}</p>
+    <p class="text-sm text-muted">{{ msg(n) }}</p>
     {% endfor %}
 
     {#
@@ -38,19 +37,18 @@
     <div class="border-t border-line mt-4 pt-3">
       <form hx-post="/courses/{{ course.id }}/cronograma/shift"
             hx-target="#plan" hx-swap="outerHTML"
-            class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-muted">{{ t('Extend') }}</span>
-        <select name="period" class="rounded border-line px-2 py-1 text-xs">
+            class="dates-actions">
+        <label for="dates-shift-period">{{ t('Extend') }}</label>
+        <select name="period" id="dates-shift-period">
           {% for p in calendar.periods %}
           <option value="{{ p.index }}">{{ t('Period {count}', count=p.index) }}</option>
           {% endfor %}
           <option value="">{{ t('the whole calendar') }}</option>
         </select>
-        <input type="number" name="days" value="7" step="1"
-               class="rounded border-line px-2 py-1 text-xs" style="width:5rem">
-        <span class="text-muted">{{ t('day(s)') }}</span>
-        <button class="btn btn-ghost text-xs">{{ t('↷ Shift dates') }}</button>
-        <span class="text-muted ml-2">
+        <input type="number" id="dates-shift-days" name="days" value="7" step="1">
+        <label for="dates-shift-days">{{ t('day(s)') }}</label>
+        <button class="btn btn-ghost text-sm">{{ t('↷ Shift dates') }}</button>
+        <span class="dates-hint">
           {{ t('Moves the closing date and shifts later dates by the same amount. Moodle is updated only after you apply the plan.') }}
         </span>
       </form>
@@ -61,7 +59,7 @@
         <form hx-post="/courses/{{ course.id }}/cronograma/shift/drop"
               hx-target="#plan" hx-swap="outerHTML" class="inline">
           <input type="hidden" name="index" value="{{ loop.index0 }}">
-          <button class="rounded px-2 py-1 text-xs" style="background:var(--warning-tint);color:var(--warning)"
+          <button class="btn btn-ghost"
                   title="{{ t('Remove this extension') }}">
             {{ t('Period {count}', count=s.period) if s.period else t('All dates') }}
             {{ '%+d'|format(s.days) }} d ✕
@@ -75,9 +73,9 @@
 {% endif %}
 
 {% if not plan %}
-  <div class="card p-5 mb-5 text-center">
+  <div class="card-flat dates-panel text-center">
     <p class="text-sm text-ink mb-1">{{ t('The course has not been read yet.') }}</p>
-    <p class="text-xs text-muted mb-4">
+    <p class="text-sm text-muted mb-4">
       {{ t('MUS+AI opens each tab to identify its activities and their types. It takes about a minute and leaves Moodle unchanged.') }}
     </p>
     {# Reading the course is the SAME browser trip the Activities tab needs — one page load
@@ -89,27 +87,27 @@
   </div>
 {% else %}
 
-  <div class="card p-5 mb-5">
-    <div class="flex items-baseline gap-3 mb-3">
-      <h2 class="text-sm font-bold text-ink">{{ t('Tabs') }}</h2>
-      <span class="text-xs text-muted">
+  <div class="card-flat dates-panel">
+    <div class="dates-bar">
+      <h2 class="font-semibold text-xl tracking-tight">{{ t('Tabs') }}</h2>
+      <span class="text-sm text-muted">
         {{ t('MUS+AI suggests a mapping and saves your choices when you change it.') }}
       </span>
     </div>
-    <table class="w-full text-xs">
+    <table class="dates-map">
       <tbody>
       {% for r in tabmap.rules %}
       <tr class="border-t border-line">
-        <td class="py-1.5 pr-2 text-muted font-mono" style="width:2.5rem">§{{ r.section }}</td>
+        <td class="text-muted">§{{ r.section }}</td>
         <td class="py-1.5 pr-3 text-ink">
           {{ r.label }}
           {% if r.hidden %}<span class="text-muted">{{ t('· hidden') }}</span>{% endif %}
         </td>
-        <td class="py-1.5" style="width:14rem">
+        <td class="dates-choice">
           <form hx-post="/courses/{{ course.id }}/cronograma/tab"
                 hx-target="#plan" hx-swap="outerHTML">
             <input type="hidden" name="section" value="{{ r.section }}">
-            <select name="choice" class="w-full rounded border-line px-2 py-1 text-xs"
+            <select name="choice" aria-label="{{ r.label }}"
                     hx-trigger="change" hx-post="/courses/{{ course.id }}/cronograma/tab"
                     hx-target="#plan" hx-swap="outerHTML"
                     hx-include="closest form">
@@ -120,67 +118,56 @@
             </select>
           </form>
         </td>
-        <td class="py-1.5 pl-3 text-muted" style="max-width:22rem">{{ r.reason }}</td>
+        <td class="text-muted">{{ msg(r.reason) }}</td>
       </tr>
       {% endfor %}
       </tbody>
     </table>
     {% if tabmap.needs_review %}
-    <p class="text-xs mt-3" style="color:var(--danger)">
+    <p class="dates-notice">
       {{ t('MUS+AI could not identify enough exam tabs to divide the grading periods. Review each tab before applying dates.') }}
     </p>
     {% endif %}
   </div>
 
-  <div class="card p-5 mb-5">
-    <div class="flex items-baseline gap-3 mb-3">
-      <h2 class="text-sm font-bold text-ink">{{ t('Planned changes') }}</h2>
-      <span class="text-xs text-muted">{{ plan.summary(lang()) }}</span>
+  <div class="card-flat dates-panel">
+    <div class="dates-bar">
+      <h2 class="font-semibold text-xl tracking-tight">{{ t('Planned changes') }}</h2>
+      <span class="text-sm text-muted">{{ plan.summary(lang()) }}</span>
     </div>
-    <table class="w-full text-xs">
-      <tbody>
-      {% set ns = namespace(last=None) %}
+    <ul class="dates-items">
       {% for a in plan.activities %}
-        {% set key = (a.section, a.status, a.modname, a.changes|map(attribute='field')|join(',')) %}
-        {% if key != ns.last %}
-        {% set ns.last = key %}
-        {% set same = plan.activities|selectattr('section','equalto',a.section)
-                        |selectattr('status','equalto',a.status)
-                        |selectattr('modname','equalto',a.modname)|list %}
-        <tr class="border-t border-line">
-          <td class="py-1.5 pr-2 text-muted font-mono" style="width:2.5rem">§{{ a.section }}</td>
-          <td class="py-1.5 pr-2 font-mono text-muted" style="width:4rem">{{ a.modname or '?' }}</td>
-          <td class="py-1.5 pr-3 text-ink" style="width:3rem">×{{ same|length }}</td>
-          <td class="py-1.5">
-            {% if a.changes %}
-              {% for c in a.changes %}
-              <span class="inline-block mr-3 font-mono">{{ c.describe() if c.enable else t('{field} = (disabled)', field=c.field) }}</span>
-              {% endfor %}
-            {% else %}
-              <span class="text-muted">{{ a.note }}</span>
-            {% endif %}
-          </td>
-        </tr>
-        {% endif %}
+      <li>
+        <strong>{{ a.name }} <span class="text-muted">· §{{ a.section }} · {{ a.modname or '?' }}</span></strong>
+        <div>
+          {% if a.changes %}
+            {% for c in a.changes %}
+            <div>{{ c.describe() if c.enable else t('{field} = (disabled)', field=c.field) }}</div>
+            {% endfor %}
+          {% else %}
+            <span class="text-muted">{{ msg(a.note) }}</span>
+          {% endif %}
+        </div>
+      </li>
       {% endfor %}
-      </tbody>
-    </table>
+    </ul>
   </div>
 
-  <div class="card p-5">
+  <div class="card-flat dates-panel">
     <form hx-post="/courses/{{ course.id }}/cronograma/run"
           hx-target="#run-result" hx-swap="innerHTML"
-          class="flex flex-wrap items-center gap-4">
+          class="dates-actions">
+      <span class="dates-live">{{ t('LIVE') }}</span>
       <label class="flex items-center gap-2 text-sm cursor-pointer">
         <input type="checkbox" name="confirm" value="apply" class="rounded border-line" required>
         <span>{{ t('I reviewed the plan for {count} activities.', count=plan.writable|length) }}</span>
       </label>
-      <button class="btn btn-accent" type="submit">{{ t('Apply dates in Moodle') }}</button>
-      <span class="text-xs text-muted ml-auto">
+      <button class="btn btn-change" type="submit">{{ t('Apply dates in Moodle') }}</button>
+      <span class="text-sm text-muted ml-auto">
         {{ t('MUS+AI saves a file with the previous dates.') }}
       </span>
     </form>
-    <button class="text-xs text-muted hover:text-ink underline mt-3 block"
+    <button class="dates-link"
             hx-post="/courses/{{ course.id }}/activities/import"
             hx-target="#run-result" hx-swap="innerHTML">
       {{ t('Re-read the course') }}{% if data.read_at %} {{ t('(last read: {date})', date=data.read_at.strftime('%d/%m %H:%M')) }}{% endif %}

@@ -1,30 +1,51 @@
-{% set result = job.result %}
+{% from "job_feedback.html" import heading, quick_log with context %}
+{% set result = job.result or {} %}
 {% set running = job.running and not job.stale %}
 {% set current = result.get('processed', 0) %}
 {% set total = job.params.total %}
-<section id="dates-progress" class="card p-4 space-y-2" role="status"
+{% set state = 'running' if running else 'unknown' if job.stale else 'done' if job.status == 'done' and result.ok and not result.failures else 'failed' %}
+{% set title = t('Applying activity dates…') if running else t('The date update was interrupted.') if job.stale
+               else t('Some dates could not be applied') if state == 'failed' else t('Activity dates applied') if total else t('Date plan saved') %}
+<section id="dates-progress" class="card-flat job-card" role="status" tabindex="-1" data-job-state="{{ state }}"
          {% if running %}hx-get="/courses/{{ course.id }}/cronograma/jobs/{{ job.id }}"
          hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
-  <p class="font-medium flex gap-2 items-center">
-    {% if running %}<span class="spin" aria-hidden="true"></span>{{ t('Applying activity dates…') }}
-    {% elif job.stale %}{{ t('The date update was interrupted.') }}
-    {% elif job.status == 'done' %}{{ t('Activity dates applied') }}
-    {% else %}{{ t('Some dates could not be applied') }}{% endif %}
-  </p>
-  {% if total %}
-  <progress value="{{ current }}" max="{{ total }}" class="w-full" aria-label="{{ t('Date update progress') }}"></progress>
-  <p class="text-xs text-muted">{{ t('{current} of {total} activities checked', current=current, total=total) }}
-    · {{ (current * 100 / total)|round|int }}%
-  </p>
-  {% endif %}
-  {% if result.error %}<p class="text-xs text-danger">{{ msg(result.error) }}</p>
-  {% elif running %}<p class="text-xs text-muted">
-    {{ t('Opening Moodle…') if not current else t('Checking and saving activity dates…') if current < total else t('Verifying dates in Moodle…') }}
-    {% if result.last_activity %} · {{ result.last_activity }}{% endif %}
-  </p>{% endif %}
-  {% if result.failures %}
-  <details class="text-xs"><summary class="cursor-pointer">{{ t('Activities that need attention') }}</summary>
-    <ul class="mt-1">{% for failure in result.failures %}<li>{{ failure.name }} · {{ failure.error }}</li>{% endfor %}</ul>
-  </details>
+  {{ heading(title, state, job, 'live') }}
+  <div class="job-body">
+    {% if total %}
+    {% if running %}
+    <progress value="{{ current }}" max="{{ total }}" class="w-full min-w-0 h-2 accent-[var(--job-color)]" aria-label="{{ t('Date update progress') }}"></progress>
+    {% endif %}
+    <p class="text-sm text-muted">{{ t('{current} of 1 activity checked', current=current) if total == 1 else t('{current} of {total} activities checked', current=current, total=total) }}
+      {% if running %} · {{ (current * 100 / total)|round|int }}%{% endif %}
+    </p>
+    {% endif %}
+    {% if result.error %}<p class="text-sm text-ink">{{ t('The selected course changed.') if result.error == 'The selected course changed.' else msg(result.error) }}</p>
+    {% elif running and total %}<p class="text-sm text-ink">
+      {{ t('Opening Moodle…') if not current else t('Checking and saving activity dates…') if current < total else t('Verifying dates in Moodle…') }}
+      {% if result.last_activity %} · {{ result.last_activity }}{% endif %}
+    </p>{% endif %}
+    {% if not running and (result.verified is defined or result.unchanged is defined) %}
+    <p class="text-sm">{{ t('Verified after saving') }} · {{ result.verified|default(0) }}
+      <span class="ml-2">{{ t('Already set') }} · {{ result.unchanged|default(0) }}</span></p>
+    {% endif %}
+    {% if state in ('unknown','failed') %}
+    <p class="job-hint">{{ t('Check the affected activities in Moodle before applying dates again. The plan in MUS+AI may differ.') }}</p>
+    {% endif %}
+    {% if result.failures %}
+    <details class="text-sm">
+      <summary class="cursor-pointer py-3 font-semibold">{{ t('Activities that need attention') }} · {{ result.failures|length }}</summary>
+      <ul class="space-y-2">
+        {% for failure in result.failures %}
+        <li><strong>{{ failure.name }}</strong> · {{ msg(failure.error) }}</li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </div>
+  {{ quick_log(result.steps, state) }}
+  {% if not running %}
+  <div class="job-footer">
+    <a class="btn btn-ghost" data-dates-return href="/courses/{{ course.id }}/cronograma">{{ t('Return to Dates') }}</a>
+  </div>
   {% endif %}
 </section>

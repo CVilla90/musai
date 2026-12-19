@@ -5,17 +5,14 @@
 
 {% block head_extra %}
 {{ super() }}
-<style>
-  #dates-request { display:none; }
-  #dates-request.htmx-request { display:flex; }
-  [data-late-options] { display:none; }
-  [data-late-scope]:has(> label > [data-late-toggle]:checked) > [data-late-options] { display:flex; }
-  [data-period-panel][hidden] { display:none; }
-</style>
+<link rel="stylesheet" href="{{ ui_asset('dates.css') }}">
 {% endblock %}
 
 {% block course_content %}
-<h2 class="font-serif text-2xl font-semibold text-ink mb-4">{{ t('Activity dates') }}</h2>
+<header class="dates-heading">
+  <h2>{{ t('Activity dates') }}</h2>
+  <span>{{ t('Campus time (UTC−06:00)') }}</span>
+</header>
 {% include "course_dates_editor.html" %}
 {% endblock %}
 
@@ -35,11 +32,62 @@
     }
 
     let selection = '';
+    let panelId = '';
     function attach() {
       const root = document.getElementById('dates-editor');
-      const first = root?.querySelector('[data-period-tab]');
-      if (first) showPeriod(root, selection || first.dataset.periodTab);
+      if (!root) return;
+      const tabs = Array.from(root.querySelectorAll('[data-period-tab]'));
+      const active = tabs.find(tab => tab.dataset.periodTab === selection)
+        || tabs.find(tab => '#' + tab.getAttribute('aria-controls') === location.hash) || tabs[0];
+      if (active) {
+        selection = active.dataset.periodTab;
+        panelId = active.getAttribute('aria-controls');
+        showPeriod(root, selection);
+      }
+      const back = root.querySelector('[data-dates-return]');
+      if (back && panelId) back.hash = panelId;
     }
+
+    function updateRanges(form) {
+      for (const button of form.querySelectorAll('[data-period-tab]')) {
+        const prefix = 'period_' + button.dataset.periodTab + '_';
+        const value = key => form.elements.namedItem(prefix + key).value.replace('T', ' ');
+        const start = value('opens').slice(0, 10), end = value('closes').slice(0, 10);
+        button.querySelector('[data-period-range]').textContent = (start || '—') + ' → ' + (end || '—');
+        const exam = button.querySelector('[data-period-exam]');
+        const opens = value('exam_opens'), closes = value('exam_closes');
+        exam.hidden = !opens && !closes;
+        exam.querySelector('span').textContent = (opens || '—') + ' → ' + (closes || '—');
+      }
+    }
+
+    // An out-of-range number inside a switched-off option cannot receive validation focus.
+    function syncOptions(form) {
+      for (const input of form.querySelectorAll('[data-late-options] input[type=number]')) {
+        const toggle = input.closest('[data-late-scope]').querySelector('[data-late-toggle]');
+        input.disabled = !toggle.checked && !input.validity.valid;
+      }
+    }
+
+    // Only a fresh, server-reviewed plan may be confirmed.
+    function invalidate(form) {
+      const approval = form.elements.namedItem('approval');
+      if (approval) approval.disabled = true;
+      for (const section of form.querySelectorAll('[data-date-preview],.dates-confirm')) section.hidden = true;
+      form.querySelector('[value="review"]').hidden = false;
+    }
+    document.body.addEventListener('input', event => {
+      if (event.target.closest('.dates-form')) invalidate(event.target.form);
+    });
+    document.body.addEventListener('invalid', event => {
+      const panel = event.target.closest('[data-period-panel]');
+      if (panel && panel.hidden && event.target === event.target.form.querySelector(':invalid:not(fieldset)')) {
+        selection = panel.dataset.periodPanel;
+        panelId = panel.id;
+        showPeriod(panel.closest('#dates-editor'), selection);
+      }
+    }, true);
+
     function populateLatePolicy(panel) {
       const section = panel.querySelector('[data-period-late]');
       if (!section) return;
@@ -70,6 +118,7 @@
     document.body.addEventListener('click', event => {
       const button = event.target.closest('[data-period-tab]');
       if (!button) return;
+      panelId = button.getAttribute('aria-controls');
       selection = button.dataset.periodTab;
       showPeriod(button.closest('#dates-editor'), selection);
     });
@@ -78,6 +127,7 @@
       if (!input.closest('#dates-editor')) return;
       const end = input.form?.elements.namedItem('ends');
       if (!end) return;
+      invalidate(input.form);
       if (input.name === 'ends') end.dataset.edited = 'true';
       if (['starts', 'term'].includes(input.name) && !end.dataset.edited) end.value = '';
       const panel = input.closest('[data-period-panel]');
@@ -119,7 +169,60 @@
         }
       }
     });
-    document.body.addEventListener('htmx:afterSwap', attach);
+    document.body.addEventListener('change', event => {
+      if (!event.target.closest('.dates-form')) return;
+      syncOptions(event.target.form);
+      updateRanges(event.target.form);
+    });
+
+    // A failed validation returns the stored schedule. Keep the professor's draft in this tab.
+    const submissions = new WeakMap();
+    document.body.addEventListener('htmx:beforeRequest', event => {
+      const form = event.detail.elt;
+      if (!form.matches('.dates-form')) return;
+      if (form.inert) return event.preventDefault();
+      submissions.set(event.detail.xhr, form);
+      form.inert = true;
+      form.querySelector('[data-date-connection]').hidden = true;
+    });
+    document.body.addEventListener('htmx:afterRequest', event => {
+      const form = submissions.get(event.detail.xhr);
+      if (!form?.isConnected) return;
+      form.inert = false;
+      if (event.detail.failed) {
+        invalidate(form);
+        const alert = form.querySelector('[data-date-connection]');
+        alert.hidden = false;
+        alert.focus();
+      }
+    });
+    document.body.addEventListener('htmx:afterSwap', event => {
+      if (event.target.id === 'dates-progress') return attach();
+      if (event.target.id !== 'dates-editor') return;
+      const root = event.target;
+      const form = root.querySelector('.dates-form');
+      const old = submissions.get(event.detail.xhr);
+      const error = root.querySelector('[data-date-error]');
+      if (old && form) {
+        if (old.elements.namedItem('ends').dataset.edited) form.elements.namedItem('ends').dataset.edited = 'true';
+        if (error && !form.querySelector('[data-date-preview]')) {
+          for (const field of form.querySelectorAll('input,select')) {
+            const prior = old.elements.namedItem(field.name);
+            if (!prior || field.disabled || field.name === 'csrf' || field.name === 'approval') continue;
+            if (field.type === 'checkbox') field.checked = prior.checked;
+            else field.value = prior.value;
+          }
+          syncOptions(form);
+          updateRanges(form);
+        }
+      }
+      attach();
+      const target = error || root.querySelector('#dates-progress, [data-date-preview]') || document.getElementById(panelId);
+      if (target) {
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: 'start'});
+      }
+    });
     attach();
   })();
 </script>

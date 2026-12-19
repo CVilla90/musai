@@ -3,63 +3,75 @@
 {% set destination = course.moodle_fullname or course.group_code %}
 {% set state = 'error' if content_job.stale or (not content_job.running and not result.ok)
                else 'working' if content_job.running else 'success' if result.completed else 'review' %}
-<section class="card content-status-card p-5 sm:p-6" id="content-proposal" aria-labelledby="content-proposal-title"
+<section class="card content-status-card group/restore p-4 sm:p-6 [overflow-wrap:anywhere]" id="content-proposal" aria-labelledby="content-proposal-title"
     data-state="{{ state }}" data-job-id="{{ content_job.id }}"
     {% if content_job.running and not content_job.stale %}
     data-status-url="{{ assistant_url }}/{{ content_job.id }}" aria-busy="true"
     {% endif %}>
+  {% macro target() %}
+  <div class="mt-3 rounded-xl border border-line px-3 py-2 text-sm">
+    <p class="text-muted">{{ t('Destination course') }} · {{ 'Capacitación' }}</p>
+    <p class="font-semibold">{{ destination }}</p>
+    <p>{{ t('New tab') if action.name else t('Tab') }} · <strong>{{ action.section or action.name }}</strong></p>
+  </div>
+  {% endmacro %}
   {% if content_job.stale %}
-  <h3 id="content-proposal-title" class="font-semibold">{{ t('MUS+AI lost track of this request') }}</h3>
+  <h3 id="content-proposal-title" class="font-semibold" role="alert">{{ t('MUS+AI lost track of this request') }}</h3>
+  {{ target() }}
   <p class="mt-2 text-sm">{{ t('Check the course in Moodle before trying again.') }}</p>
   {% elif content_job.running %}
   <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold" role="status">
     <span class="spin content-status-icon" aria-hidden="true"></span>{{ t('Restoring quiz…') }}
   </h3>
+  {{ target() }}
   {% if result.steps %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
   <p class="mt-2 text-sm text-muted" data-content-connection hidden>{{ t('Reconnecting to check progress…') }}</p>
   {% elif result.completed %}
   <h3 id="content-proposal-title" class="font-semibold" role="status">{{ t('Quiz restored and verified in Moodle') }}</h3>
-  <p class="mt-2 text-sm">{{ result.completed[0].name }} · {{ result.completed[0].section }} · {{ t('Hidden from students') }}</p>
+  <p class="mt-2 text-sm font-semibold">{{ result.completed[0].name }} · {{ t('Hidden from students') }}</p>
+  <p class="mt-1 text-sm text-muted">{{ 'Capacitación' }} · {{ destination }} · {{ result.completed[0].section }}</p>
   <a class="btn btn-accent min-h-11 mt-3" href="https://capacitacion.uach.mx/mod/quiz/view.php?id={{ result.completed[0].id }}"
      target="_blank" rel="noopener">{{ t('Open the quiz in Moodle') }}</a>
   {% elif not result.ok %}
   <div role="alert">
     <h3 id="content-proposal-title" class="font-semibold">{{ t('This request stopped') }}</h3>
     <p class="mt-2 text-sm">{{ msg(result.error) }}</p>
+    {{ target() }}
     {% if result.check_moodle %}<p class="mt-2 text-sm">{{ t('Check the course in Moodle before trying again.') }}</p>{% endif %}
   </div>
   {% else %}
-  <h3 id="content-proposal-title" class="font-serif text-xl font-semibold">{{ t('Review quiz restore') if upload else t('Upload a quiz backup') }}</h3>
-  <p class="mt-2 text-sm break-words">
-    {{ 'Capacitación' }} / {{ destination }} / <strong>{{ action.section or action.name }}</strong>
-    {% if action.name %}<span class="text-muted">· {{ t('New tab') }}</span>{% endif %}
-  </p>
+  <h3 id="content-proposal-title" class="text-xl font-semibold">{{ t('Review quiz restore') if upload else t('Upload a quiz backup') }}</h3>
   {% if upload %}
   <dl class="mt-3 grid gap-1 text-sm">
-    <div><dt class="sr-only">{{ t('Quiz title') }}</dt><dd class="font-semibold break-words">{{ upload.title }}</dd></div>
-    <div><dt class="sr-only">{{ t('Backup file') }}</dt><dd class="text-muted break-all">{{ upload.filename }}</dd></div>
-    <div><dt class="inline">{{ t('Quiz slots') }}</dt> <dd class="inline">{{ upload.slots }}</dd></div>
-    {% if upload.timeopen %}<div><dt class="inline">{{ t('Opens') }}</dt> <dd class="inline">{{ upload.timeopen }}</dd></div>{% endif %}
-    {% if upload.timeclose %}<div><dt class="inline">{{ t('Closes') }}</dt> <dd class="inline">{{ upload.timeclose }}</dd></div>{% endif %}
-    <div><dt class="sr-only">{{ t('Visibility') }}</dt><dd>{{ t('Hidden from students') }}</dd></div>
+    <div><dt class="text-muted">{{ t('Backup file') }}</dt><dd>{{ upload.filename }}</dd></div>
+    <div><dt class="sr-only">{{ t('Quiz title') }}</dt><dd class="font-semibold">{{ upload.title }}</dd></div>
+    <div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Quiz slots') }}</dt><dd>{{ upload.slots }}</dd></div>
+    {% if upload.timeopen %}<div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Opens') }}</dt><dd>{{ upload.timeopen }}</dd></div>{% endif %}
+    {% if upload.timeclose %}<div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Closes') }}</dt><dd>{{ upload.timeclose }}</dd></div>{% endif %}
   </dl>
-  <form class="mt-3" action="{{ assistant_url }}/{{ content_job.id }}/restore-confirm" method="post">
+  {% endif %}
+  {{ target() }}
+  <p class="mt-3 text-sm">{{ t('Restoring a quiz keeps the existing course content.') }} <strong>{{ t('Hidden from students') }}</strong></p>
+  {% if upload %}
+  {# Selecting a new file retires the action tied to the old preview until the next check. #}
+  <form class="mt-3 group-has-[input[type=file]:valid]/restore:hidden" action="{{ assistant_url }}/{{ content_job.id }}/restore-confirm" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token" value="{{ upload.token }}">
-    <button type="submit" class="btn btn-accent min-h-11">{{ t('Restore quiz') }}</button>
+    <button type="submit" class="btn btn-create min-h-11">{{ t('Restore quiz') }}</button>
     <span role="status" class="text-sm text-muted" data-content-submitting hidden>{{ t('Restoring quiz…') }}</span>
   </form>
-  <details class="mt-3">
-    <summary class="cursor-pointer text-sm font-medium">{{ t('Choose a different backup') }}</summary>
+  <details class="mt-2" {% if result.restore_error %}open{% endif %}>
+    <summary class="cursor-pointer text-sm font-semibold py-3">{{ t('Choose a different backup') }}</summary>
+    <p class="text-sm text-muted">{{ t('Preview this backup before restoring it.') }}</p>
   {% endif %}
-  {% if result.restore_error %}<p class="mt-3 text-sm text-danger" role="alert">{{ t(result.restore_error) | forceescape }}</p>{% endif %}
+  {% if result.restore_error %}<p class="mt-3 text-sm font-semibold text-[var(--danger-deep)]" role="alert">{{ msg(result.restore_error) }}</p>{% endif %}
   <form class="mt-3 grid gap-2" action="{{ assistant_url }}/{{ content_job.id }}/restore-file" method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="activity-restore-picker">
-      <span data-restore-filename class="break-all">{{ t('Choose or drop a Moodle backup (.mbz)') }}</span>
+      <span data-restore-filename class="min-w-0">{{ t('Choose or drop a Moodle backup (.mbz)') }}</span>
       <input name="archive" type="file" accept=".mbz" aria-label="{{ t('Choose or drop a Moodle backup (.mbz)') }}" required>
     </label>
-    <div><button class="btn {{ 'btn-ghost' if upload else 'btn-accent' }} min-h-11" type="submit">{{ t('Preview backup') }}</button></div>
+    <div><button class="btn btn-accent min-h-11" type="submit">{{ t('Preview backup') }}</button></div>
     <span role="status" class="text-sm text-muted" data-content-submitting hidden>{{ t('Checking the backup…') }}</span>
   </form>
   {% if upload %}</details>{% endif %}

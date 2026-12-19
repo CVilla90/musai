@@ -1,39 +1,46 @@
 {% if saved %}
-<div class="mb-3 text-xs font-semibold text-sage-600">{{ t('✓ Saved') }}</div>
+<div class="hub-saved" role="status">{{ t('✓ Saved') }}</div>
 {% endif %}
 
 {% if warnings %}
-<div class="card p-4 mb-4 border-l-4" style="border-left-color:var(--warning)">
-  <p class="text-xs font-semibold text-ink mb-1.5">{{ t('Review these details before publishing:') }}</p>
-  <ul class="text-xs text-muted space-y-1 list-disc ml-4">
+<div class="manage-warning">
+  <p class="font-semibold">{{ t('Review these details before publishing:') }}</p>
+  <ul class="list-disc ml-5 mt-1 space-y-1">
     {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
   </ul>
 </div>
 {% endif %}
 
-<div class="card overflow-hidden">
-  <div class="px-5 py-3 border-b border-line text-xs text-muted">
-    {{ t('This is how the page will look at the top of the first section in Moodle.') }}
+<div class="card-flat hub-review">
+  <div class="manage-panel">
+    <div class="manage-row">
+      <h3>{{ t('Preview') }}</h3>
+      <a class="manage-link" href="#hub-editor">{{ t('Edit details') }} ↑</a>
+    </div>
+    <p class="manage-hint">{{ t('This is how the page will look at the top of the first section in Moodle.') }}</p>
   </div>
-
-  <div style="background:#ffffff;padding:22px">
-    {{ html|safe }}
-  </div>
-
-  <div class="px-5 py-3.5 border-t border-line flex flex-wrap items-center gap-3">
+  <div class="hub-student">{{ html|safe }}</div>
+  <div class="manage-panel">
+    <div class="manage-row">
+      <h3>{{ t('Destination course') }}</h3>
+      <span class="hub-live">{{ t('LIVE') }}</span>
+    </div>
+    {% set name = course.moodle_fullname or course.subject or course.group_code %}
+    <p class="mt-2"><strong>{{ name }}</strong>{% if course.group_code not in name %} · {{ course.group_code }}{% endif %}</p>
+    <p class="manage-hint">{{ moodle_course_host(course) or '' }}{% if course.moodle_course_id %} · idc {{ course.moodle_course_id }}{% endif %}</p>
+    <p class="mt-3">{{ t('Publishing updates the <strong>section description</strong> in section 0, which serves as the course home page. Publishing again <strong>replaces</strong> that description.') }}</p>
     <form hx-post="/courses/{{ course.id }}/hub/publish" hx-target="#hub-preview" hx-swap="innerHTML">
-      <div class="flex flex-wrap items-center gap-3">
-        <button type="submit" name="action" value="publish" class="btn btn-accent px-5 py-2 rounded-lg text-sm font-semibold">{{ t('Publish to Moodle') }}</button>
-        <label class="flex items-center gap-2 text-xs cursor-pointer"
-               style="color:var(--danger)"
-               title="{{ t('The current page is saved to backups/ before it is replaced.') }}">
-          <input type="checkbox" name="overwrite" value="1" class="rounded border-line">
-          <span>{{ t('Replace a page created outside MUS+AI') }}</span>
-        </label>
-      </div>
+      <label class="hub-overwrite">
+        <input type="checkbox" name="overwrite" value="1" aria-describedby="hub-backup">
+        <span>{{ t('Replace a page created outside MUS+AI') }}</span>
+      </label>
+      <p class="manage-hint" id="hub-backup">{{ t('MUS+AI tries to save a backup before replacing the page. If the backup fails, publishing can still proceed. Keep a copy of the current page.') }}</p>
+      <p class="mt-3 manage-warning" id="hub-required" hidden>
+        {{ t('Save and preview your changes before publishing.') }}
+        <a class="manage-link" href="#hub-save">{{ t('Save and preview') }} ↑</a>
+      </p>
+      <button type="submit" name="action" value="publish" class="btn btn-accent mt-4" disabled>{{ t('Publish to Moodle') }}</button>
+      <span class="manage-hint" id="hub-publishing" role="status" hidden>{{ t('Publishing to Moodle…') }}</span>
     </form>
-    <span class="text-xs text-muted">
-      {{ t('Publishing updates the <strong>section description</strong> in section 0, which serves as the course home page. Publishing again <strong>replaces</strong> that description.') }}
-    </span>
   </div>
 </div>

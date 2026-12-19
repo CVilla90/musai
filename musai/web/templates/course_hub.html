@@ -3,80 +3,170 @@
 {% set tab_title = t('Course home page') %}
 {% block feature %}content{% endblock %}
 
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ ui_asset('transfer.css') }}">
+{% endblock %}
+
 {% macro field(f) %}
-<div class="mb-4">
-  <label for="{{ f.key }}" class="block text-xs font-semibold text-ink mb-1">{{ t(f.label) }}</label>
-  {% if f.help %}<p class="text-[11px] text-muted mb-1.5 leading-snug">{{ t(f.help) }}</p>{% endif %}
+<div class="hub-field">
+  <label for="{{ f.key }}">{{ t(f.label) }}</label>
+  {% if f.help %}<p class="manage-hint" id="help-{{ f.key }}">{{ t(f.help) }}</p>{% endif %}
   {% if f.kind == "choice" %}
-    <select id="{{ f.key }}" name="{{ f.key }}"
-            class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
-      {% for c in f.choices %}
-      <option value="{{ c }}" {% if data[f.key] == c %}selected{% endif %}>
-        {{ t(choice_labels[f.key][c]) }}
-      </option>
-      {% endfor %}
-    </select>
+  <select id="{{ f.key }}" name="{{ f.key }}" {% if f.help %}aria-describedby="help-{{ f.key }}"{% endif %}>
+    {% for c in f.choices %}
+    <option value="{{ c }}" {% if data[f.key] == c %}selected{% endif %}>{{ t(choice_labels[f.key][c]) }}</option>
+    {% endfor %}
+  </select>
   {% elif f.kind in ("textarea", "lines") %}
-    <textarea id="{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows }}"
-      class="w-full rounded-lg border border-line px-3 py-2 text-sm text-ink font-{{ 'mono text-[12px]' if f.kind == 'lines' else 'sans' }}"
-      >{{ data[f.key] }}</textarea>
+  <textarea id="{{ f.key }}" name="{{ f.key }}" rows="{{ f.rows }}"
+            {% if f.help %}aria-describedby="help-{{ f.key }}"{% endif %}>{{ data[f.key] }}</textarea>
   {% else %}
-    <input id="{{ f.key }}" type="text" name="{{ f.key }}" value="{{ data[f.key] }}"
-      class="w-full rounded-lg border border-line px-3 py-2 text-sm text-ink">
+  <input id="{{ f.key }}" type="text" name="{{ f.key }}" value="{{ data[f.key] }}"
+         {% if f.kind in ('phone', 'url') %}inputmode="{{ 'tel' if f.kind == 'phone' else 'url' }}"{% endif %}
+         {% if f.help %}aria-describedby="help-{{ f.key }}"{% endif %}>
   {% endif %}
 </div>
 {% endmacro %}
 
 {% block course_content %}
-<div class="mb-6">
-  <a href="/courses/{{ course.id }}" class="text-xs text-muted hover:text-ink">← {{ course.group_code }}</a>
-  <h1 class="font-serif text-3xl font-semibold text-ink mt-1">{{ t('Course home page') }}</h1>
-  <p class="text-muted mt-1 text-sm max-w-3xl">
-    {{ t('This is the welcome page students see when they open the course. Fill in the fields and select <strong>Save and preview</strong> to see the result. Your name, photo, and phone number are shared across all your groups.') }}
+<div class="manage-page" id="hub" hx-history="false">
+  <header>
+    <div class="manage-row">
+      <h2>{{ tab_title }}</h2>
+      <a class="manage-link" href="/courses/{{ course.id }}">← {{ course.group_code }}</a>
+    </div>
+    <p class="manage-hint">{{ t('Save your details in MUS+AI, then review the page students will see before you publish it to Moodle.') }}</p>
+    <nav class="manage-actions" aria-label="{{ tab_title }}">
+      <a class="manage-link" href="#hub-profile">{{ t('Your profile') }}</a>
+      <a class="manage-link" href="#hub-group">{{ t('This group') }}</a>
+      <a class="manage-link" href="#hub-preview">{{ t('Preview') }} ↓</a>
+    </nav>
+  </header>
+
+  <details class="hub-examples">
+    <summary>{{ t('Load an example') }}</summary>
+    <p class="manage-hint">{{ t('An example replaces the text in both sections. Unsaved edits will be lost.') }}</p>
+    <div class="manage-actions">
+      <a class="manage-link" href="/courses/{{ course.id }}/hub?example=bilingual">{{ t('bilingual') }}</a>
+      <a class="manage-link" href="/courses/{{ course.id }}/hub?example=es">{{ t('in Spanish') }}</a>
+      <a class="manage-link" href="/courses/{{ course.id }}/hub?example=en">{{ t('in English') }}</a>
+    </div>
+  </details>
+  {% if request.query_params.get('example') %}
+  <div class="manage-warning" id="hub-example">
+    <strong>{{ t('Unsaved example') }}</strong>
+    <p>{{ t('Check both sections before saving. The example will also replace your shared profile.') }}</p>
+    <a class="manage-link" href="/courses/{{ course.id }}/hub">{{ t('Reload saved details') }}</a>
+  </div>
+  {% endif %}
+
+  <form id="hub-editor" hx-post="/courses/{{ course.id }}/hub/save" hx-target="#hub-preview" hx-swap="innerHTML"
+        data-loading="{{ t('Saving…') }}" data-steps="{{ t('Saving your details|Building the page') }}">
+    <div class="manage-grid">
+      <section class="card-flat manage-panel" id="hub-profile" tabindex="-1" aria-labelledby="hub-profile-title">
+        <div class="manage-row">
+          <h3 id="hub-profile-title">{{ t('Your profile') }}</h3>
+          <span class="hub-scope">{{ t('enter once') }}</span>
+        </div>
+        <p class="manage-hint">{{ t('All groups share these details. Publish each home page separately to update Moodle.') }}</p>
+        {% for f in profile_fields %}{{ field(f) }}{% endfor %}
+      </section>
+
+      <section class="card-flat manage-panel" id="hub-group" tabindex="-1" aria-labelledby="hub-group-title">
+        <div class="manage-row">
+          <h3 id="hub-group-title">{{ t('This group') }}</h3>
+          <span class="hub-scope">{{ t('only {course}', course=course.group_code) }}</span>
+        </div>
+        <p class="manage-hint">{{ t('These settings apply to this group.') }}</p>
+        {% for f in course_fields %}{{ field(f) }}{% endfor %}
+      </section>
+    </div>
+    <div class="manage-actions" id="hub-save">
+      <button type="submit" class="btn btn-accent">{{ t('Save and preview') }}</button>
+      <span class="manage-hint">{{ t('Saving updates both sections in MUS+AI. Publishing is a separate step.') }}</span>
+    </div>
+  </form>
+
+  <p id="hub-feedback" role="status" tabindex="-1" hidden></p>
+  <p id="hub-outdated" class="manage-warning" role="status" hidden>
+    {{ t('Save and preview your changes before publishing.') }}
+    <a class="manage-link" href="#hub-save">{{ t('Save and preview') }} ↑</a>
   </p>
+  <div id="hub-preview" tabindex="-1" role="region" aria-label="{{ t('Preview') }}">
+    {% include "course_hub_preview.html" with context %}
+  </div>
 </div>
 
-<form hx-post="/courses/{{ course.id }}/hub/save" hx-target="#hub-preview" hx-swap="innerHTML"
-      data-loading="{{ t('Saving…') }}" data-steps="{{ t('Saving your details|Building the page') }}">
-  <div class="grid gap-5 lg:grid-cols-2">
+<script>
+(() => {
+  const page = document.getElementById('hub');
+  const editor = document.getElementById('hub-editor');
+  const preview = document.getElementById('hub-preview');
+  const feedback = document.getElementById('hub-feedback');
+  const outdated = document.getElementById('hub-outdated');
+  const example = document.getElementById('hub-example');
+  let pending = null;
+  let dirty = !!example;
 
-    <div class="card p-5">
-      <div class="flex items-baseline gap-2 mb-1">
-        <h2 class="font-serif text-xl text-ink">{{ t('Your profile') }}</h2>
-        <span class="text-[11px] px-2 py-0.5 rounded-full bg-sage/10 text-sage-600 border border-sage/20 font-semibold">
-          {{ t('enter once') }}
-        </span>
-      </div>
-      <p class="text-xs text-muted mb-4">{{ t('These settings apply to all your courses. Changes made here appear in each one.') }}</p>
-      {% for f in profile_fields %}{{ field(f) }}{% endfor %}
-    </div>
-
-    <div class="card p-5">
-      <div class="flex items-baseline gap-2 mb-1">
-        <h2 class="font-serif text-xl text-ink">{{ t('This group') }}</h2>
-        <span class="text-[11px] px-2 py-0.5 rounded-full bg-clay/10 text-clay-700 border border-clay/20 font-semibold">
-          {{ t('only {course}', course=course.group_code) }}
-        </span>
-      </div>
-      <p class="text-xs text-muted mb-4">{{ t('These settings apply to this group.') }}</p>
-      {% for f in course_fields %}{{ field(f) }}{% endfor %}
-    </div>
-
-  </div>
-
-  <div class="flex flex-wrap items-center gap-3 mt-5">
-    <button type="submit" class="btn btn-clay px-6 py-2.5 rounded-lg text-sm">{{ t('Save and preview') }}</button>
-    <span class="text-xs text-muted">
-      {{ t('Load an example to get started:') }}
-      <a href="/courses/{{ course.id }}/hub?example=bilingual" class="underline hover:text-ink">{{ t('bilingual') }}</a> ·
-      <a href="/courses/{{ course.id }}/hub?example=es" class="underline hover:text-ink">{{ t('in Spanish') }}</a> ·
-      <a href="/courses/{{ course.id }}/hub?example=en" class="underline hover:text-ink">{{ t('in English') }}</a>
-      <span class="opacity-70">{{ t('(saved when you select Save and preview)') }}</span>
-    </span>
-  </div>
-</form>
-
-<div id="hub-preview" class="mt-6">
-  {% include "course_hub_preview.html" with context %}
-</div>
+  // Publish reads the saved record. Never send an earlier preview or carry overwrite consent forward.
+  function sync() {
+    const publish = preview.querySelector('form');
+    editor.querySelector('button').disabled = !!pending || !!preview.querySelector('[hx-trigger]');
+    outdated.hidden = !dirty || !publish;
+    if (!publish) return;
+    publish.querySelector('#hub-required').hidden = !dirty;
+    publish.querySelector('#hub-publishing').hidden = pending !== publish;
+    publish.querySelector('button').disabled = dirty || !!pending;
+    publish.elements.overwrite.disabled = dirty || !!pending;
+    if (dirty) publish.elements.overwrite.checked = false;
+    const saved = preview.querySelector('.hub-saved');
+    if (saved) saved.hidden = dirty;
+  }
+  function changed() {
+    dirty = true;
+    sync();
+  }
+  editor.addEventListener('input', changed);
+  editor.addEventListener('change', changed);
+  page.addEventListener('htmx:beforeRequest', event => {
+    const {target, elt} = event.detail;
+    if (target !== preview) return;
+    const saving = elt === editor;
+    if (pending || preview.querySelector('[hx-trigger]') || (!saving && dirty)) return event.preventDefault();
+    pending = elt;
+    if (saving) dirty = false;
+    feedback.textContent = editor.dataset.loading;
+    feedback.className = 'manage-note';
+    feedback.hidden = !saving;
+    sync();
+  });
+  page.addEventListener('htmx:afterSwap', event => {
+    if (!preview.contains(event.target)) return;
+    if (event.target === preview) {
+      if (pending === editor && preview.querySelector('.hub-saved') && example) {
+        example.hidden = true;
+        history.replaceState(history.state, '', location.pathname);
+      }
+      pending = null;
+      feedback.hidden = true;
+      preview.focus({preventScroll: true});
+      preview.scrollIntoView({block: 'start', container: 'nearest'});
+    }
+    sync();
+  });
+  page.addEventListener('htmx:afterRequest', event => {
+    if (!pending || event.detail.target !== preview) return;
+    feedback.textContent = pending === editor
+      ? {{ t('MUS+AI could not confirm the save. Review your entries and save again.') | tojson }}
+      : {{ t('MUS+AI could not confirm publication. Check the course in Moodle before publishing again.') | tojson }};
+    pending = null;
+    feedback.className = 'manage-alert';
+    feedback.hidden = false;
+    feedback.focus();
+    changed();
+  });
+  sync();
+})();
+</script>
 {% endblock %}

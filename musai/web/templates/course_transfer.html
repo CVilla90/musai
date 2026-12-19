@@ -3,143 +3,213 @@
 {% set tab_title = t('Backup & restore') %}
 {% block feature %}transfer{% endblock %}
 
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ ui_asset('transfer.css') }}">
+{% endblock %}
+
+{% macro endpoint(label, direction) %}
+{% set name = course.moodle_fullname or course.subject or course.group_code %}
+{% set host = moodle_course_host(course) %}
+<div class="transfer-endpoint">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+       stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4"/>
+    <path d="{{ 'M12 3v12m-5-5 5 5 5-5' if direction == 'out' else 'M12 15V3m-5 5 5-5 5 5' }}"/>
+  </svg>
+  <div>
+    <p class="eyebrow">{{ label }}</p>
+    <strong>{{ name }}</strong>
+    <p class="manage-hint">{% if course.group_code not in name %}{{ course.group_code }} · {% endif %}{{ host or '' }}
+      {% if course.moodle_course_id %} · idc {{ course.moodle_course_id }}{% endif %}</p>
+  </div>
+</div>
+{% endmacro %}
+
 {% block course_content %}
+<div class="manage-page" id="transfer" hx-history="false" data-destination="/courses/{{ course.id }}/restore">
+  <header class="manage-row">
+    <h2>{{ tab_title }}</h2>
+    <a class="manage-link" href="#transfer-recent">{{ t('Recent jobs') }} ↓</a>
+  </header>
+  {% if error %}<p class="manage-alert whitespace-pre-line" role="alert">{{ msg(error) }}</p>{% endif %}
+  {% if notice %}<p class="manage-note" role="status">{{ msg(notice) }}</p>{% endif %}
 
-{% if error %}
-<div class="card p-4 mb-5 text-sm border-l-4 whitespace-pre-line"
-     style="border-left-color:var(--danger)">{{ error }}</div>
-{% endif %}
-{% if notice %}
-<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:var(--accent)">{{ notice }}</div>
-{% endif %}
+  <div class="manage-grid">
+    <section class="card-flat manage-panel">
+      <h3>{{ t('Back this course up') }}</h3>
+      {{ endpoint(t('Source course'), 'out') }}
+      <p>{{ t('Save a copy in your private Moodle backup area and download the .mbz file here. The course stays unchanged.') }}</p>
+      <p class="manage-hint">{{ t('Usually under a minute.') }}</p>
+      {# Opening the disclosure never starts work. Only the second, named action signs in. #}
+      <details class="transfer-confirm">
+        <summary class="btn btn-accent">{{ t('Create a backup') }} {{ icon('down') }}</summary>
+        <div class="manage-note">
+          <p>{{ t('<strong>MUS+AI will sign in with your Moodle account</strong> and back up <strong>{course}</strong> (idc {id}).', course=course.group_code, id=course.moodle_course_id) }}</p>
+          <ul class="mt-2 ml-5 list-disc space-y-1">
+            <li>{{ t('Nothing in the course is changed, hidden or deleted.') }}</li>
+            <li>{{ t('An archive is added to <strong>your private backup area</strong> in Moodle.') }}</li>
+            <li>{{ t('A copy of the course content is downloaded here, including quiz questions and answers.') if course.level else t('A copy of the course content is downloaded here.') }}</li>
+          </ul>
+        </div>
+        <button type="button" class="btn btn-accent" hx-post="/courses/{{ course.id }}/backup"
+                hx-target="#transfer-work" hx-swap="innerHTML" data-pending="{{ t('Creating the backup') }}">
+          {{ t('Yes — back up {course} now', course=course.group_code) }}
+        </button>
+      </details>
 
-<div class="grid gap-5 lg:grid-cols-2 items-start">
-
-  {# ── Backup: additive and fast, but still confirmed ───────────────────────── #}
-  <div class="card p-5">
-    <p class="eyebrow">{{ t('Safe · additive') }}</p>
-    <h2 class="font-serif text-xl font-semibold text-ink mt-1">{{ t('Back this course up') }}</h2>
-    <p class="text-sm text-muted mt-1.5 leading-relaxed">
-      {{ t('Creates an .mbz backup of {course} and makes it available to download. It <strong>adds</strong> a file to your Moodle backup area and leaves the course unchanged.', course=course.group_code) }}
-    </p>
-    <p class="text-xs text-muted mt-2">{{ t('Usually under a minute.') }}</p>
-
-    {#
-      Two steps, on the owner's instruction (2026-08-14). A backup is additive and needs no rail —
-      but it does sign in to Moodle as you, queue a job on UACH's server and leave an archive in
-      your private backup area, and it is not free on a 60 MB course. The old single button fired
-      all of that on one click with nothing naming the course it was about to open.
-
-      ⚠️ A `<details>` disclosure, not a `confirm()` dialog: a JS modal blocks the page (and this
-      project drives the browser under automation, where a modal stops everything). It also keeps
-      the confirmation READABLE — the point is to state which course and what happens, which a
-      one-line dialog cannot do. No JS, so it cannot fail to open.
-    #}
-    <details class="mt-4 group">
-      <summary class="btn btn-accent cursor-pointer inline-flex list-none">
-        {{ t('Create a backup') }}
-      </summary>
-      <div class="mt-3 rounded-xl px-4 py-3 text-xs leading-relaxed border border-line"
-           style="background:var(--accent-tint)">
-        <p class="text-ink">
-          {{ t('<strong>MUS+AI will sign in with your Moodle account</strong> and back up <strong>{course}</strong> (idc {id}).', course=course.group_code, id=course.moodle_course_id) }}
+      {% if last_backup %}
+      <div class="transfer-download">
+        <p class="manage-hint">{{ t('Most recent archive on this machine') }}</p>
+        <strong>{{ last_backup.fullname or last_backup.name }}</strong>
+        {% if last_backup.fullname %}<p class="manage-hint">{{ last_backup.name }}</p>{% endif %}
+        {% if last_backup.ok is sameas false %}
+        <p class="manage-warning">{{ t('MUS+AI could not read this backup. Check the file before using it.') }}</p>
+        {% else %}
+        <p class="manage-hint">{{ t('{activities} activities · {size} MB', activities=last_backup.activities, size=last_backup.mb) }} ·
+          {% if last_backup.includes_users %}<strong class="transfer-private">{{ t('carries user data') }}</strong>
+          {% elif last_backup.includes_users is sameas false %}{{ t('No user data') }}
+          {% else %}{{ t('User data unknown') }}{% endif %}
         </p>
-        <ul class="mt-2 space-y-1 text-muted">
-          <li>· {{ t('Nothing in the course is changed, hidden or deleted.') }}</li>
-          <li>· {{ t('An archive is added to <strong>your private backup area</strong> in Moodle.') }}</li>
-          <li>· {{ t('A copy of the course content is downloaded here, including quiz questions and answers.') if course.level else t('A copy of the course content is downloaded here.') }}</li>
-        </ul>
+        {% endif %}
+        <a href="/courses/{{ course.id }}/backup/download" class="manage-link">{{ t('Download the .mbz') }} ↓</a>
       </div>
-      <button class="btn btn-accent mt-3" hx-post="/courses/{{ course.id }}/backup"
-              hx-target="#transfer-work" hx-swap="innerHTML">
-        {{ t('Yes — back up {course} now', course=course.group_code) }}
-      </button>
-    </details>
+      {% endif %}
+      <a class="manage-link mt-3" id="refresh-archives" href="/courses/{{ course.id }}/transfer" hidden>{{ t('Refresh backups and recent jobs') }}</a>
+    </section>
 
-    {% if last_backup %}
-    <div class="mt-4 pt-4 border-t border-line text-xs">
-      <p class="text-muted mb-1">{{ t('Most recent archive on this machine') }}</p>
-      <p class="text-ink font-medium">{{ last_backup.fullname or last_backup.name }}</p>
-      <p class="text-muted">
-        {{ t('{activities} activities · {size} MB', activities=last_backup.activities, size=last_backup.mb) }} ·
-        {% if last_backup.includes_users %}
-        <span style="color:var(--danger)">{{ t('carries user data') }}</span>
-        {% else %}{{ t('No user data') }}{% endif %}
-      </p>
-      <a href="/courses/{{ course.id }}/backup/download"
-         class="inline-block mt-2 font-semibold" style="color:var(--accent-deep)">{{ t('Download it →') }}</a>
+    <section class="card-flat manage-panel">
+      <h3>{{ t('Restore a backup') }}</h3>
+      {{ endpoint(t('Destination course'), 'in') }}
+      <div class="manage-alert" id="restore-impact">
+        <strong>{{ t('This replaces everything in the course.') }}</strong>
+        <p>{{ t('Moodle deletes activities, pages and the gradebook before restoring the backup. <strong>Students keep their enrollment.</strong> Their previous submissions and grades are deleted.') }}</p>
+      </div>
+      <form hx-post="/courses/{{ course.id }}/restore/check" hx-encoding="multipart/form-data"
+            hx-target="#transfer-work" hx-swap="innerHTML" data-pending="{{ t('Uploading and checking the backup…') }}">
+        <label class="transfer-picker">
+          <span>{{ t('Backup file (.mbz, up to {size} MB)', size=max_mb) }}</span>
+          <span id="transfer-file">{{ t('Choose or drop a Moodle backup (.mbz)') }}</span>
+          <input type="file" name="archive" accept=".mbz" required aria-describedby="restore-impact restore-check">
+        </label>
+        <p class="manage-hint" id="restore-check">{{ t('MUS+AI takes about thirty seconds to read the file and show what would be replaced. The restore only starts after you confirm.') }}</p>
+        <button type="submit" class="btn btn-ghost">{{ t('Check what this would do') }}</button>
+      </form>
+    </section>
+  </div>
+
+  {# One destination for every action. The shared progress card owns subsequent GETs. #}
+  <div id="transfer-work" tabindex="-1" role="region" aria-label="{{ t('Job details') }}"></div>
+  <p class="manage-note" id="transfer-latest" hidden>{{ t('The download opens the latest backup for that course. It may differ from the file in this job.') }}</p>
+  <p class="manage-warning" id="transfer-other" hidden>{{ t('This check belongs to another course. Open that course to restore its backup.') }}</p>
+  <section id="transfer-recent" tabindex="-1">
+    <div class="manage-row">
+      <h3>{{ t('Recent jobs') }}</h3>
+      <span class="manage-hint">{{ t('All courses · UTC') }}</span>
     </div>
+    {% if recent %}
+    {% set labels = {'course_backup': t('Backup'), 'restore_check': t('Restore check'), 'course_restore:check': t('Restore check'),
+                     'course_restore': t('Restore'), 'map_courses': t('Courses'), 'course_dates': t('Dates'),
+                     'activity_import': t('Activities'), 'gradebook_import': t('Gradebook'), 'credential_check': t('Sign-in check')} %}
+    {% set statuses = {'pending': t('Queued'), 'running': t('Running'), 'done': t('Done'), 'failed': t('Failed')} %}
+    <ul class="card-flat transfer-jobs">
+      {% for j in recent %}
+      {% set label = labels.get(j.kind, j.kind.replace('_', ' ')) %}
+      <li>
+        <strong>{{ label }}</strong>
+        <span>{{ j.params.group or j.params.semester or '' }}</span>
+        <time datetime="{{ j.created_at.isoformat() }}Z">{{ j.created_at.strftime('%Y-%m-%d %H:%M') }}</time>
+        <span class="transfer-state" data-state="{{ 'unknown' if j.stale else j.status }}">
+          {{ t('Lost track') if j.stale else statuses.get(j.status, j.status) }}
+        </span>
+        <button type="button" class="manage-link" hx-get="/work/{{ j.id }}" hx-target="#transfer-work" hx-swap="innerHTML"
+                data-pending="{{ t('Loading job details…') }}">{{ t('view') }}<span class="sr-only"> {{ label }} · {{ j.params.group or '' }} · {{ j.id }}</span> ↑</button>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="manage-hint">{{ t('Nothing yet.') }}</p>
     {% endif %}
-  </div>
-
-  {# ── Restore: destructive. Everything here leads through the safety check. ── #}
-  <div class="card p-5 border-l-4" style="border-left-color:var(--danger)">
-    <p class="eyebrow" style="color:var(--danger)">{{ t('Destructive') }}</p>
-    <h2 class="font-serif text-xl font-semibold text-ink mt-1">{{ t('Restore a backup into it') }}</h2>
-    <p class="text-sm text-muted mt-1.5 leading-relaxed">
-      {{ t('Uploads an .mbz file and restores it into <strong>{course}</strong>.', course=course.group_code) }}
-    </p>
-
-    {# 🔴 Said plainly, before the file picker rather than after it. This is Moodle's own
-       wizard behaviour ("Eliminar los contenidos de este curso y después restaurar"), and it
-       is what makes a copy behave like a copy. #}
-    <div class="mt-3 rounded-xl px-4 py-3 text-xs leading-relaxed"
-         style="background:var(--danger-tint);color:var(--danger-deep)">
-      <strong>{{ t('This replaces everything in the course.') }}</strong>
-      {{ t('Moodle deletes activities, pages and the gradebook before restoring the backup. <strong>Students keep their enrollment.</strong> Their previous submissions and grades are deleted.') }}
-    </div>
-
-    <form hx-post="/courses/{{ course.id }}/restore/check" hx-encoding="multipart/form-data"
-          hx-target="#transfer-work" hx-swap="innerHTML" class="mt-4">
-      <label class="block">
-        <span class="text-xs text-muted block mb-1">{{ t('Backup file (.mbz, up to {size} MB)', size=max_mb) }}</span>
-        <input type="file" name="archive" accept=".mbz" required
-               class="w-full text-sm text-ink file:mr-3 file:py-2 file:px-3 file:rounded-lg
-                      file:border file:border-line file:text-xs file:font-semibold
-                      file:bg-surface file:text-ink" />
-      </label>
-      <button type="submit" class="btn btn-ghost mt-3">
-        {{ t('Check what this would do') }}
-      </button>
-      <p class="text-[11px] text-muted mt-2">
-        {{ t('MUS+AI takes about thirty seconds to read the file and show what would be replaced. The restore only starts after you confirm.') }}
-      </p>
-    </form>
-  </div>
+  </section>
 </div>
 
-{# The single place every job in this page renders. One target, so a backup started after a
-   restore check replaces it rather than stacking two live pollers on the page. #}
-<div id="transfer-work" class="mt-6"></div>
+<script>
+(() => {
+  const page = document.getElementById('transfer');
+  const work = document.getElementById('transfer-work');
+  const other = document.getElementById('transfer-other');
+  const latest = document.getElementById('transfer-latest');
+  const refresh = document.getElementById('refresh-archives');
+  const archive = page.querySelector('[name="archive"]');
+  const file = document.getElementById('transfer-file');
+  const prompt = file.textContent;
+  const destination = page.dataset.destination;
+  let busy = false;
 
-<div class="mt-8">
-  <h2 class="eyebrow mb-3">{{ t('Recent jobs') }}</h2>
-  {% if recent %}
-  <div class="card overflow-hidden">
-    <table class="w-full text-xs">
-      <tbody class="divide-y divide-line">
-        {% for j in recent %}
-        <tr>
-          <td class="px-4 py-2.5 val text-muted">{{ j.created_at.strftime('%d %b %H:%M') }}</td>
-          <td class="px-4 py-2.5 text-ink">{% set labels = {'course_backup': t('Backup'), 'restore_check': t('Restore check'), 'course_restore': t('Restore')} %}{{ labels.get(j.kind, j.kind.replace('_', ' ')) }}</td>
-          <td class="px-4 py-2.5 text-muted">{{ j.params.group or j.params.semester or '' }}</td>
-          <td class="px-4 py-2.5">
-            <span class="px-2 py-0.5 rounded-full text-[11px]"
-                  style="background:{% if j.status == 'done' %}var(--success-tint);color:var(--success){% elif j.status == 'failed' %}var(--danger-tint);color:var(--danger-deep){% else %}var(--warning-tint);color:var(--warning){% endif %}">
-              {% set statuses = {'pending': t('Queued'), 'running': t('Running'), 'done': t('Done'), 'failed': t('Failed')} %}{{ t('Lost track') if j.stale else statuses.get(j.status, j.status) }}
-            </span>
-          </td>
-          <td class="px-4 py-2.5 text-right">
-            <button class="btn btn-quiet !py-1 !px-2" hx-get="/work/{{ j.id }}"
-                    hx-target="#transfer-work" hx-swap="innerHTML">{{ t('view') }}</button>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="text-xs text-muted">{{ t('Nothing yet.') }}</p>
-  {% endif %}
-</div>
+  function lock(value) {
+    busy = value;
+    page.querySelectorAll('input,button').forEach(control => control.disabled = busy);
+    refresh.hidden = busy || !page.dataset.started;
+  }
+  function reveal() {
+    work.focus({preventScroll: true});
+    work.scrollIntoView({block: 'start', container: 'nearest'});
+  }
+  function show(text, failed = false) {
+    const note = document.createElement('p');
+    note.className = failed ? 'manage-alert' : 'manage-note';
+    note.setAttribute('role', failed ? 'alert' : 'status');
+    note.textContent = text;
+    // Keep a submitting restore form attached until HTMX delivers its result or failure.
+    if (!failed && work.firstElementChild) {
+      work.firstElementChild.hidden = true;
+      work.prepend(note);
+    } else {
+      work.replaceChildren(note);
+    }
+    reveal();
+  }
+  archive.addEventListener('change', () => {
+    file.textContent = archive.files[0]?.name || prompt;
+    // A different selection must never leave an earlier confirmation on screen.
+    if (work.querySelector('.job-restore')) work.replaceChildren();
+    other.hidden = true;
+  });
+  page.addEventListener('htmx:beforeRequest', event => {
+    const {target, elt} = event.detail;
+    if (target !== work) return;
+    if (busy) return event.preventDefault();
+    if (work.contains(elt) && elt.getAttribute('hx-post') !== destination) return event.preventDefault();
+    lock(true);
+    other.hidden = true;
+    latest.hidden = true;
+    if (elt.hasAttribute('hx-get')) {
+      archive.value = '';
+      file.textContent = prompt;
+    } else {
+      // A new archive can change what the course's download URL returns.
+      page.dataset.started = 'true';
+      page.querySelector('.transfer-download')?.remove();
+    }
+    show(elt.dataset.pending || {{ t('Starting the restore…') | tojson }});
+  });
+  page.addEventListener('htmx:afterSwap', event => {
+    if (!work.contains(event.target)) return;
+    const form = work.querySelector('.job-restore form');
+    // Recent jobs span courses. Keep the report, never offer another course’s write here.
+    if (form && form.getAttribute('hx-post') !== destination) {
+      form.hidden = true;
+      other.hidden = false;
+    }
+    latest.hidden = !work.querySelector('a[href$="/backup/download"]');
+    lock(!!work.querySelector('[hx-trigger]'));
+    if (event.target === work) reveal();
+  });
+  page.addEventListener('htmx:afterRequest', event => {
+    if (event.detail.target !== work || !work.querySelector(':scope > [role=status]')) return;
+    lock(false);
+    show({{ t('MUS+AI could not confirm the result. Check recent jobs and Moodle before trying again.') | tojson }}, true);
+  });
+})();
+</script>
 {% endblock %}

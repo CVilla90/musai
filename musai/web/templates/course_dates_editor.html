@@ -49,41 +49,43 @@
 
 <section id="dates-editor" class="dates-scope" tabindex="-1" hx-history="false">
   {% if error %}
-  {# The editor sends validation sentences as data. Keep each known reply in the catalogue audit. #}
   <p class="dates-alert" role="alert" tabindex="-1" data-date-error>
-    {% if error == 'Review the updated date plan before applying it.' %}{{ t('Review the updated date plan before applying it.') }}
-    {% elif error == 'Use local course dates and whole minutes.' %}{{ t('Use local course dates and whole minutes.') }}
-    {% elif error == 'The late window cannot start before the original deadline.' %}{{ t('The late window cannot start before the original deadline.') }}
-    {% elif error == 'The late window must close after it opens.' %}{{ t('The late window must close after it opens.') }}
-    {% elif error == 'Each period must close after it opens.' %}{{ t('Each period must close after it opens.') }}
-    {% elif error == 'Enter both exam times or leave both blank.' %}{{ t('Enter both exam times or leave both blank.') }}
-    {% elif error == 'The exam must fit inside the grading period.' %}{{ t('The exam must fit inside the grading period.') }}
-    {% elif error == 'Choose a course end within one year of its start.' %}{{ t('Choose a course end within one year of its start.') }}
-    {% elif error == 'Special exams must start after the regular course ends.' %}{{ t('Special exams must start after the regular course ends.') }}
-    {% elif error == 'Regular grading periods must fit inside the course dates.' %}{{ t('Regular grading periods must fit inside the course dates.') }}
-    {% elif error == 'Enter a duration in days, hours, or minutes.' %}{{ t('Enter a duration in days, hours, or minutes.') }}
-    {% elif error == 'Choose a term length.' %}{{ t('Choose a term length.') }}
-    {% elif error == 'Check the course dates and durations.' %}{{ t('Check the course dates and durations.') }}
-    {% else %}{{ msg(error) }}{% endif %}
+    {{ t('Review the updated date plan before applying it.') if error == 'Review the updated date plan before applying it.' else msg(error) }}
   </p>
   {% endif %}
   {% if job %}
   {% include "course_dates_progress.html" %}
+  {% elif read_job %}
+  {% include "course_dates_read.html" %}
   {% else %}
-  {# Where the plan comes from and Moodle's reading (backend, December 19, 2026; Codex styles it). #}
-  <section class="dates-source" data-dates-source="{{ plan_source }}">
-    <p>
-      {% if plan_source == 'saved' %}{{ t('These are the dates saved in MUS+AI.') }}
-      {% elif plan_source == 'moodle' %}{{ t('These dates start from the ones Moodle holds now.') }}
-      {% else %}{{ t('These dates are the plan MUS+AI suggests.') }}{% endif %}
-      {% if draft %}<span data-dates-draft>{{ t('Unsaved changes.') }}</span>{% endif %}
-      {% if own_dates %}<span data-dates-own="{{ own_dates }}">{{ t('{count} activities keep their own dates and move with their period.', count=own_dates) }}</span>{% endif %}
-    </p>
-    {% if moodle_reading %}<p data-moodle-read data-fresh="{{ 'yes' if moodle_reading.fresh else 'no' }}">{{ t('Moodle read {when}.', when=moodle_reading.at) }}</p>{% endif %}
-    {% if read_job %}{% include "course_dates_read.html" %}
-    {% elif readable %}
+  <section class="card-flat dates-source dates-bar" data-dates-source="{{ plan_source }}">
+    <div>
+      <p>
+        <strong>
+          {% if plan_source == 'saved' %}{{ t('This plan starts from the dates saved in MUS+AI.') }}
+          {% elif plan_source == 'moodle' %}{{ t('This plan starts from the last Moodle reading.') }}
+          {% else %}{{ t('These dates are the plan MUS+AI suggests.') }}{% endif %}
+        </strong>
+        <span class="dates-live" id="dates-unsaved" {% if draft %}data-dates-draft{% else %}hidden{% endif %}>{{ t('Unsaved changes.') }}</span>
+      </p>
+      {% if moodle_reading %}
+      <p class="dates-hint" data-moodle-read data-fresh="{{ 'yes' if moodle_reading.fresh else 'no' }}">
+        {{ t('Moodle read {when}.', when=moodle_reading.at) }}
+        {% if not moodle_reading.fresh %}{{ t('The reading may be out of date.') }}{% endif %}
+        {% if moodle_reading.errors %}{{ t('Activities that could not be read: {count}', count=moodle_reading.errors) }}{% endif %}
+      </p>
+      {% endif %}
+      {% if own_dates %}
+      <p class="dates-hint" data-dates-own="{{ own_dates }}">
+        {{ t('One activity keeps its own dates and moves with its period.') if own_dates == 1 else t('{count} activities keep their own dates and move with their period.', count=own_dates) }}
+      </p>
+      {% endif %}
+    </div>
+    {% if readable %}
     <form method="post" action="/courses/{{ course.id }}/cronograma/read"
-          hx-post="/courses/{{ course.id }}/cronograma/read" hx-target="#dates-editor" hx-swap="outerHTML show:none">
+          hx-post="/courses/{{ course.id }}/cronograma/read" hx-target="#dates-editor" hx-swap="outerHTML show:none"
+          hx-indicator="#dates-request" hx-disabled-elt="find button"
+          data-refresh-warning="{{ t('Reading Moodle replaces your unsaved draft. Discard your edits and continue?') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn btn-ghost" type="submit" data-dates-read-start>{{ t('Read current dates from Moodle') }}</button>
     </form>
@@ -252,6 +254,9 @@
         <span>{{ t('Other exclusions') }} · {{ activities|length - targets - matched }}</span>
       </p>
       {% if targets %}
+      {% if plan_source == 'suggested' and moodle_reading %}
+      <p class="dates-notice">{{ t('The suggested calendar can turn on dates that were off in Moodle. Check each activity before confirming.') }}</p>
+      {% endif %}
       <p class="dates-hint">{{ t('Review every period. Activities in the same period can have different dates in Moodle.') }}
         {% if activities|selectattr('expected_dates')|first is defined %}{{ t('An arrow points from the last recorded value to the proposed date.') }}{% endif %}
       </p>
@@ -273,13 +278,7 @@
               {% if same %}<p class="dates-match">{{ t('Already has these dates in Moodle.') }}</p>
               {% elif activity.status == 'planned' %}<p class="dates-change">{{ t('To change') }}</p>
               {% else %}
-              <p class="dates-hint">
-                {% if activity.note == 'Activity unavailable for date changes.' %}{{ t('Activity unavailable for date changes.') }}
-                {% elif activity.note == 'Exam dates left as they are.' %}{{ t('Exam dates left as they are.') }}
-                {% elif activity.note == 'This resource has no activity dates.' %}{{ t('This resource has no activity dates.') }}
-                {% elif activity.note == 'This Moodle activity has no supported date fields.' %}{{ t('This Moodle activity has no supported date fields.') }}
-                {% else %}{{ msg(activity.note) }}{% endif %}
-              </p>
+              <p class="dates-hint">{{ msg(activity.note) }}</p>
               {% endif %}
             </div>
             {% if activity.status == 'planned' %}
@@ -288,12 +287,12 @@
               {% set previous = activity.expected_dates.get(change.field) %}
               <div>
                 <dt>{{ t('Opens') if change.field in ('allowsubmissionsfromdate', 'timeopen') else t('Cut-off date') if change.field == 'cutoffdate' else t('Deadline') }}</dt>
-                <dd>{% if previous %}<span>{{ previous[0].strftime('%Y-%m-%d %H:%M') if previous[0] else t('Off') }} → </span>{% endif %}<strong>{{ change.when.strftime('%Y-%m-%d %H:%M') }}</strong></dd>
+                <dd>{% if previous %}<span>{{ previous[0].strftime('%Y-%m-%d %H:%M') if previous[0] else t('Off') }} → </span>{% endif %}<strong>{{ change.when.strftime('%Y-%m-%d %H:%M') if change.enable and change.when else t('Off') }}</strong></dd>
               </div>
               {% endfor %}
             </dl>
-            {% elif same and activity.close_at %}
-            <span>{{ t('Period window') }} · {{ activity.changes[0].when.strftime('%Y-%m-%d %H:%M') }} – {{ activity.close_at.strftime('%Y-%m-%d %H:%M') }}</span>
+            {% elif same and activity.changes %}
+            <span>{{ t('Activity window') }} · {{ activity.changes[0].when.strftime('%Y-%m-%d %H:%M') if activity.changes[0].when else t('Off') }} – {{ activity.close_at.strftime('%Y-%m-%d %H:%M') if activity.close_at else t('Off') }}</span>
             {% endif %}
           </li>
           {% endfor %}

@@ -5,113 +5,184 @@
 
 {% block head_extra %}
 {{ super() }}
-<style>
-  .message-roster {
-    max-height: 18rem;
-    overflow-y: auto;
-    padding: .25rem .375rem;
-  }
-  #course-message-form input[type="checkbox"] {
-    width: 1.125rem;
-    height: 1.125rem;
-    flex: none;
-  }
-</style>
+<link rel="stylesheet" href="{{ ui_asset('messages.css') }}">
 {% endblock %}
 
 {% block course_content %}
-<h2 class="font-serif text-2xl font-semibold text-ink mb-4">{{ t("Messages") }}</h2>
-
-<form id="course-message-form" class="card p-5 mb-6"
-      method="post" action="/courses/{{ course.id }}/mensajes/run">
-  <input type="hidden" name="request_token" value="{{ request_token }}">
-  {% if error %}
-  <p class="mb-4 p-3 rounded text-sm" style="background:var(--danger-tint);color:var(--danger)" role="alert">{{ error }}</p>
-  {% endif %}
-  {% if students %}
-  <fieldset>
-    <legend class="text-sm font-semibold text-ink mb-2">{{ t("Recipients") }}</legend>
-    <label class="block mb-3">
-      <span class="block mb-1 text-xs font-medium text-ink-soft">{{ t("Search by name or student ID") }}</span>
-      <input type="search" id="message-student-search" autocomplete="off"
-             class="w-full rounded-lg px-3 py-2 border border-line bg-paper text-ink text-sm">
-    </label>
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-      <label class="inline-flex items-center gap-2 text-sm font-semibold cursor-pointer">
-        <input type="checkbox" id="message-select-all" autocomplete="off">
-        <span id="message-select-all-label" data-all="{{ t('Select all students') }}"
-              data-matches="{{ t('Select all matches') }}">{{ t("Select all students") }}</span>
-      </label>
-      <output id="message-selection-count" class="text-xs text-muted" aria-live="polite"
-              data-label="{{ t('{selected} of {total} selected', selected='__selected__', total=students|length) }}">
-        {{ t('{selected} of {total} selected', selected=selected|length, total=students|length) }}
-      </output>
+<div class="messages-page" hx-history="false">
+  <header class="messages-heading messages-row">
+    <h2>{{ t("Messages") }}</h2>
+    <div class="messages-actions">
+      <a class="messages-link" href="#course-inbox-heading">{{ t('Course inbox') }} ↓</a>
+      <a class="messages-link" href="#message-history-heading">{{ t('Message history') }} ↓</a>
     </div>
-    <ul class="message-roster">
-      {% for student in students %}
-      <li>
-        <label class="flex items-center gap-3 p-2 border-b border-line cursor-pointer hover:bg-paper text-sm">
-          <input type="checkbox" name="recipients" value="{{ student.matricula }}" data-name="{{ student.full_name }}"
-                 {% if student.matricula in selected %}checked{% endif %} autocomplete="off">
-          <span class="min-w-0 grow">{{ student.full_name|title }}</span>
-          <span class="shrink-0 rounded border border-line bg-paper px-2 py-0.5 text-sm font-mono font-semibold text-ink"
-                title="{{ t('Student ID') }}">{{ student.matricula }}</span>
+  </header>
+
+  <form id="course-message-form" method="post" action="/courses/{{ course.id }}/mensajes/run">
+    <input type="hidden" name="request_token" value="{{ request_token }}">
+    {% if error %}
+    <div class="messages-alert" role="alert">
+      <strong>{{ t('Not sent') }}</strong>
+      {% if error == 'This message was already sent to at least one selected student.' %}
+        {{ t('This message was already sent to at least one selected student.') }}
+      {% elif error == 'The selected students have changed. Reload the roster and try again.' %}
+        {{ t('The selected students have changed. Reload the roster and try again.') }}
+      {% elif error == 'An earlier delivery is still pending or needs review. Check message history.' %}
+        {{ t('An earlier delivery is still pending or needs review. Check message history.') }}
+      {% elif error == 'This form was already used. Confirm the new message before sending.' %}
+        {{ t('This form was already used. Confirm the new message before sending.') }}
+      {% elif error == 'This course has no verified Moodle address.' %}
+        {{ t('This course has no verified Moodle address.') }}
+      {% elif error == 'The course is no longer available.' %}
+        {{ t('The course is no longer available.') }}
+      {% elif error == 'Confirm the recipients before sending.' %}
+        {{ t('Confirm the recipients before sending.') }}
+      {% elif error == 'Enter a message.' %}{{ t('Enter a message.') }}
+      {% elif error == 'Select at least one student.' %}{{ t('Select at least one student.') }}
+      {% else %}{{ msg(error) }}{% endif %}
+      <a class="underline" href="#message-history-heading">{{ t('Message history') }}</a>
+    </div>
+    {% endif %}
+    {% if students %}
+    <div class="messages-grid" id="message-compose">
+      <section class="card-flat messages-panel" aria-labelledby="recipients-title">
+        <div class="messages-row">
+          <h3 id="recipients-title">{{ t('Recipients') }}</h3>
+          <output id="message-selection-count" aria-live="polite"
+                  data-label="{{ t('{selected} of {total} selected', selected='__selected__', total=students|length) }}">
+            {{ t('{selected} of {total} selected', selected=selected|length, total=students|length) }}
+          </output>
+        </div>
+        <label class="messages-search">
+          {{ t('Search by name or student ID') }}
+          <input type="search" id="message-student-search" autocomplete="off" aria-controls="message-roster">
         </label>
-      </li>
-      {% endfor %}
-    </ul>
-    <p id="message-no-students" class="py-3 text-sm text-muted" role="status" hidden>{{ t("No students match your search.") }}</p>
-  </fieldset>
+        <div class="messages-row messages-selection">
+          <label class="messages-check">
+            <input type="checkbox" id="message-select-all" autocomplete="off">
+            <span id="message-select-all-label" data-all="{{ t('Select all students') }}"
+                  data-matches="{{ t('Select all matches') }}">{{ t('Select all students') }}</span>
+          </label>
+          <button type="button" class="messages-link" id="message-clear" disabled>{{ t('Clear selection') }}</button>
+        </div>
+        <p class="messages-note" id="message-outside" role="status"
+           data-label="{{ t('Selected outside this search: {count}', count='__count__') }}" hidden></p>
+        <ul class="message-roster" id="message-roster">
+          {% for student in students %}
+          <li>
+            <label class="messages-check">
+              <input type="checkbox" name="recipients" value="{{ student.matricula }}" data-name="{{ student.full_name }}"
+                     {% if student.matricula in selected %}checked{% endif %} autocomplete="off">
+              <span>{{ student.full_name|title }}</span>
+              <span class="messages-id" title="{{ t('Student ID') }}">{{ student.matricula }}</span>
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+        <p id="message-no-students" class="messages-hint" role="status" hidden>{{ t('No students match your search.') }}</p>
+      </section>
+      <section class="card-flat messages-panel messages-write" aria-labelledby="message-title">
+        <h3 id="message-title"><label for="message-body">{{ t('Message') }}</label></h3>
+        <p class="messages-hint" id="message-scope">{{ t('Each selected student gets a separate Moodle message.') }}</p>
+        <textarea id="message-body" name="body" rows="7" required aria-describedby="message-scope">{{ body }}</textarea>
+        <div class="messages-row">
+          <span class="messages-hint">{{ t('Preview before sending.') }}</span>
+          <button class="btn btn-accent" type="button" id="message-review" aria-controls="message-preview" disabled>{{ t('Preview') }}</button>
+        </div>
+      </section>
+    </div>
 
-  <label class="block mt-5">
-    <span class="block mb-2 text-sm font-semibold">{{ t("Message") }}</span>
-    <textarea name="body" rows="6" required
-              class="w-full rounded-lg px-3 py-2 border border-line bg-paper text-ink text-sm">{{ body }}</textarea>
-  </label>
-  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 mt-4">
-    <label class="flex items-center gap-2 text-sm cursor-pointer">
-      <input type="checkbox" name="confirmed" value="yes" required autocomplete="off">
-      {{ t("I confirm these recipients and this message.") }}
-    </label>
-    <button id="send-course-message" class="btn btn-accent" type="submit" disabled>{{ t("Send message") }}</button>
-  </div>
-  {% else %}
-  <p class="text-sm text-muted">{{ t("Import the Moodle gradebook to load the student list.") }}</p>
-  {% endif %}
-</form>
+    <section id="message-preview" aria-labelledby="message-review-title" hidden>
+      <div class="messages-row">
+        <h3 id="message-review-title" tabindex="-1">{{ t('Review message') }} · {{ course.group_code }}</h3>
+        <button class="btn btn-ghost" type="button" id="message-edit">{{ t('Edit message or recipients') }}</button>
+      </div>
+      <div class="messages-grid">
+        <section class="card-flat messages-panel">
+          <div class="messages-row">
+            <h4>{{ t('Recipients') }}</h4>
+            <strong class="messages-count" id="message-preview-count"></strong>
+          </div>
+          <ul class="message-roster" id="message-preview-list" tabindex="0" aria-label="{{ t('Recipients') }}"></ul>
+        </section>
+        <section class="card-flat messages-panel">
+          <h4>{{ t('Message') }}</h4>
+          <p id="message-preview-body" class="messages-text" dir="auto"></p>
+        </section>
+      </div>
+      <div class="card-flat messages-panel">
+        <p class="messages-live"><span>{{ t('LIVE') }}</span> {{ t('You are about to message everyone listed above through Moodle. You cannot undo a send.') }}</p>
+        <div class="messages-row">
+          <label class="messages-check">
+            <input type="checkbox" name="confirmed" value="yes" required disabled autocomplete="off">
+            {{ t('I confirm these recipients and this message.') }}
+          </label>
+          <button id="send-course-message" class="btn btn-accent" type="submit" disabled>{{ t('Send message') }}</button>
+        </div>
+        <p class="messages-note" id="message-submitting" role="status" hidden>{{ t('Submitting your message…') }}</p>
+      </div>
+    </section>
+    {% else %}
+    <p class="card-flat messages-panel">{{ t('Import the Moodle gradebook to load the student list.') }}
+      <a class="messages-link" href="/courses/{{ course.id }}/grades">{{ t('Open the Gradebook') }} →</a>
+    </p>
+    {% endif %}
+  </form>
 
-<section aria-labelledby="message-history-heading">
-  <h3 id="message-history-heading" class="text-sm font-semibold text-ink mb-3">{{ t("Message history") }}</h3>
-  <div class="space-y-3">
+  <section class="card-flat messages-panel" aria-labelledby="course-inbox-heading">
+    <div class="messages-row">
+      <div>
+        <h3 id="course-inbox-heading" tabindex="-1">{{ t('Course inbox') }}</h3>
+        <p class="messages-hint">{{ t('Messages from students enrolled in this course.') }}</p>
+      </div>
+      <form hx-post="/courses/{{ course.id }}/mensajes/inbox" hx-target="#course-inbox"
+            hx-indicator="#course-inbox-loading" hx-disabled-elt="find button">
+        <button class="btn btn-ghost" type="submit">{{ t('Refresh inbox') }}</button>
+      </form>
+    </div>
+    <p id="course-inbox-loading" class="messages-note" role="status">
+      <span class="spin" aria-hidden="true"></span>{{ t('Reading Moodle messages…') }}
+    </p>
+    <p id="message-inbox-error" class="messages-alert" role="alert" hidden>{{ t('The inbox could not be refreshed. Check your connection and refresh again.') }}</p>
+    <div id="course-inbox" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="message-history-heading">
+    <h3 id="message-history-heading" tabindex="-1">{{ t('Message history') }}</h3>
     {% for job in history %}
       {% include "message_progress.html" %}
     {% else %}
-    <p class="text-sm text-muted">{{ t("No messages yet.") }}</p>
+    <p class="messages-hint">{{ t('No messages yet.') }}</p>
     {% endfor %}
-  </div>
-</section>
+  </section>
+</div>
 
-<section class="card p-5 mt-6" aria-labelledby="course-inbox-heading">
-  <div class="flex flex-wrap justify-between items-start gap-3">
-    <div class="min-w-0">
-      <h3 id="course-inbox-heading" class="font-semibold">{{ t("Course inbox") }}</h3>
-      <p class="text-sm text-muted mt-1">{{ t("Messages from students enrolled in this course.") }}</p>
-    </div>
-    <form hx-post="/courses/{{ course.id }}/mensajes/inbox" hx-target="#course-inbox"
-          hx-indicator="#course-inbox-loading" hx-disabled-elt="find button">
-      <button class="btn btn-ghost" type="submit">{{ t("Refresh inbox") }}</button>
-    </form>
-  </div>
-  <p id="course-inbox-loading" class="htmx-indicator text-sm text-muted mt-3" role="status">
-    <span class="spin inline-block mr-2"></span>{{ t("Reading Moodle messages…") }}
-  </p>
-  <div id="course-inbox" aria-live="polite"></div>
-</section>
-
-{% if students %}
 <script>
 (() => {
+  const inbox = document.getElementById('course-inbox');
+  const failure = document.getElementById('message-inbox-error');
+  document.body.addEventListener('htmx:beforeRequest', event => {
+    if (event.detail.target === inbox) {
+      failure.hidden = true;
+      inbox.setAttribute('aria-busy', 'true');
+    }
+  });
+  document.body.addEventListener('htmx:afterRequest', event => {
+    if (event.detail.target === inbox) {
+      inbox.removeAttribute('aria-busy');
+      failure.hidden = !event.detail.failed;
+    }
+  });
+
   const form = document.getElementById('course-message-form');
+  if (!form.elements.body) return;
+  const compose = document.getElementById('message-compose');
+  const preview = document.getElementById('message-preview');
+  const review = document.getElementById('message-review');
+  const edit = document.getElementById('message-edit');
+  const outside = document.getElementById('message-outside');
+  const clear = document.getElementById('message-clear');
+  const pending = document.getElementById('message-submitting');
   const students = Array.from(form.querySelectorAll('input[name="recipients"]'));
   const search = document.getElementById('message-student-search');
   const selectAll = document.getElementById('message-select-all');
@@ -129,6 +200,19 @@
   }));
   let matches = students;
   let submitting = false;
+  let reviewed;
+
+  function draftKey() {
+    return JSON.stringify([message.value, students.filter(s => s.checked).map(s => s.value)]);
+  }
+
+  function resetReview() {
+    reviewed = null;
+    confirmation.checked = false;
+    confirmation.disabled = true;
+    preview.hidden = true;
+    compose.hidden = false;
+  }
 
   function update() {
     const selected = students.filter(student => student.checked).length;
@@ -137,7 +221,14 @@
     selectAll.checked = matches.length > 0 && selectedMatches === matches.length;
     selectAll.indeterminate = selectedMatches > 0 && selectedMatches < matches.length;
     count.textContent = count.dataset.label.replace('__selected__', String(selected));
-    button.disabled = submitting || !selected || !message.value.trim() || !confirmation.checked;
+    const hidden = selected - selectedMatches;
+    outside.hidden = hidden === 0;
+    outside.textContent = outside.dataset.label.replace('__count__', String(hidden));
+    clear.disabled = selected === 0;
+    review.disabled = !selected || !message.value.trim();
+    edit.disabled = submitting;
+    pending.hidden = !submitting;
+    button.disabled = submitting || preview.hidden || review.disabled || !confirmation.checked;
   }
 
   function filterStudents() {
@@ -153,6 +244,38 @@
     update();
   }
 
+  clear.addEventListener('click', () => {
+    students.forEach(student => { student.checked = false; });
+    update();
+    search.focus();
+  });
+  review.addEventListener('click', () => {
+    if (review.disabled || submitting) return;
+    const list = document.getElementById('message-preview-list');
+    list.replaceChildren();
+    for (const {checkbox, row} of roster) {
+      if (!checkbox.checked) continue;
+      const item = document.createElement('li');
+      for (const span of row.querySelectorAll('span')) item.append(span.cloneNode(true));
+      list.append(item);
+    }
+    document.getElementById('message-preview-count').textContent = count.textContent;
+    document.getElementById('message-preview-body').textContent = message.value.trim();
+    reviewed = draftKey();
+    compose.hidden = true;
+    preview.hidden = false;
+    confirmation.checked = false;
+    confirmation.disabled = false;
+    update();
+    document.getElementById('message-review-title').focus();
+    preview.scrollIntoView({block: 'start'});
+  });
+  edit.addEventListener('click', () => {
+    resetReview();
+    update();
+    message.focus({preventScroll: true});
+    compose.scrollIntoView({block: 'start'});
+  });
   search.addEventListener('input', filterStudents);
   search.addEventListener('keydown', event => {
     if (event.key === 'Enter') event.preventDefault();
@@ -163,12 +286,16 @@
     update();
   });
   form.addEventListener('input', event => {
-    if (event.target === message || event.target.name === 'recipients') confirmation.checked = false;
+    if (!preview.hidden && (event.target === message || event.target.name === 'recipients')) resetReview();
     if (event.target === message || event.target === confirmation || event.target.name === 'recipients') update();
   });
   form.addEventListener('submit', event => {
-    if (button.disabled) {
+    if (button.disabled || !confirmation.checked || reviewed !== draftKey()) {
       event.preventDefault();
+      if (!submitting) {
+        resetReview();
+        filterStudents();
+      }
       return;
     }
     submitting = true;
@@ -176,11 +303,10 @@
   });
   window.addEventListener('pageshow', () => {
     submitting = false;
-    confirmation.checked = false;
+    resetReview();
     filterStudents();
   });
   filterStudents();
 })();
 </script>
-{% endif %}
 {% endblock %}

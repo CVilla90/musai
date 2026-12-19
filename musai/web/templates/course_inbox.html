@@ -1,27 +1,26 @@
 {% if error %}
-<p class="text-sm text-ink mt-3" role="alert">{{ msg(error) }}</p>
+<p class="messages-alert" role="alert">{{ msg(error) }}</p>
 {% else %}
-<ul class="divide-y divide-line">
+<ul class="messages-incoming">
   {% for message in messages %}
-  <li class="py-3 min-w-0">
-    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <strong class="text-sm">{{ message.name }}</strong>
-      <time class="ml-auto text-xs text-muted" datetime="{{ message.timestamp }}">
-        {{ message.local_time }}
-      </time>
+  <li>
+    <div class="messages-row">
+      <strong>{{ message.name }}</strong>
+      <time datetime="{{ message.timestamp }}">{{ message.local_time }}</time>
     </div>
     {% if message.groups|length > 1 %}
-    <div class="flex flex-wrap gap-1 my-1">
-      {% for group in message.groups %}<span class="chip chip-quiet whitespace-normal">{{ group }}</span>{% endfor %}
+    <div class="messages-actions">
+      {% for group in message.groups %}<span class="messages-id">{{ group }}</span>{% endfor %}
     </div>
     {% endif %}
-    <p class="text-sm mt-1 break-words">{{ message.text }}</p>
+    <p class="messages-text" dir="auto">{{ message.text }}</p>
   </li>
   {% else %}
-  <li class="text-sm text-muted py-3">{{ t("No recent messages from students in this course.") }}</li>
+  <li class="messages-hint">{{ t('No recent messages from students in this course.') }}</li>
   {% endfor %}
 </ul>
 {% if scanned %}
-<p class="text-xs text-muted mt-2">{{ t("We checked the latest {count} incoming Moodle messages.", count=scanned) }}</p>
+<p class="messages-hint">{{ t('We checked the latest {count} incoming Moodle messages.', count=scanned) }}
+  {{ t('Up to 25 matches are shown. Times are local to campus.') }}</p>
 {% endif %}
 {% endif %}

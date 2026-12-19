@@ -71,6 +71,7 @@
 
     // Only a fresh, server-reviewed plan may be confirmed.
     function invalidate(form) {
+      document.getElementById('dates-unsaved').hidden = false;
       const approval = form.elements.namedItem('approval');
       if (approval) approval.disabled = true;
       for (const section of form.querySelectorAll('[data-date-preview],.dates-confirm')) section.hidden = true;
@@ -179,31 +180,35 @@
     const submissions = new WeakMap();
     document.body.addEventListener('htmx:beforeRequest', event => {
       const form = event.detail.elt;
-      if (!form.matches('.dates-form')) return;
+      if (!form.matches('.dates-form,[data-refresh-warning]')) return;
+      const root = form.closest('#dates-editor');
       if (form.inert) return event.preventDefault();
+      if (form.dataset.refreshWarning && !root.querySelector('#dates-unsaved').hidden
+          && !window.confirm(form.dataset.refreshWarning)) return event.preventDefault();
       submissions.set(event.detail.xhr, form);
-      form.inert = true;
-      form.querySelector('[data-date-connection]').hidden = true;
+      for (const panel of root.querySelectorAll('form')) panel.inert = true;
+      root.querySelector('[data-date-connection]').hidden = true;
     });
     document.body.addEventListener('htmx:afterRequest', event => {
       const form = submissions.get(event.detail.xhr);
       if (!form?.isConnected) return;
-      form.inert = false;
+      const root = form.closest('#dates-editor');
+      for (const panel of root.querySelectorAll('form')) panel.inert = false;
       if (event.detail.failed) {
-        invalidate(form);
-        const alert = form.querySelector('[data-date-connection]');
+        if (form.classList.contains('dates-form')) invalidate(form);
+        const alert = root.querySelector('[data-date-connection]');
         alert.hidden = false;
         alert.focus();
       }
     });
     document.body.addEventListener('htmx:afterSwap', event => {
-      if (event.target.id === 'dates-progress') return attach();
+      if (event.target.id === 'dates-progress' || event.target.id === 'dates-read') return attach();
       if (event.target.id !== 'dates-editor') return;
       const root = event.target;
       const form = root.querySelector('.dates-form');
       const old = submissions.get(event.detail.xhr);
       const error = root.querySelector('[data-date-error]');
-      if (old && form) {
+      if (old?.classList.contains('dates-form') && form) {
         if (old.elements.namedItem('ends').dataset.edited) form.elements.namedItem('ends').dataset.edited = 'true';
         if (error && !form.querySelector('[data-date-preview]')) {
           for (const field of form.querySelectorAll('input,select')) {
@@ -212,12 +217,13 @@
             if (field.type === 'checkbox') field.checked = prior.checked;
             else field.value = prior.value;
           }
+          invalidate(form);
           syncOptions(form);
           updateRanges(form);
         }
       }
       attach();
-      const target = error || root.querySelector('#dates-progress, [data-date-preview]') || document.getElementById(panelId);
+      const target = error || root.querySelector('#dates-progress,#dates-read,[data-date-preview]') || document.getElementById(panelId);
       if (target) {
         target.focus({preventScroll: true});
         target.scrollIntoView({block: 'start'});

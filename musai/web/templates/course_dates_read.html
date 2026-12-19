@@ -1,14 +1,26 @@
-{# Reading Moodle's current dates (December 19, 2026). Minimal markup from the backend; Codex styles it. #}
+{% from 'job_feedback.html' import heading, quick_log with context %}
 {% set result = read_job.result or {} %}
-{% set steps = result.get('steps') or [] %}
-<div id="dates-read" data-dates-read data-status="{{ read_job.status }}" role="status"
-     {% if read_job.running %}hx-get="/courses/{{ course.id }}/cronograma/reads/{{ read_job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
-  {% if read_job.running %}
-    <p>{{ msg(steps[-1].msg if steps else 'Reading the current dates from Moodle…') }}</p>
-  {% elif result.get('ok') %}
-    <p>{{ t("Moodle's current dates were read ({when}).", when=result.get('read_at') or '') }}
-      <a href="/courses/{{ course.id }}/cronograma">{{ t('Reload Dates') }}</a></p>
-  {% else %}
-    <p>{{ msg(result.get('error') or 'Moodle could not be read. Try again in a moment.') }}</p>
+{% set running = read_job.running and not read_job.stale %}
+{% set state = 'running' if running else 'unknown' if read_job.stale else 'done' if result.ok else 'failed' %}
+{% set title = t('Reading the current dates from Moodle…') if running else t('The date reading was interrupted.') if read_job.stale
+               else t('Moodle dates read') if result.ok else t('Moodle dates could not be read') %}
+<div id="dates-read" class="card-flat job-card" tabindex="-1" data-dates-read data-status="{{ read_job.status }}" data-job-state="{{ state }}" role="status"
+     {% if running %}hx-get="/courses/{{ course.id }}/cronograma/reads/{{ read_job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {{ heading(title, state, read_job) }}
+  <div class="job-body">
+    <p>{{ t('Reading dates leaves Moodle unchanged.') }}</p>
+    {% if running %}
+      {% if result.steps %}<p class="job-hint">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+    {% elif state == 'done' %}
+      {% if result.read_at %}<p>{{ t("Moodle's current dates were read ({when}).", when=result.read_at) }}</p>{% endif %}
+      {% if result.errors %}<p class="dates-notice">{{ t('Activities that could not be read: {count}', count=result.errors) }}</p>{% endif %}
+    {% elif state == 'failed' %}
+      <p class="job-hint">{{ msg(result.error or 'Moodle could not be read. Try again in a moment.') }}</p>
+    {% endif %}
+    {% if not running %}<p>{{ t('Reload Dates to check the latest reading and your plan.') }}</p>{% endif %}
+  </div>
+  {{ quick_log(result.steps, state) }}
+  {% if not running %}
+  <div class="job-footer"><a class="btn btn-ghost" data-dates-return href="/courses/{{ course.id }}/cronograma">{{ t('Reload Dates') }}</a></div>
   {% endif %}
 </div>

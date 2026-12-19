@@ -1,51 +1,61 @@
-{% set result = job.result %}
-{% set receipts = result.get('receipts', {}) %}
+{% from 'job_feedback.html' import heading with context %}
+{% set result = job.result or {} %}
+{% set receipts = result.get('receipts') or {} %}
 {% set running = job.status in ('pending', 'running') and not job.stale %}
-{% set unknown = job.stale or result.delivery_unknown %}
-{% set has_receipts = 'receipts' in result %}
-{% set recipient_count = job.params.recipients|length %}
-{% set confirmed = receipts|length if has_receipts else recipient_count if job.status == 'done' else 0 %}
-
-<article class="card p-4 scroll-mt-32" {% if job.id %}id="message-{{ job.id }}"{% endif %}
+{% set total = job.params.recipients|length %}
+{% set confirmed = job.params.recipients|selectattr('matricula', 'in', receipts)|list|length %}
+{% set legacy = not job.id and 'receipts' not in result %}
+{% set unknown = job.stale or result.delivery_unknown or (job.status == 'done' and not legacy and confirmed != total) %}
+{% set state = 'running' if running else 'unknown' if unknown else 'done' if job.status == 'done' else 'failed' %}
+{% set title = t('Sending to Moodle…') if running and result.dispatch_started else t('Checking recipients…') if running
+               else t('Delivery unconfirmed') if unknown else t('Sent') if state == 'done' else t('Partially sent') if confirmed else t('Not sent') %}
+<article class="card-flat job-card" {% if job.id %}id="message-{{ job.id }}"{% endif %} data-job-state="{{ state }}"
          {% if running and job.id %}
          hx-get="/messaging-jobs/{{ job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"
          {% endif %}>
-  <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-    <time class="text-xs text-muted" datetime="{{ job.created_at.isoformat() }}Z">{{ job.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>
-    <span class="text-sm font-semibold" role="status"
-          style="color:{{ 'var(--success)' if job.status == 'done' else 'var(--warning)' if running or unknown or confirmed else 'var(--danger)' }}">
-      {% if running and result.dispatch_started %}{{ t("Sending to Moodle…") }}
-      {% elif running %}{{ t("Checking recipients…") }}
-      {% elif unknown %}{{ t("Delivery unconfirmed") }}
-      {% elif job.status == 'done' %}{{ t("Sent") }}
-      {% elif confirmed %}{{ t("Partially sent") }}
-      {% else %}{{ t("Not sent") }}{% endif %}
-    </span>
-    <span class="text-xs text-muted">
-      {% if running %}{{ t("{n} selected", n=recipient_count) }}
-      {% else %}{{ t("{sent} of {total} confirmed by Moodle", sent=confirmed, total=recipient_count) }}{% endif %}
-    </span>
+  {{ heading(title, state, job) }}
+  <div class="job-body">
+    <div class="messages-row">
+      <strong>
+        {% if running or legacy %}{{ t('{n} selected', n=total) }}
+        {% else %}{{ t('{sent} of {total} confirmed by Moodle', sent=confirmed, total=total) }}{% endif %}
+      </strong>
+      <time datetime="{{ job.created_at.isoformat() }}Z">{{ job.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>
+    </div>
+    {% if result.error %}
+    <p>
+      {% if result.error == 'The course roster changed before sending.' %}{{ t('The course roster changed before sending.') }}
+      {% elif result.error == 'The Moodle course changed before sending.' %}{{ t('The Moodle course changed before sending.') }}
+      {% elif result.error == 'The delivery worker could not start.' %}{{ t('The delivery worker could not start.') }}
+      {% elif result.error == 'Moodle could not complete the request.' %}{{ t('Moodle could not complete the request.') }}
+      {% elif result.error == 'Moodle could not verify each selected student in this course.' %}{{ t('Moodle could not verify each selected student in this course.') }}
+      {% elif result.error == 'Moodle did not return the selected course roster.' %}{{ t('Moodle did not return the selected course roster.') }}
+      {% elif result.error == 'The confirmed recipient selection is invalid.' %}{{ t('The confirmed recipient selection is invalid.') }}
+      {% else %}{{ msg(result.error) }}{% endif %}
+    </p>
+    {% endif %}
+    {% if unknown or (confirmed and state == 'failed') %}
+    <p class="job-hint">{{ t('Check Moodle’s sent messages before trying again.') }}</p>
+    {% elif state == 'failed' %}
+    <p class="job-hint">{{ t('Check your Moodle sign-in and the course roster before sending again.') }}</p>
+    {% elif legacy %}
+    <p class="messages-hint">{{ t('This earlier delivery has no individual receipts.') }}</p>
+    {% endif %}
   </div>
-  {% if result.error %}
-  <p class="text-sm text-ink mt-2">{{ msg(result.error) }}</p>
-  {% endif %}
-  {% if unknown or (confirmed and job.status != 'done') %}
-  <p class="text-sm text-ink mt-2">{{ t("Check Moodle’s sent messages before trying again.") }}</p>
-  {% endif %}
-  <details class="mt-2 text-sm">
-    <summary class="cursor-pointer text-ink-soft">{{ t("Message and recipients") }}</summary>
-    <p class="mt-2 whitespace-pre-wrap break-words">{{ job.params.body }}</p>
-    <ul class="mt-2 space-y-1 text-xs text-muted">
+  <details class="messages-details" data-job-log>
+    <summary>{{ t('Message and recipients') }}</summary>
+    <p class="messages-text" dir="auto">{{ job.params.body }}</p>
+    <ol class="message-roster" tabindex="0" aria-label="{{ t('Recipients') }}">
       {% for recipient in job.params.recipients %}
       <li>
-        {{ (recipient.full_name or recipient.matricula or '')|title }}{% if recipient.matricula %} · {{ recipient.matricula }}{% endif %}
-        {% if not running %}
-          {% if recipient.matricula in receipts or job.status == 'done' %} · {{ t("Sent") }}
-          {% elif unknown %} · {{ t("Unconfirmed") }}
-          {% else %} · {{ t("Not sent") }}{% endif %}
+        <span>{{ (recipient.full_name or '')|title }}{% if recipient.matricula %} · {{ recipient.matricula }}{% endif %}</span>
+        {% if not running and not legacy %}
+        {% if recipient.matricula in receipts %}<strong class="messages-sent">{{ t('Sent') }}</strong>
+        {% elif unknown %}<strong>{{ t('Unconfirmed') }}</strong>
+        {% else %}<strong>{{ t('Not sent') }}</strong>{% endif %}
         {% endif %}
       </li>
       {% endfor %}
-    </ul>
+    </ol>
   </details>
 </article>

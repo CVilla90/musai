@@ -89,6 +89,12 @@
 .dates-diff { flex: 1 1 28rem; }
 .dates-diff strong { color: var(--ink); white-space: nowrap; }
 .dates-confirm { border-color: var(--line-strong); }
+.dates-source { padding: .9rem clamp(.9rem,2.3cqw,1.45rem); }
+.dates-source > div { flex: 1 1 24rem; }
+.dates-source p + p { margin-top: .32rem; }
+.dates-source [data-fresh="no"] { color: var(--warning); }
+.dates-source .dates-live { margin-inline-start: .3rem; }
+.dates-source .btn { max-width: 100%; }
 .dates-calendar { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: .65rem; font-size: .88rem; }
 .dates-calendar > div { border: 1px solid var(--line); border-radius: .85rem; padding: .8rem; }
 .dates-scope #dates-shift-days { width: 5rem; }

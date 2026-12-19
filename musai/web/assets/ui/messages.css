@@ -1,0 +1,93 @@
+/* Course messages share one scroll region with the Workspace shell. */
+.messages-page {
+  container-type: inline-size;
+  color: var(--ink);
+  font-size: .94rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  padding-bottom: .5rem;
+}
+.messages-page [hidden] { display: none !important; }
+.messages-page > * + *, .messages-page article, #message-preview > * + * { margin-top: 1rem; }
+.messages-page :is([tabindex="-1"], article, #message-compose, #message-preview) { scroll-margin-top: 1rem; }
+.messages-page :is(a, button, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-deep); outline-offset: 2px; border-radius: .55rem;
+}
+.messages-row, .messages-actions, .messages-check, .messages-live {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem;
+}
+.messages-row { justify-content: space-between; }
+.messages-row > * { min-width: 0; }
+.messages-heading h2 { font: 690 clamp(2rem,4.8cqw,3.25rem)/1.1 var(--sans); letter-spacing: -.055em; }
+.messages-page :is(h3,h4) { font: 670 1.25rem/1.25 var(--sans); letter-spacing: -.025em; }
+.messages-page time, .messages-hint, .messages-search { color: var(--muted); font-size: .88rem; }
+.messages-hint, .messages-search { display: block; margin-top: .42rem; }
+.messages-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.messages-panel { padding: clamp(1rem,2.2cqw,1.45rem); min-width: 0; }
+.messages-page .btn { min-height: 2.75rem; border-radius: 2rem; text-align: center; }
+.messages-page .btn-ghost { border-color: var(--line-strong); }
+.messages-page .btn-accent:not(:disabled) { background: var(--ink); color: var(--paper); }
+[data-theme="campus"] .messages-page .btn-accent:not(:disabled) { background: var(--brand); color: var(--accent-on); }
+.messages-page .btn-accent:hover:not(:disabled) { background: var(--brand-ink); color: var(--accent-on); }
+.messages-link {
+  display: inline-flex; align-items: center; min-height: 2.75rem; gap: .35rem;
+  color: var(--accent-deep); font-size: .88rem; font-weight: 630;
+}
+.messages-link:disabled { color: var(--muted); cursor: default; }
+.messages-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .2em; }
+.messages-page :is(textarea, input[type="search"]) {
+  display: block; width: 100%; min-width: 0; min-height: 2.75rem; padding: .6rem .85rem;
+  border-radius: .8rem; border: 1px solid var(--line-strong); font: 450 1rem/1.45 var(--sans);
+}
+#message-student-search { margin-top: .38rem; }
+.messages-write { display: flex; flex-direction: column; }
+.messages-page textarea { resize: vertical; flex: 1 0 auto; margin: 1rem 0; min-height: 11rem; }
+.messages-selection { border-bottom: 1px solid var(--line); margin-top: .3rem; }
+.messages-check { flex-wrap: nowrap; min-height: 2.75rem; cursor: pointer; gap: .65rem; font-size: .9rem; font-weight: 550; }
+.messages-check input { flex: none; width: 1.15rem; height: 1.15rem; }
+.message-roster { min-width: 0; max-height: 16.5rem; overflow-y: auto; scrollbar-width: thin; }
+.message-roster li + li, .messages-incoming li { border-top: 1px solid var(--line); }
+.message-roster .messages-check, .message-roster:not(#message-roster) li { padding: .45rem .4rem; }
+.message-roster .messages-check:hover { background: var(--paper); }
+.message-roster .messages-check:has(:checked) { background: var(--accent-tint); color: var(--accent-deep); }
+.message-roster:not(#message-roster) { margin-top: .8rem; }
+.message-roster:not(#message-roster) li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: .4rem .75rem;
+  flex-wrap: wrap; color: var(--ink-soft); font-size: .9rem;
+}
+.messages-id { font-size: .82rem; border-radius: .55rem; background: var(--paper); color: var(--ink-soft); padding: .16rem .44rem; }
+.message-roster .messages-id { margin-left: auto; font-weight: 570; }
+.messages-count, #message-selection-count, .messages-live span {
+  font: 630 .83rem/1.3 var(--sans); padding: .27rem .6rem; border-radius: 1rem;
+  background: var(--accent-tint); color: var(--accent-deep);
+}
+.messages-live { margin-bottom: .7rem; font-size: .93rem; }
+.messages-live span, .messages-note { color: var(--warning); background: var(--warning-tint); }
+.messages-alert, .messages-note { border-radius: .85rem; padding: .8rem 1rem; font-size: .9rem; }
+.messages-alert { color: var(--danger-deep); background: var(--danger-tint); }
+.messages-alert strong { display: block; }
+.messages-alert + .messages-grid { margin-top: 1rem; }
+.messages-text { white-space: pre-wrap; margin-top: .6rem; line-height: 1.6; }
+.messages-incoming li { padding-block: 1rem; }
+.messages-incoming .messages-actions { margin-top: .45rem; }
+#course-inbox:not(:empty), #message-inbox-error, #message-submitting { margin-top: .9rem; }
+#course-inbox[aria-busy="true"], #course-inbox-loading { display: none; }
+#course-inbox-loading.htmx-request { display: flex; align-items: center; gap: .55rem; margin-top: 1rem; }
+.messages-details { border-top: 1px solid var(--line); padding: 0 var(--job-pad); }
+.messages-details[open] { padding-bottom: 1rem; }
+.messages-details summary { padding-block: .75rem; cursor: pointer; font-weight: 610; color: var(--ink-soft); }
+.messages-details summary:hover, .messages-details summary::marker { color: var(--accent-deep); }
+.messages-sent { color: var(--success); }
+@container (max-width: 49rem) {
+  .messages-grid { grid-template-columns: minmax(0,1fr); }
+  .messages-write textarea { min-height: 9rem; }
+  .message-roster { max-height: 13.8rem; }
+}
+@container (max-width: 27rem) {
+  .messages-row { gap: .25rem .6rem; }
+  .messages-heading .messages-actions { gap: .1rem .7rem; }
+  .messages-page .btn, .messages-panel form { width: 100%; }
+  .messages-write .messages-row, #message-preview .messages-row { row-gap: .65rem; }
+  .messages-selection .messages-link { font-size: .84rem; }
+  .messages-check { gap: .5rem; }
+}

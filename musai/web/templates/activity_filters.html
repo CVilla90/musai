@@ -19,7 +19,7 @@
 </div>
 {% endmacro %}
 
-<form class="card-flat grid grid-cols-2 gap-3 p-4 {% if filter_tab == 'grader' %}lg:grid-cols-3 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]{% else %}lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]{% endif %} lg:items-end"
+<form class="{% if filter_tab == 'grader' %}card-flat grid grid-cols-2 gap-3 p-4 lg:grid-cols-3 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end{% else %}activity-filter-grid{% endif %}"
       method="post" action="/courses/{{ course.id }}/activity-view/{{ filter_tab }}" aria-label="{{ t('Filter activities') }}">
   <input type="hidden" name="csrf" value="{{ filter_csrf }}">
   {{ field('method', t('Graded by'), filter_methods, t('All methods')) }}

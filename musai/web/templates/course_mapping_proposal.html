@@ -2,41 +2,52 @@
 {% set active_tab = 'activities' %}
 {% set tab_title = t('Where activities count') %}
 {% block feature %}activities{% endblock %}
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('activities.css') }}">
+{% endblock %}
+
 {% block course_content %}
 {% macro place(row) -%}
   {%- if row.period == 'unassigned' -%}{{ t('Does not count') }}
   {%- elif not row.period -%}{{ t('No period yet') }}
   {%- else -%}{{ periods.get(row.period, row.period) }} · {{ msg(categories.get(row.category, row.category)) }}{%- endif -%}
 {%- endmacro %}
-<a href="/courses/{{ course.id }}" class="text-sm text-muted hover:text-ink">{{ t('← Course Assistant') }}</a>
-<section class="card p-5 mt-3 max-w-3xl">
-  <span class="chip chip-change">{{ t('Change') }}</span>
-  <h2 class="font-serif text-2xl font-semibold text-ink mt-2">{{ t('Where activities count') }}</h2>
-  <p class="text-sm text-muted mt-1">{{ t('Changes MUS+AI only. Moodle and SEGA stay as they are.') }}</p>
+<section class="activity-page mapping-review" hx-history="false" aria-labelledby="mapping-title">
+  <a href="/courses/{{ course.id }}" class="activity-link">{{ t('← Course Assistant') }}</a>
+  <header class="activity-heading">
+    <div>
+      <span class="chip chip-change">{{ t('Change') }}</span>
+      <h2 id="mapping-title">{{ t('Where activities count') }}</h2>
+      <p>{{ t('Changes MUS+AI only. Moodle and SEGA stay as they are.') }}</p>
+    </div>
+  </header>
   {% if error %}
-  <p role="alert" class="mt-4 text-sm font-semibold" style="color:var(--danger-deep)">{{ msg(error) }}</p>
+  <p role="alert" class="activity-message activity-error">{{ msg(error) }}</p>
   {% endif %}
   {% if proposal %}
     {% if proposal.message %}<p class="mt-4 text-sm text-ink">{{ proposal.message }}</p>{% endif %}
     {% if proposal.changes %}
-    <ul class="mt-4 grid gap-2 text-sm">
+    <ul class="mapping-list">
       {% for change in proposal.changes %}
-      <li class="card-flat p-3">
-        <strong class="break-words">{{ change.name }}</strong>
-        <p class="mt-1 text-muted">{{ place(change['from']) }} → <span class="text-ink font-medium">{{ place(change.to) }}</span></p>
+      <li>
+        <h3>{{ change.name }}</h3>
+        <p><span>{{ t('Current assignment') }}</span>{{ place(change['from']) }}</p>
+        <span class="mapping-arrow" aria-hidden="true">→</span>
+        <p class="mapping-next"><span>{{ t('Proposed assignment') }}</span>{{ place(change.to) }}</p>
       </li>
       {% endfor %}
     </ul>
-    <form class="mt-5 flex flex-wrap gap-2" method="post" action="/courses/{{ course.id }}/activities/proposal/{{ token }}">
+    <form class="activity-actions mt-5" method="post" action="/courses/{{ course.id }}/activities/proposal/{{ token }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn btn-change min-h-11" name="decision" value="approve">{{ t('Approve and save') }}</button>
-      <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
+      <button type="submit" class="btn btn-change min-h-11" name="decision" value="approve">{{ t('Approve and save') }}</button>
+      <button type="submit" class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
     </form>
     {% else %}
     <p class="mt-4 text-sm text-muted">{{ t('Nothing to change.') }}</p>
     <form class="mt-4" method="post" action="/courses/{{ course.id }}/activities/proposal/{{ token }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Back to Course Assistant') }}</button>
+      <button type="submit" class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Back to Course Assistant') }}</button>
     </form>
     {% endif %}
   {% endif %}

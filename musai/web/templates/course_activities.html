@@ -4,44 +4,62 @@
 {% set tab_title = t('Activities') %}
 {% block feature %}activities{% endblock %}
 
+{% block head_extra %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ ui_asset('activities.css') }}">
+{% endblock %}
+
 {% block course_content %}
 
-<div id="activity-inventory" hx-get="{{ inventory_url }}"
+<div id="activity-inventory" class="activity-page" hx-history="false" hx-get="{{ inventory_url }}"
      hx-trigger="musai-activities-synced-{{ course.id }} from:body"
      hx-select="#activity-inventory" hx-swap="outerHTML" hx-disinherit="hx-select hx-swap">
-<div class="flex items-end justify-between gap-4 flex-wrap mb-5">
+<header class="activity-heading">
   <div>
-    <h2 class="font-serif text-2xl font-semibold text-ink">{{ t('Activities & mapping') }}</h2>
-    <p class="text-sm text-muted mt-1 max-w-2xl leading-relaxed">
-      {{ t('Choose the grading period and category for each activity.') }}
-    </p>
+    <h2>{{ t('Activities & mapping') }}</h2>
+    <p>{{ t('Choose the grading period and category for each activity.') }}</p>
   </div>
-  <div class="flex items-center gap-2">
+  <div class="activity-actions">
     {% if partials %}
-    <button class="btn btn-accent" type="button" data-local-activity>{{ t('Add activity outside Moodle') }}</button>
-    {% endif %}
-    {% if n_unmapped %}<span class="chip">{{ t('{count} unassigned', count=n_unmapped) }}</span>
-    {% elif n_activities %}<span class="chip chip-quiet">{{ t('All {count} assigned', count=n_activities) }}</span>
+    <button class="btn btn-ghost" type="button" data-local-activity aria-haspopup="dialog">
+      <span aria-hidden="true">+</span> {{ t('Add activity outside Moodle') }}
+    </button>
     {% endif %}
     {% if course.moodle_course_id and (not filtered or activities) %}
-    <button class="btn btn-ghost" hx-post="{{ refresh_url }}" hx-include="#visible-activities"
-            hx-target="#activity-work" hx-swap="innerHTML">
+    <button class="btn btn-accent" type="button" hx-post="{{ refresh_url }}" hx-include="#visible-activities"
+            hx-target="#activity-work" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#reading-activities">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M20 10a8.4 8.4 0 1 0-.7 7M20 4v6h-6"/>
+      </svg>
       {% if n_activities %}{{ t('Re-read from Moodle') }}{% if filtered %} ({{ activities|length }}){% endif %}
       {% else %}{{ t('Import from Moodle') }}{% endif %}
     </button>
     {% endif %}
   </div>
+</header>
+
+<div class="activity-meta">
+  {% if n_activities or filtered %}
+  <strong>{{ t('{shown} of {total} activities', shown=activities|length, total=n_activities) if filtered else t('{n} activities', n=n_activities) }}</strong>
+  {% if n_unmapped %}<span class="chip">{{ t('{count} unassigned in the course', count=n_unmapped) if filtered else t('{count} unassigned', count=n_unmapped) }}</span>
+  {% elif n_activities %}<span class="chip chip-quiet">{{ t('All {count} assigned', count=n_activities) }}</span>
+  {% endif %}
+  {% endif %}
+  {% if course.moodle_course_id %}
+  <span>{{ t('Saved Moodle tabs · last read time unavailable') if has_snapshot else t('No saved Moodle tabs') }}</span>
+  {% endif %}
+  <a class="activity-link" href="/courses/{{ course.id }}/weights">{{ t('Manage weights') }} <span aria-hidden="true">↗</span></a>
 </div>
 
-<dialog id="outside-moodle-activity" class="card p-5 w-[min(30rem,calc(100%-2rem))] text-ink bg-surface"
+<dialog id="outside-moodle-activity" class="musai-dialog activity-dialog"
         aria-labelledby="outside-moodle-title">
-  <h3 id="outside-moodle-title" class="font-serif text-xl font-semibold"
+  <h3 id="outside-moodle-title" class="text-xl font-semibold"
       data-add="{{ t('Add activity outside Moodle') }}" data-edit="{{ t('Edit activity outside Moodle') }}"></h3>
   <form method="post" action="/courses/{{ course.id }}/activities/outside-moodle" class="space-y-3 mt-3">
     <input type="hidden" name="csrf" value="{{ gradebook_csrf }}">
     <input type="hidden" name="activity_id" disabled>
     <label class="block text-sm">{{ t('Activity name') }}
-      <input name="name" required maxlength="180" class="block w-full input">
+      <input name="name" autofocus required maxlength="180" class="block w-full input">
     </label>
     <label class="block text-sm">{{ t('Grading period') }}
       <select name="period" required class="block w-full input">
@@ -53,7 +71,7 @@
         {% for cat in categories %}<option value="{{ cat }}">{{ custom_categories.get(cat) or grading_category(cat) }}</option>{% endfor %}
       </select>
     </label>
-    <div class="grid grid-cols-2 gap-3">
+    <div class="grid grid-cols-2 gap-3 items-end">
       <label class="block text-sm">{{ t('Activity weight (%)') }}
         <input name="weight" type="number" min="0" max="100" step="0.01" class="block w-full input">
       </label>
@@ -62,7 +80,7 @@
       </label>
     </div>
     <p class="text-xs text-muted">{{ t('Leave weight blank to share the category weight. Use bonus points for extra credit.') }}</p>
-    <div class="flex justify-end gap-2">
+    <div class="activity-actions justify-end">
       <button class="btn btn-ghost" type="button" data-local-cancel>{{ t('Cancel') }}</button>
       <button class="btn btn-accent" type="submit">{{ t('Save activity') }}</button>
     </div>
@@ -71,19 +89,23 @@
 
 <input type="hidden" id="visible-activities" name="visible_ids" value="{{ activities | map(attribute='id') | join(',') }}">
 {% if n_activities or filtered %}
-<div class="mb-5">{% include 'activity_filters.html' %}</div>
+<details class="activity-filters" {% if filtered or filters.sort != 'name' %}open{% endif %}>
+  <summary>{{ t('Filter activities') }}</summary>
+  {% include 'activity_filters.html' %}
+</details>
 {% endif %}
 
 {% if saved %}
-<div class="card p-3.5 mb-5 text-sm border-l-4" style="border-left-color:var(--accent)">
+<div class="activity-message" role="status">
   {{ t('Activity saved. Enter marks in the Gradebook.') if saved_activity else t('Mapping saved.') }}
 </div>
 {% endif %}
 
-<div id="activity-work" class="mb-5" hx-preserve></div>
+<p id="reading-activities" role="status">{{ t('Reading activities from Moodle…') }}</p>
+<div id="activity-work" hx-preserve></div>
 
 {% if identity_conflicts %}
-<details class="card p-4 mb-4 text-sm">
+<details class="activity-message activity-warning">
   <summary class="cursor-pointer font-medium">{{ t('Activity names to review') }}</summary>
   <ul class="mt-2 list-disc pl-5">
     {% for name in identity_conflicts %}<li>{{ name }}</li>{% endfor %}
@@ -92,10 +114,10 @@
 {% endif %}
 
 {% if filtered and not activities %}
-<p class="card-flat px-4 py-3 text-sm text-muted">{{ t('No activities match this view.') }}</p>
+<p class="activity-empty" role="status">{{ t('No activities match this view.') }}</p>
 {% elif not activities %}
-<div class="card p-8 text-center">
-  <p class="font-serif text-xl font-semibold text-ink">{{ t('No activities imported yet') }}</p>
+<div class="activity-empty">
+  <p class="text-xl font-semibold text-ink">{{ t('No activities imported yet') }}</p>
   <p class="text-sm text-muted mt-2 max-w-lg mx-auto leading-relaxed">
     {{ t('Import the quizzes, assignments, and forums from Moodle. The Dates tab uses the same inventory.') }}
   </p>
@@ -105,7 +127,7 @@
 
 {# ── The cascade's verdict, stated before the table it pre-filled. ──────────── #}
 {% if proposal_summary.confident %}
-<div class="card p-4 mb-5 border-l-4" style="border-left-color:var(--accent)">
+<div class="activity-message">
   <p class="text-sm text-ink">
     <strong>{{ t('{suggested} of {total} unassigned activities have suggestions below.', suggested=proposal_summary.confident, total=proposal_summary.total) }}</strong>
     {% if proposal_summary.memory %}{{ t('{count} based on your assignments in other courses.', count=proposal_summary.memory) }}{% endif %}
@@ -118,30 +140,26 @@
   </p>
 </div>
 {% elif proposal_summary.total and not has_snapshot %}
-<div class="card p-4 mb-5 border-l-4" style="border-left-color:var(--accent)">
+<div class="activity-message">
   <p class="text-sm text-ink">
     {{ t('Read the course tabs so MUS+AI can suggest a grading period for each activity.') }}
   </p>
   {% if course.moodle_course_id %}
   <button class="btn btn-accent mt-3" hx-post="{{ refresh_url }}" hx-include="#visible-activities"
-          hx-target="#activity-work" hx-swap="innerHTML">{{ t('Read the course') }}</button>
+          hx-target="#activity-work" hx-swap="innerHTML" hx-disabled-elt="this" hx-indicator="#reading-activities">{{ t('Read the course') }}</button>
   {% endif %}
 </div>
 {% endif %}
 
 <form id="activity-mapping" method="post" action="{{ mapping_url }}" data-loading="{{ t('Saving the mapping…') }}">
-  <div class="card overflow-x-auto mb-4">
-    <table class="w-full text-sm">
-      <thead class="border-b border-line text-muted">
-        <tr class="text-left">
-          <th class="px-5 py-2.5 font-semibold w-2/5">{{ t('Activity') }}</th>
-          <th class="px-5 py-2.5 font-semibold">{{ t('Grading period') }}</th>
-          <th class="px-5 py-2.5 font-semibold">{{ t('Graded by') }}</th>
-          <th class="px-5 py-2.5 font-semibold">
-            {{ t('Category') }}
-            <a href="/courses/{{ course.id }}/weights" class="block text-xs font-normal underline">{{ t('Manage weights') }}</a>
-          </th>
-          <th class="px-5 py-2.5 font-semibold">{{ t('Notes') }}</th>
+  <div class="activity-list">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{ t('Activity') }} · {{ t('Notes') }}</th>
+          <th scope="col">{{ t('Grading period') }}</th>
+          <th scope="col">{{ t('Graded by') }}</th>
+          <th scope="col">{{ t('Category') }}</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-line">
@@ -154,16 +172,17 @@
         {# The rows that need a decision are tinted. On a 64-row table the professor's whole
            job is "deal with the ten", and hunting for them down a uniform list is the work
            this page exists to remove. #}
-        <tr class="hover:bg-paper/60" data-activity-id="{{ act.id }}"
-            {% if p %}style="background:var(--accent-tint)"{% endif %}>
-          <td class="px-5 py-1.5 text-ink val">
-            {{ act.name }}
-            {% if act.moodle_modname in ['assign', 'quiz'] or act.ai_gradable %}
-            {{ grading_setup_link(act, inventory_url, method.method == 'review' and act.moodle_cmid) }}
-            {% endif %}
+        <tr data-activity-id="{{ act.id }}" {% if p or suggested_period %}class="needs-mapping"{% endif %}>
+          <th scope="row">
+            <div class="activity-name">
+              <span>{{ act.name }}</span>
+              {% if act.moodle_modname in ['assign', 'quiz'] or act.ai_gradable %}
+              {{ grading_setup_link(act, inventory_url, method.method == 'review' and act.moodle_cmid) }}
+              {% endif %}
+            </div>
             {% if act.id in gradebook_items %}
             {% set item = gradebook_items[act.id] %}
-            <button class="chip chip-quiet ml-1" type="button" data-local-activity data-id="{{ act.id }}"
+            <button class="chip chip-quiet" type="button" aria-haspopup="dialog" data-local-activity data-id="{{ act.id }}"
                     data-name="{{ act.name }}" data-period="{{ act.partial_id or '' }}" data-category="{{ act.category }}"
                     data-weight="{{ item.weight_pct if item.weight_pct is not none else '' }}"
                     data-bonus="{{ item.bonus_points if item.bonus_points is not none else '' }}">
@@ -171,13 +190,25 @@
             </button>
             {% endif %}
             {% if act.partial_id is none and not (suggested or suggested_period) %}
-            <span class="chip chip-quiet ml-1.5" style="font-size:.62rem">{{ t('unassigned') }}</span>
+            <span class="chip chip-quiet">{{ t('unassigned') }}</span>
             {% endif %}
-          </td>
-          <td class="px-5 py-1.5">
-            <select name="partial_{{ act.id }}"
-                    class="text-xs border rounded-md px-2 py-1 bg-surface text-ink
-                           {% if suggested %}border-[color:var(--accent)]{% else %}border-line{% endif %}">
+            {% if suggested_period or (act.partial_id is none and p and (p.source or has_snapshot)) %}
+            <div class="activity-note">
+              <span class="sr-only">{{ t('Notes') }}</span>
+              {% if suggested_period %}
+              <span class="text-muted">{{ t('Make-up exam section') }}</span>
+              {% elif act.partial_id is none and p and p.source %}
+              <span class="chip">{{ t('Saved mapping') if p.source == 'memory' else t('Moodle tab') }}</span>
+              <span class="ml-1">{{ p.why }}</span>
+              {% elif act.partial_id is none and p and has_snapshot %}
+              <span class="text-muted">{{ p.why }}</span>
+              {% endif %}
+            </div>
+            {% endif %}
+          </th>
+          <td data-label="{{ t('Grading period') }}">
+            <select name="partial_{{ act.id }}" aria-label="{{ t('Grading period') }} · {{ act.name }}"
+                    {% if suggested %}class="suggested"{% endif %}>
               <option value="{{ 'unassigned' if period_selected or act.id in unassigned_ids else '' }}"
                       {% if not period_selected %}selected{% endif %}>— {{ t('Unassigned') | lower }} —</option>
               {% for partial in ordinary_partials %}
@@ -194,12 +225,11 @@
               {% endfor %}
             </select>
           </td>
-          <td class="px-5 py-1.5">
+          <td data-label="{{ t('Graded by') }}">
             {% if act.id in gradebook_items %}
             <span class="text-xs">{{ grading_method('instructor') }}</span>
             {% else %}
-            <select name="grader_{{ act.id }}" aria-label="{{ t('Graded by') }} · {{ act.name }}"
-                    class="text-xs border border-line rounded-md px-2 py-1 bg-surface text-ink">
+            <select name="grader_{{ act.id }}" aria-label="{{ t('Graded by') }} · {{ act.name }}">
               <option value="" {% if not method.override %}selected{% endif %}>
                 {% if method.detected == 'review' %}{{ t('Needs review') }}{% else %}{{ t('{method} (detected)', method=grading_method(method.detected)) }}{% endif %}
               </option>
@@ -209,12 +239,11 @@
             </select>
             {% endif %}
           </td>
-          <td class="px-5 py-1.5">
+          <td data-label="{{ t('Category') }}">
             {% set selected_category = act.category if act.partial_id or act.category == 'unassigned' or act.category in custom_categories
                 else (p.category if suggested and p.partial_id in legacy_periods else 'default') %}
-            <select name="category_{{ act.id }}"
-                    class="text-xs border rounded-md px-2 py-1 bg-surface text-ink
-                           {% if suggested %}border-[color:var(--accent)]{% else %}border-line{% endif %}">
+            <select name="category_{{ act.id }}" aria-label="{{ t('Category') }} · {{ act.name }}"
+                    {% if suggested %}class="suggested"{% endif %}>
               {% for cat in categories %}
               <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>
                 {{ custom_categories.get(cat) or grading_category(cat) }}
@@ -222,27 +251,16 @@
               {% endfor %}
             </select>
           </td>
-          {# Only rows with something to say say anything. The first draft printed "you
-             assigned this" on all 54 settled rows and repeated the banner's own sentence on
-             the 10 unsettled ones — 64 lines of text carrying no information, drowning the
-             handful that did. Silence is the correct rendering of "nothing to report". #}
-          <td class="px-5 py-1.5 text-xs text-muted">
-            {% if suggested_period %}
-            <span class="text-muted">{{ t('Make-up exam section') }}</span>
-            {% elif act.partial_id is none and p and p.source %}
-            <span class="chip" style="font-size:.62rem">{{ t('Saved mapping') if p.source == 'memory' else t('Moodle tab') }}</span>
-            <span class="ml-1">{{ p.why }}</span>
-            {% elif act.partial_id is none and p and has_snapshot %}
-            <span class="text-muted/70">{{ p.why }}</span>
-            {% endif %}
-          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  <button type="submit" class="btn btn-accent">{{ t('Save mapping') }}</button>
-  <span class="text-xs text-muted ml-3">{{ t('Saved in MUS+AI only — nothing is written to Moodle.') }}</span>
+  <div class="mapping-actions">
+    <p>{{ t('Saved in MUS+AI only — nothing is written to Moodle.') }}</p>
+    <span class="chip" data-mapping-dirty role="status" hidden>{{ t('Unsaved') }}</span>
+    <button type="submit" class="btn btn-accent">{{ t('Save mapping') }}</button>
+  </div>
 </form>
 {% endif %}
 </div>
@@ -252,6 +270,38 @@
 <script>
   (() => {
     const drafts = new WeakMap();
+
+    function changedFields(mapping) {
+      const edits = [];
+      for (const control of mapping.querySelectorAll('select')) {
+        const original = Array.from(control.options).find(option => option.defaultSelected) || control.options[0];
+        if (control.value !== original?.value) edits.push([control.name, control.value]);
+      }
+      return edits;
+    }
+
+    function showChanges(mapping) {
+      mapping.querySelector('[data-mapping-dirty]').hidden = !changedFields(mapping).length;
+    }
+
+    document.body.addEventListener('change', event => {
+      if (event.target.matches('#activity-mapping select')) showChanges(event.target.form);
+    });
+    let submitting = false;
+    document.body.addEventListener('submit', event => {
+      submitting = event.target.id === 'activity-mapping';
+    });
+    window.addEventListener('beforeunload', event => {
+      const mapping = document.getElementById('activity-mapping');
+      if (!mapping || submitting || !changedFields(mapping).length) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+    window.addEventListener('pageshow', () => {
+      submitting = false;
+      const mapping = document.getElementById('activity-mapping');
+      if (mapping) showChanges(mapping);
+    });
 
     document.body.addEventListener('click', event => {
       const button = event.target.closest('[data-local-activity]');
@@ -275,15 +325,15 @@
     document.body.addEventListener('htmx:beforeSwap', ({detail}) => {
       if (!detail.shouldSwap || detail.target.id !== 'activity-inventory') return;
       const mapping = document.getElementById('activity-mapping');
-      if (!mapping) return;
-      const edits = [];
-      for (const control of mapping.querySelectorAll('select')) {
-        const original = Array.from(control.options).find(option => option.defaultSelected) || control.options[0];
-        if (control.value !== original?.value) edits.push([control.name, control.value]);
-      }
       const active = document.activeElement;
+      const dialog = document.getElementById('outside-moodle-activity');
       drafts.set(detail.xhr, {
-        edits, focused: active?.matches('#activity-mapping select') ? active.name : null,
+        edits: mapping ? changedFields(mapping) : [],
+        focused: active?.matches('#activity-mapping select') ? active.name : null,
+        filters: document.querySelector('.activity-filters')?.open,
+        // Keep a partly completed local activity intact if a Moodle refresh finishes.
+        dialog: dialog.open ? dialog : null,
+        field: dialog.contains(active) ? active : null,
       });
     });
 
@@ -291,12 +341,21 @@
       const draft = drafts.get(detail.xhr);
       if (!draft) return;
       drafts.delete(detail.xhr);
+      const filters = document.querySelector('.activity-filters');
+      if (filters && draft.filters !== undefined) filters.open = draft.filters;
+      if (draft.dialog) {
+        draft.dialog.close();
+        document.getElementById('outside-moodle-activity').replaceWith(draft.dialog);
+        draft.dialog.showModal();
+        draft.field?.focus({preventScroll: true});
+      }
       const mapping = document.getElementById('activity-mapping');
       if (!mapping) return;
       for (const [name, value] of draft.edits) {
         const control = mapping.elements.namedItem(name);
         if (control && Array.from(control.options).some(option => option.value === value)) control.value = value;
       }
+      showChanges(mapping);
       if (draft.focused) mapping.elements.namedItem(draft.focused)?.focus({preventScroll: true});
     });
   })();

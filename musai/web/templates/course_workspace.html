@@ -48,44 +48,73 @@
 {% if assistant_url %}
 <style>
   .content-workflow { max-width: 48rem; margin-inline: auto; }
+  /* Syllabus intake and checklist also arrive as individual chat replies. */
+  #syllabus-workflow {
+    container-type: inline-size; padding: clamp(.85rem,3vw,1.35rem); overflow-wrap: anywhere;
+    line-height: 1.5; color: var(--ink);
+  }
+  #syllabus-workflow [hidden] { display: none !important; }
+  #syllabus-workflow :is(summary,label,.btn,.syllabus-resume) { min-height: 2.75rem; }
+  #syllabus-workflow :is(button,input,textarea,summary):focus-visible {
+    outline: 2px solid var(--accent-deep); outline-offset: 2px; border-radius: .6rem;
+  }
+  #syllabus-workflow summary { cursor: pointer; padding-block: .65rem; }
+  #syllabus-workflow summary::marker { color: var(--accent-deep); }
+  #syllabus-workflow input:is([type="checkbox"],[type="radio"]) {
+    width: 1.2rem; height: 1.2rem; accent-color: var(--accent-deep); flex: none;
+  }
+  #syllabus-workflow .field {
+    display: block; width: 100%; min-width: 0; min-height: 2.75rem;
+    padding: .55rem .7rem; font: 440 1rem/1.45 var(--sans); resize: vertical;
+    border: 1px solid var(--line-strong); border-radius: .7rem;
+    background: var(--surface); color: var(--ink);
+  }
+  #syllabus-workflow .btn { border-radius: 2rem; text-align: center; }
+  #syllabus-workflow .btn-ghost { border-color: var(--muted); }
+  .syllabus-warning { margin-block: .7rem; border-radius: .8rem; padding: .8rem; font-size: .9rem;
+    background: var(--warning-tint); color: var(--warning); }
+  .syllabus-sources { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-bottom: .75rem; }
+  .syllabus-sources label, .syllabus-consent, [data-syllabus-edit] fieldset label {
+    display: flex; align-items: center; gap: .5rem; font-size: .9rem; cursor: pointer;
+  }
+  .syllabus-sources label { border-radius: .7rem; padding: .4rem .6rem; }
+  .syllabus-sources label:has(:checked) { color: var(--accent-deep); background: var(--accent-tint); font-weight: 630; }
+  .syllabus-consent { margin-block: .75rem; align-items: start; }
   .syllabus-intake:has(input[value="paste"]:checked) [data-syllabus-drop],
   .syllabus-intake:has(input[value="file"]:checked) [data-syllabus-paste] { display: none; }
-  .syllabus-drop[data-dragging] {
-    border-color: var(--accent);
-    background: var(--accent-tint);
+  .syllabus-drop { padding: 1rem; background: var(--paper); border: 1px dashed var(--muted); border-radius: .85rem; }
+  .syllabus-drop[data-dragging] { border-color: var(--accent-deep); background: var(--accent-tint); }
+  .syllabus-drop input { min-width: 0; color: var(--ink-soft); }
+  .syllabus-drop input::file-selector-button {
+    min-height: 2.75rem; cursor: pointer; border-radius: 2rem; margin-right: .6rem;
+    padding: .5rem .7rem; font-weight: 630; color: var(--paper); background: var(--ink); border: 0;
   }
-  .syllabus-build-action { margin-top: .75rem; }
+  [data-syllabus-plan] > summary { font-size: 1.18rem; letter-spacing: -.02em; }
+  .syllabus-count { display: block; color: var(--muted); font: 460 .88rem/1.45 var(--sans); letter-spacing: normal; }
+  [data-syllabus-topic] { border-top: 1px solid var(--line); }
+  [data-syllabus-topic] > summary { font-weight: 650; }
+  [data-syllabus-activity] { padding-inline: .8rem; margin-bottom: .6rem;
+    border-radius: .75rem; border: 1px solid var(--line); background: var(--paper); }
+  .syllabus-body { padding-bottom: .8rem; }
+  .syllabus-questions { margin-top: .5rem; }
+  .syllabus-questions > li { margin-top: .75rem; border-top: 1px solid var(--line); }
+  .syllabus-questions .chip { margin-right: .25rem; }
+  .syllabus-questions [data-syllabus-editor][open] ~ * { display: none; }
+  [data-syllabus-edit], .syllabus-pair { min-width: 0; gap: .7rem; }
+  [data-syllabus-edit] { margin-block: .5rem; }
+  [data-syllabus-edit] .field, [data-syllabus-edit] fieldset { min-width: 0; }
+  .syllabus-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .syllabus-build-action { margin-top: 1rem; }
+  form.syllabus-build-action { padding-top: 1rem; border-top: 1px solid var(--line); }
+  .syllabus-build-action .btn { margin-top: .75rem; }
+  .syllabus-resume { color: var(--accent-deep); font-weight: 640; text-decoration: underline; }
   .syllabus-build-action > [role="status"]:not([hidden]) { display: block; margin-top: .25rem; }
-  @supports (grid-template-columns: subgrid) and selector(details::details-content) {
-    .syllabus-checklist {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 .75rem;
-    }
-    .syllabus-checklist > details {
-      display: grid;
-      grid-template-columns: subgrid;
-      grid-template-rows: subgrid;
-      grid-area: 1 / 1 / 3 / -1;
-    }
-    .syllabus-checklist > details > summary { grid-area: 1 / 1; align-self: center; }
-    .syllabus-checklist > details::details-content { grid-area: 2 / 1 / 3 / -1; }
-    .syllabus-checklist > details:not([open])::details-content { display: none; }
-    .syllabus-build-action { grid-area: 1 / 2; align-self: center; margin-top: 0; }
-  }
-  [data-syllabus-edit] .field {
-    display: block;
-    width: 100%;
-    min-height: 2.5rem;
-    padding: .45rem .65rem;
-    border: 1px solid var(--line-strong);
-    border-radius: .55rem;
-    background: var(--surface);
-    color: var(--ink);
-  }
-  [data-syllabus-edit] .field:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+  @container (max-width: 25rem) {
+    #syllabus-workflow .btn { width: 100%; }
+    [data-syllabus-activity] { padding-inline: .55rem; }
+    .syllabus-pair { grid-template-columns: minmax(0,1fr); }
+    .syllabus-sources { gap: 0; }
+    .syllabus-sources label { padding-inline: .4rem; }
   }
   .content-attachments { display: flex; flex-wrap: wrap; gap: .4rem; margin: .1rem 0 .4rem; padding: 0; list-style: none; }
   .content-attachment { display: inline-flex; align-items: center; gap: .4rem; max-width: 15rem;

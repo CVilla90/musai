@@ -2,25 +2,26 @@
 <form method="post" enctype="multipart/form-data" action="/courses/{{ course.id }}/syllabus" class="mt-3 syllabus-intake">
   <input type="hidden" name="csrf" value="{{ syllabus_csrf }}">
   <input type="hidden" name="plan_id" value="{{ plan_job.id }}">
-  {% if syllabus_error %}<p class="mb-3 text-sm text-danger" role="alert">{{ syllabus_error }}</p>{% endif %}
-  <fieldset class="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+  {% if syllabus_error %}<p class="syllabus-warning" role="alert">{{ msg(syllabus_error) }}</p>{% endif %}
+  <fieldset class="syllabus-sources">
     <legend class="sr-only">{{ t('Syllabus source') }}</legend>
     <label><input type="radio" name="source_kind" value="file" {% if not pasting %}checked{% endif %}> {{ t('Upload file') }}</label>
     <label><input type="radio" name="source_kind" value="paste" {% if pasting %}checked{% endif %}> {{ t('Paste text') }}</label>
   </fieldset>
-  <div class="syllabus-drop rounded-lg border border-dashed border-line-strong bg-paper p-4" data-syllabus-drop>
+  <div class="syllabus-drop" data-syllabus-drop>
     <p id="syllabus-drop-hint" class="text-sm text-ink-soft">{{ t("Drop your syllabus here or choose a file.") }}</p>
     <label class="sr-only" for="syllabus-file">{{ t("Syllabus file") }}</label>
     <input type="file" id="syllabus-file" name="file" accept=".pdf,.docx,.md"
            aria-describedby="syllabus-drop-hint" class="mt-2 block w-full text-sm">
-    <p class="mt-2 text-xs text-danger" data-syllabus-drop-error role="alert" hidden>{{ t("Drop one syllabus file at a time.") }}</p>
+    <p class="syllabus-warning" data-syllabus-drop-error role="alert" hidden>{{ t("Drop one syllabus file at a time.") }}</p>
   </div>
   <div class="grid gap-1" data-syllabus-paste>
     <label class="text-sm font-medium" for="syllabus-text">{{ t('Syllabus text') }}</label>
     <textarea id="syllabus-text" name="syllabus_text" rows="8" maxlength="{{ syllabus_text_limit }}"
-              class="w-full rounded-lg border border-line bg-paper p-3 text-sm text-ink">{{ syllabus_text or '' }}</textarea>
+              class="field">{{ syllabus_text or '' }}</textarea>
   </div>
-  <label class="my-4 flex items-start gap-2 text-xs text-ink-soft">
+  <p class="text-sm text-muted mt-3">{{ t("By default, MUS+AI drafts the plan locally. You can review it before anything is created in Moodle.") }}</p>
+  <label class="syllabus-consent">
     <input class="mt-0.5" type="checkbox" name="send_to_gemini" value="yes" autocomplete="off">
     {{ t("Send the syllabus text and your request to Gemini to draft activity content.") }}
   </label>

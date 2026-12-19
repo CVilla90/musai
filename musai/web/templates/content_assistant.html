@@ -845,8 +845,38 @@
       pending.hidden = false;
       event.submitter?.setAttribute('aria-disabled', 'true');
     });
+    // The inactive syllabus source stays available if the professor switches back.
+    document.addEventListener('formdata', event => {
+      if (!event.target.matches('.syllabus-intake')) return;
+      event.formData.delete(event.formData.get('source_kind') === 'paste' ? 'file' : 'syllabus_text');
+    });
+
+    // Saving reloads the plan at a new revision. Protect an unfinished edit until save or cancel.
+    function syllabusEdit(editor, active) {
+      const plan = editor.closest('.syllabus-checklist');
+      editor.toggleAttribute('data-unsaved', active);
+      for (const form of plan.querySelectorAll('form')) {
+        if (form === editor) continue;
+        form.querySelector('.syllabus-resume').hidden = !active;
+        for (const field of form.querySelectorAll('input,textarea,button:not(.syllabus-resume)')) {
+          field.disabled = active;
+        }
+      }
+    }
+    document.addEventListener('input', event => {
+      const editor = event.target.closest('[data-syllabus-edit]');
+      if (editor && !editor.hasAttribute('data-unsaved')) syllabusEdit(editor, true);
+    });
+    document.addEventListener('click', event => {
+      const resume = event.target.closest('.syllabus-resume');
+      if (!resume) return;
+      const editor = resume.closest('.syllabus-checklist').querySelector('[data-unsaved]');
+      for (let panel = editor.closest('details'); panel; panel = panel.parentElement.closest('details')) panel.open = true;
+      editor.querySelector('.field').focus();
+    });
     document.addEventListener('reset', event => {
       if (!event.target.matches('[data-syllabus-edit]')) return;
+      syllabusEdit(event.target, false);
       const editor = event.target.closest('details');
       editor.open = false;
       editor.querySelector('summary').focus();
@@ -859,11 +889,19 @@
       const save = editor.querySelector('button[type=submit]');
       if (save.disabled) return;
       const failure = editor.querySelector('[data-syllabus-edit-error]');
+      const pending = editor.querySelector('[data-syllabus-saving]');
+      const cancel = editor.querySelector('[type=reset]');
+      const data = new FormData(editor);
+      const fields = editor.querySelectorAll('input,textarea');
+      for (const field of fields) field.disabled = true;
+      syllabusEdit(editor, true);
+      pending.hidden = false;
+      cancel.disabled = true;
       failure.hidden = true;
       save.disabled = true;
       try {
         const response = await fetch(editor.action, {
-          method: 'POST', body: new FormData(editor), headers: {Accept: 'application/json'}, redirect: 'error',
+          method: 'POST', body: data, headers: {Accept: 'application/json'}, redirect: 'error',
         });
         if (response.status === 204) {
           location.hash = editor.dataset.syllabusEdit;
@@ -876,7 +914,10 @@
       } catch {
         failure.textContent = '{{ t("The draft edit could not be saved.") }}';
       } finally {
+        for (const field of fields) field.disabled = false;
         save.disabled = false;
+        cancel.disabled = false;
+        pending.hidden = true;
       }
       failure.hidden = false;
     });

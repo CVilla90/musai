@@ -1,0 +1,61 @@
+/* Course Builder. Moodle supplies the palette within the sample. */
+.builder {
+  container-type: inline-size;
+  color: var(--ink);
+  font-size: .95rem;
+  overflow-wrap: anywhere;
+}
+.builder [hidden] { display: none !important; }
+.builder header, .build-review > .build-row { align-items: center; }
+.builder h2 { font: 690 clamp(2rem,4.8cqw,3.25rem)/1.1 var(--sans); letter-spacing: -.055em; }
+.builder h3, .builder label[for] { font: 660 1.2rem/1.3 var(--sans); letter-spacing: -.025em; }
+.build-row, .build-target, .build-usage {
+  display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center;
+}
+.build-row { justify-content: space-between; }
+.build-row > * { min-width: 0; }
+.build-usage, .build-hint { color: var(--muted); font-size: .9rem; }
+.build-usage { font-size: .84rem; font-variant-numeric: tabular-nums; gap: .3rem .9rem; }
+.builder header + p { margin-top: .55rem; }
+.build-box, .build-review { padding: clamp(1rem,2.5cqw,1.6rem); }
+.build-box, #build-result:not(:empty), #build-feedback, .build-review + .job-card { margin-top: 1.2rem; }
+.builder :is([tabindex], textarea, .job-card) { scroll-margin-block: 1rem; }
+.builder :is(a,summary,select,textarea,button,[tabindex]):focus-visible {
+  outline: 2px solid var(--accent-deep); outline-offset: 2px; border-radius: .7rem;
+}
+.builder :is(textarea,select) {
+  display: block; max-width: 100%; min-height: 2.75rem; margin-top: .5rem;
+  font: 440 1rem/1.5 var(--sans); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: .8rem; padding: .6rem .8rem;
+}
+.builder textarea { resize: vertical; margin-bottom: 1rem; width: 100%; }
+.builder textarea::placeholder { color: var(--muted); opacity: 1; }
+#build-editor label { font-weight: 640; }
+#build-editor .build-row { align-items: flex-end; }
+.builder select { width: 16rem; }
+.builder .btn { border-radius: 2rem; min-height: 2.75rem; max-width: 100%; text-align: center; }
+.builder .btn-accent:not(:disabled) { background: var(--ink); color: var(--paper); }
+[data-theme="campus"] .builder .btn-accent:not(:disabled) { background: var(--brand); color: var(--accent-on); }
+.builder .btn-accent:hover:not(:disabled) { background: var(--brand-ink); color: var(--accent-on); }
+.builder .btn-ghost { border-color: var(--muted); }
+#build-editor details { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: .35rem; }
+#build-editor summary, .build-review a, .build-warn a {
+  color: var(--accent-deep); cursor: pointer; font-size: .9rem; font-weight: 620;
+  min-height: 2.75rem; padding-block: .7rem;
+}
+.builder :is(summary,a):hover { text-decoration: underline; text-underline-offset: .2em; }
+.build-warn a { display: inline-block; }
+.build-warn, .build-live { background: var(--warning-tint); color: var(--warning); font-size: .9rem; }
+.build-live { padding: .2rem .65rem; font-size: .82rem; border-radius: 2rem; font-weight: 650; }
+.build-warn { padding: .9rem 1rem; border-radius: .85rem; }
+.build-warn p { margin-top: .25rem; }
+.build-target { margin-block: 1rem .5rem; gap: .35rem .7rem; }
+.build-review .build-warn { margin-block: .8rem; }
+.build-sample {
+  background: white; color: #1f2937; color-scheme: light; padding: clamp(.4rem,1.6cqw,1rem);
+  margin-top: 1rem; border-radius: .9rem; border: 1px solid var(--line); overflow-x: auto;
+}
+@container (max-width: 32rem) {
+  .builder .btn, #build-editor label, .builder select { width: 100%; }
+  .builder .build-row { gap: .85rem; }
+}

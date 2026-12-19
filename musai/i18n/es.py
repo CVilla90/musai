@@ -1913,7 +1913,6 @@ CATALOGUE: dict[str, str] = {
     "{count} skipped": "{count} omitidas",
     "{count} students": "{count} estudiantes",
     "{count} submitted": "{count} con entrega",
-    "{count} tok today": "{count} tok hoy",
     "{count} unassigned": "{count} sin asignar",
     "{count} with dates cleared": "{count} liberadas",
     "{count} with errors": "{count} con errores",
@@ -2437,4 +2436,16 @@ CATALOGUE: dict[str, str] = {
     "Restoring a quiz keeps the existing course content.": "Al restaurar un cuestionario se conserva el contenido del curso.",
     "Refresh backups and recent jobs": "Actualizar respaldos y trabajos recientes",
     "The download opens the latest backup for that course. It may differ from the file in this job.": "Se descargará el respaldo más reciente de ese curso. Puede ser distinto al archivo de este trabajo.",
+
+    # Workspace · Authoring
+    "Topic {number}": "Tema {number}",
+    "Publish without reviewing a preview": "Publicar sin revisar una vista previa",
+    "MUS+AI will generate new content and publish it immediately. This skips review and any earlier preview.": "MUS+AI generará contenido nuevo y lo publicará de inmediato, sin revisión y sin usar la vista previa anterior.",
+    "Writing the content…": "Redactando el contenido…",
+    "The preview did not arrive. Check the description and generate it again.": "No se recibió la vista previa. Revisa la descripción y vuelve a generarla.",
+    "MUS+AI could not generate the content.": "MUS+AI no pudo generar el contenido.",
+    "The description or destination changed. Generate a new preview before publishing.": "Cambió la descripción o el destino. Genera una nueva vista previa antes de publicar.",
+    "Return to the unsaved edit": "Volver a la edición sin guardar",
+    "MUS+AI lost track of the draft. Reload the course to check for a plan before requesting another one.": "MUS+AI perdió el seguimiento del borrador. Recarga el curso para ver si ya hay un plan antes de pedir otro.",
+    "By default, MUS+AI drafts the plan locally. You can review it before anything is created in Moodle.": "De forma predeterminada, MUS+AI prepara el plan localmente. Puedes revisarlo antes de crear contenido en Moodle.",
 }

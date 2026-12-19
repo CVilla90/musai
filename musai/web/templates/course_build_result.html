@@ -1,43 +1,42 @@
 {% if error %}
-<div class="card p-5 border-l-4" style="border-left-color:var(--danger)">
-  <p class="text-sm text-ink">{{ error }}</p>
+<div class="build-warn" role="alert">
+  <strong>{{ t('MUS+AI could not generate the content.') }}</strong>
+  <p>{{ msg(error) }}</p>
+  <a href="/settings?tab=usage">{{ t('Usage') }} →</a>
 </div>
 {% else %}
 
-<div class="card overflow-hidden mb-4">
-  <div class="px-5 py-3 border-b border-line flex items-center justify-between gap-3 flex-wrap">
-    <div class="text-xs text-muted">
-      {{ t('Preview — this is what Moodle will show') }}
-      {% if block %}
-      <span class="ml-2 font-mono px-1.5 py-0.5 rounded" style="background:var(--brand-tint);color:var(--brand-ink)">{{ block.type }}</span>
-      <span class="ml-1 font-mono px-1.5 py-0.5 rounded" style="background:var(--line-soft);color:var(--muted)">{{ block.accent }}</span>
-      {% endif %}
+<div class="card-flat build-review">
+  <div class="build-row">
+    <h3>{{ t('Preview — this is what Moodle will show') }}</h3>
+    {% if block %}
+    <span class="build-hint">{{ block.type }} · {{ block.accent }}</span>
+    {% endif %}
+  </div>
+  <div class="build-sample">{{ html|safe }}</div>
+  <div class="build-target">
+    <span class="build-live">{{ t('LIVE') }}</span>
+    <strong>{{ course.group_code }} · {{ t('Topic {number}', number=section) if section else t('General') }}</strong>
+    {% if moodle_course_host(course) %}<span class="build-hint">{{ moodle_course_host(course) }} · idc {{ course.moodle_course_id }}</span>{% endif %}
+  </div>
+  {% if not lucky_job %}
+  <form hx-post="/courses/{{ course.id }}/build/publish" hx-target="#build-result" hx-swap="innerHTML">
+    <input type="hidden" name="html" value="{{ html|e }}">
+    <input type="hidden" name="section" value="{{ section }}">
+    <p class="build-warn" role="status" hidden>{{ t('The description or destination changed. Generate a new preview before publishing.') }}</p>
+    <div class="build-row">
+      <button type="submit" name="action" value="publish" class="btn btn-accent" disabled>{{ t('Publish to Moodle') }}</button>
+      <a href="#build-prompt">{{ t('or edit your description above and generate again') }}</a>
     </div>
-    {% if usage %}
-    <span class="text-[10px] font-mono text-muted">
-      {{ t('{count} tok today', count=usage.tokens) }}{% if usage.estimated_usd is not none %} · ~${{ '%.4f'|format(usage.estimated_usd) }}{% endif %}
-    </span>
-    {% endif %}
+  </form>
+  {% endif %}
+  {% if usage %}
+  <div class="build-usage" hidden>
+    <span>{{ t('{used}/{limit} requests today', used=usage.requests, limit=usage.requests_cap) }}</span>
+    <span>{{ t('AI today: {used}/{limit} tok', used=usage.tokens, limit=usage.tokens_cap) }}
+      {%- if usage.estimated_usd is not none %} · ~${{ '%.4f'|format(usage.estimated_usd) }}{% endif %}</span>
   </div>
-
-  <div style="background:#ffffff;padding:22px">
-    {{ html|safe }}
-  </div>
-
-  <div class="px-5 py-3.5 border-t border-line flex flex-wrap items-center gap-3">
-    {% if not lucky_job %}
-    {# No data-loading here: the publish response is instant (it returns a poller), and the
-       job's own live step list is the progress indicator. #}
-    <form hx-post="/courses/{{ course.id }}/build/publish" hx-target="#build-result" hx-swap="innerHTML">
-      <input type="hidden" name="html" value="{{ html|e }}">
-      <input type="hidden" name="section" value="{{ section }}">
-      <div class="flex flex-wrap items-center gap-3">
-        <button type="submit" name="action" value="publish" class="btn btn-accent px-5 py-2 rounded-lg text-sm font-semibold">{{ t('Publish to Moodle') }}</button>
-      </div>
-    </form>
-    <span class="text-xs text-muted">{{ t('or edit your description above and generate again') }}</span>
-    {% endif %}
-  </div>
+  {% endif %}
 </div>
 
 {% if lucky_job %}

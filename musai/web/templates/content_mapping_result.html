@@ -1,0 +1,11 @@
+{# Task 23 step 3: the chat's mapping card after Approve. Replaces the Approve form. #}
+{% if error %}
+<div class="mt-2 space-y-2" role="alert" data-mapping-refused>
+  <p class="text-sm text-danger">{{ msg(error) }}</p>
+</div>
+{% else %}
+<p class="mt-2 text-sm" role="status" data-mapping-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}
+  <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('See the Activities page') }}</a></p>
+{# The review link leads to a proposal that no longer exists; drop it from the card too. #}
+<span hx-swap-oob='delete:a[data-answer-review][href$="/activities/proposal/{{ token }}"]' hidden></span>
+{% endif %}

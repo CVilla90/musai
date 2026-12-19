@@ -10,7 +10,6 @@ from musai import db, jobs
 from musai.ai import gemini
 from musai.assistant import course_reader
 from musai.config import settings
-from musai.grading import mapping_prompt
 from musai.models import Course, JobRequest, Partial, Professor, ScheduledGradingRun, UsageEvent
 from musai.semesters import ensure_current_semester
 from musai.web import routes_content
@@ -127,7 +126,6 @@ def test_a_question_that_names_a_category_skips_the_mapping_card(pilot, router, 
     client, _, (professor_id, course_id, _prod), _, _ = pilot
     calls = fake_gemini(monkeypatch, reader_tools=())
     prompt = "¿Qué categorías tiene el Parcial 1?"
-    assert mapping_prompt.recognized(prompt)  # it used to open the mapping card
     reply = client.post(f"/courses/{course_id}/content-assistant/propose",
                         data={"prompt": prompt, "csrf": routes_content._csrf(professor_id, course_id)},
                         follow_redirects=False)

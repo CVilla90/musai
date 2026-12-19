@@ -22,7 +22,7 @@ from sqlmodel import Session
 
 from musai import access, activitysync, audit, jobs, metering
 from musai.ai import budget, gemini
-from musai.assistant import course_dates, course_reader
+from musai.assistant import course_dates, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
@@ -324,14 +324,6 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
             if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
                 raise HTTPException(403, "Reload Course Assistant and try again.")
             return prompt_proposal(request, sess, professor, course, prompt)
-    from musai.grading import mapping_prompt
-    if mapping_prompt.recognized(prompt):
-        from musai.web.routes_course import mapping_proposal
-        with Session(engine, expire_on_commit=False) as sess:
-            professor, course = owned_course(request, sess, course_id, allow_catalog=True)
-            if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
-                raise HTTPException(403, "Reload Course Assistant and try again.")
-            return mapping_proposal(request, sess, professor, course, prompt)
     from musai.grading.queue import is_grading_prompt
     from musai.web import routes_grader
 
@@ -458,6 +450,43 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
                                           headers={"Cache-Control": "no-store"})
     return templates.TemplateResponse(request, "content_dates_refused.html",
                                       {"course": course, "error": error, "job_id": job_id},
+                                      headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/mapping/apply")
+def apply_mapping(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve the chat's mapping card: save it in MUS+AI, as the review page does (task 23 step 3)."""
+    from musai.web import routes_course
+    from musai.web.app import templates
+
+    error = ""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        job = _job(professor.email, course.id, job_id)
+        mapping = (job.get("result") or {}).get("mapping") or {}
+        try:
+            row = routes_course._mapping_proposal(sess, course.id, str(mapping.get("token") or ""))
+        except HTTPException:
+            row = None
+        if mapping.get("saved") or row is None:
+            error = course_mapping.GONE
+        else:
+            error = routes_course.apply_mapping(sess, professor, course, row)
+        if not error:
+            answer = {key: value for key, value in job["result"]["answer"].items()
+                      if key not in ("review_url", "review_label", "applicable")}
+            proposal = {**job["result"]["proposal"],
+                        "memo": job["result"]["proposal"]["memo"].replace(
+                            "Proposed mapping changes, not saved:", "Mapping changes saved:", 1)}
+            jobs.update(job_id, result={"mapping": {**mapping, "saved": True}, "answer": answer,
+                                        "proposal": proposal})
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/activities?saved=1" if not error else
+                                f"/courses/{course_id}", status_code=303)
+    return templates.TemplateResponse(request, "content_mapping_result.html",
+                                      {"course": course, "error": error, "token": mapping.get("token") or ""},
                                       headers={"Cache-Control": "no-store"})
 
 
@@ -847,6 +876,18 @@ def _dates(job_id, professor, course, params, memory):
     return result
 
 
+def _mapping(job_id, professor, course, params, memory):
+    """Where activities count: a from → to card in the chat; Approve saves it in MUS+AI only."""
+    started = monotonic()
+    trace(job_id, "mapping_started", course_id=course.id, result={"route": course_reader.MAPPING},
+          message="Checking where activities count…")
+    result = course_mapping.propose(professor=professor, course=course, prompt=params["prompt"],
+                                    lang=params.get("language") or "en", conversation=memory)
+    trace(job_id, "mapping_finished", ok=result["ok"], changes=(result.get("mapping") or {}).get("count", 0),
+          elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _propose(job_id, professor_id, params):
     started = monotonic()
     try:
@@ -870,6 +911,8 @@ def _propose(job_id, professor_id, params):
                 return _answer(job_id, professor, course, params, memory, files)
             if kind == course_reader.DATES:
                 return _dates(job_id, professor, course, params, memory)
+            if kind == course_reader.MAPPING:
+                return _mapping(job_id, professor, course, params, memory)
         trace(job_id, "proposal_started", course_id=course.id, moodle_id=course.moodle_course_id,
               message="Reading the current Moodle course…")
         host = course_host(course)

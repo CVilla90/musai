@@ -1,7 +1,7 @@
 """The Course Assistant moves activities between periods and categories (December 13, 2026).
 
-Recognition, validation against the course, approval with a from → to card, and the shared
-save path the Activities page also uses.
+Routing, validation against the course, approval from the chat card (task 23 step 3) or the
+review page, and the shared save path both use.
 """
 import json
 import re
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from musai.ai import gemini
+from musai.assistant import course_reader
 from musai.db import engine
 from musai.grading import mapping_prompt
 from musai.grading.mapping_changes import MappingError
@@ -19,6 +20,8 @@ from musai.professors import get_or_create
 from musai.semesters import ensure_current_semester
 from musai.web.app import app
 from musai.web import routes_content
+from tests.test_content_assistant import wait
+from tests.test_course_questions import REAL_ROUTE
 
 
 @pytest.mark.parametrize("prompt", [
@@ -28,20 +31,11 @@ from musai.web import routes_content
     "pon el foro de bienvenida en la categoría examen",
     "Avisos doesn't count",
     "cambia la ponderación del foro a especial",
+    "Count the Unit 3 forum in Parcial 2",
 ])
-def test_period_and_category_requests_are_recognized(prompt):
-    assert mapping_prompt.recognized(prompt)
-
-
-@pytest.mark.parametrize("prompt", [
-    "crea una pestaña Parcial 2 con un foro",
-    "mueve el quiz a la pestaña Unidad 3",
-    "califica las tareas del parcial 2",
-    "cambia la fecha del quiz del parcial 1",
-    "Create a quiz about greetings",
-])
-def test_other_requests_go_elsewhere(prompt):
-    assert not mapping_prompt.recognized(prompt)
+def test_period_and_category_requests_reach_the_router(prompt):
+    """The router sorts them (task 23 step 3); no command skips it with a mapping word in it."""
+    assert course_reader.needs_router(prompt)
 
 
 STATE = {
@@ -102,33 +96,56 @@ def mapped_course():
         return owner, course, first, second, avisos, quiz
 
 
-def test_the_assistant_proposes_and_saves_only_after_approval(sign_in, monkeypatch, mapped_course):
-    owner, course, first, second, avisos, quiz = mapped_course
+def _chat(monkeypatch, *changes, message="Ready"):
+    """The router answers "mapping"; the mapping call answers `changes`. Returns what it saw."""
     seen = {}
 
     def generate(**kwargs):
+        if kwargs["profile"].name == "course_router":
+            return gemini.AiResult(ok=True, text=json.dumps({"kind": "mapping"}), calls=1)
+        assert kwargs["profile"].name == "activity_mapping"
         seen.update(json.loads(kwargs["contents"]))
-        return gemini.AiResult(ok=True, text=_answer(
-            {"activity": avisos.id, "period": "unassigned", "category": "unassigned"},
-            {"activity": quiz.id, "period": str(second.id), "category": "exam"}))
+        return gemini.AiResult(ok=True, text=_answer(*changes, message=message), calls=1)
 
+    monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
     monkeypatch.setattr(gemini, "generate", generate)
+    return seen
+
+
+def _ask(client, owner, course, csrf, prompt):
+    client.post(f"/courses/{course.id}/content-assistant/propose", data={"csrf": csrf, "prompt": prompt})
+    return wait(owner.email)
+
+
+def test_the_chat_proposes_and_saves_only_after_approval(sign_in, monkeypatch, mapped_course):
+    owner, course, first, second, avisos, quiz = mapped_course
+    seen = _chat(monkeypatch, {"activity": avisos.id, "period": "unassigned", "category": "unassigned"},
+                 {"activity": quiz.id, "period": str(second.id), "category": "exam"})
     client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
     csrf = routes_content._csrf(owner.id, course.id)
-    sent = client.post(f"/courses/{course.id}/content-assistant/propose",
-                       data={"csrf": csrf, "prompt": "Avisos no cuenta y mueve Quiz 3 al Parcial 2"})
-    assert sent.status_code == 303
-    review_url = sent.headers["location"]
-    assert re.fullmatch(rf"/courses/{course.id}/activities/proposal/[0-9a-f]{{32}}", review_url)
+    job = _ask(client, owner, course, csrf, "Avisos no cuenta y mueve Quiz 3 al Parcial 2")
+    result = job["result"]
+    assert result["route"] == "mapping" and result["mapping"]["count"] == 2 and not result["mapping"]["saved"]
     assert {a["name"] for a in seen["activities"]} == {"Avisos", "Quiz 3"}
-    page = client.get(review_url)
-    assert "btn-change" in page.text and "Does not count" in page.text and "Parcial 2 · Exam" in page.text
+    assert seen["reply_language"] == "English"
+    text = result["answer"]["text"]
+    assert "Nothing is saved yet" in text and "**Avisos**: Parcial 1 · General → Does not count" in text
+    assert "**Quiz 3**: Parcial 1 · Exam → Parcial 2 · Exam" in text
+    review_url = result["answer"]["review_url"]
+    token = result["mapping"]["token"]
+    assert review_url == f"/courses/{course.id}/activities/proposal/{token}"
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-mapping-apply" in card and "data-answer-review" in card
+    page = client.get(review_url)  # the same proposal, on the Activities page
+    assert "Does not count" in page.text and "Parcial 2 · Exam" in page.text
     with Session(engine) as sess:  # nothing saved yet
         assert sess.get(Activity, quiz.id).partial_id == first.id
 
-    assert client.post(review_url, data={"csrf": "wrong"}).status_code == 403
-    saved = client.post(review_url, data={"csrf": csrf, "decision": "approve"})
-    assert saved.status_code == 303 and saved.headers["location"].endswith("/activities?saved=1")
+    apply = f"/courses/{course.id}/content-assistant/{job['id']}/mapping/apply"
+    assert client.post(apply, data={"csrf": "wrong"}, headers={"HX-Request": "true"}).status_code == 403
+    saved = client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert saved.status_code == 200 and "data-mapping-saved" in saved.text
+    assert f'delete:a[data-answer-review][href$="/activities/proposal/{token}"]' in saved.text
     with Session(engine) as sess:
         assert sess.get(Activity, quiz.id).partial_id == second.id
         assert sess.get(Activity, avisos.id).partial_id is None
@@ -136,17 +153,38 @@ def test_the_assistant_proposes_and_saves_only_after_approval(sign_in, monkeypat
         row = sess.exec(select(AuditLog).where(AuditLog.action == "activity_mapping_changed",
                                                AuditLog.target == str(course.id))).one()
         assert not row.dry_run and row.actor == owner.email
+    after = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-mapping-saved" in after and "data-mapping-apply" not in after and "data-answer-review" not in after
+    again = client.post(apply, data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "data-mapping-refused" in again.text and "already saved" in again.text
     assert client.get(review_url).status_code == 404  # single use
+
+
+def test_the_review_page_still_approves_a_chat_proposal(sign_in, monkeypatch, mapped_course):
+    owner, course, first, second, avisos, quiz = mapped_course
+    _chat(monkeypatch, {"activity": quiz.id, "period": str(second.id), "category": "exam"})
+    client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
+    csrf = routes_content._csrf(owner.id, course.id)
+    job = _ask(client, owner, course, csrf, "mueve Quiz 3 al Parcial 2")
+    review_url = job["result"]["answer"]["review_url"]
+    assert client.post(review_url, data={"csrf": "wrong"}).status_code == 403
+    saved = client.post(review_url, data={"csrf": csrf, "decision": "approve"})
+    assert saved.status_code == 303 and saved.headers["location"].endswith("/activities?saved=1")
+    with Session(engine) as sess:
+        assert sess.get(Activity, quiz.id).partial_id == second.id
+    # The card's Approve finds the proposal gone and says so; nothing is saved twice.
+    gone = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/mapping/apply",
+                       data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "data-mapping-refused" in gone.text
 
 
 def test_a_stale_proposal_is_refused(sign_in, monkeypatch, mapped_course):
     owner, course, first, second, avisos, quiz = mapped_course
-    monkeypatch.setattr(gemini, "generate", lambda **_: gemini.AiResult(ok=True, text=_answer(
-        {"activity": quiz.id, "period": str(second.id), "category": "exam"})))
+    _chat(monkeypatch, {"activity": quiz.id, "period": str(second.id), "category": "exam"})
     client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
     csrf = routes_content._csrf(owner.id, course.id)
-    review_url = client.post(f"/courses/{course.id}/content-assistant/propose",
-                             data={"csrf": csrf, "prompt": "mueve Quiz 3 al Parcial 2"}).headers["location"]
+    job = _ask(client, owner, course, csrf, "mueve Quiz 3 al Parcial 2")
+    review_url = job["result"]["answer"]["review_url"]
     with Session(engine) as sess:
         row = sess.get(Activity, quiz.id)
         row.category = "general"
@@ -154,9 +192,26 @@ def test_a_stale_proposal_is_refused(sign_in, monkeypatch, mapped_course):
         sess.commit()
     refused = client.post(review_url, data={"csrf": csrf, "decision": "approve"})
     assert refused.status_code == 409 and "changed since this proposal" in refused.text
+    card = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/mapping/apply",
+                       data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert "data-mapping-refused" in card.text and "changed since this proposal" in card.text
     with Session(engine) as sess:
         assert sess.get(Activity, quiz.id).partial_id == first.id
         token = review_url.rsplit("/", 1)[1]
         assert sess.get(GradebookProposal, token) is not None
     # A mapping token is not a Gradebook proposal.
     assert client.get(f"/courses/{course.id}/grades/review/{token}").status_code == 404
+
+
+def test_a_question_back_or_no_change_gets_no_card(sign_in, monkeypatch, mapped_course):
+    owner, course, first, second, avisos, quiz = mapped_course
+    _chat(monkeypatch, message="Which quiz do you mean?")
+    client = sign_in(TestClient(app, follow_redirects=False), email=owner.email)
+    csrf = routes_content._csrf(owner.id, course.id)
+    job = _ask(client, owner, course, csrf, "Move the quiz to another period")
+    assert job["result"]["answer"]["text"] == "Which quiz do you mean?" and "mapping" not in job["result"]
+    _chat(monkeypatch, {"activity": quiz.id, "period": str(first.id), "category": "exam"}, message="")
+    job = _ask(client, owner, course, csrf, "Quiz 3 counts in Parcial 1")
+    assert "already count there" in job["result"]["answer"]["text"] and "mapping" not in job["result"]
+    card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "data-mapping-apply" not in card

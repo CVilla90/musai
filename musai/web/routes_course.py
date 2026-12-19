@@ -712,47 +712,6 @@ def _mapping_page(request, course, *, proposal=None, token="", error="", status=
     }, status_code=status)
 
 
-def mapping_proposal(request, sess, professor, course, prompt):
-    """A Course Assistant request to change where activities count: propose, never save."""
-    from secrets import token_hex
-
-    from musai import access, metering
-    from musai.ai import budget, gemini
-    from musai.grading import mapping_prompt
-    from musai.grading.mapping_changes import MappingError
-    from musai.models import GradebookProposal
-    from musai.web.language import current
-
-    state = mapping_prompt.course_state(sess, course.id)
-    if not state["activities"]:
-        return _mapping_page(request, course, error="Import this course's activities first.", status=409)
-    allowed, _ = budget.check(sess, professor.email, is_admin=access.is_owner(professor.email))
-    sess.commit()
-    if not allowed:
-        return _mapping_page(request, course, error="You have reached today's AI limit. Try again tomorrow.", status=429)
-    result = gemini.generate(system=mapping_prompt.SYSTEM, profile=mapping_prompt.PROFILE,
-                             response_schema=mapping_prompt.SCHEMA,
-                             contents=mapping_prompt.context(state, course_name=f"{course.subject} · {course.group_code}",
-                                                             prompt=prompt, language=current(request)))
-    if result.calls:
-        budget.record(sess, professor.email, result)
-        sess.commit()
-        metering.record_safely(professor.email, "activity_mapping", detail=str(course.id), requests=result.calls,
-                               tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
-    if not result.ok:
-        return _mapping_page(request, course, error="Gemini could not prepare a proposal. Try again in a moment.",
-                             status=502)
-    try:
-        proposal = mapping_prompt.validated(result.text, state)
-    except MappingError as exc:
-        return _mapping_page(request, course, error=str(exc), status=422)
-    token = token_hex(16)
-    sess.add(GradebookProposal(token=token, course_id=course.id,
-                               payload={"kind": "mapping", "prompt": prompt, **proposal}))
-    sess.commit()
-    return RedirectResponse(f"/courses/{course.id}/activities/proposal/{token}", status_code=303)
-
-
 def _mapping_proposal(sess, course_id, token):
     from datetime import datetime, timedelta
 
@@ -778,8 +737,6 @@ def mapping_confirm(request: Request, course_id: int, token: str, csrf: str = Fo
                     decision: Literal["approve", "decline"] = Form("approve")):
     import hmac
 
-    from musai import audit
-    from musai.grading import mapping_changes, mapping_prompt
     from musai.web.routes_content import _csrf
 
     with Session(engine, expire_on_commit=False) as sess:
@@ -787,28 +744,44 @@ def mapping_confirm(request: Request, course_id: int, token: str, csrf: str = Fo
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload the page and try again.")
         row = _mapping_proposal(sess, course_id, token)
-        changes = row.payload["changes"]
-        if decision == "decline" or not changes:
+        if decision == "decline" or not row.payload["changes"]:
             sess.delete(row)
             sess.commit()
             return RedirectResponse(f"/courses/{course_id}", status_code=303)
-        state = mapping_prompt.course_state(sess, course_id)
-        if any(state["activities"].get(change["activity"], {}).get("period") != change["from"]["period"]
-               or state["activities"][change["activity"]]["category"] != change["from"]["category"]
-               for change in changes):
-            return _mapping_page(request, course, proposal=row.payload, token=token, status=409,
-                                 error="An activity changed since this proposal. Ask the Course Assistant again.")
-        wanted = [(sess.get(Activity, change["activity"]), change["to"]["period"], change["to"]["category"])
-                  for change in changes]
-        try:
-            mapping_changes.apply(sess, course_id, wanted)
-        except mapping_changes.MappingError as exc:
-            sess.rollback()
-            return _mapping_page(request, course, proposal=row.payload, token=token, error=str(exc), status=409)
-        audit.log(sess, "activity_mapping_changed", actor=professor.email, env=course.moodle_env,
-                  target=str(course.id), dry_run=False,
-                  detail={"source": "course_assistant", "changes": [
-                      {"activity": c["activity"], "name": c["name"], "from": c["from"], "to": c["to"]} for c in changes]})
-        sess.delete(row)
-        sess.commit()
+        payload = row.payload
+        error = apply_mapping(sess, professor, course, row)
+        if error:
+            return _mapping_page(request, course, proposal=payload, token=token, error=error, status=409)
     return RedirectResponse(f"/courses/{course_id}/activities?saved=1", status_code=303)
+
+
+def apply_mapping(sess, professor, course, row) -> str:
+    """Save an approved mapping proposal: "" when saved, else why not (shown with `msg`).
+
+    Shared by the review page and the chat card (task 23 step 3). Refuses when any activity moved
+    since the proposal, so an approval always saves exactly the from → to the professor saw.
+    """
+    from musai import audit
+    from musai.assistant import course_mapping
+    from musai.grading import mapping_changes, mapping_prompt
+
+    changes = row.payload["changes"]
+    state = mapping_prompt.course_state(sess, course.id)
+    if any(state["activities"].get(change["activity"], {}).get("period") != change["from"]["period"]
+           or state["activities"][change["activity"]]["category"] != change["from"]["category"]
+           for change in changes):
+        return course_mapping.CHANGED
+    wanted = [(sess.get(Activity, change["activity"]), change["to"]["period"], change["to"]["category"])
+              for change in changes]
+    try:
+        mapping_changes.apply(sess, course.id, wanted)
+    except mapping_changes.MappingError as exc:
+        sess.rollback()
+        return str(exc)
+    audit.log(sess, "activity_mapping_changed", actor=professor.email, env=course.moodle_env,
+              target=str(course.id), dry_run=False,
+              detail={"source": "course_assistant", "changes": [
+                  {"activity": c["activity"], "name": c["name"], "from": c["from"], "to": c["to"]} for c in changes]})
+    sess.delete(row)
+    sess.commit()
+    return ""

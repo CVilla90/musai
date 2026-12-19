@@ -100,12 +100,12 @@
   {% else %}
   <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink">
     {{ mark() }}
-    {{ t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Working out the new dates…') if result.route == 'dates' else t('Preparing your proposal…') }}
+    {{ t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Working out the new dates…') if result.route == 'dates' else t('Checking where activities count…') if result.route == 'mapping' else t('Preparing your proposal…') }}
   </h3>
   {% endif %}
   {% if content_job.pausing %}
   <p class="mt-2 text-sm text-muted">{{ t('Pausing after the current step…') }}</p>
-  {% elif result.steps and msg(result.steps[-1].msg) not in (t('Looking it up…'), t('Working out the new dates…')) %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+  {% elif result.steps and msg(result.steps[-1].msg) not in (t('Looking it up…'), t('Working out the new dates…'), t('Checking where activities count…')) %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
   <p class="mt-2 text-sm text-muted" data-content-connection hidden>{{ t('Reconnecting to check progress…') }}</p>
   {% if content_job.can_pause %}
   <form class="mt-3" method="post" action="{{ assistant_url }}/{{ content_job.id }}/pause">
@@ -162,6 +162,16 @@
   </form>
   {% elif result.dates and result.dates.applied %}
   <p class="mt-2 text-sm"><a class="underline" href="/courses/{{ course.id }}/cronograma?job_id={{ result.dates.applied }}" data-dates-applied>{{ t('See the date update') }}</a></p>
+  {% elif result.mapping and not result.mapping.saved %}
+  {# Task 23 step 3: where activities count, saved in MUS+AI only, so the card's Approve is enough. #}
+  <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/mapping/apply"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/mapping/apply" hx-swap="outerHTML" data-mapping-apply>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-accent" type="submit">{{ t('Approve and save') }}</button>
+  </form>
+  {% elif result.mapping and result.mapping.saved %}
+  <p class="mt-2 text-sm" data-mapping-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}
+    <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('See the Activities page') }}</a></p>
   {% endif %}
   {% else %}
   <p class="{{ '' if answer else 'mt-2 text-sm ' }}text-ink">{{ proposal.message }}</p>

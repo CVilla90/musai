@@ -168,6 +168,9 @@
     {% if r.download or r.course_url or (state == 'done' and kind in ('map_courses', 'course_restore')) %}
     <div class="job-footer">
       {% if r.download %}
+      {% if r.file and '?file=' in r.download %}
+      <p class="font-semibold">{{ r.file.split('\\')[-1].split('/')[-1] }}</p>
+      {% endif %}
       <a href="{{ r.download }}" class="btn btn-accent">{{ t('Download the .mbz') }}</a>
       {% if r.file and r.bytes is number %}<span>{{ (r.bytes / 1048576) | round(1) }} MB</span>{% endif %}
       {% if r.manifest and r.manifest.activities is defined %}

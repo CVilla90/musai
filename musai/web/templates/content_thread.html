@@ -34,8 +34,8 @@
 
 {% macro answer_body(answer, decision=none) -%}
   {% if decision %}
-  <details class="chat-local-proposal"{% if not (decision.saved or decision.declined) %} open{% endif %}>
-    <summary>{{ t('Original proposal') }}</summary>
+  <details class="chat-local-proposal"{% if not (decision.saved or decision.declined or decision.applied) %} open{% endif %}>
+    <summary>{% if decision.preview %}<span class="job-mode" data-mode="dry">{{ t('DRY-RUN') }}</span> {{ t('Grading preview') }}{% else %}{{ t('Original proposal') }}{% endif %}</summary>
   {% endif %}
   <div class="assistant-markdown prose text-ink" data-answer-text>{{ answer.text | assistant_markdown }}</div>
   {% if answer.sources %}
@@ -44,10 +44,11 @@
     {% for source in answer.sources %}<span data-source-id="{{ source.id }}">{{ source.title }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
   </p>
   {% endif %}
-  {% if decision %}</details>{% endif %}
+  {% if decision and not decision.preview %}</details>{% endif %}
   {% if answer.review_url %}
-  <p class="mt-3"><a class="btn {{ 'btn-ghost' if answer.applicable else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
+  <p class="mt-3"><a class="btn {{ 'btn-ghost' if answer.applicable or (decision and decision.preview) else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
   {% endif %}
+  {% if decision and decision.preview %}</details>{% endif %}
 {%- endmacro %}
 
 {% macro user_bubble(job) -%}
@@ -118,7 +119,10 @@
     {% elif state == 'answer' %}
       {% if result.answer %}
       {% set local = result.gradebook or result.mapping %}
-      {{ answer_body(result.answer, local) }}
+      {{ answer_body(result.answer, local or result.grading) }}
+      {% if result.grading and result.grading.applied %}
+      {% set run = result.grading.applied %}{% include "content_grading_started.html" %}
+      {% endif %}
       {% if local and (local.saved or local.declined) %}
       <p class="chat-local-outcome">{{ msg('Declined. Nothing was saved.') if local.declined else msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}</p>
       {% endif %}

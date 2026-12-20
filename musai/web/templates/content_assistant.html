@@ -385,11 +385,48 @@
     })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
+      // A live request gets one attempt. Leave the preview available if the reply is lost.
+      root.addEventListener('htmx:beforeRequest', event => {
+        const card = event.detail.elt;
+        if (!card.matches('[data-grading-apply]')) return;
+        const controls = card.querySelector('fieldset');
+        if (controls.disabled || !card.elements.confirm_grading.checked) return event.preventDefault();
+        controls.disabled = true;
+        const note = card.querySelector('[role=status]');
+        note.textContent = {{ t('Starting live grading…') | tojson }};
+        note.hidden = false;
+      });
+      root.addEventListener('htmx:beforeSwap', event => {
+        const {target, xhr} = event.detail;
+        if (!target.matches('[data-grading-apply]') || !event.detail.shouldSwap) return;
+        const fragment = document.createElement('template');
+        fragment.innerHTML = xhr.responseText;
+        if (xhr.status !== 200 || fragment.content.childElementCount !== 1 ||
+            !fragment.content.firstElementChild.matches('[data-grading-started]')) event.detail.shouldSwap = false;
+      });
+      root.addEventListener('htmx:afterRequest', event => {
+        const {target, xhr} = event.detail;
+        if (!target.matches('[data-grading-apply]') || !target.isConnected) return;
+        const note = target.querySelector('[role=status]');
+        let reason;
+        if (xhr.status === 409) {
+          try { reason = JSON.parse(xhr.responseText).detail; }
+          catch { if (!xhr.responseText.trimStart().startsWith('<')) reason = xhr.responseText; }
+        }
+        target.elements.confirm_grading.checked = false;
+        note.textContent = typeof reason === 'string' && reason.trim() ? reason :
+          xhr.status === 403 ? {{ t('Reload Course Assistant and try again.') | tojson }} :
+          {{ t('MUS+AI could not confirm whether grading started. Check Grades and Moodle before trying again.') | tojson }};
+        note.className = 'chat-grading-warning';
+        target.querySelector('a').hidden = false;
+        note.focus();
+      });
       // Keep the original instructions available as history after a local save.
       root.addEventListener('htmx:afterSwap', event => {
-        if (!event.target.hasAttribute('data-gradebook-saved') && !event.target.hasAttribute('data-mapping-saved')) return;
+        if (!event.target.matches('[data-gradebook-saved],[data-mapping-saved],[data-grading-started]')) return;
         const proposal = event.target.closest('[data-answer]')?.querySelector('.chat-local-proposal');
         if (proposal) proposal.open = false;
+        if (event.target.hasAttribute('data-grading-started')) event.target.focus();
       });
       const thread = document.getElementById('content-thread');
       const empty = root.querySelector('[data-chat-empty]');
@@ -724,7 +761,7 @@
       // Registered before the page's other submit listeners, so a handled form stops here.
       document.addEventListener('submit', (event) => {
         const target = event.target;
-        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit]')
+        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit],[data-grading-apply]')
           && target.closest('#content-thread .chat-reply'));
         if (!handled || !window.fetch || event.defaultPrevented) return;
         event.preventDefault();

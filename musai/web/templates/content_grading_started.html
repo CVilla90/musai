@@ -1,3 +1,6 @@
-{# Task 23 step 4: the card's second confirmation started the Grades page's live run. Codex styles it. #}
-<p class="mt-2 text-sm" data-grading-started>{{ msg('Saving the marks in Moodle. Follow it on the Grades page.') }}
-  <a class="underline" href="/courses/{{ course.id }}/grader?job_id={{ run }}">{{ t('See the grading run') }}</a></p>
+{# Also shown in history. The run ID confirms a start, not its outcome. #}
+<p class="chat-grading" data-grading-started role="status" tabindex="-1">
+  <span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
+  {{ t('Grading started. Check the result on the Grades page.') }}
+  <a href="/courses/{{ course.id }}/grader?job_id={{ run }}">{{ t('See the grading run') }} →</a>
+</p>

@@ -89,6 +89,10 @@
   </form>
 
   <p id="hub-feedback" role="status" tabindex="-1" hidden></p>
+  <div id="hub-conflict" class="manage-warning" role="alert" tabindex="-1" hidden>
+    <p>{{ t('The home page changed since your preview. Preview it again before publishing.') }}</p>
+    <a class="manage-link" href="/courses/{{ course.id }}/hub" target="_blank" rel="noopener">{{ t('Open the latest preview in a new tab') }} ↗</a>
+  </div>
   <p id="hub-outdated" class="manage-warning" role="status" hidden>
     {{ t('Save and preview your changes before publishing.') }}
     <a class="manage-link" href="#hub-save">{{ t('Save and preview') }} ↑</a>
@@ -104,6 +108,7 @@
   const editor = document.getElementById('hub-editor');
   const preview = document.getElementById('hub-preview');
   const feedback = document.getElementById('hub-feedback');
+  const conflict = document.getElementById('hub-conflict');
   const outdated = document.getElementById('hub-outdated');
   const example = document.getElementById('hub-example');
   let pending = null;
@@ -112,10 +117,10 @@
   // Publish reads the saved record. Never send an earlier preview or carry overwrite consent forward.
   function sync() {
     const publish = preview.querySelector('form');
-    editor.querySelector('button').disabled = !!pending || !!preview.querySelector('[hx-trigger]');
-    outdated.hidden = !dirty || !publish;
+    editor.querySelector('button').disabled = !conflict.hidden || !!pending || !!preview.querySelector('[hx-trigger]');
+    outdated.hidden = !dirty || !publish || !conflict.hidden;
     if (!publish) return;
-    publish.querySelector('#hub-required').hidden = !dirty;
+    publish.querySelector('#hub-required').hidden = !dirty || !conflict.hidden;
     publish.querySelector('#hub-publishing').hidden = pending !== publish;
     publish.querySelector('button').disabled = dirty || !!pending;
     publish.elements.overwrite.disabled = dirty || !!pending;
@@ -133,7 +138,7 @@
     const {target, elt} = event.detail;
     if (target !== preview) return;
     const saving = elt === editor;
-    if (pending || preview.querySelector('[hx-trigger]') || (!saving && dirty)) return event.preventDefault();
+    if (pending || !conflict.hidden || preview.querySelector('[hx-trigger]') || (!saving && dirty)) return event.preventDefault();
     pending = elt;
     if (saving) dirty = false;
     feedback.textContent = editor.dataset.loading;
@@ -157,6 +162,14 @@
   });
   page.addEventListener('htmx:afterRequest', event => {
     if (!pending || event.detail.target !== preview) return;
+    if (pending !== editor && event.detail.xhr.status === 409) {
+      // Saving this tab's stale editor over the newer page would defeat the revision check.
+      pending = null;
+      conflict.hidden = false;
+      changed();
+      conflict.focus();
+      return;
+    }
     feedback.textContent = pending === editor
       ? {{ t('MUS+AI could not confirm the save. Review your entries and save again.') | tojson }}
       : {{ t('MUS+AI could not confirm publication. Check the course in Moodle before publishing again.') | tojson }};

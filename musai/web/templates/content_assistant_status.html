@@ -152,7 +152,7 @@
   {% elif proposal %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
-  {{ answer_body(result.answer, result.gradebook or result.mapping) }}
+  {{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   {# Task 23 step 2: the card above was the review; this confirms it (the same seal as the Dates page). #}
   <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
@@ -166,12 +166,21 @@
   {% set run = result.grading.applied %}{% include "content_grading_started.html" %}
   {% elif result.grading and result.grading.approval %}
   {# Task 23 step 4: the preview above saved nothing; this is the second confirmation before Moodle. #}
-  <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/grading/apply"
+  <form class="chat-grading" method="post" action="{{ assistant_url }}/{{ content_job.id }}/grading/apply"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/grading/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-grading-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="confirm_grading" value="save" required data-grading-confirm>
-      {{ t('I reviewed the preview. Grade these activities again and save the marks in Moodle.') }}</label>
-    <button class="btn btn-change mt-2" type="submit">{{ t('Save marks in Moodle') }}</button>
+    <div class="chat-grading-scope">
+      <span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
+      <strong>{{ t('1 activity') if result.grading.targets|length == 1 else t('{count} activities', count=result.grading.targets|length) }}</strong>
+      <span>{{ result.grading.student or t('All students with pending work') }}</span>
+    </div>
+    <fieldset>
+      <label><input type="checkbox" name="confirm_grading" value="save" required autocomplete="off" data-grading-confirm>
+        {{ t('I reviewed the preview. Grade these activities again and save the marks in Moodle.') }}</label>
+      <button class="btn btn-change" type="submit">{{ t('Save marks in Moodle') }}</button>
+    </fieldset>
+    <p role="status" tabindex="-1" hidden></p>
+    <a href="/courses/{{ course.id }}/grader" hidden>{{ t('See Grades') }} →</a>
   </form>
   {% elif result.mapping and result.mapping.declined %}
   <p class="mt-2 text-sm text-muted" data-mapping-declined>{{ msg('Declined. Nothing was saved.') }}</p>

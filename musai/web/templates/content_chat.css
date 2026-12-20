@@ -175,6 +175,20 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   min-height: 2.75rem; border-radius: 2rem; text-align: center;
 }
 .chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
+.chat-grading {
+  margin-block: .9rem; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 1rem; padding: 1rem; font-size: .94rem; color: var(--ink); overflow-wrap: anywhere;
+}
+.chat-grading-scope { display: flex; flex-wrap: wrap; gap: .45rem .75rem; align-items: center; }
+.chat-grading-scope span:last-child { color: var(--ink-soft); }
+.chat-grading fieldset { min-width: 0; }
+.chat-grading label { display: flex; align-items: flex-start; gap: .7rem; padding-block: .9rem; cursor: pointer; }
+.chat-grading input { width: 1.25rem; height: 1.25rem; flex: none; margin-top: .1rem; accent-color: #1d4ed8; }
+.chat-grading .btn { min-height: 2.75rem; border-radius: 2rem; }
+.chat-grading [role=status] { margin-top: .7rem; font-weight: 560; scroll-margin-block: 1rem; }
+.chat-grading-warning { padding: .8rem; color: var(--warning); background: var(--warning-tint); border-radius: .7rem; }
+.chat-grading a:not([hidden]) { display: flex; align-items: center; min-height: 2.75rem; width: fit-content; font-weight: 630; color: var(--accent-deep); text-decoration: underline; }
+.chat-grading :focus-visible, .chat-grading:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
 .chat :is([data-gradebook-saved], [data-mapping-saved], [data-gradebook-declined], [data-mapping-declined],
           [data-gradebook-refused], [data-mapping-refused], .chat-local-outcome) {
   padding: .8rem 1rem; margin-top: .8rem; border-radius: .9rem;

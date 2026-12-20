@@ -1,17 +1,19 @@
 {% from "chrome.html" import grading_moodle_link, grading_status with context %}
 {% from "job_feedback.html" import heading, quick_log with context %}
 {% set running = job.running and not job.stale %}
-{% set live = job.params.get('live_grading') %}
+{# A later change to activity mapping must not relabel an earlier run. #}
+{% set mode = job.params.get('mode') or ('live' if job.params.get('live_grading') else 'preview' if job.params.get('dry_run') else '') %}
+{% set live = mode == 'live' %}
+{% set origin = job.params.get('origin') %}
 {% set results = job.result.get('activities', {}) %}
 {% set attention = ['moodle_saved', 'moodle_save_pending', 'unavailable', 'changed', 'student_not_found'] %}
 {% set needs_review = results.values() | selectattr('state', 'in', attention) | list
                       or results.values() | selectattr('unavailable') | list %}
 {% set state = 'running' if running else 'unknown' if job.stale else 'failed' if job.status == 'failed'
                else 'review' if needs_review else 'done' %}
-{# Checks can import official grades locally. Only label a draft as a dry run. #}
-{% set draft_ids = run_records.values() | selectattr('action', 'equalto', 'draft') | map(attribute='activity.id') | list %}
-{% set preview = job.params.get('dry_run') or results.values() | selectattr('plans') | list
-                 or (job.params.activities and not job.params.activities | reject('in', draft_ids) | list) %}
+{% set modes = {'preview': t('Grading preview'), 'live': t('Live grading'),
+                'gradebook_check': t('Gradebook check'), 'preview_and_check': t('Drafts and Gradebook check'),
+                'status': t('Activity status check')} %}
 {% set title = t('Grading results') %}
 {% if running %}{% set title = t('Grading selected activities…') if live else t('Checking selected activities…') %}
 {% elif job.stale %}{% set title = t('This grading run was interrupted.') %}
@@ -21,7 +23,16 @@
          aria-label="{{ t('Grading results') }}" id="grading-results"
          {% if running %}hx-get="/courses/{{ course.id }}/grader/runs/{{ job.id }}"
          hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
-  {{ heading(title, state, job, 'live' if live else 'dry' if preview else none) }}
+  {{ heading(title, state, job, 'live' if live else 'dry' if mode == 'preview' else none) }}
+  {% if mode in modes %}
+  <p class="job-keep">
+    <strong>{{ modes[mode] }}</strong>
+    {% if origin == 'assistant' %} · {{ t('Course Assistant') }}{% elif origin == 'grades' %} · {{ t('Grades') }}{% endif %}
+    {% if mode in ('gradebook_check', 'preview_and_check') %}
+    <span class="block">{{ t('This check imports official Moodle marks into the Gradebook.') }}</span>
+    {% endif %}
+  </p>
+  {% endif %}
   {% if job.params.get('one_student') %}
   <p class="job-keep">{{ t('This run covered one student. The queue below uses the course filters.') }}</p>
   {% endif %}

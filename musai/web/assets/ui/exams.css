@@ -81,6 +81,10 @@
 .exam-score { display: inline-block; min-width: 3.2rem; border-radius: .6rem; padding: .28rem .5rem; text-align: center; background: var(--line-soft); color: var(--ink); }
 .exam-adjust { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem 1.5rem; padding: 0 1rem 1rem; }
 .exam-adjust .exam-facts { grid-column: 1/-1; margin-top: 0; }
+.exam-adjust [data-partial-not-ready] { grid-column: 1/-1; margin-top: .7rem; }
+.exam-adjust [data-partial-not-ready] a { display: flex; width: fit-content; min-height: 2.75rem; align-items: center; }
+#partial-recompute { scroll-margin-block: 5rem; }
+.exam-student[data-partial-editable="false"] .exam-toggle { color: var(--ink-soft); white-space: normal; }
 .exam-adjust form { display: grid; gap: .75rem; align-content: start; justify-items: start; }
 .exam-adjust label { width: 100%; font-size: .9rem; font-weight: 580; }
 .exam-adjust input { margin-top: .3rem; }

@@ -60,7 +60,7 @@
 
       {% if last_backup %}
       <div class="transfer-download">
-        <p class="manage-hint">{{ t('Most recent archive on this machine') }}</p>
+        <p class="manage-hint">{{ t('Latest backup created by MUS+AI') }}</p>
         <strong>{{ last_backup.fullname or last_backup.name }}</strong>
         {% if last_backup.fullname %}<p class="manage-hint">{{ last_backup.name }}</p>{% endif %}
         {% if last_backup.ok is sameas false %}
@@ -100,7 +100,7 @@
 
   {# One destination for every action. The shared progress card owns subsequent GETs. #}
   <div id="transfer-work" tabindex="-1" role="region" aria-label="{{ t('Job details') }}"></div>
-  <p class="manage-note" id="transfer-latest" hidden>{{ t('The download opens the latest backup for that course. It may differ from the file in this job.') }}</p>
+  <p class="manage-note" id="transfer-latest" hidden>{{ t('This older receipt links to the latest backup for the course.') }}</p>
   <p class="manage-warning" id="transfer-other" hidden>{{ t('This check belongs to another course. Open that course to restore its backup.') }}</p>
   <section id="transfer-recent" tabindex="-1">
     <div class="manage-row">
@@ -187,9 +187,9 @@
       archive.value = '';
       file.textContent = prompt;
     } else {
-      // A new archive can change what the course's download URL returns.
       page.dataset.started = 'true';
-      page.querySelector('.transfer-download')?.remove();
+      // A named archive stays available through a restore. Refresh the latest after a new backup.
+      if (elt.getAttribute('hx-post')?.endsWith('/backup')) page.querySelector('.transfer-download')?.remove();
     }
     show(elt.dataset.pending || {{ t('Starting the restore…') | tojson }});
   });
@@ -201,6 +201,7 @@
       form.hidden = true;
       other.hidden = false;
     }
+    // Only receipts created before named downloads use the legacy course-wide URL.
     latest.hidden = !work.querySelector('a[href$="/backup/download"]');
     lock(!!work.querySelector('[hx-trigger]'));
     if (event.target === work) reveal();

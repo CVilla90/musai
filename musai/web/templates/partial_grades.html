@@ -27,28 +27,29 @@
     <a href="/courses/{{ course.id }}/partial/{{ partial.id }}/dryrun" class="btn btn-accent">{{ t('Review SEGA grades') }} →</a>
   </header>
 
+  {% if refused %}
+  <p class="exam-note exam-error" role="alert" data-partial-refused="{{ refused }}">
+    {%- if refused == 'recompute' %}{{ t('Nothing was saved. Recompute exact grades first, then adjust this student.') }}
+    {%- else %}{{ t('Nothing was saved. Enter a number from 0 to 10.') }}{% endif %}</p>
+  {% endif %}
   <div class="card-flat exam-panel">
     <div class="exam-counts">
       <strong>{{ t('{count} graded', count=n_graded) }}</strong>
       <span>{{ t('{count} passing', count=n_pass) }} (≥ 7.0)</span>
       <span>{{ t('{auto} adjusted automatically · {manual} manually', auto=n_auto, manual=n_manual) if n_curved else t('no curve applied') }}</span>
       {% if n_extra %}<span>{{ t('{count} with extra credit', count=n_extra) }}</span>{% endif %}
+      {% if rows and n_editable is defined %}<span>{{ t('{ready} of {total} ready to adjust', ready=n_editable, total=rows|length) }}</span>{% endif %}
     </div>
     <div class="exam-actions">
       <form method="post" action="/courses/{{ course.id }}/partial/{{ partial.id }}/compute"
             data-loading="{{ t('Recomputing grades…') }}"
             data-steps="{{ t('reading mapped activities|averaging general (60%)|special 20% · exam 20%|converting to 0–10') }}">
-        <button class="btn btn-ghost">{{ t('Recompute exact grades') }}</button>
+        <button class="btn btn-ghost" id="partial-recompute">{{ t('Recompute exact grades') }}</button>
       </form>
       <a class="exam-link" href="/courses/{{ course.id }}/weights?period={{ partial.id }}">{{ t('Edit weights') }}</a>
     </div>
     <p>{{ t('Recompute to store exact grades in MUS+AI before making adjustments. The curve preserves manual grades.') }}
       {{ t('Missing activities count as 0.') }}</p>
-    {% if refused %}
-    <p class="manage-warning" role="alert" data-partial-refused="{{ refused }}">
-      {%- if refused == 'recompute' %}{{ t('Nothing was saved. Recompute exact grades first, then adjust this student.') }}
-      {%- else %}{{ t('Nothing was saved. Enter a number from 0 to 10.') }}{% endif %}</p>
-    {% endif %}
     <details class="exam-curves">
       <summary>{{ t('Group adjustments') }}</summary>
       <p>{{ t('The square-root curve raises lower grades the most and keeps 10 at 10. Extra credit is added afterwards.') }}</p>
@@ -90,10 +91,15 @@
         </span>
         <span><small>{{ t('Extra') }}</small>{{ '+' ~ score(row.extra) if row.extra else '—' }}</span>
         <span><small>{{ t('Final') }}</small><strong class="exam-score">{{ score(row.final_10) }}</strong></span>
-        <span class="exam-toggle">{{ t('Adjust') }} <span aria-hidden="true">⌄</span></span>
+        <span class="exam-toggle">{{ t('Adjust') if row.editable else t('Details') }} <span aria-hidden="true">⌄</span></span>
       </summary>
       <div class="exam-adjust">
-        {% if not row.editable %}<p class="manage-hint" data-partial-not-ready>{{ t('Recompute exact grades before adjusting this student.') }}</p>{% endif %}
+        {% if not row.editable %}
+        <p class="exam-note exam-caution" data-partial-not-ready>
+          {{ t('Recompute exact grades before adjusting this student.') }}
+          <a class="exam-link" href="#partial-recompute">{{ t('Recompute exact grades') }} ↑</a>
+        </p>
+        {% endif %}
         <dl class="exam-facts">
           {% for key in shares %}
           <div>
@@ -103,6 +109,7 @@
           </div>
           {% endfor %}
         </dl>
+        {% if row.editable %}
         <div>
           <form method="post" action="/courses/{{ course.id }}/partial/{{ partial.id }}/override"
                 data-loading="{{ t('Saving marks…') }}">
@@ -138,6 +145,7 @@
           </label>
           <button class="btn btn-ghost">{{ t('Save extra') }}</button>
         </form>
+        {% endif %}
       </div>
     </details>
     {% endfor %}

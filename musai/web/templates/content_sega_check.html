@@ -1,31 +1,56 @@
-{# Task 23 step 5B-1: the chat's read-only SEGA check. Polls only while the check runs. Codex styles it. #}
+{# Read-only comparison. Only the running fragment schedules another request. #}
+{% from "job_feedback.html" import elapsed with context %}
 {% set running = check.running and not check.stale %}
 {% set r = check.result or {} %}
-<div class="mt-2 text-sm" data-sega-check-result="{{ 'running' if running else 'unknown' if check.stale else 'done' if r.ok else 'failed' }}"
+{% set state = 'running' if running else 'unknown' if check.stale else 'done' if r.ok else 'failed' %}
+<div class="sega-status" data-sega-check-result="{{ state }}"
      {% if running %}hx-get="/courses/{{ course.id }}/content-assistant/{{ job_id }}/sega/check/{{ check.id }}"
      hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if running %}
-  <p role="status">{{ msg('Reading SEGA (read-only)…') }}</p>
-  {% elif check.stale %}
-  <p role="alert">{{ t('This SEGA check was interrupted. Nothing was written to SEGA.') }}</p>
-  {% elif not r.ok %}
-  <p role="alert" class="text-danger">{{ msg(r.error or 'The SEGA check could not finish. Nothing was written to SEGA.') }}</p>
+  <div class="sega-heading">
+    <strong role="status">{{ msg('Reading SEGA (read-only)…') }}</strong>
+    {{ elapsed(check, state) }}
+  </div>
+  {% elif check.stale or not r.ok %}
+  <div role="alert">
+    <p>{{ t('This SEGA check was interrupted. Nothing was written to SEGA.') if check.stale else msg(r.error or 'The SEGA check could not finish. Nothing was written to SEGA.') }}</p>
+    {% if check.stale or not r.error or r.error == 'The SEGA check could not finish. Nothing was written to SEGA.' %}
+    <p>{{ t('Ask for a new check in the chat.') }}</p>
+    {% endif %}
+  </div>
   {% else %}
   {% set d = r.diff %}
+  <div class="sega-heading">
+    <strong>{{ t('SEGA comparison') }}</strong>
+    {{ elapsed(check, state) }}
+  </div>
+  <div role="status">
+    {% if r.ready %}
+    <p data-sega-ready>
+      <strong>{{ t('No conflicts found in this check.') }}</strong>
+      {{ t('Nothing was saved to SEGA.') }}
+    </p>
+    {% else %}
+    <p data-sega-blocked>
+      {% if d.extra_in_sega or not (d.differs or d.unreadable) %}
+      <strong>{{ t('Check the group and roster in SEGA.') }}</strong>
+      {% elif d.unreadable %}
+      <strong>{{ t('Check the unreadable grades in SEGA and compare again.') }}</strong>
+      {% else %}
+      <strong>{{ t('Review the differences in SEGA.') }}</strong>
+      {% endif %}
+      {% if d.differs %}{{ t('MUS+AI never overwrites a different grade.') }}{% endif %}
+      {{ t('Nothing was saved to SEGA.') }}
+    </p>
+    {% endif %}
+  </div>
   <ul data-sega-counts>
-    <li>{{ t('{count} already match in SEGA', count=d.matches) }}</li>
-    <li>{{ t('{count} blank in SEGA, ready to enter', count=d.blank) }}</li>
-    {% if d.differs %}<li><strong>{{ t('{count} have a different grade in SEGA', count=d.differs) }}</strong></li>{% endif %}
-    {% if d.missing_in_sega %}<li>{{ t('{count} not in SEGA (dropped students, skipped)', count=d.missing_in_sega) }}</li>{% endif %}
-    {% if d.extra_in_sega %}<li><strong>{{ t('{count} only in SEGA', count=d.extra_in_sega) }}</strong></li>{% endif %}
-    {% if d.unreadable %}<li><strong>{{ t('{count} could not be read', count=d.unreadable) }}</strong></li>{% endif %}
+    <li><span>{{ t('Matching grades') }}</span> <strong>{{ d.matches }}</strong></li>
+    <li><span>{{ t('Blank in SEGA') }}</span> <strong>{{ d.blank }}</strong></li>
+    {% if d.differs %}<li class="sega-issue"><span>{{ t('Different grades') }}</span> <strong>{{ d.differs }}</strong></li>{% endif %}
+    {% if d.missing_in_sega %}<li><span>{{ t('Absent from SEGA · skipped') }}</span> <strong>{{ d.missing_in_sega }}</strong></li>{% endif %}
+    {% if d.extra_in_sega %}<li class="sega-issue"><span>{{ t('Only in SEGA') }}</span> <strong>{{ d.extra_in_sega }}</strong></li>{% endif %}
+    {% if d.unreadable %}<li class="sega-issue"><span>{{ t('Unreadable grades') }}</span> <strong>{{ d.unreadable }}</strong></li>{% endif %}
   </ul>
-  {% if r.ready %}
-  <p data-sega-ready>{{ t('SEGA can take these grades. Saving from the chat comes in the next step; nothing was written to SEGA.') }}</p>
-  {% elif d.differs %}
-  <p data-sega-blocked>{{ t('SEGA already has a different grade for some students. MUS+AI never overwrites a grade in SEGA.') }}</p>
-  {% else %}
-  <p data-sega-blocked>{{ t('The SEGA group does not match the course roster, so these grades cannot be saved as they are.') }}</p>
-  {% endif %}
   {% endif %}
 </div>

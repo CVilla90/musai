@@ -51,6 +51,21 @@
   {% if decision and decision.preview %}</details>{% endif %}
 {%- endmacro %}
 
+{# The answer pairs names with grades. Keep student numbers out of the markup. #}
+{% macro sega_review(job, history=false) -%}
+  {% set card = job.result.sega %}
+  <div class="chat-sega" hx-history="false">
+    <div class="sega-heading">
+      <span class="job-mode" data-mode="dry">{{ t('DRY-RUN') }}</span>
+      <a class="partial-link" href="/courses/{{ course.id }}/partial/{{ card.period }}">{{ t('See the partial') }} →</a>
+    </div>
+    {% if history and card.check %}
+    <a class="partial-link" href="/courses/{{ course.id }}/workspace/content?proposal={{ job.id }}#content-proposal">{{ t('View SEGA check') }} →</a>
+    {% endif %}
+    {{ answer_body(job.result.answer) }}
+  </div>
+{%- endmacro %}
+
 {% macro user_bubble(job) -%}
   <div class="chat-bubble chat-bubble--user">
     {% if job.params.picture and job.picture_available is sameas false %}
@@ -118,7 +133,9 @@
       <p class="text-sm">{{ msg(result.error) }}</p>
     {% elif state == 'answer' %}
       {% if result.answer %}
-      {% if result.partials %}
+      {% if result.sega %}
+      {{ sega_review(job, history=true) }}
+      {% elif result.partials %}
       {% include "content_partials_review.html" %}
       {% if result.partials.saved %}
         {% with error='', url='/courses/' ~ course.id ~ '/partial/' ~ result.partials.period %}

@@ -1,4 +1,4 @@
-{% from "content_thread.html" import answer_body, expired, mark with context %}
+{% from "content_thread.html" import answer_body, expired, mark, sega_review with context %}
 {% from "content_questions.html" import review_questions with context %}
 {% set result = content_job.result %}
 {% set moodle_origin = 'https://' ~ result.moodle_host if result.moodle_host else content_origin %}
@@ -153,6 +153,7 @@
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
   {% if result.partials %}{% include "content_partials_review.html" %}
+  {% elif result.sega %}{{ sega_review(content_job) }}
   {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   {# Task 23 step 2: the card above was the review; this confirms it (the same seal as the Dates page). #}
@@ -185,13 +186,14 @@
   </form>
   {% elif result.sega and result.sega.check %}
   <div hx-get="{{ assistant_url }}/{{ content_job.id }}/sega/check/{{ result.sega.check }}" hx-trigger="load" hx-swap="outerHTML"
-       data-sega-check-load><p class="mt-2 text-sm text-muted">{{ msg('Reading SEGA (read-only)…') }}</p></div>
+       data-sega-check-load class="sega-status"><p role="status">{{ t('Loading the SEGA check…') }}</p></div>
   {% elif result.sega and result.sega.approval %}
   {# Task 23 step 5B-1: reads SEGA only. The save, with its second confirmation, is step 5B-2. #}
-  <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/sega/check"
+  <form class="sega-start" method="post" action="{{ assistant_url }}/{{ content_job.id }}/sega/check"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/sega/check" hx-swap="outerHTML" hx-disabled-elt="find button" data-sega-check>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn btn-ghost" type="submit">{{ t('Check against SEGA (read-only)') }}</button>
+    <button class="btn btn-accent" type="submit">{{ t('Check against SEGA (read-only)') }}</button>
+    <p role="status" hidden>{{ t('Starting the SEGA check…') }}</p>
   </form>
   {% elif result.partials and result.partials.saved %}
   {% with error='', url='/courses/' ~ course.id ~ '/partial/' ~ result.partials.period %}
@@ -205,9 +207,6 @@
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/partials/apply"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/partials/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-partials-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if result.partials.intent in ('clear_curve', 'curve', 'compute') %}
-    <p class="partial-limit">{{ t('If grades have changed since this preview, ask for a new one before approving.') }}</p>
-    {% endif %}
     <p class="partial-scope">{{ t('Saved in MUS+AI only when you approve. Moodle and SEGA stay as they are.') }}</p>
     <fieldset>
       <button class="btn {{ 'btn-danger' if removal else 'btn-change' }}" type="submit">

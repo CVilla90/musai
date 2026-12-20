@@ -176,7 +176,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 }
 .chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
-.chat-partials {
+.chat-partials, .chat-sega, .sega-status {
   padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);
   border-radius: 1rem; font-size: .92rem; font-variant-numeric: tabular-nums;
 }
@@ -201,10 +201,6 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .partial-approval, .partial-result { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .75rem; font-size: .9rem; }
 .partial-scope, .partial-result > span { flex: 1 1 15rem; }
 .partial-scope { color: var(--ink-soft); }
-.chat-partials [data-answer-text] > .partial-limit, .partial-approval .partial-limit {
-  flex-basis: 100%; padding: .65rem .8rem; border-radius: .7rem; color: var(--warning); background: var(--warning-tint);
-}
-.chat-partials .partial-limit { margin-top: .65rem; }
 .partial-approval fieldset { min-width: 0; }
 .partial-approval button { min-height: 2.75rem; border-radius: 2rem; }
 .partial-approval [role=status] { flex-basis: 100%; }
@@ -274,6 +270,36 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat .assistant-markdown table { display: block; max-width: 100%; overflow-x: auto; font-size: .9rem; }
 .chat .assistant-markdown :is(th,td) { text-align: left; min-width: 5rem; padding: .5rem .75rem; border-bottom: 1px solid var(--line); }
 .chat .assistant-markdown th { background: var(--line-soft); font-weight: 650; }
+
+/* SEGA checks use the server's short list of names. Only the comparison returns counts. */
+.chat-sega { padding-block: .4rem .9rem; }
+.sega-heading, .sega-start {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem;
+}
+.sega-heading { justify-content: space-between; }
+.chat .chat-sega .assistant-markdown { line-height: 1.45; }
+.chat-sega [data-answer-text] > p:first-child { font-size: 1rem; }
+.chat-sega [data-answer-text] > p:last-child, .sega-start [role=status] { color: var(--ink-soft); }
+.chat .chat-sega ul { padding-left: 0; list-style: none; }
+.chat .chat-sega li, [data-sega-counts] li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: .6rem;
+  border-top: 1px solid var(--line); padding-block: .42rem; margin: 0;
+}
+.chat-sega li strong, [data-sega-counts] strong {
+  flex: none; min-width: 3rem; text-align: center; font-weight: 650;
+  background: var(--line-soft); padding: .15rem .45rem; border-radius: .5rem;
+}
+.sega-start, .sega-status { margin-top: .75rem; font-size: .92rem; }
+.sega-start button { min-height: 2.75rem; border-radius: 2rem; white-space: normal; }
+.sega-status { padding-block: .9rem; }
+.sega-heading .job-clock { flex-basis: auto; margin-left: 0; }
+.sega-status :is([data-sega-ready], [data-sega-blocked]) { margin-block: .7rem; padding: .75rem; border-radius: .7rem; }
+[data-sega-ready] { color: var(--success); background: var(--success-tint); }
+[data-sega-blocked], [data-sega-counts] .sega-issue strong,
+.sega-status:is([data-sega-check-result="unknown"], [data-sega-check-result="failed"]) {
+  color: var(--warning); background: var(--warning-tint);
+}
+[data-sega-counts] li:last-child { padding-bottom: 0; }
 .chat .assistant-chart { overflow-x: auto; padding: .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
 .chat .assistant-chart figcaption { font-weight: 650; }
 .chat .assistant-chart svg { width: 100%; min-width: 30rem; height: auto; overflow: visible; }

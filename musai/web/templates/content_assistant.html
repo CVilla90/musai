@@ -387,8 +387,17 @@
       const root = document.getElementById('content-chat');
       // Keep each approval single-use, including when the reply is lost.
       const approvals = '[data-grading-apply],[data-partials-apply]';
+      const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
+      const cardRequests = approvals + ',' + segaCheck;
       root.addEventListener('htmx:beforeRequest', event => {
         const card = event.detail.elt;
+        if (card.hasAttribute('data-sega-check')) {
+          const pending = card.querySelector('[role=status]');
+          if (!pending.hidden) return event.preventDefault();
+          pending.hidden = false;
+          card.scrollIntoView({block: 'nearest'});
+          return;
+        }
         if (!card.matches(approvals)) return;
         const controls = card.querySelector('fieldset');
         const partials = card.hasAttribute('data-partials-apply');
@@ -401,8 +410,8 @@
       });
       root.addEventListener('htmx:beforeSwap', event => {
         const {target, xhr} = event.detail;
-        if (!target.matches(approvals) || !event.detail.shouldSwap) return;
-        const expected = target.hasAttribute('data-partials-apply')
+        if (!event.detail.shouldSwap || !target.matches(cardRequests)) return;
+        const expected = target.matches(segaCheck) ? '[data-sega-check-result]' : target.hasAttribute('data-partials-apply')
           ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
         const fragment = document.createElement('template');
         fragment.innerHTML = xhr.responseText;
@@ -411,7 +420,24 @@
       });
       root.addEventListener('htmx:afterRequest', event => {
         const {target, xhr} = event.detail;
-        if (!target.matches(approvals) || !target.isConnected) return;
+        if (!target.isConnected || !target.matches(cardRequests)) return;
+        let reason;
+        if (xhr.status === 409) {
+          try { reason = JSON.parse(xhr.responseText).detail; }
+          catch { if (!xhr.responseText.trimStart().startsWith('<')) reason = xhr.responseText; }
+        }
+        if (typeof reason !== 'string' || !reason.trim()) reason = '';
+        if (xhr.status === 403) reason = {{ t('Reload Course Assistant and try again.') | tojson }};
+        if (target.matches(segaCheck)) {
+          // Stop a failed poll and release the work hold. Never insert a login page or retry the POST.
+          const warning = document.createElement('div');
+          warning.className = 'sega-status';
+          warning.dataset.segaCheckResult = 'unknown';
+          warning.setAttribute('role', 'alert');
+          warning.textContent = reason || {{ t('The check status is unavailable. Reload the chat to check again. Nothing was saved to SEGA.') | tojson }};
+          htmx.swap(target, warning.outerHTML, {swapStyle: 'outerHTML'});
+          return;
+        }
         const note = target.querySelector('[role=status]');
         if (target.hasAttribute('data-partials-apply')) {
           const review = target.closest('[data-answer]')?.querySelector('.chat-partials');
@@ -422,21 +448,26 @@
           note.focus();
           return;
         }
-        let reason;
-        if (xhr.status === 409) {
-          try { reason = JSON.parse(xhr.responseText).detail; }
-          catch { if (!xhr.responseText.trimStart().startsWith('<')) reason = xhr.responseText; }
-        }
         target.elements.confirm_grading.checked = false;
-        note.textContent = typeof reason === 'string' && reason.trim() ? reason :
-          xhr.status === 403 ? {{ t('Reload Course Assistant and try again.') | tojson }} :
+        note.textContent = reason ||
           {{ t('MUS+AI could not confirm whether grading started. Check Grades and Moodle before trying again.') | tojson }};
         note.className = 'chat-grading-warning';
         target.querySelector('a').hidden = false;
         note.focus();
       });
-      // Keep the original instructions available as history after a local save.
       root.addEventListener('htmx:afterSwap', event => {
+        if (event.target.hasAttribute('data-sega-check-result')) {
+          const status = event.target.querySelector('[role=status]');
+          if (status) announce(status.innerText);
+          // Reveal the result where the button was, unless the reader has scrolled away.
+          const view = scroll.getBoundingClientRect();
+          const box = event.target.getBoundingClientRect();
+          if (box.top >= view.top && box.top < view.bottom && box.bottom > view.bottom) {
+            scroll.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top);
+          }
+          return;
+        }
+        // Keep the original instructions available as history after a local save.
         if (event.target.hasAttribute('data-partials-refused')) {
           const review = event.target.closest('[data-answer]')?.querySelector('.chat-partials');
           if (review) review.open = true;
@@ -781,7 +812,7 @@
       // Registered before the page's other submit listeners, so a handled form stops here.
       document.addEventListener('submit', (event) => {
         const target = event.target;
-        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit]') && !target.matches(approvals)
+        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit],[data-sega-check]') && !target.matches(approvals)
           && target.closest('#content-thread .chat-reply'));
         if (!handled || !window.fetch || event.defaultPrevented) return;
         event.preventDefault();
@@ -793,7 +824,11 @@
         (target === form ? send(event) : act(event)).finally(() => { sending = false; syncSubmit(); });
       });
       if (thread.children.length && !location.hash.startsWith('#syllabus-task-')) {
-        requestAnimationFrame(() => reveal(thread.querySelector('.chat-turn--current') || thread.lastElementChild));
+        requestAnimationFrame(() => {
+          const check = thread.querySelector('#content-proposal .sega-status');
+          if (check) check.scrollIntoView({block: 'nearest'});
+          else reveal(thread.querySelector('.chat-turn--current') || thread.lastElementChild);
+        });
       }
       // Settings panels close on Escape or a click elsewhere, like menus.
       const options = [...form.querySelectorAll('.content-options')];

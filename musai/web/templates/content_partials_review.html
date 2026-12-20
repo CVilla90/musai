@@ -54,9 +54,6 @@
     </details>
     {% endif %}
     {% endif %}
-    {% if card.changes|selectattr('before','equalto',10)|list %}
-    <p class="partial-limit">{{ t('For grades capped at 10, the saved result can differ from this estimate. Check the partial after saving.') }}</p>
-    {% endif %}
   </div>
   {% if result.answer.review_url and not card.saved %}
   <a class="partial-link" data-answer-review href="{{ result.answer.review_url }}">{{ t('See the partial') }} →</a>

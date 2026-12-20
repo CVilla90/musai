@@ -170,7 +170,7 @@
         {% endwith %}
       {% endif %}
       {% else %}
-      {% set local = result.gradebook or result.mapping %}
+      {% set local = result.gradebook or result.mapping or result.weights %}
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}

@@ -482,6 +482,35 @@ def apply_mapping(request: Request, course_id: int, job_id: int, csrf: str = For
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/weights/apply")
+def apply_weights(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve the chat's weights card: saved in MUS+AI as the Weights page saves it (task 23 step 7B)."""
+    from musai.assistant import course_weights
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        job = _job(professor.email, course.id, job_id)
+        card = (job.get("result") or {}).get("weights") or {}
+        if card.get("saved") or not course_weights.check(card, course, professor, job_id):
+            error = course_weights.GONE
+        else:
+            error = course_weights.apply(sess, professor, course, card)
+            if not error:
+                sess.commit()
+        if not error:
+            course_weights.settle(job_id, owner=professor.email)
+    first = ((card.get("periods") or [{}])[0]).get("key") or ""
+    url = f"/courses/{course_id}/weights?period={first}"
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url if not error else f"/courses/{course_id}", status_code=303)
+    return templates.TemplateResponse(request, "content_weights_result.html",
+                                      {"course": course, "error": error, "url": url},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/partials/apply")
 def apply_partials(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
     """Approve the chat's partials card: saved in MUS+AI through the partial page's functions (task 23 step 5)."""
@@ -1107,6 +1136,21 @@ def _partials(job_id, professor, course, params, memory):
     return result
 
 
+def _weights(job_id, professor, course, params, memory):
+    """Weights: category percentages per period, as a card saved in MUS+AI on Approve (task 23 step 7B)."""
+    from musai.assistant import course_weights
+
+    started = monotonic()
+    trace(job_id, "weights_started", course_id=course.id, result={"route": "weights"},
+          message="Reading the category weights…")
+    result = course_weights.propose(professor=professor, course=course, prompt=params["prompt"],
+                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
+    card = result.get("weights") or {}
+    trace(job_id, "weights_finished", ok=result["ok"], periods=len(card.get("periods") or []),
+          elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _grading(job_id, professor, course, params, memory):
     """Grading: the Grades page's preview, shown in the chat; saving is the card's second confirmation."""
     from musai.assistant import course_grading
@@ -1230,6 +1274,8 @@ def _propose(job_id, professor_id, params):
                 return _gradebook(job_id, professor, course, params, memory)
             if kind == course_reader.PARTIALS:
                 return _partials(job_id, professor, course, params, memory)
+            if kind == course_reader.WEIGHTS:
+                return _weights(job_id, professor, course, params, memory)
             if kind == course_reader.GRADING:
                 # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
                 return _grading(job_id, professor, course, params, memory)

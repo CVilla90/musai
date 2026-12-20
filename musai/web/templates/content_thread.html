@@ -56,13 +56,17 @@
   {% set card = job.result.sega %}
   <div class="chat-sega" hx-history="false">
     <div class="sega-heading">
-      <span class="job-mode" data-mode="dry">{{ t('DRY-RUN') }}</span>
+      <span class="job-mode" data-mode="{{ 'live' if card.save else 'dry' }}">{{ t('LIVE') if card.save else t('DRY-RUN') }}</span>
       <a class="partial-link" href="/courses/{{ course.id }}/partial/{{ card.period }}">{{ t('See the partial') }} →</a>
     </div>
-    {% if history and card.check %}
-    <a class="partial-link" href="/courses/{{ course.id }}/workspace/content?proposal={{ job.id }}#content-proposal">{{ t('View SEGA check') }} →</a>
+    {# A save id alone says nothing about verification. Only the receipt can report success. #}
+    {% if history and (card.save or card.check) %}
+    <a class="partial-link" href="/courses/{{ course.id }}/workspace/content?proposal={{ job.id }}#content-proposal">{{ t('View SEGA save status') if card.save else t('View SEGA check') }} →</a>
     {% endif %}
-    {{ answer_body(job.result.answer) }}
+    <details{% if not card.save %} open{% endif %}>
+      <summary{% if not card.save %} hidden{% endif %}>{{ t('Original proposal') }} · {{ card.group }} · {{ card.evaluation }}</summary>
+      {{ answer_body(job.result.answer) }}
+    </details>
   </div>
 {%- endmacro %}
 

@@ -300,6 +300,42 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   color: var(--warning); background: var(--warning-tint);
 }
 [data-sega-counts] li:last-child { padding-bottom: 0; }
+
+/* Separate the live save from the read-only comparison, even on a narrow phone. */
+.chat-sega summary { cursor: pointer; padding-block: .7rem; font-weight: 600; }
+.sega-save, .sega-status > [data-sega-save-result] {
+  margin-top: 1rem; padding: 1rem 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+}
+.sega-save { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.sega-heading h4 { font-size: 1rem; font-weight: 650; }
+.sega-save [data-sega-date], .sega-fact, .sega-controls {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem;
+}
+.sega-save [data-sega-date] { padding: .55rem .75rem; border-radius: .65rem; background: var(--line-soft); }
+.sega-save [data-sega-date="replace"] { color: var(--warning); background: var(--warning-tint); }
+.sega-scope, .sega-receipt [data-sega-detail] { color: var(--ink-soft); }
+.sega-save label { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .65rem; font-weight: 550; }
+.sega-save code { font: 650 .94rem/1.45 var(--mono); user-select: all; }
+.sega-controls { gap: .6rem; }
+.sega-controls input {
+  flex: 1 1 19rem; width: 100%; min-width: 0; min-height: 2.85rem; border: 1px solid var(--line-strong);
+  border-radius: .7rem; padding: .6rem .75rem; font: 1rem/1.4 var(--mono);
+}
+.sega-controls .btn { flex: 1 0 auto; min-height: 2.85rem; border-radius: 2rem; }
+.sega-save [role=alert], [data-sega-date="unreadable"], [data-sega-save-result] [role=alert],
+[data-sega-save-result][role=alert], [data-sega-saved] {
+  padding: .75rem; border-radius: .7rem; color: var(--warning); background: var(--warning-tint);
+}
+[data-sega-date="unreadable"] { margin-top: .9rem; }
+.sega-save [role=status], [data-sega-save-load] { color: var(--ink-soft); }
+.sega-save :is([role=status], [role=alert]), .sega-controls input { scroll-margin-block: .5rem; }
+/* The check's "nothing saved" verdict belongs to the preview, not the subsequent receipt. */
+[data-sega-check-result]:has(> [data-sega-save-result]) > [role=status] { display: none; }
+.sega-receipt [data-sega-saved] { background: var(--success-tint); color: var(--success); margin-bottom: .3rem; }
+.sega-receipt p > strong:first-child { display: block; }
+.sega-fact { padding-top: .55rem; }
+.sega-receipt [data-sega-detail] { margin-top: .6rem; font-size: .85rem; }
+
 .chat .assistant-chart { overflow-x: auto; padding: .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
 .chat .assistant-chart figcaption { font-weight: 650; }
 .chat .assistant-chart svg { width: 100%; min-width: 30rem; height: auto; overflow: visible; }

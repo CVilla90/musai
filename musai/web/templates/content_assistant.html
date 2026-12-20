@@ -388,14 +388,19 @@
       // Keep each approval single-use, including when the reply is lost.
       const approvals = '[data-grading-apply],[data-partials-apply]';
       const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
-      const cardRequests = approvals + ',' + segaCheck;
+      const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
+      const cardRequests = [approvals, segaCheck, segaSave].join(',');
       root.addEventListener('htmx:beforeRequest', event => {
         const card = event.detail.elt;
-        if (card.hasAttribute('data-sega-check')) {
+        if (card.matches('[data-sega-check],[data-sega-save]')) {
           const pending = card.querySelector('[role=status]');
           if (!pending.hidden) return event.preventDefault();
+          if (card.hasAttribute('data-sega-save')) {
+            card.elements.confirm_sega.readOnly = true;
+            card.querySelector('[role=alert]').hidden = true;
+          }
           pending.hidden = false;
-          card.scrollIntoView({block: 'nearest'});
+          pending.scrollIntoView({block: 'nearest'});
           return;
         }
         if (!card.matches(approvals)) return;
@@ -411,8 +416,9 @@
       root.addEventListener('htmx:beforeSwap', event => {
         const {target, xhr} = event.detail;
         if (!event.detail.shouldSwap || !target.matches(cardRequests)) return;
-        const expected = target.matches(segaCheck) ? '[data-sega-check-result]' : target.hasAttribute('data-partials-apply')
-          ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
+        const expected = target.matches(segaSave) ? '[data-sega-save-result]' :
+          target.matches(segaCheck) ? '[data-sega-check-result]' :
+          target.hasAttribute('data-partials-apply') ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
         const fragment = document.createElement('template');
         fragment.innerHTML = xhr.responseText;
         if (xhr.status !== 200 || fragment.content.childElementCount !== 1 ||
@@ -428,13 +434,29 @@
         }
         if (typeof reason !== 'string' || !reason.trim()) reason = '';
         if (xhr.status === 403) reason = {{ t('Reload Course Assistant and try again.') | tojson }};
-        if (target.matches(segaCheck)) {
-          // Stop a failed poll and release the work hold. Never insert a login page or retry the POST.
+        // Only an explicit refusal leaves a live save form available for correction.
+        if (target.hasAttribute('data-sega-save') && xhr.status === 409) {
+          const error = target.querySelector('[role=alert]');
+          target.querySelector('[role=status]').hidden = true;
+          error.textContent = reason || {{ t('The SEGA save could not start. Nothing was written to SEGA.') | tojson }};
+          error.hidden = false;
+          target.elements.confirm_sega.readOnly = false;
+          target.elements.confirm_sega.focus({preventScroll: true});
+          error.scrollIntoView({block: 'nearest'});
+          return;
+        }
+        if (target.matches(segaSave) || target.matches(segaCheck)) {
+          // Stop a failed poll and release the work hold. Never replay a POST.
           const warning = document.createElement('div');
           warning.className = 'sega-status';
-          warning.dataset.segaCheckResult = 'unknown';
           warning.setAttribute('role', 'alert');
-          warning.textContent = reason || {{ t('The check status is unavailable. Reload the chat to check again. Nothing was saved to SEGA.') | tojson }};
+          if (target.matches(segaSave)) {
+            warning.dataset.segaSaveResult = 'unknown';
+            warning.textContent = {{ t('Save status unavailable. Check the grades and date in SEGA before asking again.') | tojson }};
+          } else {
+            warning.dataset.segaCheckResult = 'unknown';
+            warning.textContent = reason || {{ t('The check status is unavailable. Reload the chat to check again. Nothing was saved to SEGA.') | tojson }};
+          }
           htmx.swap(target, warning.outerHTML, {swapStyle: 'outerHTML'});
           return;
         }
@@ -456,7 +478,19 @@
         note.focus();
       });
       root.addEventListener('htmx:afterSwap', event => {
-        if (event.target.hasAttribute('data-sega-check-result')) {
+        if (event.target.matches('[data-sega-check-result],[data-sega-save-result]')) {
+          // Retire the original dry-run wording once, without closing it again on each poll.
+          if (event.target.hasAttribute('data-sega-save-result')) {
+            const preview = event.target.closest('[data-answer]')?.querySelector('.chat-sega');
+            const summary = preview?.querySelector('summary[hidden]');
+            if (summary) {
+              summary.hidden = false;
+              summary.parentElement.open = false;
+              const badge = preview.querySelector('.job-mode');
+              badge.dataset.mode = 'live';
+              badge.textContent = {{ t('LIVE') | tojson }};
+            }
+          }
           const status = event.target.querySelector('[role=status]');
           if (status) announce(status.innerText);
           // Reveal the result where the button was, unless the reader has scrolled away.
@@ -812,7 +846,7 @@
       // Registered before the page's other submit listeners, so a handled form stops here.
       document.addEventListener('submit', (event) => {
         const target = event.target;
-        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit],[data-sega-check]') && !target.matches(approvals)
+        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit]') && !target.matches(cardRequests)
           && target.closest('#content-thread .chat-reply'));
         if (!handled || !window.fetch || event.defaultPrevented) return;
         event.preventDefault();

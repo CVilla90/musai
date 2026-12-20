@@ -1,23 +1,37 @@
-{# Task 23 step 5B-2: the second confirmation, under a check that found no conflict. Typing the phrase
-   starts one save: Guardar once, never Confirmar. Codex styles it. #}
+{# The server supplies both the reviewed date and the localized confirmation phrase. #}
 {% set p = save_form.plan %}
 {% if p %}
 <form class="sega-save" method="post" action="/courses/{{ course.id }}/content-assistant/{{ job_id }}/sega/save"
       hx-post="/courses/{{ course.id }}/content-assistant/{{ job_id }}/sega/save" hx-swap="outerHTML"
-      hx-disabled-elt="find button" data-sega-save>
+      hx-disabled-elt="find button" hx-sync="this:drop" data-sega-save>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="date" value="{{ p.date }}">
+  <div class="sega-heading">
+    <h4>{{ t('Review before saving') }}</h4>
+    <span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
+  </div>
   <p data-sega-date="{{ 'keep' if p.keep else 'replace' if p.current else 'new' }}">
-    {% if p.keep %}{{ t('SEGA keeps its evaluation date: {date}.', date=p.date) }}
-    {% elif p.current %}{{ t('Evaluation date in SEGA: {current} → {date}.', current=p.current, date=p.date) }}
-    {% else %}{{ t('Evaluation date: {date}. SEGA has none yet.', date=p.date) }}{% endif %}
+    {% if p.keep %}{{ t('Keep evaluation date') }}
+    {% elif p.current %}{{ t('Change evaluation date') }}
+    {% else %}{{ t('Set evaluation date') }}{% endif %}
+    <strong>{% if p.current and not p.keep %}{{ p.current }} → {% endif %}{{ p.date }}</strong>
   </p>
-  <p>{{ t('MUS+AI clicks Guardar once and never Confirmar. Confirming the grades in SEGA stays with you.') }}</p>
-  <label>{{ t('Type {phrase} to save', phrase=save_form.phrase) }}
-    <input type="text" name="confirm_sega" required autocomplete="off" spellcheck="false" data-sega-confirm>
+  <p class="sega-scope" id="sega-scope-{{ job_id }}">{{ t('MUS+AI clicks Guardar once and never Confirmar.') }}</p>
+  <label for="sega-phrase-{{ job_id }}">
+    {{ t('Type this phrase to save') }}
+    <code>{{ save_form.phrase }}</code>
   </label>
-  <button class="btn btn-change" type="submit">{{ t('Save in SEGA') }}</button>
+  <div class="sega-controls">
+    <input id="sega-phrase-{{ job_id }}" type="text" name="confirm_sega" required autocomplete="off"
+           autocorrect="off" spellcheck="false" aria-describedby="sega-scope-{{ job_id }} sega-error-{{ job_id }}" data-sega-confirm>
+    <button class="btn btn-change" type="submit">{{ t('Save in SEGA') }}</button>
+  </div>
+  <p role="status" hidden>{{ t('Starting the SEGA save…') }}</p>
+  <p role="alert" id="sega-error-{{ job_id }}" hidden></p>
 </form>
 {% else %}
-<p role="alert" data-sega-date="unreadable">{{ msg("MUS+AI could not read the evaluation date in SEGA, so it can't save from the chat.") }}</p>
+<p role="alert" data-sega-date="unreadable">
+  {{ msg("MUS+AI could not read the evaluation date in SEGA, so it can't save from the chat.") }}
+  {{ t('Ask for a new check in the chat.') }}
+</p>
 {% endif %}

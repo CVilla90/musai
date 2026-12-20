@@ -121,3 +121,34 @@ def test_default_only_and_special_period_configuration(weighted_course, monkeypa
         previews = sega_preview.periods(sess, sess.get(Course, course_id), [special],
                                         list(sess.exec(select(Activity).where(Activity.course_id == course_id))))
         assert [student["grade"] for student in previews[0]["students"]] == [None, 6.2]
+
+
+def test_partial_edits_say_why_nothing_was_saved(weighted_course):
+    """Codex, December 19: a row is ready to adjust only once recomputed, and a refusal is named."""
+    client, course_id, period, activities, _ = weighted_course
+    base = f"/courses/{course_id}"
+    assert client.post(base + "/mapping", data={f"partial_{activity}": period for activity in activities},
+                       follow_redirects=False).status_code == 303
+    with Session(engine) as sess:
+        student = sess.exec(select(Enrollment).where(Enrollment.course_id == course_id)).first().student_id
+    page = client.get(f"{base}/partial/{period}").text
+    assert 'data-partial-editable="false"' in page and "data-partial-not-ready" in page
+
+    override = client.post(f"{base}/partial/{period}/override", data={"student_id": student, "final": "9"},
+                           follow_redirects=False)
+    assert override.headers["location"].endswith("?refused=recompute")
+    assert 'data-partial-refused="recompute"' in client.get(override.headers["location"]).text
+
+    assert client.post(f"{base}/partial/{period}/compute", follow_redirects=False).status_code == 303
+    assert 'data-partial-editable="true"' in client.get(f"{base}/partial/{period}").text
+    assert client.post(f"{base}/partial/{period}/extra", data={"student_id": student, "extra": "1,5"},
+                       follow_redirects=False).headers["location"] == f"{base}/partial/{period}"
+    for typo in ("abc", "nan", "inf"):
+        for path, field in (("extra", "extra"), ("override", "final")):
+            refused = client.post(f"{base}/partial/{period}/{path}", data={"student_id": student, field: typo},
+                                  follow_redirects=False)
+            assert refused.headers["location"].endswith("?refused=invalid")
+    with Session(engine) as sess:
+        grade = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == period)).one()
+        assert grade.extra_points == 1.5 and grade.curve_mode != "manual"  # the typos changed nothing
+    assert "data-partial-refused" not in client.get(f"{base}/partial/{period}?refused=other").text

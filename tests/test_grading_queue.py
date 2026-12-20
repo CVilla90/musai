@@ -139,10 +139,9 @@ def test_unconfirmed_assignment_can_be_graded_and_setup_returns_to_filters(cours
     with Session(engine) as sess:
         assert sess.get(Activity, activity.id).rubric is None
         assert sess.get(ActivityGradingOverride, activity.id) is None
-    prompt = client.post(base + "/content-assistant/propose", data={
-        "csrf": routes_content._csrf(professor.id, course.id), "prompt": "Grade Workbook activity",
-    })
-    assert f'value="grade:{activity.id}"' in prompt.text
+    # In the chat, "Grade …" is a chat turn now (tests/test_grading_chat.py); the page matches the same way.
+    with Session(engine) as sess:
+        assert queue.from_prompt("Grade Workbook activity", queue.rows(sess, course.id))["ids"] == [activity.id]
 
     launched = []
     monkeypatch.setattr(routes_grader.jobs, "start",
@@ -154,6 +153,7 @@ def test_unconfirmed_assignment_can_be_graded_and_setup_returns_to_filters(cours
     run = client.post(base + "/grader/run", data={**data, "confirm_grading": action})
     assert run.status_code == 303
     assert launched[0]["live_grading"] is True and launched[0]["activities"] == [activity.id]
+    assert launched[0]["mode"] == "live" and launched[0]["origin"] == "grades"
 
     response = client.post(detail + "/setup", data=form)
     assert response.status_code == 303
@@ -388,13 +388,12 @@ def test_filtered_queue_and_prompt_use_the_same_scoped_dispatch(course_queue, mo
     assert "Mixed (detected)" in text
     assert client.get(base + "/grader?method=mixed&period=EXTRAORDINARIO").text.count("data-activity-id=") == 1
 
-    prompt = client.post(base + "/content-assistant/propose", data={
-        "csrf": routes_content._csrf(professor.id, course.id),
-        "prompt": "Grade the Examen Extraordinario 1 only for student John Doe.",
-    })
-    assert prompt.status_code == 200
-    assert 'name="student" value="John Doe"' in prompt.text
-    assert f'name="selection" value="{quiz.id}"' in prompt.text
+    # "Grade …" in the chat is a chat turn now (task 23 step 4, tests/test_grading_chat.py); the
+    # page's own prompt matching is unchanged.
+    with Session(engine) as sess:
+        picked = routes_grader.queue.from_prompt("Grade the Examen Extraordinario 1 only for student John Doe.",
+                                                 queue.rows(sess, course.id))
+    assert picked == {"ids": [quiz.id], "student": "John Doe", "error": ""}
 
     fake_calls = []
     monkeypatch.setattr(routes_grader.jobs, "running_for", lambda *args, **kwargs: None)

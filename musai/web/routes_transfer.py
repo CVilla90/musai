@@ -17,6 +17,7 @@ import asyncio
 import logging
 import time
 
+from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -283,6 +284,8 @@ def transfer_page(request: Request, course_id: int, notice: str = "", error: str
             "professor": prof,
             "last_backup": info,
             "last_backup_path": str(archive) if archive else "",
+            "last_backup_url": (f"/courses/{course.id}/backup/download?file={quote(archive.name)}"
+                                if archive else ""),
             "notice": notice,
             "error": error,
             "recent": jobs.recent(owner=email, limit=6),
@@ -328,18 +331,22 @@ def _backup_work(job_id: int, professor_id: int, course_id: int) -> dict:
         return {"ok": False, "error": str(e), "refused": True}
 
     if result.get("file"):
-        result["download"] = f"/courses/{course_id}/backup/download"
+        # The receipt downloads the archive it describes, not whichever is newest later.
+        result["download"] = f"/courses/{course_id}/backup/download?file={quote(Path(result['file']).name)}"
     return result
 
 
 @router.get("/courses/{course_id}/backup/download")
-def download_backup(request: Request, course_id: int):
-    """Hand the professor the `.mbz` on disk. The file is theirs — it came out of their course."""
+def download_backup(request: Request, course_id: int, file: str = ""):
+    """Hand the professor the `.mbz` on disk. The file is theirs — it came out of their course.
+
+    `file` names the archive a receipt describes; without it, the newest backup MUS+AI made.
+    Uploaded archives are never offered here."""
     from fastapi.responses import FileResponse
 
     with Session(engine) as sess:
         prof, course = owned_course(request, sess, course_id)
-        path = transfer.last_backup_for(prof, course)
+        path = transfer.backup_named(prof, course, file) if file else transfer.last_backup_for(prof, course)
     if path is None or not path.is_file():
         return RedirectResponse(
             url=f"/courses/{course_id}/transfer?error={quote('No backup on disk for this course yet.')}",

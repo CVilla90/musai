@@ -154,6 +154,8 @@ def publish_section_summary(
         "ok": False, "dry_run": dry_run, "idc": idc, "section": section,
         "marker": marker_id, "section_id": None, "cmid": None, "mode": "section_summary",
         "previous_html": None, "previous_backup": None, "would_overwrite_foreign": False,
+        # "saved", "failed" (publishing went on; the audit row keeps the previous page) or "empty".
+        "previous_backup_status": None,
         "screenshot": None, "steps": [],
     }
 
@@ -212,10 +214,12 @@ def publish_section_summary(
             out["would_overwrite_foreign"] = _is_foreign(previous)
             if previous:
                 out["previous_backup"] = _backup(idc, section, previous)
+                out["previous_backup_status"] = "saved" if out["previous_backup"] else "failed"
                 step(f"Read the current summary ({len(previous):,} chars)"
                      + (f" → backed up to {Path(out['previous_backup']).name}"
                         if out["previous_backup"] else " — BACKUP FAILED"))
             else:
+                out["previous_backup_status"] = "empty"
                 step("The current summary is empty")
 
             if out["would_overwrite_foreign"]:

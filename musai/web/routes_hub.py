@@ -36,8 +36,16 @@ def _context(request: Request, course: Course, data: dict, **extra) -> dict:
         "profile_fields": [f for f in hub.FIELDS if f.scope == "profile"],
         "course_fields": [f for f in hub.FIELDS if f.scope == "course"],
         "warnings": hub.validate(data, current(request)), "html": hub.render_hub(data),
+        "revision": revision(hub.render_hub(data)),
         "choice_labels": hub.CHOICE_LABELS, "section": HUB_SECTION, **extra,
     }
+
+
+def revision(html: str) -> str:
+    """The previewed page, as a short hash: publishing refuses a page that changed since (Codex, December 19)."""
+    import hashlib
+
+    return hashlib.sha256(html.encode()).hexdigest()[:20]
 
 
 async def _submitted(request: Request) -> dict:
@@ -76,7 +84,7 @@ async def hub_save(request: Request, course_id: int):
 
 @router.post("/courses/{course_id}/hub/publish", response_class=HTMLResponse)
 def hub_publish(request: Request, course_id: int, action: str = Form(""),
-                overwrite: str = Form("")):
+                overwrite: str = Form(""), revision_seen: str = Form("", alias="revision")):
     """Publish what is SAVED — never what is merely typed into the form.
 
     Deliberate: the page students end up seeing is the one the professor pressed Guardar on
@@ -94,9 +102,17 @@ def hub_publish(request: Request, course_id: int, action: str = Form(""),
         data = hub_store.load_merged(sess, course, hub_store.profile_owner_for(course))
 
     if action != "publish":
-        raise HTTPException(409, "Vuelve a cargar la portada antes de publicar.")
+        from musai import i18n
+
+        raise HTTPException(409, i18n.translate("Reload the home page before publishing.", current(request)))
 
     html = hub.render_hub(data)
+    if revision_seen != revision(html):
+        # Saved in another tab since this preview: publish only what the professor looked at.
+        from musai import i18n
+
+        raise HTTPException(409, i18n.translate(
+            "The home page changed since your preview. Preview it again before publishing.", current(request)))
     problems = lint(html)
     if problems:
         return templates.TemplateResponse(request, "job_progress.html", {

@@ -35,6 +35,7 @@ from musai.coursebuild import (
 from musai.coursedates.discover import snapshot_from_editor
 from musai.db import engine
 from musai.grading import gradebook_prompt
+from musai.grading.queue import is_grading_prompt
 from musai.models import JobRequest, Professor, ProfessorContentPreferences
 from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, development_access
 from musai.professors import owns
@@ -317,15 +318,8 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
             if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
                 raise HTTPException(403, "Reload Course Assistant and try again.")
             return assistant_dates(request, sess, professor, course, date_request)
-    # "Gradebook: …" requests used to leave for the review page here; they are chat turns now
-    # (task 23 step 3 turn B), read by `course_gradebook` with the same parser.
-    from musai.grading.queue import is_grading_prompt
-    from musai.web import routes_grader
-
-    if is_grading_prompt(prompt):
-        with Session(engine, expire_on_commit=False) as sess:
-            professor, course = _scope(request, sess, course_id, csrf)
-            return routes_grader.grading_prompt(request, sess, professor, course, prompt)
+    # "Gradebook: …" and "grade …" requests used to leave for their pages here; they are chat turns
+    # now (task 23 step 3 turn B and step 4), in `_propose`.
     pasted = syllabus.pasted_syllabus(prompt)
     if pasted or syllabus.wants_syllabus(prompt):
         from musai.web import routes_syllabus
@@ -476,6 +470,48 @@ def apply_mapping(request: Request, course_id: int, job_id: int, csrf: str = For
                                 f"/courses/{course_id}", status_code=303)
     return templates.TemplateResponse(request, "content_mapping_result.html",
                                       {"course": course, "error": error, "token": mapping.get("token") or ""},
+                                      headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/grading/apply")
+def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
+                  confirm_grading: str = Form("")):
+    """The card's second confirmation: the Grades page's live run for the activities the preview drafted."""
+    from musai import i18n
+    from musai.assistant import course_grading
+    from musai.grading import queue
+    from musai.web import routes_grader
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        job = _job(professor.email, course.id, job_id)
+        card = (job.get("result") or {}).get("grading") or {}
+        lang = current(request)
+        if confirm_grading != "save":
+            raise HTTPException(409, i18n.translate(course_grading.CONFIRM, lang))
+        if card.get("applied") or not course_grading.check(card, course, professor, job_id):
+            raise HTTPException(409, i18n.translate(course_grading.GONE, lang))
+        current_rows = {row["activity"].id: row for row in queue.rows(sess, course.id)}
+        targets = {int(k): tuple(v) for k, v in card["targets"].items()}
+        for activity_id, target in targets.items():
+            row = current_rows.get(activity_id)
+            if row is None or target != (row["action"], row["activity"].moodle_cmid, row["activity"].moodle_modname):
+                raise HTTPException(409, i18n.translate(course_grading.CHANGED, lang))
+        run = routes_grader.start_from_chat(professor, course, targets, card.get("student") or "", apply=True)
+        if run is None:
+            raise HTTPException(409, i18n.translate(course_grading.BUSY, lang))
+        result = job["result"]
+        proposal = {**result["proposal"], "memo": result["proposal"]["memo"].replace(
+            "Previewed grading, nothing saved:", "Grading confirmed, saving the marks in Moodle:", 1)}
+        jobs.update(job_id, result={"grading": {**card, "applied": run}, "proposal": proposal})
+    url = f"/courses/{course_id}/grader?job_id={run}"
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url, status_code=303)
+    from musai.web.app import templates
+
+    return templates.TemplateResponse(request, "content_grading_started.html", {"course": course, "run": run},
                                       headers={"Cache-Control": "no-store"})
 
 
@@ -916,6 +952,21 @@ def _mapping(job_id, professor, course, params, memory):
     return result
 
 
+def _grading(job_id, professor, course, params, memory):
+    """Grading: the Grades page's preview, shown in the chat; saving is the card's second confirmation."""
+    from musai.assistant import course_grading
+
+    started = monotonic()
+    trace(job_id, "grading_started", course_id=course.id, result={"route": "grading"},
+          message="Reading the activities to grade…")
+    result = course_grading.propose(professor=professor, course=course, prompt=params["prompt"],
+                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id,
+                                    on_step=lambda message: trace(job_id, "grading_step", message=message))
+    trace(job_id, "grading_finished", ok=result["ok"], preview=(result.get("grading") or {}).get("preview"),
+          ready=len((result.get("grading") or {}).get("targets") or {}), elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _gradebook(job_id, professor, course, params, memory):
     """The Gradebook: a marks card (Approve saves in MUS+AI only), a Moodle refresh, or the Excel link."""
     started = monotonic()
@@ -1003,6 +1054,10 @@ def _propose(job_id, professor_id, params):
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
             raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
         plain = not params.get("picture") and not params.get("documents")
+        if plain and is_grading_prompt(params["prompt"]):
+            # "Grade …" / "Califica …" names its destination too (task 23 step 4).
+            memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
+            return _grading(job_id, professor, course, params, memory)
         if plain and gradebook_prompt.recognized(params["prompt"]):
             # The structured "Gradebook: …" form names its destination: no router call.
             memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)

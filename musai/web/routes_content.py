@@ -501,6 +501,51 @@ def apply_partials(request: Request, course_id: int, job_id: int, csrf: str = Fo
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/sega/check")
+def start_sega_check(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """The SEGA card's button: the read-only SEGA dry run with the professor's own login (task 23 step 5B-1)."""
+    from musai import i18n
+    from musai.assistant import course_sega
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    job = _job(professor.email, course.id, job_id)
+    card = (job.get("result") or {}).get("sega") or {}
+    if card.get("check"):
+        return _sega_check(request, course, job_id, card["check"], professor.email)
+    if not course_sega.check(card, course, professor, job_id):
+        raise HTTPException(409, i18n.translate(course_sega.GONE, current(request)))
+    check_id, refusal, params = course_sega.start_check(professor, course, job_id, card)
+    if check_id is None:
+        raise HTTPException(409, i18n.translate(refusal, current(request), **params))
+    jobs.update(job_id, result={"sega": {**card, "check": check_id}})
+    return _sega_check(request, course, job_id, check_id, professor.email)
+
+
+@router.get("/{job_id}/sega/check/{check_id}")
+def sega_check_status(request: Request, course_id: int, job_id: int, check_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get("sega") or {}
+    if card.get("check") != check_id:
+        raise HTTPException(404, "No such SEGA check.")
+    return _sega_check(request, course, job_id, check_id, professor.email)
+
+
+def _sega_check(request, course, job_id, check_id, owner):
+    from musai.assistant import course_sega
+    from musai.web.app import templates
+
+    check = jobs.get(check_id, owner=owner)
+    if check is None or check["kind"] != course_sega.CHECK_KIND:
+        raise HTTPException(404, "No such SEGA check.")
+    return templates.TemplateResponse(request, "content_sega_check.html",
+                                      {"course": course, "job_id": job_id, "check": check},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/grading/apply")
 def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
                   confirm_grading: str = Form("")):

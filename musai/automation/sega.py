@@ -292,13 +292,58 @@ def _snapshot(page: Page) -> dict[str, dict]:
 
 
 # ── public entry ──────────────────────────────────────────────────────────────
+def dry_run_plan(sess, course, partial) -> dict:
+    """What a dry run compares: the uploading value of every enrolled student's saved partial grade."""
+    from sqlmodel import select
+    from musai.grading import weights
+    from musai.models import PartialGrade, Student, Enrollment
+
+    names = {s.matricula: s.full_name for s in sess.exec(
+        select(Student).join(Enrollment, Enrollment.student_id == Student.id)
+        .where(Enrollment.course_id == course.id)).all()}
+    computed: dict[str, float] = {}
+    binding = weights.current_binding(sess, partial)
+    for pg in sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id).join(
+            Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
+                Enrollment.course_id == course.id)).all():
+        if not weights.matches_computation(pg, binding):
+            raise RuntimeError("Recompute grades with the current weights and activity mappings before reviewing SEGA.")
+        st = sess.get(Student, pg.student_id)
+        if st:
+            computed[st.matricula] = pg.sega_value  # curved/overridden value that uploads
+    return {"names": names, "computed": computed, "evaluacion": partial.sega_evaluacion,
+            "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
+            "sega_group": sega_group_code(course.sega_group_label or course.group_code),
+            "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env}
+
+
+def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool) -> dict[str, dict]:
+    """One read-only SEGA session: open the exact group and evaluación, snapshot the grade table."""
+    base_url = settings.sega_base_url
+    ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=headless)
+        page = browser.new_context().new_page()
+        try:
+            _login(page, base_url, user, pwd)
+            _go_to_group_list(page, base_url)
+            if not _open_group(page, plan["materia"], plan["sega_group"]):
+                raise RuntimeError(f"Could not open group {plan['sega_group']} in SEGA. Screenshot saved.")
+            if not _select_evaluacion(page, plan["evaluacion"]):
+                _shot(page, "sega_eval_not_found")
+                raise RuntimeError(f"Could not select evaluación '{plan['evaluacion']}'. Screenshot saved.")
+            _shot(page, f"sega_{plan['group_code']}_{plan['evaluacion'].replace(' ', '_')}")
+            return _snapshot(page)
+        finally:
+            page.context.close()
+            browser.close()
+
+
 def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False) -> dict:
     """Read-only SEGA dry-run: diff SEGA's current values vs MUSAI's computed grades."""
     from sqlmodel import Session, select
     from musai.db import init_db, engine
-    from musai.grading import weights
-    from musai.models import Course, Partial, PartialGrade, Student, Enrollment
-    from musai.audit import log as audit_log
+    from musai.models import Partial
 
     from musai.semesters import course_for
 
@@ -313,27 +358,9 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
         ).first()
         if partial is None:
             raise RuntimeError(f"No partial '{partial_name}' for course '{group_code}'.")
+        plan = dry_run_plan(sess, course, partial)
 
-        names = {s.matricula: s.full_name for s in sess.exec(
-            select(Student).join(Enrollment, Enrollment.student_id == Student.id)
-            .where(Enrollment.course_id == course.id)).all()}
-        computed: dict[str, float] = {}
-        binding = weights.current_binding(sess, partial)
-        for pg in sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id).join(
-                Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
-                    Enrollment.course_id == course.id)).all():
-            if not weights.matches_computation(pg, binding):
-                raise RuntimeError("Recompute grades with the current weights and activity mappings before reviewing SEGA.")
-            st = sess.get(Student, pg.student_id)
-            if st:
-                computed[st.matricula] = pg.sega_value  # curved/overridden value that uploads
-
-        evaluacion = partial.sega_evaluacion
-        materia = MATERIA_BY_LEVEL.get(course.level, course.subject)
-        sega_group = sega_group_code(course.sega_group_label or course.group_code)
-        env = course.moodle_env
-
-    if not computed:
+    if not plan["computed"]:
         raise RuntimeError(
             f"No computed PartialGrades for {group_code} / {partial_name}. "
             f"Map activities and recompute first."
@@ -343,32 +370,48 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
     if not user or not pwd:
         raise RuntimeError("SEGA credentials missing (set UACH_/SEGA_ creds in MUSAI/.env).")
 
-    base_url = settings.sega_base_url
-    log.header(f"SEGA DRY-RUN · {group_code} · {evaluacion}  (read-only, no writes)")
-    if sega_group != group_code:
-        log.info(f"SEGA group label: {sega_group}")
-
-    ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=headless)
-        page = browser.new_context().new_page()
-        try:
-            _login(page, base_url, user, pwd)
-            _go_to_group_list(page, base_url)
-            if not _open_group(page, materia, sega_group):
-                raise RuntimeError(f"Could not open group {sega_group} in SEGA. Screenshot saved.")
-            if not _select_evaluacion(page, evaluacion):
-                _shot(page, "sega_eval_not_found")
-                raise RuntimeError(f"Could not select evaluación '{evaluacion}'. Screenshot saved.")
-            _shot(page, f"sega_{group_code}_{evaluacion.replace(' ', '_')}")
-            sega = _snapshot(page)
-        finally:
-            page.context.close()
-            browser.close()
-
-    diff = _print_diff(group_code, evaluacion, computed, names, sega)
-    _record_dry_run(partial.id, group_code, evaluacion, env, computed, sega, diff)
+    log.header(f"SEGA DRY-RUN · {group_code} · {plan['evaluacion']}  (read-only, no writes)")
+    if plan["sega_group"] != group_code:
+        log.info(f"SEGA group label: {plan['sega_group']}")
+    sega = _read_sega(plan, user, pwd, headless=headless)
+    diff = _print_diff(group_code, plan["evaluacion"], plan["computed"], plan["names"], sega)
+    _record_dry_run(plan["partial_id"], group_code, plan["evaluacion"], plan["env"], plan["computed"], sega, diff)
     return diff
+
+
+def dry_run_for_course(course_id: int, partial_id: int, *, user: str, password: str,
+                       expected: dict[str, float] | None = None, headless: bool = True) -> dict:
+    """The same read-only dry run for one course and period, with the professor's own SEGA login.
+
+    Used by the Course Assistant (task 23 step 5B). Returns counts only, never names or rows.
+    `expected` is the plan the professor reviewed: a different local plan is refused before
+    SEGA opens.
+    """
+    from sqlmodel import Session
+    from musai.db import engine
+    from musai.models import Course, Partial
+    from musai.semesters import active_semester
+
+    with Session(engine) as sess:
+        course, partial = sess.get(Course, course_id), sess.get(Partial, partial_id)
+        if course is None or partial is None or partial.course_id != course.id:
+            raise RuntimeError("This grading period is not part of the course.")
+        semester = active_semester(sess)
+        if semester is None or course.semester_id != semester.id:
+            raise RuntimeError("SEGA only takes grades for a course in the active semester.")
+        plan = dry_run_plan(sess, course, partial)
+    if not plan["computed"]:
+        raise RuntimeError("Recompute the period before checking SEGA.")
+    if expected is not None and plan["computed"] != expected:
+        raise RuntimeError("The grades changed since the review. Ask again in the chat.")
+    if not user or not password:
+        raise RuntimeError("Save your SEGA login in Settings and try again.")
+    log.header(f"SEGA DRY-RUN · {plan['group_code']} · {plan['evaluacion']}  (read-only, no writes)")
+    sega = _read_sega(plan, user, password, headless=headless)
+    diff = diff_summary(plan["computed"], sega)
+    _record_dry_run(plan["partial_id"], plan["group_code"], plan["evaluacion"], plan["env"], plan["computed"],
+                    sega, diff)
+    return diff | {"complete": _complete_roster_diff(diff)}
 
 
 def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, diff):

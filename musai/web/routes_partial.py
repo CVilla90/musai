@@ -270,13 +270,24 @@ def curve_clear(sess: Session, course: Course, partial: Partial, *, actor: str) 
     """Discard ALL curves/overrides — every row back to the exact grade."""
     pgs = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id)).all()
     for pg in pgs:
+        previous = pg.sega_value
         pg.curve_mode = "none"
         pg.final_value_0_10 = None
         pg.curve_note = None
+        _sega_changed(pg, previous)
         sess.add(pg)
     audit_log(sess, "curve_clear", actor=actor, target=f"course:{course.id} partial:{partial.id}",
               env=course.moodle_env, dry_run=False, detail={"students": len(pgs)})
     return len(pgs)
+
+
+def _sega_changed(pg: PartialGrade, previous: float) -> None:
+    """A grade that changed since its SEGA check or save needs a new check, as a recompute already does.
+
+    Without this, a grade set by hand after a live dry run still read "dry_run_ok", and the SEGA writer
+    would have taken a value no check had seen."""
+    if pg.sega_value != previous:
+        pg.sega_status = "none"
 
 
 def saved_row(sess: Session, partial_id: int, student_id: int) -> PartialGrade | None:
@@ -290,11 +301,13 @@ def override(sess: Session, course: Course, partial_id: int, student_id: int, fi
     pg = saved_row(sess, partial_id, student_id)
     if pg is None:
         return "recompute"
+    previous = pg.sega_value
     if final is None:
         pg.curve_mode, pg.final_value_0_10, pg.curve_note = "none", None, None
     else:
         pg.curve_mode, pg.final_value_0_10 = "manual", final
         pg.curve_note = reason.strip() or "Manual override"
+    _sega_changed(pg, previous)
     sess.add(pg)
     audit_log(sess, "curve_override", actor=actor, target=f"student:{student_id} partial:{partial_id}",
               env=course.moodle_env, dry_run=False, detail={"final": pg.final_value_0_10, "reason": pg.curve_note})
@@ -307,8 +320,10 @@ def extra_credit(sess: Session, course: Course, partial_id: int, student_id: int
     pg = saved_row(sess, partial_id, student_id)
     if pg is None:
         return "recompute"
+    previous = pg.sega_value
     pg.extra_points = points
     pg.extra_note = (reason.strip() or "Extra credit") if points else None
+    _sega_changed(pg, previous)
     sess.add(pg)
     audit_log(sess, "extra_credit", actor=actor, target=f"student:{student_id} partial:{partial_id}",
               env=course.moodle_env, dry_run=False, detail={"extra": points, "reason": pg.extra_note})

@@ -152,3 +152,30 @@ def test_partial_edits_say_why_nothing_was_saved(weighted_course):
         grade = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == period)).one()
         assert grade.extra_points == 1.5 and grade.curve_mode != "manual"  # the typos changed nothing
     assert "data-partial-refused" not in client.get(f"{base}/partial/{period}?refused=other").text
+
+
+def test_a_grade_changed_after_its_sega_check_needs_a_new_check(weighted_course):
+    """A grade by hand, extra credit or a cleared curve that changes the SEGA value resets "dry_run_ok"."""
+    client, course_id, period, activities, _ = weighted_course
+    base = f"{'/courses/'}{course_id}/partial/{period}"
+    assert client.post(f"/courses/{course_id}/mapping", data={f"partial_{a}": period for a in activities},
+                       follow_redirects=False).status_code == 303
+    assert client.post(base + "/compute", follow_redirects=False).status_code == 303
+
+    def status(mark=None):
+        with Session(engine) as sess:
+            row = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == period)).one()
+            if mark:
+                row.sega_status = mark
+                sess.add(row)
+                sess.commit()
+            return row.sega_status, row.student_id, row.sega_value
+
+    _, student, value = status("dry_run_ok")
+    same = f"{value:.1f}"
+    assert client.post(base + "/override", data={"student_id": student, "final": same}, follow_redirects=False)
+    assert status()[0] == "dry_run_ok"  # same SEGA value: the check still holds
+    for path, form in (("override", {"final": "9.9"}), ("extra", {"extra": "0.1"}), ("curve/clear", {})):
+        status("dry_run_ok")
+        assert client.post(f"{base}/{path}", data={"student_id": student, **form}, follow_redirects=False)
+        assert status()[0] == "none", path

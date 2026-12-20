@@ -41,7 +41,7 @@ EXEMPT: dict[str, str] = {}
 #: Path parameters other than `course_id` need *a* value to build a URL. These are deliberately
 #: ids that exist in no test database — the assertion is that the request is refused before
 #: anything is looked up, so a real id would weaken it, not strengthen it.
-FILLER = {"partial_id": "987654", "job_id": "987654", "student_id": "987654",
+FILLER = {"partial_id": "987654", "job_id": "987654", "check_id": "987654", "student_id": "987654",
           "activity_id": "987654", "section": "0", "name": "2026-2",
           "topic_index": "0", "task_index": "0", "number": "1"}
 

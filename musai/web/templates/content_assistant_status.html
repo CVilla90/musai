@@ -183,6 +183,16 @@
     <p role="status" tabindex="-1" hidden></p>
     <a href="/courses/{{ course.id }}/grader" hidden>{{ t('See Grades') }} →</a>
   </form>
+  {% elif result.sega and result.sega.check %}
+  <div hx-get="{{ assistant_url }}/{{ content_job.id }}/sega/check/{{ result.sega.check }}" hx-trigger="load" hx-swap="outerHTML"
+       data-sega-check-load><p class="mt-2 text-sm text-muted">{{ msg('Reading SEGA (read-only)…') }}</p></div>
+  {% elif result.sega and result.sega.approval %}
+  {# Task 23 step 5B-1: reads SEGA only. The save, with its second confirmation, is step 5B-2. #}
+  <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/sega/check"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/sega/check" hx-swap="outerHTML" hx-disabled-elt="find button" data-sega-check>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-ghost" type="submit">{{ t('Check against SEGA (read-only)') }}</button>
+  </form>
   {% elif result.partials and result.partials.saved %}
   {% with error='', url='/courses/' ~ course.id ~ '/partial/' ~ result.partials.period %}
     {% include "content_partials_result.html" %}

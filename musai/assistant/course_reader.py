@@ -87,7 +87,7 @@ _MAPPING_WORDS = re.compile(r"\b(?:categor\w*|counts?|cuenta|cuentan|cuente|cont
 
 #: Words that can make a command a partials request ("compute Parcial 1", "aplica la curva", "extra credit").
 _PARTIAL_WORDS = re.compile(r"\b(?:parcial(?:es)?|partials?|curv\w*|extra|recalcul\w*|recompute\w*|comput\w*|"
-                            r"calcula\w*|override)\b")
+                            r"calcula\w*|override|sega)\b")
 
 #: Words that can make a command a Gradebook request ("update the gradebook", "add a column outside
 #: Moodle"), a mark with its scale ("9/10"), or a mark given to someone ("pon 90 a Ana").
@@ -174,7 +174,8 @@ Moodle, or download it as Excel. Answer "partials" when they want a grading peri
 MUS+AI computed, curved or adjusted: compute or recompute a period ("compute Parcial 1", "recalcula
 el parcial 2"), apply or remove the curve ("aplica la curva al parcial 1"), set a student's period
 grade by hand ("ponle 8.5 a Ana en el parcial 1") or remove it ("remove Ana's manual grade in
-Parcial 1"), or give extra-credit points in a period ("add 0.5 extra credit to Juan in Parcial 2"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the
+Parcial 1"), give extra-credit points in a period ("add 0.5 extra credit to Juan in Parcial 2"), or
+send a period's grades to SEGA ("send Parcial 2 to SEGA", "sube el parcial 1 a SEGA"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the
 final: "put Ana's Parcial 1 grade at 8.5") is "partials"; a mark in one activity ("ponle 9 a Juan en
 la tarea 2") is "gradebook". Seeing marks, averages or who is at risk ("show me the group's
 average", "muéstrame las calificaciones de Ana") is a question. Creating a Moodle activity, setting how much a category is worth

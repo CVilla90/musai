@@ -189,10 +189,11 @@ def python_strings() -> set[str]:
     out |= {step.label for steps in checklists.CHECKLISTS.values() for step in steps}
     out |= set(checklists.DURATION.values())
     # The chat's date proposals (content_assistant_status.html, through answer text).
-    from musai.assistant import course_dates, course_gradebook, course_grading, course_mapping, course_partials
+    from musai.assistant import (course_dates, course_gradebook, course_grading, course_mapping, course_partials,
+                                 course_sega)
     from musai.coursedates import current as current_dates
     out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
-    out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS)  # validation and exclusions (Codex's 22J request)
+    out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)  # validation and exclusions (Codex's 22J request)
     out.add(PROTOCOL_LABELS[STANDARD])
     # The course home editor keeps the field descriptions alongside the saved field names.
     out |= {text for field in hub.FIELDS for text in (field.label, field.help)}
@@ -245,7 +246,7 @@ JOB_MESSAGE_MODULES = (
     "musai/grading/mapping_changes.py", "musai/grading/mapping_prompt.py",
     "musai/coursebuild/attachments.py", "musai/assistant/course_dates.py", "musai/assistant/course_mapping.py",
     "musai/assistant/course_gradebook.py", "musai/assistant/course_grading.py", "musai/web/routes_hub.py",
-    "musai/assistant/course_partials.py",
+    "musai/assistant/course_partials.py", "musai/assistant/course_sega.py",
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
                   "HTTPException", "MappingError", "progress", "_unique", "PictureRefused",

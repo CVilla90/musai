@@ -19,7 +19,8 @@ from musai.db import engine
 
 PROFILE = Profile("partials_chat", max_remote_calls=0, max_output_tokens=900, timeout_s=30, temperature=0.0)
 COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, UNCLEAR = "compute", "curve", "clear_curve", "override", "extra", "unclear"
-INTENTS = (COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, UNCLEAR)
+SEGA = "sega"
+INTENTS = (COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, SEGA, UNCLEAR)
 SHOWN = 12
 MAX_CHANGES = 60
 
@@ -61,6 +62,8 @@ one course in MUS+AI. "periods" lists each period's id and name. Choose the inte
   exact grade ("quita el ajuste manual de Ana en el parcial 1").
 - "extra": extra-credit points added to a student's period grade ("add 0.5 extra credit to Ana in
   Parcial 1", "dale 1 punto extra a Juan en el parcial 2"). 0 removes it.
+- "sega": send or upload a period's grades to SEGA, or check them against SEGA ("send Parcial 2 to
+  SEGA", "sube el parcial 1 a SEGA", "¿cómo quedaría el parcial 1 en SEGA?").
 - "unclear": anything else, or the period can't be told apart. Then write one short question in
   "message", in the professor's language.
 "period" is the id of the one period the request names. For override and extra, "changes" has one
@@ -273,9 +276,19 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         answer = json.loads(result.text)
     except ValueError:
         answer = {}
+    answer = answer if isinstance(answer, dict) else {}
+    if answer.get("intent") == SEGA and str(answer.get("period") or "") in periods:
+        from musai.assistant import course_sega
+        from musai.sega_periods import is_special_period
+
+        partial = periods[str(answer["period"])]
+        if is_special_period(partial.sega_evaluacion):
+            return turn(i18n.translate(SPECIAL, lang), "Sent special exams to their page: " + prompt)
+        return course_sega.propose(professor=professor, course=course, partial=partial, prompt=prompt, lang=lang,
+                                   chat_job=chat_job)
     try:
         with Session(engine, expire_on_commit=False) as sess:
-            card = plan(sess, course, answer if isinstance(answer, dict) else {}, periods=periods)
+            card = plan(sess, course, answer, periods=periods)
     except Question as exc:
         return turn(i18n.translate(exc.template, lang, **exc.params), "Asked to clarify a partials request: " + prompt)
     if card["intent"] != COMPUTE and not card["changes"]:

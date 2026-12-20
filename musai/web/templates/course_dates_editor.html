@@ -1,3 +1,18 @@
+{% macro grading_scope() -%}
+  {% if grading_some and grading_periods %}
+  <span class="dates-grading-scope">
+    {% if grading_periods|length == 1 %}
+    {{ t('Grade {period} when it closes', period=msg(grading_periods[0])) }}
+    {% else %}
+    <span>{{ t('Grade only these periods when they close') }}</span>
+    {% for label in grading_periods %}<span class="dates-badge">{{ msg(label) }}</span>{% endfor %}
+    {% endif %}
+  </span>
+  {% else %}
+  {{ t('Grade at period deadlines') }}
+  {% endif %}
+{%- endmacro %}
+
 {% macro duration(name, value, label, minimum='', maximum=1440) %}
   {% set amount, unit = duration_fields(value if value is not none else 0) %}
   <fieldset class="flex min-w-0 items-end gap-2">
@@ -197,15 +212,17 @@
       <label class="dates-check">
         <input type="checkbox" name="scheduled_grading" value="yes" data-late-toggle
                {% if schedule.scheduled_grading %}checked{% endif %} {% if not scheduled_work %}disabled{% endif %}>
-        {{ t('Grade at period deadlines') }}{% if not scheduled_work %} <span class="dates-badge">{{ t('Currently unavailable') }}</span>{% endif %}
+        <span data-grading-scope>{{ grading_scope() }}</span>
+        {% if not scheduled_work %}<span class="dates-badge">{{ t('Currently unavailable') }}</span>{% endif %}
       </label>
       <div data-late-options class="dates-scheduled">
-        <p class="dates-hint">{{ t('Run grading at each original deadline and again when its late window closes.') }}</p>
+        <p class="dates-hint">{{ t('Grading runs at the original deadline and again if a late window closes.') }}</p>
         <label class="dates-check">
           <input type="checkbox" name="auto_sega" value="yes" {% if schedule.auto_sega %}checked{% endif %}>
-          {{ t('Auto upload to SEGA') }}
+          {{ t('Save grades in SEGA automatically') }}
         </label>
-        <p class="dates-hint">{{ t('Save grades in SEGA after Gradebook capture succeeds. Both runs use the original deadline as FECHA.') }}</p>
+        <p class="dates-hint">{{ t('After the Gradebook update succeeds, MUS+AI saves the grades using SEGA’s existing date or, if blank, the original deadline.') }}
+          {{ t('Only you can confirm grades in SEGA.') }}</p>
       </div>
       {% if scheduled_runs %}
         <ul class="divide-y divide-line text-sm">
@@ -318,15 +335,20 @@
       <p>{{ t('Confirming saves this date plan in MUS+AI.') }}</p>
       {% endif %}
       {% if schedule.scheduled_grading %}
-      <p>{{ t('Upcoming grading runs will be scheduled when the dates are verified.') }}
-        {% if schedule.auto_sega %}<strong>{{ t('Successful runs will also save grades in SEGA.') }}</strong>{% endif %}
-      </p>
+      <div class="dates-scheduled">
+        {% if grading_some %}{{ grading_scope() }}{% endif %}
+        <p>{{ t('Upcoming grading runs will be scheduled when the dates are verified.') }}</p>
+        {% if schedule.auto_sega %}
+        <p class="dates-notice"><strong>{{ t('Successful runs will also save grades in SEGA.') }}</strong>
+          {{ t('Only you can confirm grades in SEGA.') }}</p>
+        {% endif %}
+      </div>
       {% endif %}
       {% if scheduled_runs %}
       <p class="dates-notice">{{ t('Confirming cancels any pending grading runs before setting up this plan.') }}</p>
       {% endif %}
       <div class="dates-actions">
-        <button class="btn btn-change" type="submit" name="action" value="confirm">{{ t('Confirm and apply') }}</button>
+        <button class="btn btn-change" type="submit" name="action" value="confirm">{{ t('Apply plan and schedule SEGA saves') if schedule.auto_sega else t('Confirm and apply') }}</button>
         <button class="btn btn-ghost" type="submit" name="action" value="preview">{{ t('Cancel') }}</button>
       </div>
     </section>

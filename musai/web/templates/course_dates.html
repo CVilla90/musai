@@ -217,6 +217,10 @@
             if (field.type === 'checkbox') field.checked = prior.checked;
             else field.value = prior.value;
           }
+          // The restored plan_base carries the draft's grading periods, which may differ from the saved ones.
+          if (!form.elements.scheduled_grading.disabled) {
+            form.querySelector('[data-grading-scope]').replaceWith(old.querySelector('[data-grading-scope]'));
+          }
           invalidate(form);
           syncOptions(form);
           updateRanges(form);

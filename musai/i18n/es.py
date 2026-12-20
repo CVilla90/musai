@@ -100,11 +100,13 @@ CATALOGUE: dict[str, str] = {
         "Edita cualquiera de las fechas para fijar una hora personalizada. Bórrala para usar la hora sugerida.",
     "Scheduled grading": "Calificación programada",
     "Grade at period deadlines": "Calificar al cierre de cada periodo",
-    "Auto upload to SEGA": "Subir a SEGA automáticamente",
-    "Run grading at each original deadline and again when its late window closes.":
-        "Califica al cierre original y nuevamente al terminar la prórroga de cada periodo.",
-    "Save grades in SEGA after Gradebook capture succeeds. Both runs use the original deadline as FECHA.":
-        "Guarda en SEGA después de capturar las calificaciones en el Calificador. Ambas ejecuciones usan la fecha límite original como FECHA.",
+    "Grade {period} when it closes": "Calificar {period} al cierre",
+    "Grade only these periods when they close": "Calificar solo estos periodos al cierre",
+    "Save grades in SEGA automatically": "Guardar las calificaciones en SEGA automáticamente",
+    "Grading runs at the original deadline and again if a late window closes.":
+        "MUS+AI califica al cierre original y, si hay prórroga, vuelve a calificar cuando termina.",
+    "After the Gradebook update succeeds, MUS+AI saves the grades using SEGA’s existing date or, if blank, the original deadline.":
+        "Después de actualizar el Calificador, MUS+AI guarda las calificaciones con la fecha que ya tiene SEGA. Si no hay fecha, usa la del cierre original.",
     "Upcoming grading runs will be scheduled when the dates are verified.":
         "Las próximas calificaciones se programarán al verificar las fechas.",
     "Successful runs will also save grades in SEGA.": "Las ejecuciones exitosas también guardarán las calificaciones en SEGA.",
@@ -2350,6 +2352,12 @@ CATALOGUE: dict[str, str] = {
     'Nothing would be graded on its own: activities to grade, or their dates, are missing.': 'No se calificaría nada por su cuenta: faltan actividades por calificar o sus fechas.',
     'Scheduled work is off in MUS+AI, so nothing can be scheduled. The owner can turn it on in Settings.': 'El trabajo programado está desactivado en MUS+AI, así que no se puede programar nada. El propietario puede activarlo en Configuración.',
     'Confirm that MUS+AI may save these grades to SEGA on its own (never confirming them), then apply.': 'Confirma que MUS+AI puede guardar estas calificaciones en SEGA por su cuenta (sin confirmarlas nunca) y después aplica el cambio.',
+    'Review automatic SEGA saves': 'Revisar el guardado automático en SEGA',
+    'Automatic SEGA saves': 'Guardado automático en SEGA',
+    'MUS+AI will automatically save grades in SEGA after grading. Only you can confirm them.': 'MUS+AI guardará las notas en SEGA automáticamente. Solo tú puedes confirmarlas.',
+    'Apply plan and schedule SEGA saves': 'Aplicar el plan y programar el guardado en SEGA',
+    'Applying the date plan…': 'Aplicando el plan de fechas…',
+    'MUS+AI could not verify the update. Check the Dates page before trying again.': 'MUS+AI no pudo verificar la actualización. Revisa la página Fechas antes de volver a intentarlo.',
     "Activities with dates of their own that now take their period's dates: {count}.": 'Actividades con fechas propias que ahora toman las fechas de su periodo: {count}.',
     'Give the exact first and last day for every activity of the course.': 'Indica el primer y el último día exactos para todas las actividades del curso.',
     'Choose an activity with dates in this course.': 'Elige una actividad con fechas en este curso.',

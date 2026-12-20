@@ -52,7 +52,9 @@
 .dates-scope [data-late-options] { display: none; }
 .dates-scope [data-late-scope]:has(> label > [data-late-toggle]:checked) > [data-late-options] { display: grid; }
 .dates-defaults [data-late-options] { grid-template-columns: minmax(0,1fr); max-width: 24rem; }
+.dates-grading-scope { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-weight: 650; }
 .dates-scheduled { border-left: 3px solid var(--accent); padding-left: 1rem; gap: .3rem; }
+.dates-confirm .dates-scheduled { display: grid; gap: .6rem; }
 .dates-badge, .dates-live {
   display: inline-block; border-radius: .65rem; padding: .26rem .55rem; font: 640 .78rem/1.25 var(--sans);
   letter-spacing: normal; vertical-align: middle; background: var(--accent-tint); color: var(--accent-deep);
@@ -115,6 +117,7 @@
   .dates-check { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .3rem .65rem; }
   .dates-check .dates-badge { grid-column: 2; justify-self: start; }
   .dates-actions .btn { flex: 1 1 8rem; }
+  .dates-confirm .btn { flex-basis: auto; }
   .dates-group summary span { display: block; margin: .15rem 0 0 1rem; }
   .dates-diff dd > * { display: block; }
 }

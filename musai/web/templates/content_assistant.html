@@ -385,13 +385,51 @@
     })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
+      // Reviewing a schedule is local. Only the second button authorizes automatic SEGA saves.
+      let lastReview;
+      root.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button?.form?.hasAttribute('data-dates-apply')) return;
+        // Scrolling the new panel into view can put Apply under a second tap at the same spot.
+        if (button.name === 'confirm_sega_schedule' && event.detail && lastReview?.action === button.form.action &&
+            event.timeStamp - lastReview.time < 600 &&
+            Math.hypot(event.clientX - lastReview.x, event.clientY - lastReview.y) < 24) {
+          return event.preventDefault();
+        }
+        if (!button.matches('[data-schedule-review],[data-schedule-cancel]')) return;
+        const review = button.form.querySelector('[data-schedule-review]');
+        const panel = button.form.querySelector('.schedule-confirm');
+        const open = button === review;
+        lastReview = open && event.detail ? {action: button.form.action, time: event.timeStamp, x: event.clientX, y: event.clientY} : null;
+        review.hidden = open;
+        panel.hidden = panel.disabled = !open;
+        const focus = open ? panel : review;
+        focus.focus({preventScroll: true});
+        focus.scrollIntoView({block: 'nearest'});
+      });
+      root.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.target.closest('.schedule-confirm')?.querySelector('[data-schedule-cancel]').click();
+      });
       // Keep each approval single-use, including when the reply is lost.
       const approvals = '[data-grading-apply],[data-partials-apply]';
       const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
       const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
-      const cardRequests = [approvals, segaCheck, segaSave].join(',');
+      const cardRequests = [approvals, segaCheck, segaSave, '[data-dates-apply]'].join(',');
       root.addEventListener('htmx:beforeRequest', event => {
         const card = event.detail.elt;
+        if (card.hasAttribute('data-dates-apply')) {
+          const confirm = card.elements.confirm_sega_schedule;
+          const pending = card.querySelector('[role=status]');
+          if (!pending.hidden || (confirm && (confirm.matches(':disabled') ||
+              event.detail.requestConfig.triggeringEvent?.submitter !== confirm))) return event.preventDefault();
+          card.querySelectorAll('button').forEach(button => button.disabled = true);
+          if (confirm) confirm.closest('fieldset').hidden = true;
+          pending.hidden = false;
+          pending.focus({preventScroll: true});
+          pending.scrollIntoView({block: 'nearest'});
+          return;
+        }
         if (card.matches('[data-sega-check],[data-sega-save]')) {
           const pending = card.querySelector('[role=status]');
           if (!pending.hidden) return event.preventDefault();
@@ -416,11 +454,15 @@
       root.addEventListener('htmx:beforeSwap', event => {
         const {target, xhr} = event.detail;
         if (!event.detail.shouldSwap || !target.matches(cardRequests)) return;
-        const expected = target.matches(segaSave) ? '[data-sega-save-result]' :
+        const dates = target.hasAttribute('data-dates-apply');
+        const expected = dates ? '#dates-progress,[data-dates-refused]' :
+          target.matches(segaSave) ? '[data-sega-save-result]' :
           target.matches(segaCheck) ? '[data-sega-check-result]' :
           target.hasAttribute('data-partials-apply') ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
         const fragment = document.createElement('template');
         fragment.innerHTML = xhr.responseText;
+        // A successful date update also removes its review link out of band.
+        if (dates) fragment.content.querySelector('span[hx-swap-oob]')?.remove();
         if (xhr.status !== 200 || fragment.content.childElementCount !== 1 ||
             !fragment.content.firstElementChild.matches(expected)) event.detail.shouldSwap = false;
       });
@@ -461,6 +503,13 @@
           return;
         }
         const note = target.querySelector('[role=status]');
+        if (target.hasAttribute('data-dates-apply')) {
+          note.textContent = reason || {{ t('MUS+AI could not verify the update. Check the Dates page before trying again.') | tojson }};
+          note.className = 'chat-grading-warning';
+          target.replaceWith(note);
+          note.focus();
+          return;
+        }
         if (target.hasAttribute('data-partials-apply')) {
           const review = target.closest('[data-answer]')?.querySelector('.chat-partials');
           if (review) review.open = true;
@@ -478,6 +527,17 @@
         note.focus();
       });
       root.addEventListener('htmx:afterSwap', event => {
+        if (event.detail.target?.hasAttribute('data-dates-apply')) {
+          if (event.target.id === 'dates-progress') {
+            const plan = event.target.closest('[data-answer]')?.querySelector('.chat-dates');
+            if (plan) {
+              plan.querySelector('summary').hidden = false;
+              plan.open = false;
+            }
+          }
+          event.target.focus();
+          return;
+        }
         if (event.target.matches('[data-sega-check-result],[data-sega-save-result]')) {
           // Retire the original dry-run wording once, without closing it again on each poll.
           if (event.target.hasAttribute('data-sega-save-result')) {

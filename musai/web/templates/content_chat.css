@@ -176,7 +176,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 }
 .chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
-.chat-partials, .chat-sega, .sega-status {
+.chat-partials, .chat-sega, .sega-status, .chat-dates {
   padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);
   border-radius: 1rem; font-size: .92rem; font-variant-numeric: tabular-nums;
 }
@@ -271,6 +271,37 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat .assistant-markdown :is(th,td) { text-align: left; min-width: 5rem; padding: .5rem .75rem; border-bottom: 1px solid var(--line); }
 .chat .assistant-markdown th { background: var(--line-soft); font-weight: 650; }
 
+/* Date proposals keep the before/after list separate from scheduled runs and scope notes. */
+.chat-dates { margin-bottom: .75rem; }
+.chat-dates summary { padding-block: .75rem; font-weight: 620; cursor: pointer; }
+.chat .chat-dates .assistant-markdown { padding-block: .9rem; line-height: 1.5; }
+.chat-dates p:first-child { font-size: 1rem; }
+.chat-dates p:last-child { white-space: pre-line; color: var(--ink-soft); }
+.chat .chat-dates ul { padding-left: 0; list-style: none; }
+.chat .chat-dates li { margin: 0; padding-block: .45rem; border-top: 1px solid var(--line); }
+.chat .chat-dates ul + p { margin-top: .4rem; }
+.chat .chat-dates ul ~ ul {
+  margin-top: .45rem; padding: .25rem .75rem; background: var(--line-soft); border-radius: .7rem;
+}
+.chat .chat-dates ul ~ ul li:first-child { border: 0; }
+.chat [data-dates-apply] { display: inline-block; vertical-align: top; max-width: 100%; scroll-margin-block: .75rem; }
+.chat-dates + [data-answer-review] { margin: 0 .4rem .55rem 0; vertical-align: top; }
+[data-dates-apply] .btn { min-height: 2.75rem; border-radius: 2rem; text-align: center; }
+.chat [data-dates-apply]:has(.schedule-confirm:not([hidden])) { display: block; }
+.schedule-confirm {
+  min-width: 0; padding: 1rem; border: 1px solid var(--warning); scroll-margin-block: .75rem;
+  background: var(--warning-tint); color: var(--warning); border-radius: 1rem; font-size: .92rem;
+}
+.schedule-confirm .job-mode[data-mode="live"] { background: var(--warning); color: var(--warning-tint); }
+.schedule-confirm p { margin-block: .55rem .7rem; color: var(--ink); }
+.schedule-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.schedule-confirm .btn { border-radius: .7rem; text-wrap: balance; }
+.schedule-confirm .btn-ghost { border-color: var(--line-strong); white-space: nowrap; }
+.schedule-confirm:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+.chat :is([data-dates-apply] [role=status], [data-dates-refused], #dates-progress) { margin-top: .75rem; }
+.chat [data-dates-refused] { color: var(--danger-deep); background: var(--danger-tint); border-radius: .85rem; padding: .85rem; }
+.chat [data-dates-refused] p { color: inherit; }
+.chat-dates + [data-answer-review]:has(+ [data-dates-refused]) { display: none; }
 /* SEGA checks use the server's short list of names. Only the comparison returns counts. */
 .chat-sega { padding-block: .4rem .9rem; }
 .sega-heading, .sega-start {
@@ -438,7 +469,14 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 @media (prefers-reduced-motion: reduce) {
   .chat .content-picture-preview img { animation: none; }
 }
+@media (max-width: 45rem) and (max-height: 45rem) {
+  .schedule-actions { flex-wrap: nowrap; align-items: center; }
+  .schedule-actions .btn { padding-inline: .6rem; }
+  .schedule-confirm p { margin-block: .4rem; line-height: 1.4; }
+}
 @media (max-width: 45rem) {
+  .schedule-confirm { padding: .75rem; }
+  .schedule-actions .btn { flex: 1 1 auto; }
   .chat { padding-inline: .35rem; }
   .chat-head h2, .chat .content-attach span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .chat-head button { padding: .25rem; font-size: .84rem; }

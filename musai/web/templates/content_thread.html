@@ -51,6 +51,27 @@
   {% if decision and decision.preview %}</details>{% endif %}
 {%- endmacro %}
 
+{% macro dates_review(job) -%}
+  {% set answer, dates = job.result.answer, job.result.dates %}
+  <details class="chat-dates" {% if not dates.applied %}open{% endif %}>
+    <summary {% if not dates.applied %}hidden{% endif %}>{{ t('Original proposal') }} · {{ t('Dates') }}</summary>
+    {# End each Markdown list before the following note, including the SEGA warning. #}
+    {% set lines = [] %}
+    {% for line in answer.text.splitlines() %}
+      {% if loop.previtem and loop.previtem.startswith('- ') and line and not line.startswith('- ') %}
+        {% set _ = lines.append('') %}
+      {% endif %}
+      {% set _ = lines.append(line) %}
+    {% endfor %}
+    <div class="assistant-markdown prose text-ink" data-answer-text>{{ lines | join('\n') | assistant_markdown }}</div>
+  </details>
+  {% if dates.applied %}
+  <a class="partial-link" href="/courses/{{ course.id }}/cronograma?job_id={{ dates.applied }}" data-dates-applied>{{ t('See the date update') }} →</a>
+  {% elif answer.review_url %}
+  <a class="btn {{ 'btn-ghost' if answer.applicable else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a>
+  {% endif %}
+{%- endmacro %}
+
 {# The answer pairs names with grades. Keep student numbers out of the markup. #}
 {% macro sega_review(job, history=false) -%}
   {% set card = job.result.sega %}
@@ -139,6 +160,8 @@
       {% if result.answer %}
       {% if result.sega %}
       {{ sega_review(job, history=true) }}
+      {% elif result.dates %}
+      {{ dates_review(job) }}
       {% elif result.partials %}
       {% include "content_partials_review.html" %}
       {% if result.partials.saved %}

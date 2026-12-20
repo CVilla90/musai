@@ -272,9 +272,9 @@ def _check_work(job_id: int, professor_id: int, course_id: int, period: int, val
 
         logging.getLogger(__name__).warning("SEGA check %s failed (%s)", job_id, type(exc).__name__)
         return {"ok": False, "error": FAILED}
-    date = diff.pop("date", None)
-    return {"ok": True, "diff": diff, "date": date,
-            "ready": bool(diff.get("complete")) and not diff.get("differs")}
+    date, closed = diff.pop("date", None), diff.pop("closed", None)
+    return {"ok": True, "diff": diff, "date": date, "closed": closed is not None, "notice": closed or "",
+            "ready": bool(diff.get("complete")) and not diff.get("differs") and closed is None}
 
 
 # ── 5B-2: the save ────────────────────────────────────────────────────────────

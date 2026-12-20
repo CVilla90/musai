@@ -30,6 +30,12 @@
       <strong>{{ t('No conflicts found in this check.') }}</strong>
       {{ t('Nothing was saved to SEGA.') }}
     </p>
+    {% elif r.closed %}
+    <p data-sega-closed>
+      <strong>{{ t('SEGA is closed for this evaluation.') }}</strong>
+      {% if r.notice %}<span lang="es" data-sega-notice>“{{ r.notice }}”</span>{% endif %}
+      {{ t('Nothing was saved to SEGA.') }}
+    </p>
     {% else %}
     <p data-sega-blocked>
       {% if d.extra_in_sega or not (d.differs or d.unreadable) %}

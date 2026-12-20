@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<!-- SEGA's grade page for a closed PARCIAL 1, as its browser rendered it on December 20, 2026.
+     Trimmed to the grade portlet and the pop-up; every student is synthetic. -->
+<html lang="es"><head><meta charset="utf-8"><style type="text/css">@charset "UTF-8";[ng\:cloak],[ng-cloak],[data-ng-cloak],[x-ng-cloak],.ng-cloak,.x-ng-cloak,.ng-hide:not(.ng-hide-animate){display:none !important;}ng\:form{display:block;}.ng-animate-shim{visibility:hidden;}.ng-anchor{position:absolute;}</style></head><body>
+<div class="portlet light bordered">
+      <div class="portlet-title">
+        <div class="caption">
+          <i class="fa fa-schedule"></i>
+          <span class="caption-subject sbold uppercase" style="color: #796699">Calificaciones por Grupo</span>
+        </div>
+        <div class="actions">
+          <!--          <a href="/calificaciones/reporte/"  class="btn btn-yellow btn-big">Ver situacion de este grupo </a>-->
+          <!--          <a href="/calificaciones/faltas/"  class="btn btn-yellow btn-big">Ver detalle de faltas </a>-->
+        </div>
+      </div>
+      <div class="portlet-body">
+        <div class="form-group m-form__group row">
+          <div class="col-md-12 d-flex flex-sm-row flex-column">
+            <div class="col-md-6  col-sm-6">
+              <label for="example-text-input" class="col-form-label">
+                Evaluación
+              </label>
+              <select name="evaluacion" ng-model="evaluacion" prompt="Seleccionar una opción..." ng-options="eval.Descripcion for eval in evaluaciones" class="form-control ng-untouched ng-valid ng-dirty ng-valid-parse ng-not-empty" ng-change="obtenerAlumnos(542001)"><option value="" class="">Seleccionar una opción...</option><option label="PARCIAL 1" value="object:4" selected="selected">PARCIAL 1</option><option label="PARCIAL 2" value="object:5">PARCIAL 2</option><option label="EXAMEN FINAL ORDINARIO" value="object:6">EXAMEN FINAL ORDINARIO</option><option label="EXTRAORDINARIO" value="object:7">EXTRAORDINARIO</option><option label="TITULO SUFICIENCIA" value="object:8">TITULO SUFICIENCIA</option></select>
+            </div>
+            <div class="col-md-6 col-sm-6">
+              <label for="example-text-input" class="col-form-label">
+                Fecha
+              </label>
+              <label class="form-control ng-binding" ng-show="parcial_confirmado || cierre_captura || valida_fechas">13/09/2026</label>
+              <datepicker datepicker-class="ng-picker" date-format="dd/MM/yyyy" date-max-limit="" ng-hide="parcial_confirmado || cierre_captura || valida_fechas" class="ng-isolate-scope ng-hide">
+                <input type="text" name="month" id="month" value="" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-model="month" style=""></datepicker>
+            </div>
+          </div>
+        </div>
+
+          <div class="table-scrollable">
+            <table class="table table-light table-auto-layout" ng-show="listaAlumnos.length !== 0">
+              <thead>
+              <tr>
+                <th class="position-relative px-5" ng-click="sortTable('Matricula')">
+                  <span>Matrícula</span><i class="fa fa fa-sort mt-1 ml-1'" style="position: absolute; right: 5px;"></i>
+                </th>
+                <th class="position-relative px-5" ng-click="sortTable('Alumno')">
+                  <span>Nombre</span><i class="fa fa fa-sort mt-1 ml-1'" style="position: absolute; right: 5px;"></i>
+                </th>
+                <th class="position-relative px-5" ng-click="sortTable('UnidadAcademica')">
+                  <span>Unidad Académica</span><i class="fa fa fa-sort mt-1 ml-1'" style="position: absolute; right: 5px;"></i>
+                </th>
+                <th>Calificación</th>
+                  <!-- ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 --><th ng-if="evaluacion.IdTipoEvaluacion !== 12 &amp;&amp; evaluacion.IdTipoEvaluacion !== 13" class="ng-scope">
+                    Faltas
+                  </th><!-- end ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 -->
+              </tr>
+              </thead>
+              <tbody>
+              <!-- ngRepeat: lista in listaAlumnos --><tr class="hoverTable ng-scope" ng-repeat="lista in listaAlumnos">
+                <td class="ng-binding">100001</td>
+                <td class="ng-binding">ALUMNA PRUEBA UNO</td>
+                <td class="ng-binding">FACULTAD DE CIENCIAS DE LA CULTURA FISICA</td>
+                <td ng-show="lista['RegistraCalificacion']">
+                  <div ng-show="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura ">
+                    <label class="label-calificacion mb-0 ng-binding">9.0</label>
+                  </div>
+                  <div ng-hide="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura" class="ng-hide">
+                      <select name="calificacion" ng-model="lista['Calificacion']" ng-change="evaluateSituacion(lista)" ng-options="v for v in calificaciones_10" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty"><option value="" class="">Seleccionar una opción...</option><option label="10.0" value="string:10.0">10.0</option><option label="9.9" value="string:9.9">9.9</option><option label="9.8" value="string:9.8">9.8</option><option label="9.7" value="string:9.7">9.7</option><option label="9.6" value="string:9.6">9.6</option><option label="9.5" value="string:9.5">9.5</option><option label="9.4" value="string:9.4">9.4</option><option label="9.3" value="string:9.3">9.3</option><option label="9.2" value="string:9.2">9.2</option><option label="9.1" value="string:9.1">9.1</option><option label="9.0" value="string:9.0" selected="selected">9.0</option><option label="8.9" value="string:8.9">8.9</option><option label="8.8" value="string:8.8">8.8</option><option label="8.7" value="string:8.7">8.7</option><option label="8.6" value="string:8.6">8.6</option><option label="8.5" value="string:8.5">8.5</option><option label="8.4" value="string:8.4">8.4</option><option label="8.3" value="string:8.3">8.3</option><option label="8.2" value="string:8.2">8.2</option><option label="8.1" value="string:8.1">8.1</option><option label="8.0" value="string:8.0">8.0</option><option label="7.9" value="string:7.9">7.9</option><option label="7.8" value="string:7.8">7.8</option><option label="7.7" value="string:7.7">7.7</option><option label="7.6" value="string:7.6">7.6</option><option label="7.5" value="string:7.5">7.5</option><option label="7.4" value="string:7.4">7.4</option><option label="7.3" value="string:7.3">7.3</option><option label="7.2" value="string:7.2">7.2</option><option label="7.1" value="string:7.1">7.1</option><option label="7.0" value="string:7.0">7.0</option><option label="6.9" value="string:6.9">6.9</option><option label="6.8" value="string:6.8">6.8</option><option label="6.7" value="string:6.7">6.7</option><option label="6.6" value="string:6.6">6.6</option><option label="6.5" value="string:6.5">6.5</option><option label="6.4" value="string:6.4">6.4</option><option label="6.3" value="string:6.3">6.3</option><option label="6.2" value="string:6.2">6.2</option><option label="6.1" value="string:6.1">6.1</option><option label="6.0" value="string:6.0">6.0</option><option label="5.9" value="string:5.9">5.9</option><option label="5.8" value="string:5.8">5.8</option><option label="5.7" value="string:5.7">5.7</option><option label="5.6" value="string:5.6">5.6</option><option label="5.5" value="string:5.5">5.5</option><option label="5.4" value="string:5.4">5.4</option><option label="5.3" value="string:5.3">5.3</option><option label="5.2" value="string:5.2">5.2</option><option label="5.1" value="string:5.1">5.1</option><option label="5.0" value="string:5.0">5.0</option><option label="4.9" value="string:4.9">4.9</option><option label="4.8" value="string:4.8">4.8</option><option label="4.7" value="string:4.7">4.7</option><option label="4.6" value="string:4.6">4.6</option><option label="4.5" value="string:4.5">4.5</option><option label="4.4" value="string:4.4">4.4</option><option label="4.3" value="string:4.3">4.3</option><option label="4.2" value="string:4.2">4.2</option><option label="4.1" value="string:4.1">4.1</option><option label="4.0" value="string:4.0">4.0</option><option label="3.9" value="string:3.9">3.9</option><option label="3.8" value="string:3.8">3.8</option><option label="3.7" value="string:3.7">3.7</option><option label="3.6" value="string:3.6">3.6</option><option label="3.5" value="string:3.5">3.5</option><option label="3.4" value="string:3.4">3.4</option><option label="3.3" value="string:3.3">3.3</option><option label="3.2" value="string:3.2">3.2</option><option label="3.1" value="string:3.1">3.1</option><option label="3.0" value="string:3.0">3.0</option><option label="2.9" value="string:2.9">2.9</option><option label="2.8" value="string:2.8">2.8</option><option label="2.7" value="string:2.7">2.7</option><option label="2.6" value="string:2.6">2.6</option><option label="2.5" value="string:2.5">2.5</option><option label="2.4" value="string:2.4">2.4</option><option label="2.3" value="string:2.3">2.3</option><option label="2.2" value="string:2.2">2.2</option><option label="2.1" value="string:2.1">2.1</option><option label="2.0" value="string:2.0">2.0</option><option label="1.9" value="string:1.9">1.9</option><option label="1.8" value="string:1.8">1.8</option><option label="1.7" value="string:1.7">1.7</option><option label="1.6" value="string:1.6">1.6</option><option label="1.5" value="string:1.5">1.5</option><option label="1.4" value="string:1.4">1.4</option><option label="1.3" value="string:1.3">1.3</option><option label="1.2" value="string:1.2">1.2</option><option label="1.1" value="string:1.1">1.1</option><option label="1.0" value="string:1.0">1.0</option><option label="0.9" value="string:0.9">0.9</option><option label="0.8" value="string:0.8">0.8</option><option label="0.7" value="string:0.7">0.7</option><option label="0.6" value="string:0.6">0.6</option><option label="0.5" value="string:0.5">0.5</option><option label="0.4" value="string:0.4">0.4</option><option label="0.3" value="string:0.3">0.3</option><option label="0.2" value="string:0.2">0.2</option><option label="0.1" value="string:0.1">0.1</option><option label="0.0" value="string:0.0">0.0</option><option label="NP" value="string:NP">NP</option></select>
+
+                  </div>
+                </td>
+                <td ng-hide="lista['RegistraCalificacion']" class="ng-hide">
+                  <div ng-show="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura ">
+                    <label class="label-calificacion mb-0 ng-binding">9.0</label>
+                  </div>
+                  <div ng-hide="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura" class="ng-hide">
+                    <select name="calificacion" ng-model="lista['Calificacion']" ng-change="evaluateSituacion(lista)" ng-options="v for v in arr_NP" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-disabled="lista['Confirmado'] || lista['ValidaFecha']"><option value="" class="" selected="selected">Seleccionar una opción...</option><option label="AP" value="string:AP">AP</option><option label="NA" value="string:NA">NA</option><option label="NP" value="string:NP">NP</option></select>
+                  </div>
+                </td>
+
+                  <!-- ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 --><td ng-if="evaluacion.IdTipoEvaluacion !== 12 &amp;&amp; evaluacion.IdTipoEvaluacion !== 13" class="ng-scope">
+                    <input type="number" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-model="lista['TotalFaltas']" ng-disabled="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura " disabled="disabled" style="">
+                  </td><!-- end ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 -->
+              </tr>
+<tr class="hoverTable ng-scope" ng-repeat="lista in listaAlumnos">
+                <td class="ng-binding">100002</td>
+                <td class="ng-binding">ALUMNO PRUEBA DOS</td>
+                <td class="ng-binding">FACULTAD DE CIENCIAS DE LA CULTURA FISICA</td>
+                <td ng-show="lista['RegistraCalificacion']">
+                  <div ng-show="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura ">
+                    <label class="label-calificacion mb-0 ng-binding">8.5</label>
+                  </div>
+                  <div ng-hide="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura" class="ng-hide">
+                      <select name="calificacion" ng-model="lista['Calificacion']" ng-change="evaluateSituacion(lista)" ng-options="v for v in calificaciones_10" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty"><option value="" class="">Seleccionar una opción...</option><option label="10.0" value="string:10.0">10.0</option><option label="9.9" value="string:9.9">9.9</option><option label="9.8" value="string:9.8">9.8</option><option label="9.7" value="string:9.7">9.7</option><option label="9.6" value="string:9.6">9.6</option><option label="9.5" value="string:9.5">9.5</option><option label="9.4" value="string:9.4">9.4</option><option label="9.3" value="string:9.3">9.3</option><option label="9.2" value="string:9.2">9.2</option><option label="9.1" value="string:9.1">9.1</option><option label="9.0" value="string:9.0">9.0</option><option label="8.9" value="string:8.9">8.9</option><option label="8.8" value="string:8.8">8.8</option><option label="8.7" value="string:8.7">8.7</option><option label="8.6" value="string:8.6">8.6</option><option label="8.5" value="string:8.5" selected="selected">8.5</option><option label="8.4" value="string:8.4">8.4</option><option label="8.3" value="string:8.3">8.3</option><option label="8.2" value="string:8.2">8.2</option><option label="8.1" value="string:8.1">8.1</option><option label="8.0" value="string:8.0">8.0</option><option label="7.9" value="string:7.9">7.9</option><option label="7.8" value="string:7.8">7.8</option><option label="7.7" value="string:7.7">7.7</option><option label="7.6" value="string:7.6">7.6</option><option label="7.5" value="string:7.5">7.5</option><option label="7.4" value="string:7.4">7.4</option><option label="7.3" value="string:7.3">7.3</option><option label="7.2" value="string:7.2">7.2</option><option label="7.1" value="string:7.1">7.1</option><option label="7.0" value="string:7.0">7.0</option><option label="6.9" value="string:6.9">6.9</option><option label="6.8" value="string:6.8">6.8</option><option label="6.7" value="string:6.7">6.7</option><option label="6.6" value="string:6.6">6.6</option><option label="6.5" value="string:6.5">6.5</option><option label="6.4" value="string:6.4">6.4</option><option label="6.3" value="string:6.3">6.3</option><option label="6.2" value="string:6.2">6.2</option><option label="6.1" value="string:6.1">6.1</option><option label="6.0" value="string:6.0">6.0</option><option label="5.9" value="string:5.9">5.9</option><option label="5.8" value="string:5.8">5.8</option><option label="5.7" value="string:5.7">5.7</option><option label="5.6" value="string:5.6">5.6</option><option label="5.5" value="string:5.5">5.5</option><option label="5.4" value="string:5.4">5.4</option><option label="5.3" value="string:5.3">5.3</option><option label="5.2" value="string:5.2">5.2</option><option label="5.1" value="string:5.1">5.1</option><option label="5.0" value="string:5.0">5.0</option><option label="4.9" value="string:4.9">4.9</option><option label="4.8" value="string:4.8">4.8</option><option label="4.7" value="string:4.7">4.7</option><option label="4.6" value="string:4.6">4.6</option><option label="4.5" value="string:4.5">4.5</option><option label="4.4" value="string:4.4">4.4</option><option label="4.3" value="string:4.3">4.3</option><option label="4.2" value="string:4.2">4.2</option><option label="4.1" value="string:4.1">4.1</option><option label="4.0" value="string:4.0">4.0</option><option label="3.9" value="string:3.9">3.9</option><option label="3.8" value="string:3.8">3.8</option><option label="3.7" value="string:3.7">3.7</option><option label="3.6" value="string:3.6">3.6</option><option label="3.5" value="string:3.5">3.5</option><option label="3.4" value="string:3.4">3.4</option><option label="3.3" value="string:3.3">3.3</option><option label="3.2" value="string:3.2">3.2</option><option label="3.1" value="string:3.1">3.1</option><option label="3.0" value="string:3.0">3.0</option><option label="2.9" value="string:2.9">2.9</option><option label="2.8" value="string:2.8">2.8</option><option label="2.7" value="string:2.7">2.7</option><option label="2.6" value="string:2.6">2.6</option><option label="2.5" value="string:2.5">2.5</option><option label="2.4" value="string:2.4">2.4</option><option label="2.3" value="string:2.3">2.3</option><option label="2.2" value="string:2.2">2.2</option><option label="2.1" value="string:2.1">2.1</option><option label="2.0" value="string:2.0">2.0</option><option label="1.9" value="string:1.9">1.9</option><option label="1.8" value="string:1.8">1.8</option><option label="1.7" value="string:1.7">1.7</option><option label="1.6" value="string:1.6">1.6</option><option label="1.5" value="string:1.5">1.5</option><option label="1.4" value="string:1.4">1.4</option><option label="1.3" value="string:1.3">1.3</option><option label="1.2" value="string:1.2">1.2</option><option label="1.1" value="string:1.1">1.1</option><option label="1.0" value="string:1.0">1.0</option><option label="0.9" value="string:0.9">0.9</option><option label="0.8" value="string:0.8">0.8</option><option label="0.7" value="string:0.7">0.7</option><option label="0.6" value="string:0.6">0.6</option><option label="0.5" value="string:0.5">0.5</option><option label="0.4" value="string:0.4">0.4</option><option label="0.3" value="string:0.3">0.3</option><option label="0.2" value="string:0.2">0.2</option><option label="0.1" value="string:0.1">0.1</option><option label="0.0" value="string:0.0">0.0</option><option label="NP" value="string:NP">NP</option></select>
+
+                  </div>
+                </td>
+                <td ng-hide="lista['RegistraCalificacion']" class="ng-hide">
+                  <div ng-show="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura ">
+                    <label class="label-calificacion mb-0 ng-binding">8.5</label>
+                  </div>
+                  <div ng-hide="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura" class="ng-hide">
+                    <select name="calificacion" ng-model="lista['Calificacion']" ng-change="evaluateSituacion(lista)" ng-options="v for v in arr_NP" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-disabled="lista['Confirmado'] || lista['ValidaFecha']"><option value="" class="" selected="selected">Seleccionar una opción...</option><option label="AP" value="string:AP">AP</option><option label="NA" value="string:NA">NA</option><option label="NP" value="string:NP">NP</option></select>
+                  </div>
+                </td>
+
+                  <!-- ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 --><td ng-if="evaluacion.IdTipoEvaluacion !== 12 &amp;&amp; evaluacion.IdTipoEvaluacion !== 13" class="ng-scope">
+                    <input type="number" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-model="lista['TotalFaltas']" ng-disabled="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura " disabled="disabled" style="">
+                  </td><!-- end ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 -->
+              </tr>
+<tr class="hoverTable ng-scope" ng-repeat="lista in listaAlumnos">
+                <td class="ng-binding">100003</td>
+                <td class="ng-binding">ALUMNA PRUEBA TRES</td>
+                <td class="ng-binding">FACULTAD DE CIENCIAS DE LA CULTURA FISICA</td>
+                <td ng-show="lista['RegistraCalificacion']">
+                  <div ng-show="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura ">
+                    <label class="label-calificacion mb-0 ng-binding">7.0</label>
+                  </div>
+                  <div ng-hide="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura" class="ng-hide">
+                      <select name="calificacion" ng-model="lista['Calificacion']" ng-change="evaluateSituacion(lista)" ng-options="v for v in calificaciones_10" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty"><option value="" class="">Seleccionar una opción...</option><option label="10.0" value="string:10.0">10.0</option><option label="9.9" value="string:9.9">9.9</option><option label="9.8" value="string:9.8">9.8</option><option label="9.7" value="string:9.7">9.7</option><option label="9.6" value="string:9.6">9.6</option><option label="9.5" value="string:9.5">9.5</option><option label="9.4" value="string:9.4">9.4</option><option label="9.3" value="string:9.3">9.3</option><option label="9.2" value="string:9.2">9.2</option><option label="9.1" value="string:9.1">9.1</option><option label="9.0" value="string:9.0">9.0</option><option label="8.9" value="string:8.9">8.9</option><option label="8.8" value="string:8.8">8.8</option><option label="8.7" value="string:8.7">8.7</option><option label="8.6" value="string:8.6">8.6</option><option label="8.5" value="string:8.5">8.5</option><option label="8.4" value="string:8.4">8.4</option><option label="8.3" value="string:8.3">8.3</option><option label="8.2" value="string:8.2">8.2</option><option label="8.1" value="string:8.1">8.1</option><option label="8.0" value="string:8.0">8.0</option><option label="7.9" value="string:7.9">7.9</option><option label="7.8" value="string:7.8">7.8</option><option label="7.7" value="string:7.7">7.7</option><option label="7.6" value="string:7.6">7.6</option><option label="7.5" value="string:7.5">7.5</option><option label="7.4" value="string:7.4">7.4</option><option label="7.3" value="string:7.3">7.3</option><option label="7.2" value="string:7.2">7.2</option><option label="7.1" value="string:7.1">7.1</option><option label="7.0" value="string:7.0" selected="selected">7.0</option><option label="6.9" value="string:6.9">6.9</option><option label="6.8" value="string:6.8">6.8</option><option label="6.7" value="string:6.7">6.7</option><option label="6.6" value="string:6.6">6.6</option><option label="6.5" value="string:6.5">6.5</option><option label="6.4" value="string:6.4">6.4</option><option label="6.3" value="string:6.3">6.3</option><option label="6.2" value="string:6.2">6.2</option><option label="6.1" value="string:6.1">6.1</option><option label="6.0" value="string:6.0">6.0</option><option label="5.9" value="string:5.9">5.9</option><option label="5.8" value="string:5.8">5.8</option><option label="5.7" value="string:5.7">5.7</option><option label="5.6" value="string:5.6">5.6</option><option label="5.5" value="string:5.5">5.5</option><option label="5.4" value="string:5.4">5.4</option><option label="5.3" value="string:5.3">5.3</option><option label="5.2" value="string:5.2">5.2</option><option label="5.1" value="string:5.1">5.1</option><option label="5.0" value="string:5.0">5.0</option><option label="4.9" value="string:4.9">4.9</option><option label="4.8" value="string:4.8">4.8</option><option label="4.7" value="string:4.7">4.7</option><option label="4.6" value="string:4.6">4.6</option><option label="4.5" value="string:4.5">4.5</option><option label="4.4" value="string:4.4">4.4</option><option label="4.3" value="string:4.3">4.3</option><option label="4.2" value="string:4.2">4.2</option><option label="4.1" value="string:4.1">4.1</option><option label="4.0" value="string:4.0">4.0</option><option label="3.9" value="string:3.9">3.9</option><option label="3.8" value="string:3.8">3.8</option><option label="3.7" value="string:3.7">3.7</option><option label="3.6" value="string:3.6">3.6</option><option label="3.5" value="string:3.5">3.5</option><option label="3.4" value="string:3.4">3.4</option><option label="3.3" value="string:3.3">3.3</option><option label="3.2" value="string:3.2">3.2</option><option label="3.1" value="string:3.1">3.1</option><option label="3.0" value="string:3.0">3.0</option><option label="2.9" value="string:2.9">2.9</option><option label="2.8" value="string:2.8">2.8</option><option label="2.7" value="string:2.7">2.7</option><option label="2.6" value="string:2.6">2.6</option><option label="2.5" value="string:2.5">2.5</option><option label="2.4" value="string:2.4">2.4</option><option label="2.3" value="string:2.3">2.3</option><option label="2.2" value="string:2.2">2.2</option><option label="2.1" value="string:2.1">2.1</option><option label="2.0" value="string:2.0">2.0</option><option label="1.9" value="string:1.9">1.9</option><option label="1.8" value="string:1.8">1.8</option><option label="1.7" value="string:1.7">1.7</option><option label="1.6" value="string:1.6">1.6</option><option label="1.5" value="string:1.5">1.5</option><option label="1.4" value="string:1.4">1.4</option><option label="1.3" value="string:1.3">1.3</option><option label="1.2" value="string:1.2">1.2</option><option label="1.1" value="string:1.1">1.1</option><option label="1.0" value="string:1.0">1.0</option><option label="0.9" value="string:0.9">0.9</option><option label="0.8" value="string:0.8">0.8</option><option label="0.7" value="string:0.7">0.7</option><option label="0.6" value="string:0.6">0.6</option><option label="0.5" value="string:0.5">0.5</option><option label="0.4" value="string:0.4">0.4</option><option label="0.3" value="string:0.3">0.3</option><option label="0.2" value="string:0.2">0.2</option><option label="0.1" value="string:0.1">0.1</option><option label="0.0" value="string:0.0">0.0</option><option label="NP" value="string:NP">NP</option></select>
+
+                  </div>
+                </td>
+                <td ng-hide="lista['RegistraCalificacion']" class="ng-hide">
+                  <div ng-show="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura ">
+                    <label class="label-calificacion mb-0 ng-binding">7.0</label>
+                  </div>
+                  <div ng-hide="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura" class="ng-hide">
+                    <select name="calificacion" ng-model="lista['Calificacion']" ng-change="evaluateSituacion(lista)" ng-options="v for v in arr_NP" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-disabled="lista['Confirmado'] || lista['ValidaFecha']"><option value="" class="" selected="selected">Seleccionar una opción...</option><option label="AP" value="string:AP">AP</option><option label="NA" value="string:NA">NA</option><option label="NP" value="string:NP">NP</option></select>
+                  </div>
+                </td>
+
+                  <!-- ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 --><td ng-if="evaluacion.IdTipoEvaluacion !== 12 &amp;&amp; evaluacion.IdTipoEvaluacion !== 13" class="ng-scope">
+                    <input type="number" class="form-control ng-pristine ng-untouched ng-valid ng-not-empty" ng-model="lista['TotalFaltas']" ng-disabled="lista['Confirmado'] || lista['ValidaFecha'] || cierre_captura " disabled="disabled" style="">
+                  </td><!-- end ngIf: evaluacion.IdTipoEvaluacion !== 12 && evaluacion.IdTipoEvaluacion !== 13 -->
+              </tr><!-- end ngRepeat: lista in listaAlumnos -->
+              </tbody>
+            </table>
+          </div>
+          <div class="container-fluid col-md-12 ng-hide" ng-show="listaAlumnos.length === 0" style="display: contents;">
+            <div class="note-info justify-content-center position-relative">
+              <div class="icon-cont" style="position: absolute; left: 25px; top: 0; bottom: 0;">
+                <i class="fa fa-exclamation-circle"></i>
+              </div>
+              <div>
+                <span>
+                  <h4>
+                    No hay alumnos para este tipo de evaluación o no han pagado.
+                  </h4>
+                </span>
+              </div>
+            </div>
+          </div>
+
+        <div ng-hide="cierre_captura || parcial_confirmado || valida_fechas" class="ng-hide">
+          <button ng-click="guardarCalificaciones(542001)" class="btn btn-yellow btn-block text-white ng-binding" ng-show="listaAlumnos.length !== 0">
+            Guardar Cambios de PARCIAL 1
+          </button>
+        </div>
+      </div>
+
+      <div class="portlet-body flip-scroll">
+        <div class="container-fluid col-md-12" ng-show="cierre_captura || parcial_confirmado" style="display: contents;">
+          <div class="note-info note-info-yw justify-content-center position-relative">
+            <div class="icon-cont position-absolute" style="left: 25px; top: 0; bottom: 0;">
+              <i class="fa fa-exclamation-circle" style="color: #c59f48; opacity: 0.5;"></i>
+            </div>
+            <div class="bg-white" style="padding: 5px 30px; border-radius: 15px !important;">
+                <span>
+                  <h4 style="color: #c59f48;" class="ng-binding">
+                    Ya se ha realizado el cierre de ordinarios
+                  </h4>
+                </span>
+            </div>
+          </div>
+        </div>
+        <div ng-hide="cierre_captura || parcial_confirmado || valida_fechas" class="ng-hide">
+          <a ng-click="confirmarCalificaciones(542001)" class="btn btn-yellow btn-block text-white ng-binding" ng-show="listaAlumnos.length !== 0">
+            Confirmar PARCIAL 1</a>
+        </div>
+        <div ng-show="parcial_confirmado" class="ng-hide">
+          <a href="/imprimir_acta/1/542001" target="_blank" class="btn btn-yellow btn-block text-white">
+            Imprimir Acta
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+</div>
+
+
+  </div>
+</div>
+
+
+
+<div class="swal2-container swal2-fade swal2-shown" style="overflow-y: auto;"><div role="dialog" aria-labelledby="modalTitleId" aria-describedby="modalContentId" class="swal2-modal swal2-show" tabindex="-1" style="width: 500px; padding: 20px; background: rgb(255, 255, 255); display: block; min-height: 339px;"><ul class="swal2-progresssteps" style="display: none;"></ul><div class="swal2-icon swal2-error" style="display: none;"><span class="x-mark"><span class="line left"></span><span class="line right"></span></span></div><div class="swal2-icon swal2-question" style="display: none;">?</div><div class="swal2-icon swal2-warning pulse-warning" style="display: block;">!</div><div class="swal2-icon swal2-info" style="display: none;">i</div><div class="swal2-icon swal2-success" style="display: none;"><span class="line tip"></span> <span class="line long"></span><div class="placeholder"></div> <div class="fix"></div></div><img class="swal2-image" style="display: none;"><h2 class="swal2-title" id="modalTitleId">Ya se ha realizado el cierre de ordinarios</h2><div id="modalContentId" class="swal2-content" style="display: block;"> </div><input style="display: none;" class="swal2-input"><input type="file" style="display: none;" class="swal2-file"><div class="swal2-range" style="display: none;"><output></output><input type="range" style=""></div><select style="display: none;" class="swal2-select"></select><div class="swal2-radio" style="display: none;"></div><label for="swal2-checkbox" class="swal2-checkbox" style="display: none;"><input type="checkbox" style=""></label><textarea style="display: none;" class="swal2-textarea"></textarea><div class="swal2-validationerror" style="display: none;"></div><hr class="swal2-spacer" style="display: block;"><button type="button" role="button" tabindex="0" class="swal2-confirm swal2-styled" style="background-color: rgb(48, 133, 214); border-left-color: rgb(48, 133, 214); border-right-color: rgb(48, 133, 214);">OK</button><button type="button" role="button" tabindex="0" class="swal2-cancel swal2-styled" style="display: none; background-color: rgb(170, 170, 170);">Cancel</button><span class="swal2-close" style="display: none;">×</span></div></div><div style="position: absolute; left: -9999px; top: -9999px;"><div class="dhx_cal_container"><div class="dhx_cal_scale_placeholder"></div><div></div></div></div>
+</body></html>

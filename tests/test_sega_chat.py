@@ -29,14 +29,14 @@ def sega_chat(partials, monkeypatch):  # noqa: F811
     monkeypatch.setattr(credentials, "resolve_for_professor", lambda professor, system="moodle": _Login())
     reads = []
 
-    def read(plan, user, pwd, *, headless, with_date=False):
+    def read(plan, user, pwd, *, headless, with_state=False):
         reads.append((plan["sega_group"], plan["evaluacion"], user))
         if read.during:
             read.during()
         rows = {mat: dict(read.rows.get(mat, {"grade": None, "source": "select_blank"})) for mat in plan["computed"]}
-        return (rows, read.date) if with_date else rows
+        return (rows, {"date": read.date, "closed": read.closed}) if with_state else rows
 
-    read.rows, read.date, read.during = {}, "", None
+    read.rows, read.date, read.during, read.closed = {}, "", None, None
     monkeypatch.setattr(sega, "_read_sega", read)
     return client, course_id, period, ana, answers, read, reads
 
@@ -334,6 +334,21 @@ def test_an_unreadable_sega_date_offers_no_save(sega_save):
     assert check["result"]["ready"] and 'data-sega-date="unreadable"' in shown and "data-sega-save" not in shown
     refused = _save(client, course_id, job["id"], "SAVE WEIGHTS-TEST PARCIAL 1", TODAY)
     assert refused.status_code == 409 and "could not read the evaluation date" in refused.text and not saves
+
+
+def test_a_closed_sega_period_offers_no_save_and_quotes_sega(sega_save):
+    client, course_id, period, ana, answers, read, reads, saves, fake = sega_save
+    read.closed = "Ya se ha realizado el cierre de ordinarios"
+    job, check, shown = _checked(client, course_id, period, answers, read)
+    assert check["result"]["ok"] and check["result"]["closed"] and not check["result"]["ready"]
+    assert "data-sega-closed" in shown and "“Ya se ha realizado el cierre de ordinarios”" in shown
+    assert "data-sega-confirm" not in shown and "data-sega-blocked" not in shown
+    refused = _save(client, course_id, job["id"], "SAVE WEIGHTS-TEST PARCIAL 1", TODAY)
+    assert refused.status_code == 409 and not saves
+
+    read.closed = ""  # closed, with no notice on SEGA's page: the card still says closed
+    job, check, shown = _checked(client, course_id, period, answers, read)
+    assert "data-sega-closed" in shown and "data-sega-notice" not in shown
 
 
 def test_a_grade_changed_just_before_the_click_stops_the_save(sega_save):

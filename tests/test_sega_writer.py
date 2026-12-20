@@ -432,6 +432,44 @@ def test_chat_save_whose_date_did_not_stick_is_unknown(chat_writer, monkeypatch)
     assert result['outcome'] == 'unknown' and not result['date_matches'] and state['clicks'] == 1
 
 
+@pytest.mark.parametrize('keep', [True, False], ids=['date kept', 'date written'])
+def test_chat_save_whose_fresh_date_cannot_be_read_is_unknown(chat_writer, monkeypatch, engine, keep):
+    """Codex's reproduction: the grades match on the fresh page but its date can't be read."""
+    from sqlmodel import Session, select
+    from musai.models import AuditLog, Partial, PartialGrade, Student
+    state, operation, session = chat_writer
+    state['date'] = '05/12/2026'
+
+    def read_date(page):
+        if page is session[2]:
+            return state['date']
+        raise W.SaveRefused('The existing evaluation date is unreadable.')
+
+    monkeypatch.setattr(W, '_read_date', read_date)
+    n = 2301 if keep else 2302  # the engine is shared across cases
+    with Session(engine) as sess:
+        sess.add(Partial(id=n, course_id=101, name='Parcial 2', sega_evaluacion='PARCIAL 2'))
+        student = (sess.exec(select(Student).where(Student.matricula == '100001')).first()
+                   or Student(id=n, matricula='100001', full_name='Synthetic Student'))
+        sess.add(student)
+        sess.flush()
+        sess.add(PartialGrade(id=n, student_id=student.id, partial_id=n, value_0_10=8.4))
+        sess.commit()
+        seen = len(sess.exec(select(AuditLog)).all())
+    kwargs = (dict(preserve_date=True) if keep
+              else dict(preserve_date=False, write_date=True, expected_date='05/12/2026'))
+    result = _chat_save(chat_writer, operation | {'partial_id': n, 'sega_date': '05/12/2026' if keep else '20/12/2026'},
+                        **kwargs)
+    assert result['outcome'] == 'unknown' and not result['verification']['complete']
+    assert result['verification']['matches'] == 1  # the grades did match; the date is what's unverified
+    assert (result['date_preserved'] if keep else result['date_matches']) is False
+    assert 'unreadable' in result['verification_error'] and state['clicks'] == 1
+    with Session(engine) as sess:
+        assert sess.get(PartialGrade, n).sega_status != 'saved'
+        added = [a.action for a in sess.exec(select(AuditLog)).all()[seen:]]
+    assert added == ['sega_save_unknown']
+
+
 def test_save_from_chat_refuses_other_operations_and_a_kept_date_that_differs():
     identity = SimpleNamespace(username='u', password='p')
     with pytest.raises(W.SaveRefused, match='Not a chat operation'):

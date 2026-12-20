@@ -601,6 +601,12 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 if not save_attempted:
                     raise
                 verification_error = str(exc)
+                # Matching grades prove nothing about the date: a read that fails part-way verifies nothing.
+                verification["complete"] = False
+                if preserve_date:
+                    verification.setdefault("date_preserved", False)
+                if scheduled or (write_date and not preserve_date):
+                    verification.setdefault("date_matches", False)
         except Exception as exc:
             if not save_attempted:
                 raise

@@ -13,7 +13,7 @@ from musai import checklists, i18n, jobs, scheduled_work
 from musai.config import settings
 from musai.coursedates import editor, periods, scheduled_grading, store, tabmap
 from musai.db import engine
-from musai.models import Course, JobRequest, Partial, Professor, ScheduledGradingRun
+from musai.models import Activity, Course, JobRequest, Partial, Professor, ScheduledGradingRun
 from musai.moodle_spaces import PORTAL, course_host
 from musai.semesters import active_semester
 from musai.web.app import templates
@@ -166,7 +166,7 @@ def _moodle_reading(sess, course) -> dict | None:
 
 def _render_editor(request, sess, professor, course, *, schedule=None, action="", error="", job=None,
                    read_job=None):
-    from musai.assistant.course_dates import covered, fingerprint
+    from musai.assistant.course_dates import covered, fingerprint, graded
     from musai.coursedates import current as moodle_dates
 
     definitions, keys = editor.definitions(sess, course)
@@ -182,6 +182,8 @@ def _render_editor(request, sess, professor, course, *, schedule=None, action=""
                          .order_by(ScheduledGradingRun.due_at.desc()).limit(20)))
     groups = {item["key"]: [act for act in plan.activities if act.period == item["key"]]
               for item in definitions}
+    named = {str(act.moodle_cmid): act.name for act in sess.exec(select(Activity).where(
+        Activity.course_id == course.id)) if act.moodle_cmid}
     for item in definitions:
         window = schedule.windows[item["key"]]
         item["window"] = window
@@ -195,7 +197,10 @@ def _render_editor(request, sess, professor, course, *, schedule=None, action=""
         "duration_fields": editor.duration_fields, "term_labels": editor.TERM_LABELS,
         "show_preview": action in {"preview", "review"}, "groups": groups, "targets": len(plan.writable),
         "late_count": len(late), "has_inventory": has_inventory, "error": error, "job": job,
-        "scheduled_runs": [{"name": name, "stage": run.phase, "time": scheduled_grading.local_time(run.due_at),
+        # A one-activity run (step 6C) names its activity; its stage is "activity".
+        "scheduled_runs": [{"name": name, "stage": "activity" if scheduled_grading.activity_cmid(run.phase) else run.phase,
+                            "activity": named.get(scheduled_grading.activity_cmid(run.phase) or "", ""),
+                            "time": scheduled_grading.local_time(run.due_at),
                             "state": run.state, "job_id": run.job_id} for run, name in reversed(recorded_runs)],
         "csrf": _date_csrf(professor.id, course.id),
         "scheduled_work": scheduled_work.enabled(sess),
@@ -203,6 +208,8 @@ def _render_editor(request, sess, professor, course, *, schedule=None, action=""
         "grading_periods": [item["label"] for item in definitions
                             if item["key"] in covered(schedule, definitions)],
         "grading_some": schedule.scheduled_grading and schedule.grading_periods is not None,
+        # Single activities graded on their own (step 6C): name, and "close" or a local time.
+        "graded_activities": [{"name": named.get(cmid, cmid), "at": at} for cmid, at in graded(schedule).items()],
         "approval": (_approval(sess, course, schedule, plan, late, planned)
                      if action == "review" and has_inventory and (plan.writable or planned or recorded_runs) else ""),
         # Where the plan started (December 19, 2026): "saved", "moodle" (Moodle's current dates, no saved

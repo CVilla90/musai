@@ -20,6 +20,14 @@ from musai.sega_periods import evaluation_label, is_special_period
 
 LOG = logging.getLogger(__name__)
 QUEUE_KIND = "activity_grading_queue"
+#: A run that grades one activity on its own (task 23 step 6C) has the phase "activity:<cmid>": the unique
+#: key (period, phase, due time) then holds two activities of one period due at the same minute.
+ACTIVITY_PHASE = "activity:"
+
+
+def activity_cmid(phase):
+    """The cmid a one-activity run grades, or None for a period's run."""
+    return phase[len(ACTIVITY_PHASE):] if phase.startswith(ACTIVITY_PHASE) else None
 
 
 def local_time(utc):
@@ -80,6 +88,38 @@ def planned_runs(sess, course, schedule, period_keys, plan, late):
             runs.append({"partial_id": partial.id, "phase": phase, "due_at": _utc(due).isoformat(),
                          "original_deadline": window.closes.isoformat(), "scope": scope,
                          "auto_sega": schedule.auto_sega})
+    return runs + _activity_runs(sess, course, schedule, period_keys, rows, protected, writes)
+
+
+def _activity_runs(sess, course, schedule, period_keys, rows, protected, writes):
+    """One run per activity graded on its own: at its close, or later at the time asked. It grades work
+    sent by the close (late work stays with the late window), never saves to SEGA, and skips special exams
+    and activities MUS+AI cannot grade on its own."""
+    from musai.coursedates.editor import PERIODS, edges
+
+    partial_of = {key: partial_id for partial_id, key in period_keys.items()}
+    runs = []
+    for cmid, choice in schedule.graded_activities.items():
+        window, partial_id = schedule.windows.get(choice.period), partial_of.get(choice.period)
+        if window is None or partial_id is None or choice.period in PERIODS[3:]:
+            continue
+        found = [row for row in rows if str(row["activity"].moodle_cmid) == cmid
+                 and row["activity"].partial_id == partial_id and row["activity"].id not in protected
+                 and row["activity"].category != UNASSIGNED and row["action"] in {"draft", "check"}]
+        if len(found) != 1:
+            continue
+        activity = found[0]["activity"]
+        own = schedule.activities.get(cmid)
+        closes = own.closes if own and own.period == choice.period else edges(window, activity.category == "exam")[1]
+        due = choice.at or closes
+        if not due or (closes and due < closes):
+            continue
+        partial = sess.get(Partial, partial_id)
+        scope = {"course": str(course.moodle_course_id), "host": course_host(course), "semester": course.semester_id,
+                 "evaluation": evaluation_label(partial.sega_evaluacion), "activities": [_binding(found[0])],
+                 "verified_dates": [cmid] if cmid in writes else [], "closes": _utc(closes or due).isoformat()}
+        runs.append({"partial_id": partial_id, "phase": ACTIVITY_PHASE + cmid, "due_at": _utc(due).isoformat(),
+                     "original_deadline": (closes or due).isoformat(), "scope": scope, "auto_sega": False})
     return runs
 
 
@@ -122,10 +162,11 @@ def _targets(sess, course, partial, run):
             (run.scope["course"], run.scope["host"], run.scope["semester"], run.scope["evaluation"])):
         raise ValueError("The course or evaluation changed after the grading run was scheduled.")
     protected = protected_activity_ids(sess, course.id)
+    one = activity_cmid(run.phase)
     rows = {row["activity"].id: row for row in queue.rows(sess, course.id)
             if row["activity"].partial_id == partial.id and row["activity"].id not in protected
             and row["activity"].category != UNASSIGNED and row["activity"].moodle_cmid
-            and row["action"] in {"draft", "check"}}
+            and row["action"] in {"draft", "check"} and (one is None or str(row["activity"].moodle_cmid) == one)}
     scheduled = run.scope["activities"]
     if sorted(_binding(row) for row in rows.values()) != scheduled:
         raise ValueError("An activity changed after the grading run was scheduled.")
@@ -138,14 +179,17 @@ def _targets(sess, course, partial, run):
 
 
 def _grade_options(sess, run, rows):
-    if run.phase == "original":
+    one = activity_cmid(run.phase) is not None
+    if run.phase == "original" or one:
+        # One activity graded on its own takes the work sent by its close, even when graded later.
+        closes = datetime.fromisoformat(run.scope["closes"]) if one else run.due_at
         options = {}
         for row in rows:
             if row["action"] != "draft":
                 continue
             activity = row["activity"]
-            options[activity.id] = ({"closes_at": run.due_at} if activity.moodle_modname == "quiz"
-                                    else {"submission_interval": (None, run.due_at)})
+            options[activity.id] = ({"closes_at": closes} if activity.moodle_modname == "quiz"
+                                    else {"submission_interval": (None, closes)})
             if "registered" in run.scope:
                 options[activity.id]["allowed_matriculas"] = set(run.scope["registered"])
         return options
@@ -173,7 +217,8 @@ def _result_for_run(job_id, run_id):
             raise ValueError("Scheduled grading is off or the course is no longer available.")
         rows = _targets(sess, course, partial, run)
         options = _grade_options(sess, run, rows)
-        originals_only = run.phase == "original"
+        one = activity_cmid(run.phase) is not None
+        originals_only = run.phase == "original" or one
         grading_rows = rows if originals_only else [row for row in rows if row["activity"].id in options]
         if any(row["action"] == "draft" for row in grading_rows):
             try:
@@ -193,7 +238,7 @@ def _result_for_run(job_id, run_id):
     if any(info.get("unavailable") or info.get("state") not in {"no_pending", "gradebook", "moodle_captured"}
            for info in result.get("activities", {}).values()):
         return result | {"ok": False, "error": "Some Moodle marks need review before this run can continue."}
-    jobs.update(job_id, step="Checking the complete period in Gradebook…")
+    jobs.update(job_id, step="Checking the activity in Gradebook…" if one else "Checking the complete period in Gradebook…")
     captured = import_grades(ids)
     if not captured.get("ok") or set(captured.get("matched_activity_ids", ())) != set(ids):
         return result | {"ok": False, "error": "Moodle could not verify the complete Gradebook capture."}
@@ -204,11 +249,12 @@ def _result_for_run(job_id, run_id):
         if not live_course:
             raise ValueError("The selected course is no longer available.")
         _targets(sess, live_course, live_partial, run)
-        if not is_special_period(live_partial.sega_evaluacion):
+        # One activity is not a period's result: its totals wait for the period (and SEGA never sees it).
+        if not one and not is_special_period(live_partial.sega_evaluacion):
             _persist(sess, live_course, live_partial, mode_setter=_preserve_curve, skip_unmarked=True)
         sega_enabled = _enabled(sess, live_course).get("auto_sega")
         sess.commit()
-    if run.auto_sega and sega_enabled:
+    if run.auto_sega and sega_enabled and not one:
         jobs.update(job_id, step="Verifying the scheduled grades and original deadline in SEGA…")
         sega = _upload(run, live_course, professor)
         result["sega"] = sega

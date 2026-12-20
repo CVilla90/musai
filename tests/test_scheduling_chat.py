@@ -44,7 +44,7 @@ def test_the_planner_sets_which_periods_are_graded_on_their_own():
 
     change = course_dates.grading_change(one, with_sega, DEFINITIONS)
     assert change == {"before": ["Partial 2"], "after": ["Partial 1", "Partial 2"], "sega": [False, True],
-                      "keys": ["PARCIAL 1", "PARCIAL 2"]}
+                      "keys": ["PARCIAL 1", "PARCIAL 2"], "activities": [], "graded": []}
     assert course_dates.grading_change(_plan(), _plan(), DEFINITIONS) is None
     assert course_dates.covered(every, DEFINITIONS) == ["PARCIAL 1", "PARCIAL 2", "EXAMEN FINAL ORDINARIO"]
 
@@ -106,7 +106,8 @@ def test_the_planner_is_told_what_is_scheduled_now(monkeypatch):
     monkeypatch.setattr(gemini, "generate", lambda **kw: seen.update(kw) or gemini.AiResult(ok=True, text="{}", calls=1))
     course_dates.interpret(prompt="califica el parcial 2 cuando cierre", current=_graded(["PARCIAL 2"], sega=True),
                            definitions=DEFINITIONS, conversation=[])
-    assert json.loads(seen["contents"])["plan"]["scheduled_grading"] == {"periods": ["PARCIAL 2"], "sega": True}
+    assert json.loads(seen["contents"])["plan"]["scheduled_grading"] == {"periods": ["PARCIAL 2"], "sega": True,
+                                                                          "activities": []}
     schedule = seen["response_schema"]["properties"]["grading_schedule"]
     assert schedule["properties"]["periods"]["items"]["enum"] == [item["key"] for item in DEFINITIONS]
     assert "grading_schedule" in seen["system"] and "never confirmed" in seen["system"]

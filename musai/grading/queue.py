@@ -29,7 +29,12 @@ _ACTIVITY_LIST = re.compile(r"\s*(?:,|\s+and\s+|\s+y\s+)\s*", re.I)
 #: the date plan's scheduled grading (task 23 step 6), so the router decides, not this shortcut.
 _LATER = re.compile(r"\b(?:when|once|cuando|al\s+(?:cerrar|cierre|terminar)|after\s+it\s+closes|on\s+its\s+own|"
                     r"by\s+itself|automatic(?:ally)?|autom[aá]tic[oa]s?|autom[aá]ticamente|por\s+s[ií]\s+sol[oa]|"
-                    r"por\s+su\s+cuenta|(?:every|each)\s+(?:period|partial|parcial)|cada\s+parcial)\b", re.I)
+                    r"por\s+su\s+cuenta|(?:every|each)\s+(?:period|partial|parcial)|cada\s+parcial|"
+                    # A day or time ahead: "on Friday at 6 pm", "el viernes a las 6", "tomorrow", "mañana".
+                    r"(?:on|this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+                    r"(?:el|este|pr[oó]ximo)\s+(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)|"
+                    r"at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|h)?|a\s+las\s+\d{1,2}|tomorrow|tonight|ma[nñ]ana|"
+                    r"esta\s+noche|later|m[aá]s\s+tarde|luego)\b", re.I)
 
 
 def is_grading_prompt(prompt):

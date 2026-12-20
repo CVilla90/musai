@@ -162,7 +162,9 @@ want every activity of a period or of the course given the same dates ("every ac
 from May 3 to May 14", "todas las actividades del parcial 1 del 18 al 26 de enero"), and when they want
 MUS+AI to grade a period ON ITS OWN, later, when it closes, with or without saving it to SEGA
 afterwards, or to stop that ("grade each partial when it closes", "califica el parcial 2 cuando cierre
-y súbelo a SEGA", "stop grading Parcial 1 automatically"). Answer "change" when they
+y súbelo a SEGA", "stop grading Parcial 1 automatically"), and when they want ONE activity graded on its
+own later, when it closes or at a time they give ("grade the Unit 3 essay when it closes", "califica la
+tarea 2 el viernes a las 6 pm", "stop grading the essay on its own"). Answer "change" when they
 want anything else created, changed, removed, moved, hidden, shown, graded, sent, scheduled, backed
 up or restored, even when it is phrased as a question ("can you add a quiz?", "¿me ayudas a armar un cuestionario?"). A new activity with
 its own due date, or moving an activity to another tab, is a "change", not "dates". Answer
@@ -188,7 +190,7 @@ average", "muéstrame las calificaciones de Ana") is a question. Creating a Mood
 ("Exams are worth 40%") is a "change". Answer "grading" when they want MUS+AI to grade now the work
 students submitted in an activity (an assignment or a quiz): "grade homework 2", "califica la tarea
 3", "I need you to grade the unit 3 essays", "revisa las entregas del foro 2 y califícalas". Grading
-later, when a period closes or on its own, is "dates". Giving one student a mark by hand is
+later, when a period or an activity closes, at a later day or time, or on its own, is "dates". Giving one student a mark by hand is
 "gradebook", not "grading". Asking HOW to do something ("how do I give an extra attempt?", "¿cómo hago…?") is a
 question: they want the steps, not the change. A request that asks a question AND asks for a change
 ("who is missing homework 2? and create a reminder") is a change. Short follow-ups ("yes, do it", "make it red") continue the
@@ -307,12 +309,17 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]]) 
                                                 "The professor can make one in the Dates tab."}
             definitions = editor.definitions(sess, course)[0]
             labels = {item["key"]: item["label"] for item in definitions}
+            activity_names = {str(a.moodle_cmid): a.name for a in sess.exec(select(Activity).where(
+                Activity.course_id == course_id)) if a.moodle_cmid}
         plan = editor.Schedule.model_validate(saved)
-        from musai.assistant.course_dates import covered
+        from musai.assistant.course_dates import covered, graded
 
         return {"saved": True, "starts": plan.starts.isoformat(), "ends": plan.ends.isoformat(),
                 "graded_on_their_own_when_they_close": [labels.get(key, key) for key in covered(plan, definitions)],
                 "then_saved_to_sega": bool(plan.scheduled_grading and plan.auto_sega),
+                "activities_graded_on_their_own": [
+                    {"activity": activity_names.get(cmid, cmid),
+                     "when": "when it closes" if at == "close" else at} for cmid, at in graded(plan).items()],
                 "periods": [{"period": labels.get(key, key), "opens": _local(window.opens),
                              "closes": _local(window.closes), "exam_opens": _local(window.exam_opens),
                              "exam_closes": _local(window.exam_closes)}
@@ -333,7 +340,11 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]]) 
             names = {a.id: a.name for a in sess.exec(select(Activity).where(Activity.course_id == course_id))}
         return {
             "scheduled_work_switched_on": on,
-            "grading_runs": [{"period": partials.get(run.partial_id), "phase": run.phase,
+            # A one-activity run (step 6C) grades only `activity`: its phase reads "activity".
+            "grading_runs": [{"period": partials.get(run.partial_id),
+                              "phase": "activity" if run.phase.startswith("activity:") else run.phase,
+                              **({"activity": names.get(run.scope["activities"][0][0])}
+                                 if run.phase.startswith("activity:") and run.scope.get("activities") else {}),
                               "starts": _local(local_time(run.due_at)), "saves_to_sega": run.auto_sega,
                               "state": run.state} for run in runs],
             "late_submission_checks": [{"activity": names.get(window.activity_id), "due": _local(local_time(window.due_at)),

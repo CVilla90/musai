@@ -52,5 +52,6 @@
     {% if d.extra_in_sega %}<li class="sega-issue"><span>{{ t('Only in SEGA') }}</span> <strong>{{ d.extra_in_sega }}</strong></li>{% endif %}
     {% if d.unreadable %}<li class="sega-issue"><span>{{ t('Unreadable grades') }}</span> <strong>{{ d.unreadable }}</strong></li>{% endif %}
   </ul>
+  {% if save_form %}{% include "content_sega_save_form.html" %}{% endif %}
   {% endif %}
 </div>

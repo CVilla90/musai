@@ -1,0 +1,28 @@
+{# Task 23 step 5B-2: the chat's SEGA save. Polls only while it runs. Codex styles it. #}
+{% set running = save.running and not cut_off %}
+{% set r = save.result or {} %}
+{% set p = r.plan or save.params %}
+{% set state = 'running' if running else 'interrupted' if cut_off else 'saved' if r.ok
+   else 'unknown' if r.outcome == 'unknown' else 'refused' %}
+<div class="sega-status" data-sega-save-result="{{ state }}"
+     {% if running %}hx-get="/courses/{{ course.id }}/content-assistant/{{ job_id }}/sega/save/{{ save.id }}"
+     hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if running %}
+  <p role="status">{{ msg('Saving in SEGA (Guardar only, never Confirmar)…') }}</p>
+  {% elif cut_off %}
+  <p role="alert">{{ t('This SEGA save was interrupted. MUS+AI does not know whether SEGA saved it: look in SEGA before asking again.') }}</p>
+  {% elif r.ok %}
+  <p data-sega-saved>
+    {% if r.save_attempted %}{{ t('Saved in SEGA and verified with a fresh read: {count} of {total} grades.', count=r.verified, total=r.total) }}
+    {% else %}{{ t('SEGA already had every grade, so nothing needed saving ({count} verified).', count=r.verified) }}{% endif %}
+  </p>
+  <p>{{ t('Evaluation date in SEGA: {date}.', date=p.date) }}</p>
+  {% if r.skipped %}<p>{{ t('{count} students not in SEGA were skipped.', count=r.skipped) }}</p>{% endif %}
+  <p>{{ t('Saved, not confirmed. Confirm the grades in SEGA when you are ready.') }}</p>
+  {% elif r.outcome == 'unknown' %}
+  <p role="alert" data-sega-unknown>{{ t('MUS+AI clicked Guardar once but could not verify the result. Nothing was retried: look in SEGA before asking again.') }}</p>
+  {% else %}
+  <p role="alert">{{ msg(r.error or 'The SEGA save could not start. Nothing was written to SEGA.') }}</p>
+  {% if r.detail %}<p data-sega-detail>{{ r.detail }}</p>{% endif %}
+  {% endif %}
+</div>

@@ -27,6 +27,7 @@ from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.sega import (
     MATERIA_BY_LEVEL,
     _close_popup,
+    _evaluation_date,
     _go_to_group_list,
     _login,
     _open_group,
@@ -82,61 +83,66 @@ def _load_operation(group_code: str, partial_name: str, *, require_date=True) ->
         )).first()
         if partial is None:
             raise SaveRefused(f"No partial '{partial_name}' for course '{group_code}'.")
-
-        students = sess.exec(select(Student).join(
-            Enrollment, Enrollment.student_id == Student.id,
-        ).where(Enrollment.course_id == course.id)).all()
-        if len({student.matricula for student in students}) != len(students):
-            raise SaveRefused("The current roster contains duplicate matrículas.")
-        names = {student.matricula: student.full_name for student in students}
-
-        rows = sess.exec(select(PartialGrade).where(
-            PartialGrade.partial_id == partial.id).join(
-                Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
-                    Enrollment.course_id == course.id)).all()
-        binding = weights.current_binding(sess, partial)
-        if any(not weights.matches_computation(row, binding) for row in rows):
-            raise SaveRefused("Recompute grades with the current weights and activity mappings before saving.")
-        computed: dict[str, float] = {}
-        statuses: dict[str, str] = {}
-        for row in rows:
-            student = sess.get(Student, row.student_id)
-            if student:
-                if student.matricula in computed:
-                    raise SaveRefused('The current roster has duplicate partial grades.')
-                computed[student.matricula] = row.sega_value
-                statuses[student.matricula] = row.sega_status
-
-        if set(computed) != set(names):
-            raise SaveRefused(
-                "The computed grade set is not the complete current Moodle roster.")
-        live_group = sega_group_code(course.sega_group_label or course.group_code)
-        stored_label = (partial.sega_evaluacion or "").strip().upper()
-        canonical = evaluation_label(stored_label)
-        evaluacion = canonical if canonical in PERIODS else stored_label
+        operation = _operation_for(sess, course, partial)
         sega_date = (partial.sega_date or "").strip()
-        if not live_group or not evaluacion or (require_date and not sega_date):
+        if not operation["sega_group"] or not operation["evaluacion"] or (require_date and not sega_date):
             raise SaveRefused("The course has no complete SEGA group/evaluación/date mapping.")
         try:
             if sega_date:
                 datetime.strptime(sega_date, "%d/%m/%Y")
         except ValueError:
             raise SaveRefused("The SEGA date must use DD/MM/YYYY.")
-        return {
-            "course_id": course.id,
-            "professor_id": course.professor_id,
-            "semester_id": course.semester_id,
-            "partial_id": partial.id,
-            "group_code": course.group_code,
-            "sega_group": live_group,
-            "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
-            "evaluacion": evaluacion,
-            "sega_date": sega_date,
-            "env": course.moodle_env,
-            "computed": computed,
-            "statuses": statuses,
-            "names": names,
-        }
+        return operation | {"sega_date": sega_date}
+
+
+def _operation_for(sess, course, partial) -> dict:
+    """The complete current roster of one period, without its date. This alone never authorizes a save."""
+    students = sess.exec(select(Student).join(
+        Enrollment, Enrollment.student_id == Student.id,
+    ).where(Enrollment.course_id == course.id)).all()
+    if len({student.matricula for student in students}) != len(students):
+        raise SaveRefused("The current roster contains duplicate matrículas.")
+    names = {student.matricula: student.full_name for student in students}
+
+    rows = sess.exec(select(PartialGrade).where(
+        PartialGrade.partial_id == partial.id).join(
+            Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
+                Enrollment.course_id == course.id)).all()
+    binding = weights.current_binding(sess, partial)
+    if any(not weights.matches_computation(row, binding) for row in rows):
+        raise SaveRefused("Recompute grades with the current weights and activity mappings before saving.")
+    computed: dict[str, float] = {}
+    statuses: dict[str, str] = {}
+    for row in rows:
+        student = sess.get(Student, row.student_id)
+        if student:
+            if student.matricula in computed:
+                raise SaveRefused('The current roster has duplicate partial grades.')
+            computed[student.matricula] = row.sega_value
+            statuses[student.matricula] = row.sega_status
+
+    if set(computed) != set(names):
+        raise SaveRefused(
+            "The computed grade set is not the complete current Moodle roster.")
+    live_group = sega_group_code(course.sega_group_label or course.group_code)
+    stored_label = (partial.sega_evaluacion or "").strip().upper()
+    canonical = evaluation_label(stored_label)
+    evaluacion = canonical if canonical in PERIODS else stored_label
+    return {
+        "course_id": course.id,
+        "professor_id": course.professor_id,
+        "semester_id": course.semester_id,
+        "partial_id": partial.id,
+        "group_code": course.group_code,
+        "sega_group": live_group,
+        "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
+        "evaluacion": evaluacion,
+        "sega_date": "",
+        "env": course.moodle_env,
+        "computed": computed,
+        "statuses": statuses,
+        "names": names,
+    }
 
 
 def _operation(group_code: str, partial_name: str) -> dict:
@@ -295,6 +301,14 @@ def _read_date(page) -> str:
     return value
 
 
+def _read_date_or_blank(page) -> str:
+    """The evaluation date, or "" when SEGA has none yet. Unreadable is a refusal."""
+    value = _evaluation_date(page)
+    if value is None:
+        raise SaveRefused("The existing evaluation date cannot be read uniquely.")
+    return value
+
+
 def _set_date(page, value: str) -> None:
     """Set and verify the one visible SEGA evaluation-date input."""
     control = page.locator('input[name="month"]:visible')
@@ -425,11 +439,58 @@ def save_scheduled(operation, *, identity, actor, replacement_baseline=None, bef
                            scheduled=True, before_save=before_save)
 
 
+def chat_operation(sess, course, partial_id, *, date: str) -> dict:
+    """The Course Assistant's save (task 23 step 5B-2): one course and period by id, with the date its card showed.
+
+    Still needs every current grade to have passed the live dry run (`_partition_computed`).
+    """
+    partial = sess.get(Partial, partial_id)
+    if partial is None or partial.course_id != course.id:
+        raise SaveRefused("The SEGA period changed.")
+    semester = active_semester(sess)
+    if semester is None or course.semester_id != semester.id:
+        raise SaveRefused("SEGA only takes grades for a course in the active semester.")
+    operation = _operation_for(sess, course, partial)
+    if not operation["sega_group"] or operation["evaluacion"] not in PERIODS:
+        raise SaveRefused("The course has no exact SEGA group and evaluation.")
+    try:
+        datetime.strptime(date, "%d/%m/%Y")
+    except (TypeError, ValueError):
+        raise SaveRefused("The SEGA date must use DD/MM/YYYY.")
+    active, skipped = _partition_computed(operation["computed"], operation["statuses"])
+    return operation | {"sega_date": date, "planned": operation["computed"], "computed": active,
+                        "skipped_deactivated": skipped, "origin": "chat"}
+
+
+def save_from_chat(operation, *, identity, actor, keep_date: bool, current_date: str, before_save=None) -> dict:
+    """Save one period from the chat with the professor's own SEGA login: the save button once, nothing final.
+
+    `current_date` is SEGA's evaluation date as the check read it ("" for none). With `keep_date`
+    SEGA's date stays as it is; otherwise the operation's date is written. Either way SEGA's date
+    must still be `current_date` when the save starts, and a fresh read verifies grades and date.
+    """
+    if operation.get("origin") != "chat":
+        raise SaveRefused("Not a chat operation.")
+    if not identity.username or not identity.password:
+        raise SaveRefused("SEGA credentials are missing.")
+    if keep_date and operation["sega_date"] != current_date:
+        raise SaveRefused("The live evaluation date differs from the reviewed local date.")
+    return _save_operation(operation, identity.username, identity.password, actor=actor, headless=True,
+                           session=None, replacement_baseline=None, preserve_date=keep_date,
+                           write_date=not keep_date, expected_date=None if keep_date else current_date,
+                           strict=True, before_save=before_save)
+
+
 def _save_operation(operation, user, password, *, actor, headless, session, replacement_baseline,
-                    preserve_date, scheduled=False, before_save=None):
+                    preserve_date, scheduled=False, before_save=None, write_date=False, expected_date=None,
+                    strict=False):
+    """`write_date`: the operation's date must end up in SEGA (scheduled saves always). `expected_date`:
+    SEGA's date before the save ("" for none); anything else is refused before staging."""
+    write_date = write_date or scheduled
+
     def open_exact_group(page):
         args = (page, operation["materia"], operation["sega_group"])
-        return _open_group(*args, strict=True) if scheduled else _open_group(*args)
+        return _open_group(*args, strict=True) if scheduled or strict else _open_group(*args)
 
     def login(page):
         if scheduled:
@@ -466,8 +527,10 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
             original_date = _read_date(page) if preserve_date else operation['sega_date']
             if preserve_date and original_date != operation['sega_date']:
                 raise SaveRefused('The live evaluation date differs from the reviewed local date.')
+            if expected_date is not None and _read_date_or_blank(page) != expected_date:
+                raise SaveRefused("SEGA's evaluation date changed since the check.")
             date_update = False
-            if scheduled and not preserve_date:
+            if write_date and not preserve_date:
                 try:
                     date_update = _read_date(page) != operation["sega_date"]
                 except SaveRefused:
@@ -528,7 +591,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 if preserve_date:
                     verification['date_preserved'] = _read_date(verify_page) == original_date
                     verification['complete'] = verification['complete'] and verification['date_preserved']
-                if scheduled:
+                if scheduled or (write_date and not preserve_date):
                     verification["date_matches"] = _read_date(verify_page) == operation["sega_date"]
                     verification["complete"] = verification["complete"] and verification["date_matches"]
                 verification_diff = diff_summary(operation["computed"], live)
@@ -550,6 +613,8 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
     result = {
         "ok": True,
         "mode": "sega_save",
+        "date": operation["sega_date"],
+        "date_matches": verification.get("date_matches"),
         "outcome": outcome,
         "group": operation["sega_group"],
         "evaluacion": operation["evaluacion"],
@@ -571,8 +636,9 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
             now = datetime.utcnow()
             for row in rows:
                 student = sess.get(Student, row.student_id)
+                exact = scheduled or operation.get("origin") == "chat"
                 if (student and student.matricula in operation["computed"]
-                        and (not scheduled or abs(row.sega_value - operation["computed"][student.matricula]) < 1e-9)):
+                        and (not exact or abs(row.sega_value - operation["computed"][student.matricula]) < 1e-9)):
                     row.sega_status = "saved"
                     row.uploaded_at = row.uploaded_at or now
                     sess.add(row)
@@ -591,6 +657,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 "skipped_deactivated": len(operation["skipped_deactivated"]),
                 "increases_only": replacement_baseline is not None,
                 "date_preserved": verification.get('date_preserved'),
+                **({"origin": operation["origin"], "date": operation["sega_date"]} if operation.get("origin") else {}),
                 "replacements": ({mat: {'before': old, 'after': operation['computed'][mat]}
                                   for mat, old in replacement_baseline.items()
                                   if operation['computed'][mat] > old}

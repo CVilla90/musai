@@ -63,7 +63,9 @@ one course in MUS+AI. "periods" lists each period's id and name. Choose the inte
 - "extra": extra-credit points added to a student's period grade ("add 0.5 extra credit to Ana in
   Parcial 1", "dale 1 punto extra a Juan en el parcial 2"). 0 removes it.
 - "sega": send or upload a period's grades to SEGA, or check them against SEGA ("send Parcial 2 to
-  SEGA", "sube el parcial 1 a SEGA", "¿cómo quedaría el parcial 1 en SEGA?").
+  SEGA", "sube el parcial 1 a SEGA", "¿cómo quedaría el parcial 1 en SEGA?"). "date" is the
+  evaluation date for SEGA, as YYYY-MM-DD, only when the professor gives one ("with the date December
+  12", "con fecha de hoy", "cambia la fecha a ayer"); "today" is the professor's date. Otherwise empty.
 - "unclear": anything else, or the period can't be told apart. Then write one short question in
   "message", in the professor's language.
 "period" is the id of the one period the request names. For override and extra, "changes" has one
@@ -78,6 +80,7 @@ def _schema(period_ids: list[str]) -> dict:
         "period": {"type": "STRING", "enum": period_ids},
         "changes": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["student", "value"], "properties": {
             "student": {"type": "STRING"}, "value": {"type": "STRING"}, "reason": {"type": "STRING"}}}},
+        "date": {"type": "STRING"},
         "message": {"type": "STRING"}}}
 
 
@@ -235,7 +238,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     from musai import access, i18n, metering
     from musai.ai import budget as bud
     from musai.ai.gemini import generate
-    from musai.assistant import agent
+    from musai.assistant import agent, course_sega
     from musai.models import Partial
     from musai.moodle_spaces import dates_and_gradebook
 
@@ -259,6 +262,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
     started = time.monotonic()
     contents = json.dumps({"request": prompt[:2000], "language": "Spanish" if lang == "es" else "English",
+                           "today": course_sega.today_iso(),
                            "periods": [{"id": key, "name": p.name} for key, p in periods.items()],
                            "conversation": [{"route": m.get("route"), "said": str(m.get("memo") or "")[:300]}
                                             for m in (conversation or [])[-4:]]}, ensure_ascii=False)
@@ -278,14 +282,13 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         answer = {}
     answer = answer if isinstance(answer, dict) else {}
     if answer.get("intent") == SEGA and str(answer.get("period") or "") in periods:
-        from musai.assistant import course_sega
         from musai.sega_periods import is_special_period
 
         partial = periods[str(answer["period"])]
         if is_special_period(partial.sega_evaluacion):
             return turn(i18n.translate(SPECIAL, lang), "Sent special exams to their page: " + prompt)
         return course_sega.propose(professor=professor, course=course, partial=partial, prompt=prompt, lang=lang,
-                                   chat_job=chat_job)
+                                   chat_job=chat_job, date=str(answer.get("date") or ""))
     try:
         with Session(engine, expire_on_commit=False) as sess:
             card = plan(sess, course, answer, periods=periods)

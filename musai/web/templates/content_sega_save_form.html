@@ -1,0 +1,23 @@
+{# Task 23 step 5B-2: the second confirmation, under a check that found no conflict. Typing the phrase
+   starts one save: Guardar once, never Confirmar. Codex styles it. #}
+{% set p = save_form.plan %}
+{% if p %}
+<form class="sega-save" method="post" action="/courses/{{ course.id }}/content-assistant/{{ job_id }}/sega/save"
+      hx-post="/courses/{{ course.id }}/content-assistant/{{ job_id }}/sega/save" hx-swap="outerHTML"
+      hx-disabled-elt="find button" data-sega-save>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="date" value="{{ p.date }}">
+  <p data-sega-date="{{ 'keep' if p.keep else 'replace' if p.current else 'new' }}">
+    {% if p.keep %}{{ t('SEGA keeps its evaluation date: {date}.', date=p.date) }}
+    {% elif p.current %}{{ t('Evaluation date in SEGA: {current} → {date}.', current=p.current, date=p.date) }}
+    {% else %}{{ t('Evaluation date: {date}. SEGA has none yet.', date=p.date) }}{% endif %}
+  </p>
+  <p>{{ t('MUS+AI clicks Guardar once and never Confirmar. Confirming the grades in SEGA stays with you.') }}</p>
+  <label>{{ t('Type {phrase} to save', phrase=save_form.phrase) }}
+    <input type="text" name="confirm_sega" required autocomplete="off" spellcheck="false" data-sega-confirm>
+  </label>
+  <button class="btn btn-change" type="submit">{{ t('Save in SEGA') }}</button>
+</form>
+{% else %}
+<p role="alert" data-sega-date="unreadable">{{ msg("MUS+AI could not read the evaluation date in SEGA, so it can't save from the chat.") }}</p>
+{% endif %}

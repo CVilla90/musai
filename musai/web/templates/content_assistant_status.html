@@ -184,6 +184,10 @@
     <p role="status" tabindex="-1" hidden></p>
     <a href="/courses/{{ course.id }}/grader" hidden>{{ t('See Grades') }} →</a>
   </form>
+  {% elif result.sega and result.sega.save %}
+  {# Task 23 step 5B-2: after a reload, the card loads its save once. #}
+  <div hx-get="{{ assistant_url }}/{{ content_job.id }}/sega/save/{{ result.sega.save }}" hx-trigger="load" hx-swap="outerHTML"
+       data-sega-save-load class="sega-status"><p role="status">{{ t('Loading the SEGA save…') }}</p></div>
   {% elif result.sega and result.sega.check %}
   <div hx-get="{{ assistant_url }}/{{ content_job.id }}/sega/check/{{ result.sega.check }}" hx-trigger="load" hx-swap="outerHTML"
        data-sega-check-load class="sega-status"><p role="status">{{ t('Loading the SEGA check…') }}</p></div>

@@ -514,14 +514,15 @@ def start_sega_check(request: Request, course_id: int, job_id: int, csrf: str = 
     job = _job(professor.email, course.id, job_id)
     card = (job.get("result") or {}).get("sega") or {}
     if card.get("check"):
-        return _sega_check(request, course, job_id, card["check"], professor.email)
+        return _sega_check(request, course, job_id, card, professor)
     if not course_sega.check(card, course, professor, job_id):
         raise HTTPException(409, i18n.translate(course_sega.GONE, current(request)))
     check_id, refusal, params = course_sega.start_check(professor, course, job_id, card)
     if check_id is None:
         raise HTTPException(409, i18n.translate(refusal, current(request), **params))
-    jobs.update(job_id, result={"sega": {**card, "check": check_id}})
-    return _sega_check(request, course, job_id, check_id, professor.email)
+    card = {**card, "check": check_id}
+    jobs.update(job_id, result={"sega": card})
+    return _sega_check(request, course, job_id, card, professor)
 
 
 @router.get("/{job_id}/sega/check/{check_id}")
@@ -531,18 +532,75 @@ def sega_check_status(request: Request, course_id: int, job_id: int, check_id: i
     card = (_job(professor.email, course.id, job_id).get("result") or {}).get("sega") or {}
     if card.get("check") != check_id:
         raise HTTPException(404, "No such SEGA check.")
-    return _sega_check(request, course, job_id, check_id, professor.email)
+    return _sega_check(request, course, job_id, card, professor)
 
 
-def _sega_check(request, course, job_id, check_id, owner):
+def _sega_check(request, course, job_id, card, professor):
+    """The check's fragment; under a check that found no conflict, the save form (task 23 step 5B-2)."""
     from musai.assistant import course_sega
     from musai.web.app import templates
 
-    check = jobs.get(check_id, owner=owner)
+    check = jobs.get(card["check"], owner=professor.email)
     if check is None or check["kind"] != course_sega.CHECK_KIND:
         raise HTTPException(404, "No such SEGA check.")
+    form = course_sega.save_form(card, check, current(request))
     return templates.TemplateResponse(request, "content_sega_check.html",
-                                      {"course": course, "job_id": job_id, "check": check},
+                                      {"course": course, "job_id": job_id, "check": check, "save_form": form,
+                                       "csrf": _csrf(professor.id, course.id)},
+                                      headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/sega/save")
+def start_sega_save(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
+                    confirm_sega: str = Form(""), date: str = Form("")):
+    """The second confirmation (task 23 step 5B-2): the typed phrase starts one save, Guardar only."""
+    from musai import i18n
+    from musai.assistant import course_sega
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    lang = current(request)
+    job = _job(professor.email, course.id, job_id)
+    result = job.get("result") or {}
+    card = result.get("sega") or {}
+    if card.get("save"):
+        return _sega_save(request, course, job_id, card["save"], professor.email)
+    if not course_sega.check(card, course, professor, job_id):
+        raise HTTPException(409, i18n.translate(course_sega.GONE, lang))
+    save_id, refusal, params = course_sega.start_save(professor, course, job_id, card, typed=confirm_sega,
+                                                      shown_date=date, lang=lang)
+    if save_id is None:
+        raise HTTPException(409, i18n.translate(refusal, lang, **params))
+    update = {"sega": {**card, "save": save_id}}
+    if result.get("proposal"):
+        update["proposal"] = {**result["proposal"], "memo": str(result["proposal"].get("memo") or "").replace(
+            "Reviewed", "Started a SEGA save (Guardar only) after reviewing", 1).replace(", nothing sent", "", 1)}
+    jobs.update(job_id, result=update)
+    return _sega_save(request, course, job_id, save_id, professor.email)
+
+
+@router.get("/{job_id}/sega/save/{save_id}")
+def sega_save_status(request: Request, course_id: int, job_id: int, save_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get("sega") or {}
+    if card.get("save") != save_id:
+        raise HTTPException(404, "No such SEGA save.")
+    return _sega_save(request, course, job_id, save_id, professor.email)
+
+
+def _sega_save(request, course, job_id, save_id, owner):
+    from musai.assistant import course_sega
+    from musai.web.app import templates
+
+    save = jobs.get(save_id, owner=owner)
+    if save is None or save["kind"] != course_sega.SAVE_KIND:
+        raise HTTPException(404, "No such SEGA save.")
+    cut_off = save["running"] and (save["stale"] or jobs.interrupted(save))
+    return templates.TemplateResponse(request, "content_sega_save.html",
+                                      {"course": course, "job_id": job_id, "save": save, "cut_off": cut_off},
                                       headers={"Cache-Control": "no-store"})
 
 

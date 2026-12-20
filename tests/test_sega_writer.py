@@ -355,3 +355,88 @@ def test_plan_excludes_withdrawn_student_but_preserves_historical_grade(monkeypa
     assert op['computed'] == {'900911': 8.0}
     with Session(engine) as sess:
         assert sess.get(PartialGrade, 912).value_0_10 == 8.0
+
+
+# ── Task 23 step 5B-2: the chat's save and its evaluation date ────────────────
+
+@pytest.fixture
+def chat_writer(isolated_writer, monkeypatch):
+    """SEGA's date lives in `state['date']` ("" = none yet); `_set_date` writes it, reads see it."""
+    state, operation, session = isolated_writer
+    state['date'], state['dates_set'] = '', []
+
+    def read_date(page):
+        if not state['date']:
+            raise W.SaveRefused('The existing evaluation date is unreadable.')
+        return state['date']
+
+    def set_date(page, value):
+        state['dates_set'].append(value)
+        state['date'] = value
+
+    monkeypatch.setattr(W, '_evaluation_date', lambda page: state['date'])
+    state['strict'] = []
+    monkeypatch.setattr(W, '_open_group', lambda *a, strict=False: state['strict'].append(strict) or True)
+    monkeypatch.setattr(W, '_read_date', read_date)
+    monkeypatch.setattr(W, '_set_date', set_date)
+    return state, operation | {'origin': 'chat'}, session
+
+
+def _chat_save(fixture, operation, **kwargs):
+    state, _, session = fixture
+    return W._save_operation(operation, 'u', 'p', actor='professor@uach.mx', headless=True, session=session,
+                             replacement_baseline=None, strict=True, **kwargs)
+
+
+def test_chat_save_writes_the_date_when_sega_has_none(chat_writer):
+    state, operation, _ = chat_writer
+    result = _chat_save(chat_writer, operation | {'sega_date': '20/12/2026'}, preserve_date=False,
+                        write_date=True, expected_date='')
+    assert result['outcome'] == 'saved' and result['date_matches'] and result['date'] == '20/12/2026'
+    assert state['dates_set'] == ['20/12/2026'] and state['clicks'] == 1
+    assert state['strict'] and all(state['strict'])  # the exact group, for the save and the fresh read
+
+
+def test_chat_save_refuses_a_sega_date_that_changed_since_the_check(chat_writer):
+    state, operation, _ = chat_writer
+    state['date'] = '01/12/2026'
+    with pytest.raises(W.SaveRefused, match='changed since the check'):
+        _chat_save(chat_writer, operation | {'sega_date': '20/12/2026'}, preserve_date=False,
+                   write_date=True, expected_date='')
+    assert state['clicks'] == 0 and state['dates_set'] == [] and state['contexts'] == []
+
+
+def test_chat_save_keeps_segas_date_without_touching_it(chat_writer, monkeypatch):
+    state, operation, _ = chat_writer
+    state['date'] = '05/12/2026'
+    monkeypatch.setattr(W, '_set_date', lambda *a: pytest.fail('Keeping the date must not edit it'))
+    result = _chat_save(chat_writer, operation | {'sega_date': '05/12/2026'}, preserve_date=True)
+    assert result['outcome'] == 'saved' and result['date_preserved'] and state['clicks'] == 1
+
+
+def test_chat_save_can_change_only_the_date(chat_writer, monkeypatch):
+    state, operation, _ = chat_writer
+    state['date'] = '05/12/2026'
+    monkeypatch.setattr(W, '_grade_controls', lambda *a: [_control('100001', selected='8.4')])
+    result = _chat_save(chat_writer, operation | {'sega_date': '12/12/2026'}, preserve_date=False,
+                        write_date=True, expected_date='05/12/2026')
+    assert result['outcome'] == 'saved' and result['date_matches'] and state['dates_set'] == ['12/12/2026']
+    assert state['clicks'] == 1
+
+
+def test_chat_save_whose_date_did_not_stick_is_unknown(chat_writer, monkeypatch):
+    state, operation, session = chat_writer
+    monkeypatch.setattr(W, '_read_date', lambda page: '20/12/2026' if page is session[2] else '01/01/2026')
+    result = _chat_save(chat_writer, operation | {'sega_date': '20/12/2026'}, preserve_date=False,
+                        write_date=True, expected_date='')
+    assert result['outcome'] == 'unknown' and not result['date_matches'] and state['clicks'] == 1
+
+
+def test_save_from_chat_refuses_other_operations_and_a_kept_date_that_differs():
+    identity = SimpleNamespace(username='u', password='p')
+    with pytest.raises(W.SaveRefused, match='Not a chat operation'):
+        W.save_from_chat({'sega_date': '05/12/2026'}, identity=identity, actor='a', keep_date=True,
+                         current_date='05/12/2026')
+    with pytest.raises(W.SaveRefused, match='live evaluation date'):
+        W.save_from_chat({'origin': 'chat', 'sega_date': '20/12/2026'}, identity=identity, actor='a',
+                         keep_date=True, current_date='05/12/2026')

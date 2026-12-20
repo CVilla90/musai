@@ -291,6 +291,27 @@ def _snapshot(page: Page) -> dict[str, dict]:
     return out
 
 
+def _evaluation_date(page: Page) -> str | None:
+    """The selected evaluación's date as SEGA shows it: "DD/MM/YYYY", "" when blank, None when unreadable.
+
+    Read-only: the same single visible input the save-only writer sets (`sega_writer._set_date`).
+    """
+    try:
+        control = page.locator('input[name="month"]:visible')
+        if control.count() != 1:
+            return None
+        value = re.sub(r"\s+", "", control.input_value() or "")
+    except Exception:
+        return None
+    if not value:
+        return ""
+    try:
+        datetime.strptime(value, "%d/%m/%Y")
+    except ValueError:
+        return None
+    return value
+
+
 # ── public entry ──────────────────────────────────────────────────────────────
 def dry_run_plan(sess, course, partial) -> dict:
     """What a dry run compares: the uploading value of every enrolled student's saved partial grade."""
@@ -317,8 +338,11 @@ def dry_run_plan(sess, course, partial) -> dict:
             "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env}
 
 
-def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool) -> dict[str, dict]:
-    """One read-only SEGA session: open the exact group and evaluación, snapshot the grade table."""
+def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool, with_date: bool = False):
+    """One read-only SEGA session: open the exact group and evaluación, snapshot the grade table.
+
+    With `with_date`, returns `(snapshot, date)`, the date as `_evaluation_date` reads it.
+    """
     base_url = settings.sega_base_url
     ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
     with sync_playwright() as p:
@@ -333,7 +357,8 @@ def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool) -> dict[str, 
                 _shot(page, "sega_eval_not_found")
                 raise RuntimeError(f"Could not select evaluación '{plan['evaluacion']}'. Screenshot saved.")
             _shot(page, f"sega_{plan['group_code']}_{plan['evaluacion'].replace(' ', '_')}")
-            return _snapshot(page)
+            snapshot = _snapshot(page)
+            return (snapshot, _evaluation_date(page)) if with_date else snapshot
         finally:
             page.context.close()
             browser.close()
@@ -359,6 +384,7 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
         if partial is None:
             raise RuntimeError(f"No partial '{partial_name}' for course '{group_code}'.")
         plan = dry_run_plan(sess, course, partial)
+        course_id = course.id
 
     if not plan["computed"]:
         raise RuntimeError(
@@ -375,17 +401,29 @@ def dry_run_upload(group_code: str, partial_name: str, *, headless: bool = False
         log.info(f"SEGA group label: {plan['sega_group']}")
     sega = _read_sega(plan, user, pwd, headless=headless)
     diff = _print_diff(group_code, plan["evaluacion"], plan["computed"], plan["names"], sega)
-    _record_dry_run(plan["partial_id"], group_code, plan["evaluacion"], plan["env"], plan["computed"], sega, diff)
+    _record_dry_run(plan["partial_id"], group_code, plan["evaluacion"], plan["env"], plan["computed"], sega, diff,
+                    recheck=(course_id, plan))
     return diff
 
 
+CHANGED = "The grades changed since the review. Ask again in the chat."
+TARGET_CHANGED = "This period's SEGA group or evaluation changed since the review. Ask again in the chat."
+
+
+def _same_plan(plan: dict, other: dict) -> bool:
+    return (plan["computed"] == other["computed"] and plan["sega_group"] == other["sega_group"]
+            and evaluation_label(plan["evaluacion"]) == evaluation_label(other["evaluacion"]))
+
+
 def dry_run_for_course(course_id: int, partial_id: int, *, user: str, password: str,
-                       expected: dict[str, float] | None = None, headless: bool = True) -> dict:
+                       expected: dict[str, float] | None = None, group: str | None = None,
+                       evaluation: str | None = None, headless: bool = True) -> dict:
     """The same read-only dry run for one course and period, with the professor's own SEGA login.
 
-    Used by the Course Assistant (task 23 step 5B). Returns counts only, never names or rows.
-    `expected` is the plan the professor reviewed: a different local plan is refused before
-    SEGA opens.
+    Used by the Course Assistant (task 23 step 5B). Returns counts only, never names or rows, plus
+    the evaluación's current SEGA `date` ("" blank, None unreadable). `expected`, `group` and
+    `evaluation` are what the professor reviewed: a different plan or target is refused before
+    SEGA opens, and the plan is checked again, under the course lock, before anything is recorded.
     """
     from sqlmodel import Session
     from musai.db import engine
@@ -402,25 +440,42 @@ def dry_run_for_course(course_id: int, partial_id: int, *, user: str, password: 
         plan = dry_run_plan(sess, course, partial)
     if not plan["computed"]:
         raise RuntimeError("Recompute the period before checking SEGA.")
+    if (group is not None and plan["sega_group"] != group) or (
+            evaluation is not None and evaluation_label(plan["evaluacion"]) != evaluation):
+        raise RuntimeError(TARGET_CHANGED)
     if expected is not None and plan["computed"] != expected:
-        raise RuntimeError("The grades changed since the review. Ask again in the chat.")
+        raise RuntimeError(CHANGED)
     if not user or not password:
         raise RuntimeError("Save your SEGA login in Settings and try again.")
     log.header(f"SEGA DRY-RUN · {plan['group_code']} · {plan['evaluacion']}  (read-only, no writes)")
-    sega = _read_sega(plan, user, password, headless=headless)
+    sega, date = _read_sega(plan, user, password, headless=headless, with_date=True)
     diff = diff_summary(plan["computed"], sega)
     _record_dry_run(plan["partial_id"], plan["group_code"], plan["evaluacion"], plan["env"], plan["computed"],
-                    sega, diff)
-    return diff | {"complete": _complete_roster_diff(diff)}
+                    sega, diff, recheck=(course_id, plan))
+    return diff | {"complete": _complete_roster_diff(diff), "date": date}
 
 
-def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, diff):
-    """Record the existing checked/skipped classification and audit, never grade values."""
-    from sqlmodel import Session, select
+def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, diff, *, recheck=None):
+    """Record the existing checked/skipped classification and audit, never grade values.
+
+    `recheck=(course_id, plan)`: under the course lock, the period's plan must still be the one SEGA
+    was compared with, or nothing is recorded (a grade changed while SEGA was being read).
+    """
+    from sqlmodel import Session, select, update
     from musai.db import engine
-    from musai.models import PartialGrade, Student
+    from musai.models import Course, Partial, PartialGrade, Student
     from musai.audit import log as audit_log
     with Session(engine) as sess:
+        if recheck is not None:
+            course_id, plan = recheck
+            sess.execute(update(Course).where(Course.id == course_id).values(id=Course.id))
+            course, partial = sess.get(Course, course_id), sess.get(Partial, partial_id)
+            try:
+                now = dry_run_plan(sess, course, partial) if course and partial else None
+            except RuntimeError:
+                now = None
+            if now is None or not _same_plan(plan, now):
+                raise RuntimeError(CHANGED)
         checked = 0
         skipped = 0
         if _complete_roster_diff(diff):

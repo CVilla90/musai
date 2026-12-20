@@ -80,6 +80,17 @@ def test_the_dates_page_keeps_the_chats_choice_and_never_widens_it():
     assert not left.scheduled_grading and not left.auto_sega and left.grading_periods is None
 
 
+def test_a_chosen_period_the_course_no_longer_has_is_dropped_never_widened():
+    chosen = _graded(["PARCIAL 1", "PARCIAL 2"]).model_copy(update={"windows": {
+        key: window for key, window in _plan().windows.items() if key != "PARCIAL 2"}})
+    assert editor.kept_grading(chosen).grading_periods == ["PARCIAL 1"]
+    alone = _graded(["PARCIAL 2"]).model_copy(update={"windows": {
+        key: window for key, window in _plan().windows.items() if key != "PARCIAL 2"}})
+    left = editor.kept_grading(alone)
+    assert not left.scheduled_grading and left.grading_periods is None
+    assert editor.kept_grading(_plan()) == _plan()
+
+
 def test_while_scheduled_work_is_off_the_plan_schedules_no_period(monkeypatch):
     from musai import scheduled_work
 
@@ -207,6 +218,13 @@ def test_the_chat_schedules_one_period_with_sega_after_a_second_confirmation(my_
     assert done.status_code == 200 and len(launched) == 1
     saved = _saved(course)
     assert saved.scheduled_grading and saved.auto_sega and saved.grading_periods == ["PARCIAL 2"]
+    # The Dates page gets the chosen periods, so its one switch is not read as every period.
+    seen = {}
+    real = routes_dates.templates.TemplateResponse
+    monkeypatch.setattr(routes_dates.templates, "TemplateResponse",
+                        lambda request, name, context, **kw: seen.update(context) or real(request, name, context, **kw))
+    client.get(f"/courses/{course.id}/cronograma")
+    assert seen["grading_periods"] == ["Partial 2"] and seen["grading_some"]
 
 
 def test_grading_without_sega_needs_no_second_confirmation(my_course, sign_in, monkeypatch):

@@ -237,6 +237,17 @@ def carry(base: Schedule, new: Schedule) -> Schedule:
     return _grading_choice(base, new.model_copy(update={"activities": out}))
 
 
+def kept_grading(schedule: Schedule) -> Schedule:
+    """The chosen grading periods the plan still has. None left turns scheduled grading off: never on
+    for every period."""
+    if schedule.grading_periods is None:
+        return schedule
+    kept = [key for key in schedule.grading_periods if key in schedule.windows]
+    if kept:
+        return schedule.model_copy(update={"grading_periods": kept})
+    return schedule.model_copy(update={"scheduled_grading": False, "auto_sega": False, "grading_periods": None})
+
+
 def _grading_choice(base: Schedule, new: Schedule) -> Schedule:
     """The Dates page has one switch for scheduled grading. While it stays on, the periods chosen in the
     chat stay chosen: a plan saved there never grades more periods than were asked for."""
@@ -244,10 +255,7 @@ def _grading_choice(base: Schedule, new: Schedule) -> Schedule:
         return new.model_copy(update={"grading_periods": None, "auto_sega": False})
     if new.grading_periods is not None or base.grading_periods is None or not base.scheduled_grading:
         return new
-    kept = [key for key in base.grading_periods if key in new.windows]
-    if not kept:  # never widen to every period
-        return new.model_copy(update={"scheduled_grading": False, "auto_sega": False, "grading_periods": None})
-    return new.model_copy(update={"grading_periods": kept})
+    return kept_grading(new.model_copy(update={"grading_periods": base.grading_periods}))
 
 
 def dated_activities(sess, course, keys) -> dict:
@@ -279,8 +287,8 @@ def load_with_source(sess, course, terms):
     if previous.get("date_editor"):
         current = Schedule.model_validate(previous["date_editor"])
         fresh = suggested(current.starts, current.ends, current.term, current.exam_minutes, current.late, terms)
-        return current.model_copy(update={"windows": {key: current.windows.get(key, window)
-                                                       for key, window in fresh.windows.items()}}), "saved"
+        return kept_grading(current.model_copy(update={"windows": {key: current.windows.get(key, window)
+                                                                    for key, window in fresh.windows.items()}})), "saved"
     fallback = suggested(date.fromisoformat(previous["starts"]), date.fromisoformat(previous["ends"]), "semester",
                          0, LatePolicy(), terms)
     data = moodle_dates.stored(sess, course)

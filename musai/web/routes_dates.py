@@ -166,7 +166,7 @@ def _moodle_reading(sess, course) -> dict | None:
 
 def _render_editor(request, sess, professor, course, *, schedule=None, action="", error="", job=None,
                    read_job=None):
-    from musai.assistant.course_dates import fingerprint
+    from musai.assistant.course_dates import covered, fingerprint
     from musai.coursedates import current as moodle_dates
 
     definitions, keys = editor.definitions(sess, course)
@@ -199,6 +199,10 @@ def _render_editor(request, sess, professor, course, *, schedule=None, action=""
                             "state": run.state, "job_id": run.job_id} for run, name in reversed(recorded_runs)],
         "csrf": _date_csrf(professor.id, course.id),
         "scheduled_work": scheduled_work.enabled(sess),
+        # The periods scheduled grading covers, by label (task 23 step 6): all of them unless the chat chose some.
+        "grading_periods": [item["label"] for item in definitions
+                            if item["key"] in covered(schedule, definitions)],
+        "grading_some": schedule.scheduled_grading and schedule.grading_periods is not None,
         "approval": (_approval(sess, course, schedule, plan, late, planned)
                      if action == "review" and has_inventory and (plan.writable or planned or recorded_runs) else ""),
         # Where the plan started (December 19, 2026): "saved", "moodle" (Moodle's current dates, no saved

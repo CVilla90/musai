@@ -295,6 +295,7 @@ def _evaluation_date(page: Page) -> str | None:
     """The selected evaluación's date as SEGA shows it: "DD/MM/YYYY", "" when blank, None when unreadable.
 
     Read-only: the same single visible input the save-only writer sets (`sega_writer._set_date`).
+    SEGA fills that input with "-" when the evaluación has no date (its page code, December 20, 2026).
     """
     try:
         control = page.locator('input[name="month"]:visible')
@@ -303,13 +304,46 @@ def _evaluation_date(page: Page) -> str | None:
         value = re.sub(r"\s+", "", control.input_value() or "")
     except Exception:
         return None
-    if not value:
+    if not value or value == "-":  # SEGA's page shows "-" for an evaluación with no date yet
         return ""
     try:
         datetime.strptime(value, "%d/%m/%Y")
     except ValueError:
         return None
     return value
+
+
+_CLOSED_JS = r"""() => {
+    const shown = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    const boxes = Array.from(document.querySelectorAll('input[name="month"]'));
+    if (!boxes.length || boxes.some(shown)) return null;
+    const first = selector => Array.from(document.querySelectorAll(selector)).filter(shown)
+        .map(e => (e.innerText || '').replace(/\s+/g, ' ').trim())
+        .find(text => text && !/^espere un momento/i.test(text)) || '';
+    return first('.note-info-yw h4') || first('.swal2-title') || '';
+}"""
+
+
+def _capture_closed(page: Page) -> str | None:
+    """None while the selected evaluación takes grades; once it doesn't, SEGA's own notice ("" if none shows).
+
+    SEGA hides its date box under the same condition that hides its save and confirm buttons
+    (`parcial_confirmado || cierre_captura || valida_fechas` in its page code), and shows the reason
+    under the table and in a pop-up: "Ya se ha realizado el cierre de ordinarios" for the partials
+    and the final, "Ya se realizo el cierre extraordinario" for the special exams, or "Ya terminaron
+    las fechas de captura de calificaciones para este grupo." A date box that is there but hidden
+    means closed. Read-only.
+    """
+    try:
+        return page.evaluate(_CLOSED_JS)
+    except Exception:
+        return None
+
+
+def simulated() -> bool:
+    """True when SEGA_BASE_URL points at this machine (the local simulator), for honest audit records."""
+    host = re.sub(r"^https?://", "", settings.sega_base_url or "").split("/", 1)[0].rsplit(":", 1)[0]
+    return host in ("127.0.0.1", "localhost", "[::1]")
 
 
 # ── public entry ──────────────────────────────────────────────────────────────
@@ -338,10 +372,11 @@ def dry_run_plan(sess, course, partial) -> dict:
             "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env}
 
 
-def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool, with_date: bool = False):
+def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool, with_state: bool = False):
     """One read-only SEGA session: open the exact group and evaluación, snapshot the grade table.
 
-    With `with_date`, returns `(snapshot, date)`, the date as `_evaluation_date` reads it.
+    With `with_state`, returns `(snapshot, {"date", "closed"})`: the date as `_evaluation_date` reads
+    it, and `_capture_closed`: None while the evaluación takes grades, else SEGA's notice.
     """
     base_url = settings.sega_base_url
     ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
@@ -358,7 +393,10 @@ def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool, with_date: bo
                 raise RuntimeError(f"Could not select evaluación '{plan['evaluacion']}'. Screenshot saved.")
             _shot(page, f"sega_{plan['group_code']}_{plan['evaluacion'].replace(' ', '_')}")
             snapshot = _snapshot(page)
-            return (snapshot, _evaluation_date(page)) if with_date else snapshot
+            closed = _capture_closed(page)
+            if closed is not None:
+                log.warning(f"SEGA is closed for {plan['evaluacion']}. {closed}".strip())
+            return (snapshot, {"date": _evaluation_date(page), "closed": closed}) if with_state else snapshot
         finally:
             page.context.close()
             browser.close()
@@ -421,7 +459,8 @@ def dry_run_for_course(course_id: int, partial_id: int, *, user: str, password: 
     """The same read-only dry run for one course and period, with the professor's own SEGA login.
 
     Used by the Course Assistant (task 23 step 5B). Returns counts only, never names or rows, plus
-    the evaluación's current SEGA `date` ("" blank, None unreadable). `expected`, `group` and
+    the evaluación's current SEGA `date` ("" blank, None unreadable) and `closed`: None while the
+    evaluación takes grades, else SEGA's notice ("" when it shows none). `expected`, `group` and
     `evaluation` are what the professor reviewed: a different plan or target is refused before
     SEGA opens, and the plan is checked again, under the course lock, before anything is recorded.
     """
@@ -448,11 +487,11 @@ def dry_run_for_course(course_id: int, partial_id: int, *, user: str, password: 
     if not user or not password:
         raise RuntimeError("Save your SEGA login in Settings and try again.")
     log.header(f"SEGA DRY-RUN · {plan['group_code']} · {plan['evaluacion']}  (read-only, no writes)")
-    sega, date = _read_sega(plan, user, password, headless=headless, with_date=True)
+    sega, state = _read_sega(plan, user, password, headless=headless, with_state=True)
     diff = diff_summary(plan["computed"], sega)
     _record_dry_run(plan["partial_id"], plan["group_code"], plan["evaluacion"], plan["env"], plan["computed"],
                     sega, diff, recheck=(course_id, plan))
-    return diff | {"complete": _complete_roster_diff(diff), "date": date}
+    return diff | {"complete": _complete_roster_diff(diff), "date": state["date"], "closed": state["closed"]}
 
 
 def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, diff, *, recheck=None):
@@ -501,7 +540,8 @@ def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, dif
                   detail={k: diff[k] for k in ("matches", "differs", "missing_in_sega",
                                                "extra_in_sega", "blank", "unreadable")} |
                          {"dashboard_rows_checked": checked,
-                          "dashboard_rows_skipped_deactivated": skipped})
+                          "dashboard_rows_skipped_deactivated": skipped} |
+                         ({"simulator": True} if simulated() else {}))
         sess.commit()
 
 

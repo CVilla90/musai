@@ -2444,6 +2444,7 @@ CATALOGUE: dict[str, str] = {
     'Unreadable grades': 'Calificaciones que no se pudieron leer',
     'The check status is unavailable. Reload the chat to check again. Nothing was saved to SEGA.': 'El estado de la revisión no está disponible. Vuelve a cargar el chat para consultarlo. No se guardó nada en SEGA.',
     'No such SEGA check.': 'No existe esa revisión de SEGA.',
+    'SEGA is closed for this evaluation.': 'SEGA ya está cerrado para esta evaluación.',
     # Task 23 step 5B-2: the SEGA save from the chat
     "This period's SEGA group or evaluation changed since the review. Ask again in the chat.": "El grupo o la evaluación de SEGA de este periodo cambió desde la revisión. Vuelve a pedirlo en el chat.",
     'Say the evaluation date as day, month and year.': 'Di la fecha de evaluación con día, mes y año.',

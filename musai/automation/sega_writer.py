@@ -26,6 +26,7 @@ from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.sega import (
     MATERIA_BY_LEVEL,
+    _capture_closed,
     _close_popup,
     _evaluation_date,
     _go_to_group_list,
@@ -35,6 +36,7 @@ from musai.automation.sega import (
     _shot,
     _snapshot,
     diff_summary,
+    simulated,
 )
 from musai.config import settings
 from musai.db import engine, init_db
@@ -520,6 +522,9 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 raise SaveRefused("The exact SEGA group could not be opened.")
             if not _select_evaluacion(page, operation["evaluacion"]):
                 raise SaveRefused("The exact SEGA evaluación could not be selected.")
+            closed = _capture_closed(page)
+            if closed is not None:
+                raise SaveRefused(f"SEGA is closed for this evaluación. {closed}".strip())
 
             controls = _grade_controls(page)
             fill = (_preflight(operation["computed"], controls) if replacement_baseline is None
@@ -658,6 +663,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 "increases_only": replacement_baseline is not None,
                 "date_preserved": verification.get('date_preserved'),
                 **({"origin": operation["origin"], "date": operation["sega_date"]} if operation.get("origin") else {}),
+                **({"simulator": True} if simulated() else {}),
                 "replacements": ({mat: {'before': old, 'after': operation['computed'][mat]}
                                   for mat, old in replacement_baseline.items()
                                   if operation['computed'][mat] > old}

@@ -1,0 +1,155 @@
+/* Settings and owner reports use the space left by the Workspace menu. */
+.account-page {
+  container-type: inline-size;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: .95rem;
+  font-variant-numeric: tabular-nums;
+}
+.account-page [hidden], .account-key { display: none !important; }
+.account-page :is(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-deep); outline-offset: 2px; border-radius: .6rem;
+}
+.account-page :is(h1,h2,h3,legend) { font-family: var(--sans); line-height: 1.18; font-weight: 670; }
+.account-page h1 { font-size: clamp(2rem,4.8cqw,3.25rem); letter-spacing: -.055em; margin-right: auto; }
+.account-page :is(h2,legend) { font-size: 1.34rem; letter-spacing: -.03em; }
+.account-page h3 { font-size: 1.17rem; letter-spacing: -.025em; }
+.account-hint { color: var(--muted); font-size: .9rem; }
+.account-header, .account-row, .account-actions, .account-tabs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .65rem;
+}
+.account-header, .account-row { justify-content: space-between; }
+.account-header { margin-bottom: 1rem; }
+.account-header > *, .account-row > *, .account-actions > * { min-width: 0; }
+.account-tabs { margin-bottom: 1.45rem; gap: .25rem; border-bottom: 1px solid var(--line); padding-bottom: .7rem; }
+.account-tabs a {
+  display: inline-flex; align-items: center; padding: .6rem 1rem; border-radius: 2rem;
+  min-height: 2.75rem; color: var(--ink-soft); font-size: .92rem; font-weight: 610;
+}
+.account-tabs a:hover, .account-page [hreflang]:hover { background: var(--line-soft); color: var(--ink); }
+.account-tabs [aria-current], .account-page [hreflang][aria-current] {
+  background: var(--accent-tint); color: var(--accent-deep); border-color: var(--accent-deep);
+}
+.account-warning, .account-success {
+  padding: .85rem 1rem; margin-bottom: 1rem; font-size: .92rem; border-radius: .85rem;
+}
+.account-warning { color: var(--warning); background: var(--warning-tint); }
+.account-success { color: var(--success); background: var(--success-tint); }
+.account-panel { padding: clamp(1rem,2.3cqw,1.5rem); min-width: 0; }
+.account-page .btn { border-radius: 2rem; text-align: center; min-height: 2.75rem; max-width: 100%; }
+.account-page .btn-ghost { border-color: var(--muted); }
+.account-page .btn-accent:not(:disabled,[aria-disabled="true"]) { background: var(--ink); color: var(--paper); }
+[data-theme="campus"] .account-page .btn-accent:not(:disabled,[aria-disabled="true"]) {
+  background: var(--brand); color: var(--accent-on);
+}
+.account-page .btn-accent:hover:not(:disabled,[aria-disabled="true"]) { background: var(--brand-ink); color: var(--accent-on); }
+.account-page .chip { font-size: .82rem; font-weight: 620; border-radius: 1rem; padding: .24rem .6rem; }
+.account-page .chip-danger, .account-page .account-remove, .account-code { color: var(--danger-deep); }
+.account-page :is(fieldset,label,form) { min-width: 0; }
+.account-page :is(input:not([type=checkbox],[type=radio],[type=hidden]),select) {
+  font: 450 1rem/1.45 var(--sans); min-height: 2.75rem; max-width: 100%; min-width: 0;
+  padding: .55rem .75rem; background: var(--surface); color: var(--ink);
+  border-radius: .75rem; border: 1px solid var(--line-strong);
+}
+.account-page input:disabled, .account-page select:disabled { background: var(--line-soft); color: var(--muted); }
+.account-page input::placeholder { color: var(--muted); opacity: 1; }
+.account-page :is(input[type=radio],input[type=checkbox]) {
+  flex: none; width: 1.18rem; height: 1.18rem; accent-color: var(--accent-deep);
+}
+.account-page .musai-dialog { padding: 1.35rem; color: var(--ink); max-height: 90dvh; overflow-y: auto; }
+.account-page .musai-dialog form { white-space: normal; font-size: .95rem; font-weight: 450; }
+
+/* Passwords are write-only. The saved user and the last successful check stay visible. */
+.account-logins { display: grid; gap: 1rem; }
+.account-login .account-row { align-items: flex-start; }
+.account-login .account-row > div { flex: 1 1 17rem; }
+.account-login summary {
+  color: var(--accent-deep); min-height: 2.75rem; padding: .65rem 0;
+  font-size: .9rem; font-weight: 630; cursor: pointer;
+}
+.account-login summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+.account-replace { border-top: 1px solid var(--line); }
+.account-replace[open] { padding-bottom: 1rem; }
+.account-save { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto; align-items: end; gap: .85rem; }
+.account-save span { font-weight: 580; color: var(--ink-soft); }
+.login-actions { border-top: 1px solid var(--line); padding-top: 1rem; }
+.login-actions .account-remove { margin-left: auto; }
+.login-actions form[hx-post] { flex: 1 1 auto; }
+.account-test:not(:empty) { margin-top: 1rem; }
+#moodle-source-options:has(#moodle-from-portal:checked) #moodle-direct-spaces { display: none; }
+#moodle-source-options label:has(:is([type=checkbox],[type=radio])) {
+  border-radius: .75rem; cursor: pointer; padding: .72rem .8rem; min-height: 2.75rem; font-size: .92rem;
+}
+#moodle-source-options label:has(:checked) { background: var(--accent-tint); color: var(--accent-deep); }
+#moodle-direct-spaces { margin-block: .5rem 1.2rem; }
+.account-hosts, .account-db { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
+.account-hosts label { border: 1px solid var(--line); }
+.account-page progress { height: .85rem; border: 0; border-radius: 2rem; accent-color: var(--accent-deep); overflow: hidden; }
+.account-page progress::-webkit-progress-bar { background: var(--line-soft); }
+.account-page progress::-webkit-progress-value { background: var(--accent-deep); }
+
+/* Owner filters, diagnostics and reports. */
+.account-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .8rem; }
+.account-filters.card-flat { padding: 1rem; margin-bottom: 1.2rem; }
+.account-filters label { flex: 1 1 10rem; font-weight: 570; }
+.account-filters label:first-of-type { flex-basis: 15rem; }
+.account-filters :is(input,select) { width: 100%; }
+.account-total { font-size: 1.03rem; font-weight: 630; }
+#diagnostic-export { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; }
+#diagnostic-hint { margin: .8rem 0 0; }
+.diagnostic-totals {
+  display: grid; gap: .65rem; grid-template-columns: repeat(5,minmax(0,1fr)); margin-top: 1rem;
+}
+.diagnostic-totals div {
+  display: flex; flex-direction: column; justify-content: space-between; gap: .4rem;
+  background: var(--paper); padding: .8rem; border: 1px solid var(--line); border-radius: .85rem;
+}
+.diagnostic-totals dd { font-size: 1.7rem; font-weight: 650; }
+.account-data table { width: 100%; border-collapse: collapse; }
+.account-data caption { display: none; color: var(--ink-soft); text-align: left; font-weight: 650; padding-bottom: .45rem; }
+.account-data :is(th,td) { padding: .75rem .48rem; vertical-align: middle; }
+.account-data th:first-child { text-align: left; }
+.account-data th[scope=row] { font-weight: 610; }
+.account-data thead { color: var(--muted); font-size: .84rem; line-height: 1.3; }
+.account-data tfoot { background: var(--line-soft); }
+.account-data th a { color: var(--accent-deep); display: inline-flex; align-items: center; min-height: 2.75rem; }
+.account-data th a:hover { text-decoration: underline; }
+.account-tools { text-align: right; }
+.account-tools > :is(button,a), .account-tools > form:not(.account-actions) .btn { margin-block: .15rem; }
+.account-tools > .account-actions { justify-content: flex-end; }
+@container (max-width: 55rem) {
+  .diagnostic-totals { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .account-data :is(table,tbody,tfoot,caption) { display: block; }
+  .account-data table:not(.account-people) thead, .account-people thead th:not(:has(a)) {
+    position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); padding: 0;
+  }
+  .account-people thead { display: block; }
+  .account-people thead tr { display: flex; flex-wrap: wrap; gap: .9rem; }
+  .account-people thead th { padding: 0; }
+  .account-data :is(tbody,tfoot) tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: .65rem; padding: 1rem .25rem; border-block-start: 1px solid var(--line); border-bottom: 0;
+  }
+  .account-data :is(th[scope=row],td) { display: block; text-align: left; padding: 0; }
+  .account-data th[scope=row], .account-data td.account-tools, .account-data .account-address { grid-column: 1/-1; }
+  .account-data th[scope=row] { font-size: 1rem; }
+  .account-data .account-key { display: block !important; font-size: .83rem; font-weight: 480; color: var(--muted); }
+  .account-tools > .account-actions { justify-content: flex-start; }
+}
+@container (max-width: 42rem) {
+  .account-save { grid-template-columns: minmax(0,1fr); }
+  .account-tabs a { padding-inline: .65rem; }
+  .diagnostic-totals { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 28rem) {
+  .account-page .btn { width: 100%; }
+  .account-header form, .account-tools > form, .login-actions :is(form, select) { width: 100%; }
+  .account-header h1 { flex-basis: 100%; }
+  .account-page .musai-dialog .account-actions { flex-direction: column; }
+  .account-tabs { gap: .1rem; }
+  .account-tabs a { font-size: .88rem; }
+  .account-page [hreflang] { flex-wrap: wrap; }
+  .account-page .account-save, .account-filters { gap: .7rem; }
+  .account-page .account-filters label { flex: 1 1 100%; }
+  .account-page .account-test .job-card { --job-pad: .8rem; }
+}

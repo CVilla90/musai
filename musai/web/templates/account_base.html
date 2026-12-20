@@ -1,0 +1,36 @@
+{% extends "workspace_shell.html" %}
+
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ ui_asset('account.css') }}">
+{% endblock %}
+
+{% block course_identity %}
+<span class="workspace-label">{{ t("Admin") if nav_section == "admin" else t("Account") }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="account-page" hx-history="false">
+  {% block account_content %}{% endblock %}
+</div>
+<script>
+(() => {
+  const page = document.querySelector('.account-page');
+  // Normal navigation keeps the submitter in the POST, including the chosen grant or access action.
+  page.addEventListener('submit', event => {
+    const form = event.target;
+    if (event.defaultPrevented || !form.matches('form[method="post"]:not([hx-post])') ||
+        form.action.endsWith('/diagnostics/export')) return;
+    if (form.hasAttribute('aria-busy')) return event.preventDefault();
+    form.setAttribute('aria-busy', 'true');
+    event.submitter?.setAttribute('aria-disabled', 'true');
+  });
+  window.addEventListener('pageshow', () => {
+    for (const form of page.querySelectorAll('form[aria-busy]')) {
+      form.removeAttribute('aria-busy');
+      form.querySelector('[aria-disabled]')?.removeAttribute('aria-disabled');
+    }
+  });
+})();
+</script>
+{% endblock %}

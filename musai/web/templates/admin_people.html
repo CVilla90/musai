@@ -6,7 +6,7 @@
   <a class="hover:text-ink" href="/admin?tab=people&q={{ q|urlencode }}&status={{ status|urlencode }}&sort={{ key }}&order={{ next_order }}">{{ label }}{% if sort == key %} {{ '↑' if order == 'asc' else '↓' }}{% endif %}</a>
 {%- endmacro %}
 
-<form method="get" action="/admin" class="card p-4 mb-5 flex flex-wrap items-end gap-3">
+<form method="get" action="/admin" class="card-flat account-filters">
   <input type="hidden" name="tab" value="people">
   <input type="hidden" name="sort" value="{{ sort }}">
   <input type="hidden" name="order" value="{{ order }}">
@@ -24,20 +24,20 @@
   <button class="btn btn-ghost">{{ t("Apply filters") }}</button>
 </form>
 
-<section class="card p-5">
-  <h2 class="font-serif text-2xl font-semibold mb-1">{{ t("People") }}</h2>
+<section class="card-flat account-panel">
+  <h2 class="text-2xl font-semibold mb-1">{{ t("People") }}</h2>
   <p class="text-sm text-muted mb-4">{{ t("Usage includes the 15% safety cushion. Every change is recorded with your name and the date.") }}</p>
   {% if people %}
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm tabular-nums">
+  <div class="account-data">
+    <table class="account-people w-full text-sm tabular-nums">
       <thead class="text-muted border-b border-line">
         <tr>
-          <th scope="col" class="text-left py-2">{{ sort_link('name', t('Name')) }}</th>
-          <th scope="col" class="text-left">{{ sort_link('email', t('Email')) }}</th>
+          <th scope="col" {% if sort == 'name' %}aria-sort="{{ 'ascending' if order == 'asc' else 'descending' }}"{% endif %}>{{ sort_link('name', t('Name')) }}</th>
+          <th scope="col" class="text-left" {% if sort == 'email' %}aria-sort="{{ 'ascending' if order == 'asc' else 'descending' }}"{% endif %}>{{ sort_link('email', t('Email')) }}</th>
           <th scope="col" class="text-left">{{ t("Status") }}</th>
           <th scope="col" class="text-right">{{ t("Given") }}</th>
           <th scope="col" class="text-right">{{ t("Used") }}</th>
-          <th scope="col" class="text-right">{{ sort_link('available', t('Available')) }}</th>
+          <th scope="col" class="text-right" {% if sort == 'available' %}aria-sort="{{ 'ascending' if order == 'asc' else 'descending' }}"{% endif %}>{{ sort_link('available', t('Available')) }}</th>
           <th scope="col"><span class="sr-only">{{ t("Actions") }}</span></th>
         </tr>
       </thead>
@@ -45,17 +45,18 @@
       {% for person in people %}
         <tr class="border-b border-line">
           <th scope="row" class="text-left py-3 font-semibold">{{ person.name }}</th>
-          <td>{{ person.email }}</td>
-          <td><span class="chip {{ 'chip-ok' if person.status == 'approved' else 'chip-warning' if person.status == 'pending' else 'chip-quiet' }}">{{ STATUS_TEXT[person.status] }}</span></td>
-          <td class="text-right">${{ '%.2f'|format(person.given) }}</td>
-          <td class="text-right">${{ '%.2f'|format(person.used) }}</td>
-          <td class="text-right">{{ person.pct_left }}% · ${{ '%.2f'|format(person.left) }}</td>
-          <td class="text-right whitespace-nowrap">
-            <button type="button" class="btn btn-ghost" onclick="document.getElementById('grant-{{ person.id }}').showModal()">{{ t("Add usage") }}</button>
-            <dialog id="grant-{{ person.id }}" class="musai-dialog text-left">
+          <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}</td>
+          <td><span class="account-key" aria-hidden="true">{{ t("Status") }}</span><span class="chip {{ 'chip-ok' if person.status == 'approved' else 'chip-warning' if person.status == 'pending' else 'chip-quiet' }}">{{ STATUS_TEXT[person.status] }}</span></td>
+          <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Given") }}</span>${{ '%.2f'|format(person.given) }}</td>
+          <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Used") }}</span>${{ '%.2f'|format(person.used) }}</td>
+          <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Available") }}</span>{{ person.pct_left }}% · ${{ '%.2f'|format(person.left) }}</td>
+          <td class="account-tools">
+            <button type="button" class="btn btn-ghost" aria-haspopup="dialog" onclick="document.getElementById('grant-{{ person.id }}').showModal()">{{ t("Add usage") }}<span class="sr-only"> · {{ person.email }}</span></button>
+            <dialog id="grant-{{ person.id }}" aria-labelledby="grant-title-{{ person.id }}" class="musai-dialog text-left">
               <form method="post" action="/admin/people/{{ person.id }}/grant">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
-                <h3 class="font-serif text-xl font-semibold mb-2">{{ t("Add usage for {name}?", name=person.name) }}</h3>
+                <h3 id="grant-title-{{ person.id }}">{{ t("Add usage for {name}?", name=person.name) }}</h3>
+                <p class="account-hint mb-3">{{ person.email }}</p>
                 <p class="text-sm text-muted mb-3">{{ t("They have {pct}% available now. The amount is added once and recorded.", pct=person.pct_left) }}</p>
                 <label class="text-sm">{{ t("Amount") }}
                   <select name="amount" class="block mt-1 mb-4 rounded border border-line p-2 bg-paper">
@@ -64,24 +65,25 @@
                     {% endfor %}
                   </select>
                 </label>
-                <div class="flex justify-end gap-2">
-                  <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
+                <div class="account-actions justify-end">
+                  <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
                   <button class="btn btn-accent">{{ t("Confirm") }}</button>
                 </div>
               </form>
             </dialog>
             {% if not person.owner %}
               {% if person.status == 'approved' %}
-              <button type="button" class="btn btn-ghost" onclick="document.getElementById('ban-{{ person.id }}').showModal()">{{ t("Ban") }}</button>
-              <dialog id="ban-{{ person.id }}" class="musai-dialog text-left">
+              <button type="button" class="btn btn-ghost account-remove" aria-haspopup="dialog" onclick="document.getElementById('ban-{{ person.id }}').showModal()">{{ t("Ban") }}<span class="sr-only"> · {{ person.email }}</span></button>
+              <dialog id="ban-{{ person.id }}" aria-labelledby="ban-title-{{ person.id }}" class="musai-dialog text-left">
                 <form method="post" action="/admin/people/{{ person.id }}/access">
                   <input type="hidden" name="csrf" value="{{ csrf }}">
                   <input type="hidden" name="back" value="people">
-                  <h3 class="font-serif text-xl font-semibold mb-2">{{ t("Remove access for {name}?", name=person.name) }}</h3>
+                  <h3 id="ban-title-{{ person.id }}">{{ t("Remove access for {name}?", name=person.name) }}</h3>
+                  <p class="account-hint mb-3">{{ person.email }}</p>
                   <p class="text-sm text-muted mb-4">{{ t("They will see the “request sent” page again. Their courses and data stay, and you can unban them at any time.") }}</p>
-                  <div class="flex justify-end gap-2">
-                    <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
-                    <button class="btn btn-accent" name="action" value="ban">{{ t("Confirm") }}</button>
+                  <div class="account-actions justify-end">
+                    <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
+                    <button class="btn btn-danger" name="action" value="ban">{{ t("Confirm") }}</button>
                   </div>
                 </form>
               </dialog>

@@ -1,33 +1,31 @@
-{% extends "base.html" %}
+{% extends "account_base.html" %}
 {% set nav_section = "admin" %}
 {% block title %}{{ t("Admin panel") }} · {% endblock %}
 
-{% block content %}
-<div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-  <h1 class="font-serif text-3xl font-semibold">{{ t("Admin panel") }}</h1>
+{% block account_content %}
+<header class="account-header">
+  <h1>{{ t("Admin panel") }}</h1>
   {% if unlocked %}
-  <a class="btn btn-ghost ml-auto" href="/admin/diagnostics">{{ t("Diagnostics") }}</a>
+  <a class="btn btn-ghost" href="/admin/diagnostics">{{ t("Diagnostics") }}</a>
   <form method="post" action="/admin/lock">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn btn-ghost">{{ t("Lock admin panel") }}</button>
   </form>
   {% endif %}
-</div>
+</header>
 {% if unlocked %}
 {% set ADMIN_TABS = [('usage', t('Usage')), ('requests', t('Requests')), ('people', t('People')), ('settings', t('Settings'))] %}
-<nav class="flex flex-wrap gap-1 mb-6 border-b border-line" aria-label="{{ t('Admin panel') }}">
+<nav class="account-tabs" aria-label="{{ t('Admin panel') }}">
   {% for key, label in ADMIN_TABS %}
   <a href="/admin?tab={{ key }}"
-     class="px-4 py-2 text-sm border-b-2 transition
-            {% if tab == key %}font-semibold text-ink{% else %}text-muted hover:text-ink border-transparent{% endif %}"
-     {% if tab == key %}style="border-color:var(--brand)" aria-current="page"{% endif %}>{{ label }}{% if key == 'requests' and pending_count %} <span class="chip chip-warning ml-1">{{ pending_count }}</span>{% endif %}</a>
+     {% if tab == key %}aria-current="page"{% endif %}>{{ label }}{% if key == 'requests' and pending_count %} <span class="chip chip-warning ml-1">{{ pending_count }}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 {% if done %}
 {% set DONE_TEXT = {'approve': t('Request accepted.'), 'decline': t('Request declined.'),
                     'ban': t('Access removed.'), 'unban': t('Access restored.'), 'granted': t('Usage added.'),
                     'scheduled_on': t('Scheduled work is on.'), 'scheduled_off': t('Scheduled work is off.')} %}
-<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:var(--success)" role="status">{{ DONE_TEXT[done] }}</div>
+<div class="account-success" role="status">{{ DONE_TEXT[done] }}</div>
 {% endif %}
 {% endif %}
 {% if unlocked and tab == 'requests' %}
@@ -36,8 +34,8 @@
 {% include "admin_people.html" %}
 {% elif unlocked and tab == 'settings' %}
 {% include "admin_settings.html" %}
-{% elif owner_usage %}
-<form method="get" action="/admin" class="card p-4 mb-5 flex flex-wrap items-end gap-3">
+{% elif unlocked and owner_usage %}
+<form method="get" action="/admin" class="card-flat account-filters">
   <input type="hidden" name="usage_window" value="{{ 'lifetime' if owner_usage.lifetime else '30' }}">
   <label class="text-sm">{{ t("Professor") }}
     <select name="professor" class="block mt-1 rounded border border-line p-2 bg-paper">
@@ -52,10 +50,10 @@
   <button class="btn btn-ghost">{{ t("Apply filters") }}</button>
 </form>
 {% include "admin_usage.html" %}
-<section class="card p-5">
-  <h2 class="font-serif text-2xl font-semibold mb-3">{{ t("Workflow outcomes") }}</h2>
+<section class="card-flat account-panel">
+  <h2 class="text-2xl font-semibold mb-3">{{ t("Workflow outcomes") }}</h2>
   {% if workflow_outcomes %}
-  <div class="overflow-x-auto">
+  <div class="account-data">
     <table class="w-full text-sm tabular-nums">
       <thead class="text-muted border-b border-line">
         <tr><th scope="col" class="text-left py-2">{{ t("Workflow") }}</th><th scope="col">{{ t("Jobs") }}</th>
@@ -65,7 +63,7 @@
       {% for row in workflow_outcomes %}
         <tr class="border-b border-line">
           <th scope="row" class="text-left py-2 font-normal">{{ t(row.label) }}</th>
-          <td class="text-center">{{ row.total }}</td><td class="text-center">{{ row.done }}</td><td class="text-center">{{ row.failed }}</td>
+          <td class="text-center"><span class="account-key" aria-hidden="true">{{ t("Jobs") }}</span>{{ row.total }}</td><td class="text-center"><span class="account-key" aria-hidden="true">{{ t("Completed") }}</span>{{ row.done }}</td><td class="text-center"><span class="account-key" aria-hidden="true">{{ t("Failed") }}</span>{{ row.failed }}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -74,10 +72,10 @@
   {% else %}<p class="text-sm text-muted">{{ t("No jobs recorded in this period.") }}</p>{% endif %}
 </section>
 {% elif password_ready %}
-<form method="post" action="/admin/unlock" class="card p-5 max-w-md">
+<form method="post" action="/admin/unlock" class="card-flat account-panel max-w-md">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if error %}
-  <p class="text-sm text-danger mb-3" role="alert">
+  <p class="account-warning" role="alert">
     {% if error == "rate" %}{{ t("Too many attempts. Wait ten minutes and try again.") }}
     {% else %}{{ t("That password did not unlock the admin panel.") }}{% endif %}
   </p>
@@ -89,6 +87,6 @@
   <button class="btn btn-accent">{{ t("Unlock admin panel") }}</button>
 </form>
 {% else %}
-<p class="card p-5 text-sm">{{ t("Set the admin password hash in the deployment environment to unlock this panel.") }}</p>
+<p class="card-flat account-panel text-sm">{{ t("Set the admin password hash in the deployment environment to unlock this panel.") }}</p>
 {% endif %}
 {% endblock %}

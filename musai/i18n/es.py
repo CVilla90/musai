@@ -754,7 +754,7 @@ CATALOGUE: dict[str, str] = {
         "Lee tu lista de cursos, crea respaldos y corre restauraciones como tú.",
     "Uploads partial grades. MUS+AI only ever clicks Guardar, never Confirmar.":
         "Sube calificaciones parciales. MUS+AI sólo hace clic en Guardar, nunca en Confirmar.",
-    "Stored · works": "Guardada · funciona",
+    "Stored · previously verified": "Guardada · verificada antes",
     "Stored · not tested yet": "Guardada · sin probar",
     "Not stored": "No guardada",
     "Username <strong>{user}</strong> · saved {saved}":
@@ -2448,4 +2448,13 @@ CATALOGUE: dict[str, str] = {
     "Return to the unsaved edit": "Volver a la edición sin guardar",
     "MUS+AI lost track of the draft. Reload the course to check for a plan before requesting another one.": "MUS+AI perdió el seguimiento del borrador. Recarga el curso para ver si ya hay un plan antes de pedir otro.",
     "By default, MUS+AI drafts the plan locally. You can review it before anything is created in Moodle.": "De forma predeterminada, MUS+AI prepara el plan localmente. Puedes revisarlo antes de crear contenido en Moodle.",
+
+    # Workspace · Account and administration
+    "Replace stored password": "Reemplazar la contraseña guardada",
+    "The sign-in check uses your stored password.": "La prueba de acceso usa tu contraseña guardada.",
+    "Could not check sign-in. Check your connection and try again.": "No se pudo verificar el acceso. Revisa tu conexión e inténtalo de nuevo.",
+    "Decline this request?": "¿Rechazar esta solicitud?",
+    "This account will be marked as banned. You can restore access from People.": "Esta cuenta quedará bloqueada. Puedes restablecer el acceso en Personas.",
+    "The ZIP covers the applied dates.": "El ZIP abarca las fechas aplicadas.",
+    "Apply the new dates before downloading the report.": "Aplica las nuevas fechas antes de descargar el informe.",
 }

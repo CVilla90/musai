@@ -1,10 +1,10 @@
 {# Requests tab: professors waiting for the owner's review. Accepting gives them the one-time
    pilot usage; declining shows them the "request sent" page for good (Unban in People undoes it). #}
-<section class="card p-5">
-  <h2 class="font-serif text-2xl font-semibold mb-1">{{ t("Requests") }}</h2>
+<section class="card-flat account-panel">
+  <h2 class="text-2xl font-semibold mb-1">{{ t("Requests") }}</h2>
   <p class="text-sm text-muted mb-4">{{ t("Professors who signed in and are waiting to join the pilot.") }}</p>
   {% if requests %}
-  <div class="overflow-x-auto">
+  <div class="account-data">
     <table class="w-full text-sm">
       <thead class="text-muted border-b border-line">
         <tr><th scope="col" class="text-left py-2">{{ t("Name") }}</th>
@@ -16,14 +16,24 @@
       {% for person in requests %}
         <tr class="border-b border-line">
           <th scope="row" class="text-left py-3 font-semibold">{{ person.full_name or person.email.split('@')[0] }}</th>
-          <td>{{ person.email }}</td>
-          <td class="tabular-nums">{{ person.created_at.strftime('%Y-%m-%d %H:%M') }}{{ ' UTC' }}</td>
-          <td class="text-right whitespace-nowrap">
-            <form method="post" action="/admin/people/{{ person.id }}/access" class="inline">
+          <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}</td>
+          <td class="tabular-nums"><span class="account-key" aria-hidden="true">{{ t("Requested") }}</span>{{ person.created_at.strftime('%Y-%m-%d %H:%M') }}{{ ' UTC' }}</td>
+          <td class="account-tools">
+            <form method="post" action="/admin/people/{{ person.id }}/access" class="account-actions">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="back" value="requests">
-              <button class="btn btn-accent" name="action" value="approve">{{ t("Accept") }}</button>
-              <button class="btn btn-ghost" name="action" value="decline">{{ t("Decline") }}</button>
+              <button class="btn btn-accent" name="action" value="approve">{{ t("Accept") }}<span class="sr-only"> · {{ person.email }}</span></button>
+              <button type="button" class="btn btn-ghost account-remove" aria-haspopup="dialog"
+                      onclick="document.getElementById('decline-{{ person.id }}').showModal()">{{ t("Decline") }}<span class="sr-only"> · {{ person.email }}</span></button>
+              <dialog class="musai-dialog text-left" id="decline-{{ person.id }}" aria-labelledby="decline-title-{{ person.id }}">
+                <h3 id="decline-title-{{ person.id }}">{{ t('Decline this request?') }}</h3>
+                <p class="account-hint mb-3">{{ person.email }}</p>
+                <p class="mb-4">{{ t('This account will be marked as banned. You can restore access from People.') }}</p>
+                <div class="account-actions justify-end">
+                  <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t('Cancel') }}</button>
+                  <button class="btn btn-danger" name="action" value="decline">{{ t("Decline") }}</button>
+                </div>
+              </dialog>
             </form>
           </td>
         </tr>

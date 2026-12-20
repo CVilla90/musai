@@ -1,6 +1,6 @@
-<section class="card p-5 max-w-2xl" aria-labelledby="scheduled-work-title">
+<section class="card-flat account-panel max-w-2xl" aria-labelledby="scheduled-work-title">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id="scheduled-work-title" class="font-serif text-2xl font-semibold">{{ t("Scheduled work") }}</h2>
+    <h2 id="scheduled-work-title" class="text-2xl font-semibold">{{ t("Scheduled work") }}</h2>
     {% if scheduled.enabled %}
     <span class="chip chip-ok">{{ t("On") }}</span>
     {% else %}
@@ -16,15 +16,15 @@
     {% endif %}
   </form>
   {% if not scheduled.enabled %}
-  <button type="button" class="btn btn-accent min-h-11 mt-4" onclick="document.getElementById('scheduled-on').showModal()">{{ t("Turn scheduled work on") }}</button>
-  <dialog id="scheduled-on" class="musai-dialog text-left">
+  <button type="button" aria-haspopup="dialog" class="btn btn-accent min-h-11 mt-4" onclick="document.getElementById('scheduled-on').showModal()">{{ t("Turn scheduled work on") }}</button>
+  <dialog id="scheduled-on" aria-labelledby="scheduled-confirm" class="musai-dialog text-left">
     <form method="post" action="/admin/settings/scheduled-work">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="confirmed" value="yes">
-      <h3 class="font-serif text-xl font-semibold mb-2">{{ t("Turn scheduled work on for everyone?") }}</h3>
+      <h3 id="scheduled-confirm" class="text-xl font-semibold mb-2">{{ t("Turn scheduled work on for everyone?") }}</h3>
       <p class="text-sm text-muted mb-4">{{ t("Every professor can then schedule late-submission windows and grading runs, and those run on their own, including SEGA saves where a professor chose them. Turn it on only when the deployment has a scheduled trigger.") }}</p>
-      <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
+      <div class="account-actions justify-end">
+        <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
         <button class="btn btn-accent" name="enabled" value="on">{{ t("Turn it on") }}</button>
       </div>
     </form>

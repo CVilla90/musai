@@ -1,39 +1,28 @@
-{% extends "base.html" %}
+{% extends "account_base.html" %}
 {% set nav_section = 'settings' %}
 {% block title %}{{ t("Settings") }} · {% endblock %}
-{% block head_extra %}
-{% if tab == 'moodle' %}
-<style>
-  #moodle-source-options:has(#moodle-from-portal:checked) #moodle-direct-spaces { display: none; }
-</style>
-{% endif %}
-{% endblock %}
 
-{% block content %}
-<div class="mb-7">
-  <h1 class="font-serif text-3xl font-semibold text-ink">{{ t("Settings") }}</h1>
-  <p class="text-muted mt-1 text-sm">{{ t("Signed in as {email}", email=professor.email) }}</p>
-</div>
+{% block account_content %}
+<header class="account-header">
+  <h1>{{ t("Settings") }}</h1>
+  <p class="account-hint">{{ t("Signed in as {email}", email=professor.email) }}</p>
+</header>
 
 {# The label lives here, next to a literal `t()` the audit can see. The route owns which tabs
    EXIST; this owns what they are called. #}
 {% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'usage': t('Usage'),
                      'language': t('Language'), 'install': t('Install app')} %}
-<div class="flex flex-wrap gap-1 mb-6 border-b border-line">
+<nav class="account-tabs" aria-label="{{ t('Settings') }}">
   {% for key in tabs %}
-  <a href="/settings?tab={{ key }}"
-     class="px-4 py-2 text-sm border-b-2 transition
-            {% if tab == key %}font-semibold text-ink{% else %}text-muted hover:text-ink border-transparent{% endif %}"
-     {% if tab == key %}style="border-color:var(--brand)"{% endif %}>{{ TAB_LABELS[key] }}</a>
+  <a href="/settings?tab={{ key }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
   {% endfor %}
-</div>
+</nav>
 
 {% if notice %}
-<div class="card p-4 mb-5 text-sm border-l-4" style="border-left-color:var(--success)">{{ msg(notice) }}</div>
+<div class="account-success" role="status">{{ msg(notice) }}</div>
 {% endif %}
 {% if error %}
-<div class="card p-4 mb-5 text-sm border-l-4 whitespace-pre-line"
-     style="border-left-color:var(--danger)">{{ error }}</div>
+<div class="account-warning whitespace-pre-line" role="alert">{{ msg(error) }}</div>
 {% endif %}
 
 {% if tab == 'passwords' %}
@@ -42,34 +31,32 @@
 </p>
 
 {% if not vault_ready %}
-<p class="card p-4 mb-5 text-sm" role="status">
+<p class="account-warning" role="status">
   {{ t("Password storage is unavailable. Contact your administrator.") }}
 </p>
 {% endif %}
 
-<div class="space-y-5">
+<div class="account-logins">
   {% for system in systems %}
   {% set c = credentials[system] %}
-  <div class="card overflow-hidden">
-    <div class="px-5 py-4 border-b border-line flex items-start justify-between gap-4 flex-wrap">
+  <section class="card-flat account-panel account-login">
+    <div class="account-row">
       <div>
         <h2 class="text-sm font-semibold text-ink">{% if system == 'moodle' %}Moodle{% else %}{{ c.label }}{% endif %}</h2>
-        <p class="text-xs text-muted mt-0.5">{{ t(c.why) }}</p>
+        <p class="text-sm text-muted mt-0.5">{{ t(c.why) }}</p>
       </div>
       {% if c.stored %}
-      <span class="text-[11px] px-2 py-0.5 rounded-full whitespace-nowrap"
-            style="background:{% if c.last_ok_at %}var(--success-tint);color:var(--success){% else %}var(--warning-tint);color:var(--warning){% endif %}">
-        {% if c.last_ok_at %}{{ t("Stored · works") }}{% else %}{{ t("Stored · not tested yet") }}{% endif %}
+      <span class="chip {{ 'chip-ok' if c.last_ok_at else 'chip-warning' }}">
+        {% if c.last_ok_at %}{{ t("Stored · previously verified") }}{% else %}{{ t("Stored · not tested yet") }}{% endif %}
       </span>
       {% else %}
-      <span class="text-[11px] px-2 py-0.5 rounded-full whitespace-nowrap"
-            style="background:var(--line-soft);color:var(--muted)">{{ t("Not stored") }}</span>
+      <span class="chip chip-quiet">{{ t("Not stored") }}</span>
       {% endif %}
     </div>
 
-    <div class="px-5 py-4">
+    <div class="mt-3">
       {% if c.stored %}
-      <p class="prose text-xs text-muted mb-4">
+      <p class="prose text-sm text-muted mb-4">
         {{ t("Username <strong>{user}</strong> · saved {saved}",
              user=c.username,
              saved=c.updated_at.strftime('%d %b %H:%M') if c.updated_at else '—') }}
@@ -78,44 +65,45 @@
       </p>
       {% endif %}
 
-      <form method="post" action="/settings/passwords/{{ system }}"
-            class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      {% if c.stored %}
+      <details class="account-replace">
+        <summary>{{ t('Replace stored password') }}</summary>
+      {% endif %}
+      <form method="post" action="/settings/passwords/{{ system }}" class="account-save">
         <label class="block">
-          <span class="text-xs text-muted block mb-1">{{ t("Username") }}</span>
+          <span class="text-sm text-muted block mb-1">{{ t("Username") }}</span>
           <input type="text" name="username" autocomplete="off" required
                  value="{{ c.username or (username_guess if system == 'moodle' else '') }}"
-                 class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-mono text-ink" />
+                 {% if not vault_ready %}disabled{% endif %} class="w-full" />
         </label>
         <label class="block">
-          <span class="text-xs text-muted block mb-1">
+          <span class="text-sm text-muted block mb-1">
             {% if c.stored %}{{ t("New password (replaces the stored one)") }}{% else %}{{ t("Password") }}{% endif %}
           </span>
           {# Write-only. There is no route that returns a stored secret, so this never renders
              a value — not even a masked one, which would only imply one could be fetched. #}
           <input type="password" name="password" required autocomplete="new-password"
-                 placeholder="••••••••"
-                 class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" />
+                 {% if not vault_ready %}disabled{% endif %} class="w-full" />
         </label>
-        <button type="submit" class="btn btn-clay h-[38px]"
-                {% if not vault_ready %}disabled style="opacity:.5;cursor:not-allowed"{% endif %}>
+        <button type="submit" class="btn btn-accent" {% if not vault_ready %}disabled{% endif %}>
           {% if c.stored %}{{ t("Replace") }}{% else %}{{ t("Save") }}{% endif %}
         </button>
       </form>
 
       {% if system == 'moodle' %}
-      <p class="prose text-[11px] text-muted mt-2">
+      <p class="prose text-sm text-muted mt-2">
         {{ t("Your Moodle username is usually the part of your UACH email before the @ —
               <code>{guess}</code> for you. Change it if yours differs.",
              guess=username_guess) }}
       </p>
       {% endif %}
 
-      {% if c.stored %}
-      <div class="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-line">
+      {% if c.stored %}</details>
+      <div class="account-actions login-actions">
         <form hx-post="/settings/passwords/{{ system }}/test" hx-target="#test-{{ system }}"
               hx-swap="innerHTML" hx-disabled-elt="find button" class="flex flex-wrap items-center gap-2">
           {% if system == 'moodle' %}
-          <select name="source" aria-label="{{ t('Moodle space') }}" required
+          <select name="source" aria-label="{{ t('Moodle space') }}" required {% if not vault_ready %}disabled{% endif %}
                   class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
             {% if moodle_sources|length != 1 %}<option value="">{{ t("Choose a Moodle space") }}</option>{% endif %}
             {% for host in moodle_sources %}
@@ -123,30 +111,68 @@
             {% endfor %}
           </select>
           {% endif %}
-          <button type="submit" class="btn btn-ghost">{{ t("Test sign-in") }}</button>
+          <button type="submit" class="btn btn-ghost" {% if not vault_ready %}disabled{% endif %}>{{ t("Test sign-in") }}</button>
         </form>
-        {# 🔴 The last thing between a professor and losing a stored credential, so it says what
-           STOPS working rather than asking "are you sure?". #}
-        <form method="post" action="/settings/passwords/{{ system }}/delete"
-              onsubmit="return confirm('{{ t("Delete the stored {label} password? MUS+AI will not be able to act on your behalf until you enter it again.", label=c.label) }}')">
-          <button type="submit" class="btn btn-ghost" style="color:var(--danger)">{{ t("Delete") }}</button>
-        </form>
+        <button class="btn btn-ghost account-remove" type="button" aria-haspopup="dialog"
+                onclick="document.getElementById('delete-{{ system }}').showModal()">{{ t("Delete") }}</button>
+        <dialog class="musai-dialog" id="delete-{{ system }}" aria-labelledby="delete-{{ system }}-title">
+          <form method="post" action="/settings/passwords/{{ system }}/delete">
+            <h3 id="delete-{{ system }}-title">{{ c.label }} · {{ c.username }}</h3>
+            <p class="my-3">{{ t("Delete the stored {label} password? MUS+AI will not be able to act on your behalf until you enter it again.", label=c.label) }}</p>
+            <div class="account-actions justify-end">
+              <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
+              <button type="submit" class="btn btn-danger">{{ t("Delete") }}</button>
+            </div>
+          </form>
+        </dialog>
       </div>
-      <div id="test-{{ system }}" class="mt-4" role="status"></div>
+      <p class="account-hint mt-2">{{ t("The sign-in check uses your stored password.") }}</p>
+      <div id="test-{{ system }}" class="account-test" role="status"></div>
       {% endif %}
     </div>
-  </div>
+  </section>
   {% endfor %}
 </div>
-
-<p class="prose text-xs text-muted mt-6 leading-relaxed">
+<script>
+(() => {
+  const logins = document.querySelector('.account-logins');
+  function lock(target, running) {
+    const login = target.closest('.account-login');
+    for (const item of login.querySelectorAll('.login-actions button,.login-actions select,.account-save button')) item.disabled = running;
+    if (running) target.setAttribute('aria-busy', 'true');
+    else target.removeAttribute('aria-busy');
+  }
+  logins.addEventListener('change', event => {
+    if (event.target.name === 'source') event.target.closest('.account-login').querySelector('.account-test').replaceChildren();
+  });
+  logins.addEventListener('htmx:beforeRequest', event => {
+    const {target} = event.detail;
+    if (!target.matches('.account-test')) return;
+    if (target.hasAttribute('aria-busy')) return event.preventDefault();
+    lock(target, true);
+    target.textContent = {{ t("Checking sign-in…") | tojson }};
+  });
+  logins.addEventListener('htmx:afterSwap', event => {
+    const target = event.target.closest('.account-test');
+    if (target) lock(target, !!target.querySelector('[hx-trigger]'));
+  });
+  logins.addEventListener('htmx:afterRequest', event => {
+    const {target} = event.detail;
+    if (!target.matches('.account-test')) return;
+    const card = target.querySelector('.job-card');
+    lock(target, !!card?.hasAttribute('hx-trigger'));
+    if (!card) target.textContent = {{ t('Could not check sign-in. Check your connection and try again.') | tojson }};
+  });
+})();
+</script>
+<p class="prose text-sm text-muted mt-6 leading-relaxed">
   {{ t("MUS+AI signs in to Moodle only as you, and only for your own courses. Every backup and
         restore is recorded against <code>{email}</code>.", email=professor.email) }}
 </p>
 {% endif %}
 
 {% if tab == 'moodle' %}
-<form method="post" action="/settings/moodle" class="card p-5 max-w-2xl">
+<form method="post" action="/settings/moodle" class="card-flat account-panel max-w-2xl">
   <fieldset id="moodle-source-options">
     <legend class="font-semibold text-ink">{{ t("Spaces to refresh from") }}</legend>
     <p class="text-sm text-muted mt-1 mb-4">
@@ -159,7 +185,7 @@
         <strong>{{ t("Campus Virtual · all indexed spaces") }}</strong>
         <span class="block text-muted">{{ moodle_portal }} · {{ period_name(moodle_current_period.name) }}</span>
         {% if moodle_portal_down %}
-        <span class="block text-xs text-danger mt-0.5">{{ t("Currently down. Choose individual spaces below.") }}</span>
+        <span class="block text-sm text-danger mt-0.5">{{ t("Currently down. Choose individual spaces below.") }}</span>
         {% endif %}
       </span>
     </label>
@@ -167,8 +193,8 @@
       <input type="radio" name="mode" value="direct" {% if moodle_mode == 'direct' %}checked{% endif %}>
       <strong>{{ t("Individual Moodle spaces") }}</strong>
     </label>
-    <div id="moodle-direct-spaces" class="ml-6 mb-3">
-      <div class="grid gap-2">
+  <div id="moodle-direct-spaces">
+    <div class="account-hosts">
         {% for host in moodle_source_options %}
         <label class="flex items-center gap-3 py-1 text-sm text-ink">
           <input type="checkbox" name="sources" value="{{ host }}"{% if host in moodle_checked %} checked{% endif %}>
@@ -180,7 +206,7 @@
         <span class="block font-medium mb-1">{{ t("Add a UACH Moodle host") }}</span>
         <input type="text" name="add_host" placeholder="aulas4.uach.mx" autocomplete="off" maxlength="100"
                class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
-        <span class="block text-xs text-muted mt-1">{{ t("Accepted: aulas#, virtual#, capacitacion or capacitacion#, on .uach.mx.") }}</span>
+        <span class="block text-sm text-muted mt-1">{{ t("Accepted: aulas#, virtual#, capacitacion or capacitacion#, on .uach.mx.") }}</span>
       </label>
       <label class="block mt-4 text-sm">
         <span class="block font-medium mb-1">{{ t("Academic period") }}</span>
@@ -197,7 +223,7 @@
   <div class="flex flex-wrap items-center gap-3 mt-4">
     <button type="submit" name="intent" value="save" class="btn btn-ghost">{{ t("Add and save") }}</button>
     {% if vault_ready and credentials.moodle.stored %}
-    <button type="submit" name="intent" value="refresh" class="btn btn-clay">{{ t("Save and refresh courses") }}</button>
+    <button type="submit" name="intent" value="refresh" class="btn btn-accent">{{ t("Save and refresh courses") }}</button>
     {% elif vault_ready %}
     <a href="/settings?tab=passwords" class="btn btn-ghost">{{ t("Add my Moodle password") }}</a>
     {% else %}
@@ -208,7 +234,7 @@
 {# Two steps, like "Create a backup": a <details> that says what happens, not a confirm() dialog. #}
 <details class="max-w-2xl mt-4">
   <summary class="btn btn-ghost cursor-pointer inline-flex list-none">{{ t("Reset Moodle spaces") }}</summary>
-  <form method="post" action="/settings/moodle/reset" class="mt-3 rounded-xl px-4 py-3 text-xs leading-relaxed border border-line">
+  <form method="post" action="/settings/moodle/reset" class="mt-3 rounded-xl px-4 py-3 text-sm leading-relaxed border border-line">
     <p class="text-ink">{{ t("Your Moodle spaces go back to the presets: aulas1.uach.mx and virtual3.uach.mx.") }}</p>
     <ul class="mt-2 space-y-1 text-muted">
       <li>· {{ t("Spaces you added leave the list until you add them again.") }}</li>
@@ -217,7 +243,7 @@
         <li>· {{ t("Capacitación courses are hidden until you add capacitacion.uach.mx again.") }}</li>
       {% endif %}
     </ul>
-    <button type="submit" class="btn btn-clay mt-3">{{ t("Yes, reset my Moodle spaces") }}</button>
+      <button type="submit" class="btn btn-danger mt-3">{{ t("Yes, reset my Moodle spaces") }}</button>
   </form>
 </details>
 {% if moodle_refresh %}
@@ -232,8 +258,8 @@
 
 {# ═══ USAGE ═══════════════════════════════════════════════════════════════════════════════ #}
 {% if tab == 'usage' %}
-<section class="card p-5 max-w-2xl">
-  <h2 class="font-serif text-xl font-semibold">{{ t("Your usage") }}</h2>
+<section class="card-flat account-panel max-w-2xl">
+  <h2 class="text-xl font-semibold">{{ t("Your usage") }}</h2>
   <p class="text-sm text-muted mt-2">{{ t("MUS+AI is free for you. Running it has real costs (hosting, database and AI), and the project covers them.") }}</p>
   <p class="mt-4 font-semibold">{{ t("{pct}% of your usage available", pct=spend.pct_left) }}</p>
   <progress class="block w-full mt-2" max="100" value="{{ spend.pct_left }}" aria-label="{{ t('Your MUS+AI usage') }}"></progress>
@@ -247,7 +273,7 @@
 
 {# ═══ LANGUAGE ════════════════════════════════════════════════════════════════════════════ #}
 {% if tab == 'language' %}
-<div class="card p-6 mb-6 max-w-2xl">
+<div class="card-flat account-panel mb-6 max-w-2xl">
   <h2 class="text-sm font-semibold text-ink mb-1">{{ t("Language") }}</h2>
   <p class="text-sm text-muted leading-relaxed">
     {{ t("MUS+AI in English or Spanish. Your choice is saved to your account, so it follows you
@@ -261,10 +287,10 @@
        to end up set differently. #}
     <a href="/lang/{{ code }}?next=%2Fsettings%3Ftab%3Dlanguage" hreflang="{{ code }}"
        class="card-flat px-4 py-3 flex items-center justify-between gap-3 transition"
-       {% if stored_language == code %}style="border-color:var(--accent);background:var(--accent-tint)"{% endif %}>
+       {% if stored_language == code %}aria-current="true"{% endif %}>
       <span>
         <span class="text-sm font-semibold text-ink">{{ LANGUAGE_NAMES[code] }}</span>
-        <span class="block text-xs text-muted uppercase tracking-wide">{{ code }}</span>
+        <span class="block text-sm text-muted uppercase tracking-wide">{{ code }}</span>
       </span>
       {% if stored_language == code %}
       <span class="chip">{{ t("Selected") }}</span>
@@ -280,21 +306,21 @@
   </div>
 
   {% if stored_language is none %}
-  <p class="text-xs text-muted mt-4 leading-relaxed">
+  <p class="text-sm text-muted mt-4 leading-relaxed">
     {{ t("You have not chosen yet, so MUS+AI is showing you its default. Pick one and it stays
           picked — including if the default ever changes.") }}
   </p>
   {% endif %}
 </div>
 
-<p class="text-xs text-muted leading-relaxed max-w-2xl">
+<p class="text-sm text-muted leading-relaxed max-w-2xl">
   {{ t("Only what MUS+AI itself says changes. Your courses, activity names, grades and anything
         Moodle or SEGA sends back stay exactly as they are written there.") }}
 </p>
 {% endif %}
 {% if tab == 'install' %}
-<section class="card p-5 max-w-2xl">
-  <h2 class="font-serif text-xl font-semibold">{{ t("Install MUS+AI") }}</h2>
+<section class="card-flat account-panel max-w-2xl">
+  <h2 class="text-xl font-semibold">{{ t("Install MUS+AI") }}</h2>
   <p class="text-sm text-muted mt-2">{{ t("Open MUS+AI from your home screen or desktop.") }}</p>
   {% include "pwa_install.html" %}
 </section>

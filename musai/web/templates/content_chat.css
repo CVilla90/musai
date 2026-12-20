@@ -293,12 +293,16 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .sega-start button { min-height: 2.75rem; border-radius: 2rem; white-space: normal; }
 .sega-status { padding-block: .9rem; }
 .sega-heading .job-clock { flex-basis: auto; margin-left: 0; }
-.sega-status :is([data-sega-ready], [data-sega-blocked]) { margin-block: .7rem; padding: .75rem; border-radius: .7rem; }
+.sega-status :is([data-sega-ready], [data-sega-closed], [data-sega-blocked]) {
+  margin-block: .7rem; padding: .75rem; border-radius: .7rem;
+}
 [data-sega-ready] { color: var(--success); background: var(--success-tint); }
-[data-sega-blocked], [data-sega-counts] .sega-issue strong,
+[data-sega-closed], [data-sega-blocked], [data-sega-counts] .sega-issue strong,
 .sega-status:is([data-sega-check-result="unknown"], [data-sega-check-result="failed"]) {
   color: var(--warning); background: var(--warning-tint);
 }
+[data-sega-closed] { display: grid; gap: .4rem; text-wrap: pretty; }
+[data-sega-notice] { border-inline-start: 3px solid var(--warning); padding-inline-start: .7rem; color: var(--ink-soft); }
 [data-sega-counts] li:last-child { padding-bottom: 0; }
 
 /* Separate the live save from the read-only comparison, even on a narrow phone. */

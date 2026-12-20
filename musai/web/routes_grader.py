@@ -198,7 +198,7 @@ async def run_queue(request: Request, course_id: int, csrf: str = Form(""), run:
             raise HTTPException(409, "A grading check is already running for this course.")
         if checking:
             params = {"target": course_id, "activities": list(targets), "one_student": bool(student.strip()),
-                      "mode": "status"}
+                      "mode": "status", "origin": "grades"}
             job_id = jobs.start(STATUS_KIND, owner=professor.email, params=params,
                                 work=lambda jid: _run_status(jid, professor.id, course_id, targets))
         else:

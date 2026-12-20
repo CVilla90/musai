@@ -1,0 +1,9 @@
+{# Task 23 step 5: the chat's partials card after Approve. Replaces the Approve form. Codex styles it. #}
+{% if error %}
+<div class="mt-2 space-y-2" role="alert" data-partials-refused>
+  <p class="text-sm text-danger">{{ msg(error) }}</p>
+</div>
+{% else %}
+<p class="mt-2 text-sm" role="status" data-partials-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}
+  <a class="underline" href="{{ url }}">{{ t('See the partial') }}</a></p>
+{% endif %}

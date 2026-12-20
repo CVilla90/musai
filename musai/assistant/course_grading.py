@@ -50,7 +50,7 @@ CONFIRM = "Confirm that you reviewed the preview before saving marks."
 #: Every sentence the card is built from, for the Spanish audit.
 WORDS = (GONE, CHANGED, BUSY, CONFIRM,
     "**Grading preview.** Nothing is saved in Moodle yet.",
-    "- **{name}**: {count} marks drafted",
+    "- **{name}**: {count} marks drafted", "- **{name}**: 1 mark drafted",
     "- **{name}**: no work is waiting to be graded",
     "- **{name}**: not available ({reason})", "- **{name}**: not available",
     "- **{name}**: graded in Moodle or by hand; MUS+AI reads its marks when the Gradebook refreshes",
@@ -108,7 +108,8 @@ def _lines(name: str, result: dict, t) -> list[str]:
     state = result.get("state")
     plans = result.get("plans") or []
     if state == "drafted" and plans:
-        lines = [t("- **{name}**: {count} marks drafted", name=name, count=len(plans))]
+        lines = [t("- **{name}**: 1 mark drafted", name=name) if len(plans) == 1
+                 else t("- **{name}**: {count} marks drafted", name=name, count=len(plans))]
         for plan in plans[:LISTED]:
             lines.append(t("  - {student}: **{grade}/{maximum}**", student=plan.get("full_name") or "—",
                            grade=plan.get("proposed_grade"), maximum=plan.get("maximum_points")))

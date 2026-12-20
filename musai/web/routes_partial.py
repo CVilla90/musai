@@ -234,16 +234,23 @@ def compute_and_save(request: Request, course_id: int, partial_id: int):
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         partial = _owned_partial(sess, course, partial_id)
-        n = _persist(sess, course, partial, mode_setter=_preserve_curve)
-        audit_log(sess, "compute_partial", actor=_actor(request),
-                  target=f"course:{course_id} partial:{partial_id}",
-                  env=course.moodle_env, dry_run=False, detail={"students": n})
+        compute(sess, course, partial, actor=_actor(request))
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 
 
-@router.post("/{course_id}/partial/{partial_id}/curve/auto", response_class=RedirectResponse)
-def apply_auto_curve(request: Request, course_id: int, partial_id: int):
+# ── the edits, shared by the page and the Course Assistant (task 23 step 5) ─────
+# Each writes MUS+AI rows and its audit row; the caller commits. Moodle and SEGA stay as they are.
+
+def compute(sess: Session, course: Course, partial: Partial, *, actor: str) -> int:
+    """(Re-)compute exact grades; keep each row's existing curve mode in sync."""
+    n = _persist(sess, course, partial, mode_setter=_preserve_curve)
+    audit_log(sess, "compute_partial", actor=actor, target=f"course:{course.id} partial:{partial.id}",
+              env=course.moodle_env, dry_run=False, detail={"students": n})
+    return n
+
+
+def curve_auto(sess: Session, course: Course, partial: Partial, *, actor: str) -> int:
     """Apply the standard (square-root) curve to every non-manual row."""
     def setter(pg: PartialGrade, computed: float):
         if pg.curve_mode != "manual":
@@ -251,14 +258,68 @@ def apply_auto_curve(request: Request, course_id: int, partial_id: int):
             pg.final_value_0_10 = _auto_final(computed)
             pg.curve_note = f"{PROTOCOL_LABELS[STANDARD]} (auto)"
 
+    n = _persist(sess, course, partial, mode_setter=setter)
+    audit_log(sess, "curve_auto", actor=actor, target=f"course:{course.id} partial:{partial.id}",
+              env=course.moodle_env, dry_run=False, detail={"protocol": STANDARD, "students": n})
+    return n
+
+
+def curve_clear(sess: Session, course: Course, partial: Partial, *, actor: str) -> int:
+    """Discard ALL curves/overrides — every row back to the exact grade."""
+    pgs = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id)).all()
+    for pg in pgs:
+        pg.curve_mode = "none"
+        pg.final_value_0_10 = None
+        pg.curve_note = None
+        sess.add(pg)
+    audit_log(sess, "curve_clear", actor=actor, target=f"course:{course.id} partial:{partial.id}",
+              env=course.moodle_env, dry_run=False, detail={"students": len(pgs)})
+    return len(pgs)
+
+
+def saved_row(sess: Session, partial_id: int, student_id: int) -> PartialGrade | None:
+    return sess.exec(select(PartialGrade).where(
+        PartialGrade.student_id == student_id, PartialGrade.partial_id == partial_id)).first()
+
+
+def override(sess: Session, course: Course, partial_id: int, student_id: int, final: float | None, reason: str, *,
+             actor: str) -> str:
+    """One student's manual grade, or back to the exact grade when `final` is None. "" or "recompute"."""
+    pg = saved_row(sess, partial_id, student_id)
+    if pg is None:
+        return "recompute"
+    if final is None:
+        pg.curve_mode, pg.final_value_0_10, pg.curve_note = "none", None, None
+    else:
+        pg.curve_mode, pg.final_value_0_10 = "manual", final
+        pg.curve_note = reason.strip() or "Manual override"
+    sess.add(pg)
+    audit_log(sess, "curve_override", actor=actor, target=f"student:{student_id} partial:{partial_id}",
+              env=course.moodle_env, dry_run=False, detail={"final": pg.final_value_0_10, "reason": pg.curve_note})
+    return ""
+
+
+def extra_credit(sess: Session, course: Course, partial_id: int, student_id: int, points: float, reason: str, *,
+                 actor: str) -> str:
+    """One student's additive extra credit; 0 clears it. "" or "recompute"."""
+    pg = saved_row(sess, partial_id, student_id)
+    if pg is None:
+        return "recompute"
+    pg.extra_points = points
+    pg.extra_note = (reason.strip() or "Extra credit") if points else None
+    sess.add(pg)
+    audit_log(sess, "extra_credit", actor=actor, target=f"student:{student_id} partial:{partial_id}",
+              env=course.moodle_env, dry_run=False, detail={"extra": points, "reason": pg.extra_note})
+    return ""
+
+
+@router.post("/{course_id}/partial/{partial_id}/curve/auto", response_class=RedirectResponse)
+def apply_auto_curve(request: Request, course_id: int, partial_id: int):
+    """Apply the standard (square-root) curve to every non-manual row."""
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         partial = _owned_partial(sess, course, partial_id)
-        n = _persist(sess, course, partial, mode_setter=setter)
-        audit_log(sess, "curve_auto", actor=_actor(request),
-                  target=f"course:{course_id} partial:{partial_id}",
-                  env=course.moodle_env, dry_run=False,
-                  detail={"protocol": STANDARD, "students": n})
+        curve_auto(sess, course, partial, actor=_actor(request))
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 
@@ -269,15 +330,7 @@ def clear_curve(request: Request, course_id: int, partial_id: int):
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         partial = _owned_partial(sess, course, partial_id)
-        pgs = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial_id)).all()
-        for pg in pgs:
-            pg.curve_mode = "none"
-            pg.final_value_0_10 = None
-            pg.curve_note = None
-            sess.add(pg)
-        audit_log(sess, "curve_clear", actor=_actor(request),
-                  target=f"course:{course_id} partial:{partial_id}",
-                  env=course.moodle_env, dry_run=False, detail={"students": len(pgs)})
+        curve_clear(sess, course, partial, actor=_actor(request))
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 
@@ -289,27 +342,14 @@ def set_override(request: Request, course_id: int, partial_id: int,
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         _owned_partial(sess, course, partial_id)
-        pg = sess.exec(select(PartialGrade).where(
-            PartialGrade.student_id == student_id, PartialGrade.partial_id == partial_id,
-        )).first()
-        if pg is None:
-            return _refused(course_id, partial_id, "recompute")
-        if final.strip() == "":
-            pg.curve_mode = "none"
-            pg.final_value_0_10 = None
-            pg.curve_note = None
-        else:
-            val = _number(final)
-            if val is None:
+        value = None
+        if final.strip():
+            value = _number(final)
+            if value is None:
                 return _refused(course_id, partial_id, "invalid")
-            pg.curve_mode = "manual"
-            pg.final_value_0_10 = val
-            pg.curve_note = reason.strip() or "Manual override"
-        sess.add(pg)
-        audit_log(sess, "curve_override", actor=_actor(request),
-                  target=f"student:{student_id} partial:{partial_id}",
-                  env=course.moodle_env, dry_run=False,
-                  detail={"final": pg.final_value_0_10, "reason": pg.curve_note})
+        refused = override(sess, course, partial_id, student_id, value, reason, actor=_actor(request))
+        if refused:
+            return _refused(course_id, partial_id, refused)
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 
@@ -321,22 +361,13 @@ def set_extra(request: Request, course_id: int, partial_id: int,
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         _owned_partial(sess, course, partial_id)
-        pg = sess.exec(select(PartialGrade).where(
-            PartialGrade.student_id == student_id, PartialGrade.partial_id == partial_id,
-        )).first()
-        if pg is None:
-            return _refused(course_id, partial_id, "recompute")
-        pts = _number(extra) if extra.strip() else 0.0
-        if pts is None:
+        points = _number(extra) if extra.strip() else 0.0
+        if points is None:
             # A typo used to clear the student's extra credit; now it saves nothing.
             return _refused(course_id, partial_id, "invalid")
-        pg.extra_points = pts
-        pg.extra_note = (reason.strip() or "Extra credit") if pts else None
-        sess.add(pg)
-        audit_log(sess, "extra_credit", actor=_actor(request),
-                  target=f"student:{student_id} partial:{partial_id}",
-                  env=course.moodle_env, dry_run=False,
-                  detail={"extra": pts, "reason": pg.extra_note})
+        refused = extra_credit(sess, course, partial_id, student_id, points, reason, actor=_actor(request))
+        if refused:
+            return _refused(course_id, partial_id, refused)
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/partial/{partial_id}", status_code=303)
 

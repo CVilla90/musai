@@ -118,7 +118,7 @@
       <p class="text-sm">{{ msg(result.error) }}</p>
     {% elif state == 'answer' %}
       {% if result.answer %}
-      {% set local = result.gradebook or result.mapping %}
+      {% set local = result.gradebook or result.mapping or result.partials %}
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}

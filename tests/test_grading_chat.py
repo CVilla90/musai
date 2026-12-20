@@ -52,7 +52,7 @@ def test_the_chat_previews_grading_and_saves_only_after_the_second_confirmation(
     card = result["grading"]
     text = result["answer"]["text"]
     assert "**Grading preview.** Nothing is saved in Moodle yet." in text and "Only for John Doe." in text
-    assert "**Examen Extraordinario 1**: 1 marks drafted" in text and "John Doe: **8.5/10**" in text
+    assert "**Examen Extraordinario 1**: 1 mark drafted" in text and "John Doe: **8.5/10**" in text
     assert card["targets"] == {str(quiz.id): ["draft", 81, "quiz"]} and card["approval"]
     preview = jobs.get(card["preview"], owner=professor.email)
     assert preview["kind"] == routes_grader.QUEUE_KIND and preview["params"]["mode"] == "preview"

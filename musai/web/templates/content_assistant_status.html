@@ -152,7 +152,7 @@
   {% elif proposal %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
-  {{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}
+  {{ answer_body(result.answer, result.gradebook or result.mapping or result.grading or result.partials) }}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   {# Task 23 step 2: the card above was the review; this confirms it (the same seal as the Dates page). #}
   <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
@@ -181,6 +181,16 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
     <a href="/courses/{{ course.id }}/grader" hidden>{{ t('See Grades') }} →</a>
+  </form>
+  {% elif result.partials and result.partials.saved %}
+  <p class="mt-2 text-sm" data-partials-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}
+    <a class="underline" href="/courses/{{ course.id }}/partial/{{ result.partials.period }}">{{ t('See the partial') }}</a></p>
+  {% elif result.partials and result.partials.approval %}
+  {# Task 23 step 5: partial grades, saved in MUS+AI only, so the card's Approve is enough. #}
+  <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/partials/apply"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/partials/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-partials-apply>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and save') }}</button>
   </form>
   {% elif result.mapping and result.mapping.declined %}
   <p class="mt-2 text-sm text-muted" data-mapping-declined>{{ msg('Declined. Nothing was saved.') }}</p>

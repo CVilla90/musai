@@ -571,6 +571,7 @@ def test_moodle_status_check_respects_the_view_and_supplies_saved_filter(course_
 
     def launch(kind, *, owner, params, work):
         assert kind == routes_grader.STATUS_KIND and params["activities"] == [quiz.id]
+        assert params["mode"] == "status" and params["origin"] == "grades"
         job_id = routes_grader.jobs.create(kind, owner=owner, params=params)
         launched[job_id] = work
         return job_id

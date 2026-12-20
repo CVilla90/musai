@@ -2531,4 +2531,20 @@ CATALOGUE: dict[str, str] = {
     "Keep a copy of the current page. Publishing can proceed if the backup fails. Check the backup status on the receipt.": "Conserva una copia de la portada actual. La publicación puede continuar aunque falle el respaldo. Revisa el estado del respaldo en el comprobante.",
     "Latest backup created by MUS+AI": "Último respaldo creado por MUS+AI",
     "This older receipt links to the latest backup for the course.": "Este comprobante anterior enlaza al respaldo más reciente del curso.",
+
+    # Workspace · Partial grade proposals
+    "Manual grades": "Calificaciones manuales",
+    "Extra credit": "Puntos extra",
+    "Before": "Antes",
+    "Proposed": "Propuesta",
+    "Manual grade {mark}": "Calificación manual de {mark}",
+    "Extra credit set to {points}": "Puntos extra propuestos · {points}",
+    "Remove extra credit": "Quitar puntos extra",
+    "Exact grades that change": "Calificaciones exactas que cambian",
+    "Approval recalculates grades from the current Gradebook and keeps manual grades.": "Al aprobar, se recalculan las calificaciones con los datos actuales del Calificador y se respetan las calificaciones manuales.",
+    "The curve applies to the group’s current grades. Manual grades stay in place.": "El ajuste se aplica a las calificaciones actuales del grupo. Se respetan las calificaciones manuales.",
+    "For grades capped at 10, the saved result can differ from this estimate. Check the partial after saving.": "Si la calificación llegó al límite de 10, el resultado guardado puede diferir de esta estimación. Revisa el parcial después de guardar.",
+    "If grades have changed since this preview, ask for a new one before approving.": "Si las calificaciones cambiaron desde esta vista previa, pide otra antes de aprobar.",
+    "Remaining changes ({count})": "Cambios restantes ({count})",
+    "MUS+AI could not confirm the save. Check the partial before asking again.": "MUS+AI no pudo confirmar si se guardaron los cambios. Revisa el parcial antes de volver a pedirlos.",
 }

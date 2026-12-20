@@ -1,0 +1,64 @@
+{# Use the proposal's values, including rows beyond the abbreviated chat answer.
+   A past turn can be inspected here but only the active card has an approval form. #}
+{% set card = result.partials %}
+{% set titles = {
+  'compute': t('Recompute exact grades'), 'curve': t('Square-root curve'),
+  'clear_curve': t('Remove curves and overrides'), 'override': t('Manual grades'),
+  'extra': t('Extra credit')
+} %}
+{% macro marks(rows) -%}
+<table class="partial-marks">
+  <thead>
+    <tr><th scope="col">{{ t('Student') }}</th><th scope="col">{{ t('Before') }}</th><th scope="col">{{ t('Proposed') }}</th></tr>
+  </thead>
+  <tbody>
+    {% for change in rows %}
+    <tr>
+      <th scope="row">
+        {{ change.name }}
+        {% if card.intent == 'override' %}
+        <span>{{ t('Reset to exact grade') if change.value is none else t('Manual grade {mark}', mark='%.1f'|format(change.value)) }}</span>
+        {% elif card.intent == 'extra' %}
+        <span>{{ t('Extra credit set to {points}', points='%.1f'|format(change.value)) if change.value else t('Remove extra credit') }}</span>
+        {% endif %}
+        {% if change.reason %}<span>{{ change.reason }}</span>{% endif %}
+      </th>
+      <td>{{ '%.1f'|format(change.before) if change.before is not none else '—' }}</td>
+      <td><strong>{{ '%.1f'|format(change.after) if change.after is not none else '—' }}</strong></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{%- endmacro %}
+
+<details class="chat-local-proposal chat-partials" hx-history="false" {% if not card.saved %}open{% endif %}>
+  <summary>{{ card.period_name }} · {{ titles[card.intent] }}</summary>
+  <div data-answer-text>
+    {% if card.intent == 'compute' %}
+    <dl class="partial-counts">
+      <div><dt>{{ t('Students') }}</dt><dd>{{ card.count }}</dd></div>
+      <div><dt>{{ t('Exact grades that change') }}</dt><dd>{{ card.changed }}</dd></div>
+    </dl>
+    <p>{{ t('Approval recalculates grades from the current Gradebook and keeps manual grades.') }}</p>
+    {% else %}
+    {% if card.intent == 'curve' %}
+    <p>{{ t('The curve applies to the group’s current grades. Manual grades stay in place.') }}</p>
+    {% elif card.intent == 'clear_curve' %}
+    <p class="partial-caution">{{ t('This removes automatic curves and manual overrides for the whole group. Extra credit stays in place.') }}</p>
+    {% endif %}
+    {{ marks(card.changes[:12]) }}
+    {% if card.changes|length > 12 %}
+    <details class="partial-more">
+      <summary>{{ t('Remaining changes ({count})', count=card.changes|length - 12) }}</summary>
+      {{ marks(card.changes[12:]) }}
+    </details>
+    {% endif %}
+    {% endif %}
+    {% if card.changes|selectattr('before','equalto',10)|list %}
+    <p class="partial-limit">{{ t('For grades capped at 10, the saved result can differ from this estimate. Check the partial after saving.') }}</p>
+    {% endif %}
+  </div>
+  {% if result.answer.review_url and not card.saved %}
+  <a class="partial-link" data-answer-review href="{{ result.answer.review_url }}">{{ t('See the partial') }} →</a>
+  {% endif %}
+</details>

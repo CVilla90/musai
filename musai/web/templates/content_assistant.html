@@ -385,29 +385,43 @@
     })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
-      // A live request gets one attempt. Leave the preview available if the reply is lost.
+      // Keep each approval single-use, including when the reply is lost.
+      const approvals = '[data-grading-apply],[data-partials-apply]';
       root.addEventListener('htmx:beforeRequest', event => {
         const card = event.detail.elt;
-        if (!card.matches('[data-grading-apply]')) return;
+        if (!card.matches(approvals)) return;
         const controls = card.querySelector('fieldset');
-        if (controls.disabled || !card.elements.confirm_grading.checked) return event.preventDefault();
+        const partials = card.hasAttribute('data-partials-apply');
+        if (partials && !card.closest('[data-answer]')?.querySelector('.chat-partials[open]')) return event.preventDefault();
+        if (controls.disabled || (!partials && !card.elements.confirm_grading.checked)) return event.preventDefault();
         controls.disabled = true;
         const note = card.querySelector('[role=status]');
-        note.textContent = {{ t('Starting live grading…') | tojson }};
+        note.textContent = partials ? {{ t('Saving partial grades…') | tojson }} : {{ t('Starting live grading…') | tojson }};
         note.hidden = false;
       });
       root.addEventListener('htmx:beforeSwap', event => {
         const {target, xhr} = event.detail;
-        if (!target.matches('[data-grading-apply]') || !event.detail.shouldSwap) return;
+        if (!target.matches(approvals) || !event.detail.shouldSwap) return;
+        const expected = target.hasAttribute('data-partials-apply')
+          ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
         const fragment = document.createElement('template');
         fragment.innerHTML = xhr.responseText;
         if (xhr.status !== 200 || fragment.content.childElementCount !== 1 ||
-            !fragment.content.firstElementChild.matches('[data-grading-started]')) event.detail.shouldSwap = false;
+            !fragment.content.firstElementChild.matches(expected)) event.detail.shouldSwap = false;
       });
       root.addEventListener('htmx:afterRequest', event => {
         const {target, xhr} = event.detail;
-        if (!target.matches('[data-grading-apply]') || !target.isConnected) return;
+        if (!target.matches(approvals) || !target.isConnected) return;
         const note = target.querySelector('[role=status]');
+        if (target.hasAttribute('data-partials-apply')) {
+          const review = target.closest('[data-answer]')?.querySelector('.chat-partials');
+          if (review) review.open = true;
+          note.textContent = xhr.status === 403 ? {{ t('Reload Course Assistant and try again.') | tojson }} :
+            {{ t('MUS+AI could not confirm the save. Check the partial before asking again.') | tojson }};
+          note.className = 'chat-grading-warning';
+          note.focus();
+          return;
+        }
         let reason;
         if (xhr.status === 409) {
           try { reason = JSON.parse(xhr.responseText).detail; }
@@ -423,10 +437,16 @@
       });
       // Keep the original instructions available as history after a local save.
       root.addEventListener('htmx:afterSwap', event => {
-        if (!event.target.matches('[data-gradebook-saved],[data-mapping-saved],[data-grading-started]')) return;
+        if (event.target.hasAttribute('data-partials-refused')) {
+          const review = event.target.closest('[data-answer]')?.querySelector('.chat-partials');
+          if (review) review.open = true;
+          return event.target.focus();
+        }
+        if (!event.target.matches('[data-gradebook-saved],[data-mapping-saved],[data-grading-started],[data-partials-saved]')) return;
         const proposal = event.target.closest('[data-answer]')?.querySelector('.chat-local-proposal');
         if (proposal) proposal.open = false;
-        if (event.target.hasAttribute('data-grading-started')) event.target.focus();
+        if (event.target.hasAttribute('data-partials-saved')) proposal?.querySelector('[data-answer-review]')?.remove();
+        if (event.target.matches('[data-grading-started],[data-partials-saved]')) event.target.focus();
       });
       const thread = document.getElementById('content-thread');
       const empty = root.querySelector('[data-chat-empty]');
@@ -761,7 +781,7 @@
       // Registered before the page's other submit listeners, so a handled form stops here.
       document.addEventListener('submit', (event) => {
         const target = event.target;
-        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit],[data-grading-apply]')
+        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit]') && !target.matches(approvals)
           && target.closest('#content-thread .chat-reply'));
         if (!handled || !window.fetch || event.defaultPrevented) return;
         event.preventDefault();

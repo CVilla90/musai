@@ -168,13 +168,51 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 /* Saved and declined local changes retain the original proposal for reference. */
 .chat-local-proposal { border-inline-start: 3px solid var(--line-strong); padding-inline-start: .9rem; }
 .chat-local-proposal summary { cursor: pointer; font-size: .9rem; font-weight: 620; padding-block: .7rem; }
-.chat .chat-local-proposal + p:has([data-answer-review]), .chat :is([data-gradebook-apply], [data-mapping-apply]) {
+.chat .chat-local-proposal + p:not(.partial-result):has([data-answer-review]), .chat :is([data-gradebook-apply], [data-mapping-apply]) {
   display: inline-block; vertical-align: middle; margin: .75rem .4rem 0 0;
 }
 .chat :is([data-answer-review], [data-gradebook-apply] button, [data-mapping-apply] button) {
   min-height: 2.75rem; border-radius: 2rem; text-align: center;
 }
 .chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
+/* Partial grades stay local. The period and action remain visible in collapsed history. */
+.chat-partials {
+  padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 1rem; font-size: .92rem; font-variant-numeric: tabular-nums;
+}
+.chat-partials > summary { padding-block: .95rem; font-size: 1rem; color: var(--ink); }
+.chat-partials summary::marker { color: var(--accent-deep); }
+.chat-partials [data-answer-text] > p { color: var(--ink-soft); margin-bottom: .65rem; }
+.chat-partials [data-answer-text] > .partial-caution { color: var(--danger-deep); font-weight: 570; }
+.partial-counts { display: flex; gap: .8rem 1.5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.partial-counts dt, .partial-marks thead, .partial-marks th span { color: var(--muted); font-size: .85rem; font-weight: 500; }
+.partial-counts dd { font-size: 1.55rem; font-weight: 650; }
+.partial-marks { table-layout: fixed; width: 100%; border-collapse: collapse; }
+.partial-marks :is(th,td) { text-align: right; padding-block: .55rem; border-bottom: 1px solid var(--line); }
+.partial-marks th { font-weight: 600; }
+.partial-marks th:first-child { text-align: left; padding-right: .45rem; }
+.partial-marks th span { display: block; }
+.partial-marks thead th:nth-child(2) { width: 4rem; }
+.partial-marks thead th:last-child { width: 5rem; }
+.partial-marks strong { display: inline-block; padding: .2rem .5rem; border-radius: .5rem; color: var(--ink); background: var(--line-soft); }
+.partial-more summary { color: var(--accent-deep); }
+.chat .partial-link { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .18em; font-weight: 600; color: var(--accent-deep); }
+.chat-partials:not([open]) + .partial-approval:not(:has(fieldset:disabled)) { display: none; }
+.partial-approval, .partial-result { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .75rem; font-size: .9rem; }
+.partial-scope, .partial-result > span { flex: 1 1 15rem; }
+.partial-scope { color: var(--ink-soft); }
+.chat-partials [data-answer-text] > .partial-limit, .partial-approval .partial-limit {
+  flex-basis: 100%; padding: .65rem .8rem; border-radius: .7rem; color: var(--warning); background: var(--warning-tint);
+}
+.chat-partials .partial-limit { margin-top: .65rem; }
+.partial-approval fieldset { min-width: 0; }
+.partial-approval button { min-height: 2.75rem; border-radius: 2rem; }
+.partial-approval [role=status] { flex-basis: 100%; }
+.partial-approval .chat-grading-warning, .partial-result { padding: .8rem 1rem; border-radius: .9rem; }
+.partial-result[data-partials-saved] { background: var(--success-tint); color: var(--success); }
+.partial-result[data-partials-refused] { background: var(--danger-tint); color: var(--danger-deep); }
+.chat .partial-result a { color: inherit; }
+.partial-result:focus-visible, .partial-approval [role=status]:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
 .chat-grading {
   margin-block: .9rem; border: 1px solid var(--line); background: var(--surface);
   border-radius: 1rem; padding: 1rem; font-size: .94rem; color: var(--ink); overflow-wrap: anywhere;

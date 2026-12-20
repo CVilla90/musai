@@ -2336,6 +2336,8 @@ CATALOGUE: dict[str, str] = {
     'Enter Dates settings as named values.': 'Escribe los ajustes de Fechas como valores con nombre.',
     "That change would make an activity close before it opens. Change that activity's dates first.": 'Ese cambio haría que una actividad cerrara antes de abrir. Cambia primero las fechas de esa actividad.',
     'Activities with their own dates move by the same amount as their period.': 'Las actividades con fechas propias se mueven lo mismo que su periodo.',
+    "Activities with dates of their own that now take their period's dates: {count}.": 'Actividades con fechas propias que ahora toman las fechas de su periodo: {count}.',
+    'Give the exact first and last day for every activity of the course.': 'Indica el primer y el último día exactos para todas las actividades del curso.',
     'Choose an activity with dates in this course.': 'Elige una actividad con fechas en este curso.',
     'Moodle read {when}.': 'Moodle leído el {when}.',
     "Moodle's current dates were read ({when}).": 'Se leyeron las fechas actuales de Moodle ({when}).',

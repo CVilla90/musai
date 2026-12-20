@@ -164,6 +164,97 @@ def test_the_planner_sees_activity_names_and_ids_but_no_dates_or_students(my_cou
     assert item["properties"]["activity"]["enum"] == ["11", "12"]
 
 
+# ── every activity, and the whole course in one window (the owner, December 20, 2026) ──
+
+WINDOW = {"period": "PARCIAL 1", "opens": "2026-08-17 00:00", "closes": "2026-09-20 23:59"}
+
+
+def test_every_activity_of_a_period_takes_its_window_except_the_one_named(my_course, sign_in):
+    _, _, course, terms, keys, plan, dated = _plan(my_course, sign_in)
+    assert plan.activities["11"].closes == OUTLIER
+    # Without "every activity", the essay keeps dates of its own, moved with the window.
+    kept = course_dates.plan_date_change(plan, {"periods": [WINDOW]}, terms, dated)
+    assert kept.activities["11"].closes == OUTLIER + timedelta(days=7)
+    edits = {"periods": [WINDOW | {"every_activity": True}]}
+    every = course_dates.plan_date_change(plan, edits, terms, dated)
+    assert "11" not in every.activities and course_dates.followed(plan, every, edits, terms) == 1
+    assert _writes(course, keys, every)["11"]["duedate"] == datetime(2026, 9, 20, 23, 59)
+    # "…except the essay from A to B", in the same request: the exception applies after the bulk change.
+    edits["activities"] = [{"activity": "11", "opens": "2026-08-20 00:00", "closes": "2026-08-30 23:59"}]
+    excepted = course_dates.plan_date_change(plan, edits, terms, dated)
+    own = excepted.activities["11"]
+    assert (own.opens, own.closes) == (datetime(2026, 8, 20), datetime(2026, 8, 30, 23, 59))
+    assert course_dates.followed(plan, excepted, edits, terms) == 0
+
+
+def test_every_activity_of_the_course_in_one_window(my_course, sign_in):
+    _, _, course, terms, keys, plan, dated = _plan(my_course, sign_in)
+    short = course_dates.plan_date_change(plan, {"course_window": {"opens": "2026-08-17", "closes": "2026-08-28"}},
+                                          terms, dated)
+    regular = [term["key"] for term in terms if not term["special"] and term["key"] in plan.windows]
+    special = [term["key"] for term in terms if term["special"]]
+    assert regular and special
+    assert all((short.windows[key].opens, short.windows[key].closes) == (datetime(2026, 8, 17),
+                                                                          datetime(2026, 8, 28, 23, 59))
+               for key in regular)
+    assert all(short.windows[key] == plan.windows[key] for key in special)  # special exams are not included
+    assert short.activities == {} and (short.starts, short.ends) == (plan.starts, plan.ends)
+    assert _writes(course, keys, short)["11"]["duedate"] == datetime(2026, 8, 28, 23, 59)
+    # A window that starts before the course makes the course start earlier; it never shrinks it.
+    earlier = course_dates.plan_date_change(
+        plan, {"course_window": {"opens": "2026-08-03 07:00", "closes": "2026-08-28 23:59"}}, terms, dated)
+    assert earlier.starts == datetime(2026, 8, 3).date() and earlier.ends == plan.ends
+
+
+@pytest.mark.parametrize("edits, reason", [
+    ({"course_window": {"opens": "2026-08-17"}}, "exact first and last day"),
+    ({"course_window": {"opens": "2026-08-28", "closes": "2026-08-17"}}, "close after it opens"),
+    ({"course_window": {"opens": "2026-08-17", "closes": "2026-08-28", "late": True}}, "could not be read"),
+    ({"course_window": "all of it"}, "could not be read"),
+    ({"periods": [WINDOW | {"every_activity": "yes"}]}, "could not be read"),
+])
+def test_a_wrong_bulk_change_is_refused(my_course, sign_in, edits, reason):
+    _, _, _, terms, _, plan, dated = _plan(my_course, sign_in)
+    with pytest.raises(ValueError) as refused:
+        course_dates.plan_date_change(plan, edits, terms, dated)
+    assert reason in editor.error_message(refused.value)
+
+
+def test_the_chat_card_says_activities_take_their_periods_dates_and_confirms(my_course, sign_in, monkeypatch):
+    def refresh(professor, course, *, on_step):
+        with Session(engine, expire_on_commit=False) as sess:
+            moodle_dates.save(sess, course, _readings(essay_due=OUTLIER))
+
+    monkeypatch.setattr(moodle_dates, "refresh", refresh)
+    client, professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [WINDOW | {"every_activity": True}]}, saved_plan=False)
+    result = job["result"]
+    text, dates = result["answer"]["text"], result["dates"]
+    assert "Activities with dates of their own that now take their period's dates: 1." in text
+    assert "move by the same amount" not in text and dates["approval"] and dates["others"] == 0
+    done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply", data={"csrf": csrf},
+                       headers={"HX-Request": "true"})
+    assert done.status_code == 200 and len(launched) == 1
+    with Session(engine) as sess:
+        terms, _ = editor.definitions(sess, course)
+        saved = editor.load(sess, course, terms)
+    assert "11" not in saved.activities and saved.windows["PARCIAL 1"].closes == datetime(2026, 9, 20, 23, 59)
+
+
+def test_the_planner_is_told_about_every_activity_and_the_course_window(my_course, sign_in, monkeypatch):
+    from musai.ai import gemini
+
+    seen = {}
+    monkeypatch.setattr(gemini, "generate", lambda **kw: seen.update(kw) or gemini.AiResult(ok=True, text="{}", calls=1))
+    _, _, _, terms, _, plan, dated = _plan(my_course, sign_in)
+    course_dates.interpret(prompt="every activity of the course from Monday to Friday", current=plan,
+                           definitions=terms, conversation=[], dated=dated)
+    props = seen["response_schema"]["properties"]
+    assert props["periods"]["items"]["properties"]["every_activity"] == {"type": "BOOLEAN"}
+    assert props["course_window"]["required"] == ["opens", "closes"]
+    assert "every_activity" in seen["system"] and "course_window" in seen["system"]
+
+
 # ── the Dates page ───────────────────────────────────────────────────────────
 
 class _Form(HTMLParser):

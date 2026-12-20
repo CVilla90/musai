@@ -14,7 +14,9 @@ from musai.grading import queue, quiz_drafts
 from musai.models import Activity
 from musai.web.app import app  # noqa: F401  (registers the routes first)
 from musai.web import routes_content, routes_grader
+from musai.assistant import course_reader
 from tests.test_content_assistant import wait
+from tests.test_course_questions import REAL_ROUTE  # the real router, captured before conftest stubs it
 from tests.test_grading_queue import course_queue  # noqa: F401  (fixture)
 
 PLAN = {"full_name": "John Doe", "proposed_grade": 8.5, "maximum_points": 10, "proposed_feedback": "Good work."}
@@ -135,3 +137,23 @@ def test_grading_runs_record_their_mode():
     assert routes_grader.grading_mode({1: ("draft", 1, "quiz"), 2: ("check", 2, "quiz")}, apply=False) == \
         "preview_and_check"
     assert routes_grader.grading_mode({1: ("draft", 1, "quiz")}, apply=True) == "live"
+
+
+def test_natural_phrasing_reaches_grading_through_the_router(course_queue, monkeypatch):  # noqa: F811
+    """"I need you to grade …" is not the "Grade …" form: the router sends it to grading (task 23 step 4)."""
+    client, professor, course, quiz, _ = course_queue
+    prompt = "I need you to grade the make-up exam"
+    assert not queue.is_grading_prompt(prompt) and course_reader.needs_router(prompt)
+
+    def generate(**kwargs):
+        if kwargs["profile"].name == "course_router":
+            return gemini.AiResult(ok=True, text='{"kind": "grading"}', calls=1)
+        assert kwargs["profile"].name == "course_grading"
+        return gemini.AiResult(ok=True, text='{"activities": ["%d"], "student": ""}' % quiz.id, calls=1)
+
+    monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
+    monkeypatch.setattr(gemini, "generate", generate)
+    _drafts(monkeypatch, [])
+    job = _ask(client, professor, course, prompt)
+    assert job["result"]["route"] == "grading"
+    assert job["result"]["grading"]["targets"] == {str(quiz.id): ["draft", 81, "quiz"]}

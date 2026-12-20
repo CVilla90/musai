@@ -53,6 +53,10 @@
 .dates-scope [data-late-scope]:has(> label > [data-late-toggle]:checked) > [data-late-options] { display: grid; }
 .dates-defaults [data-late-options] { grid-template-columns: minmax(0,1fr); max-width: 24rem; }
 .dates-grading-scope { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-weight: 650; }
+[data-grading-scope] { display: grid; gap: .35rem; }
+.dates-activity { font-weight: 460; text-wrap: pretty; }
+.dates-activity strong { font-weight: 680; }
+.dates-scope time { display: inline-block; }
 .dates-scheduled { border-left: 3px solid var(--accent); padding-left: 1rem; gap: .3rem; }
 .dates-confirm .dates-scheduled { display: grid; gap: .6rem; }
 .dates-badge, .dates-live {

@@ -170,7 +170,8 @@
         <span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
         <strong>{{ course.group_code }}</strong>
       </div>
-      <p id="schedule-scope-{{ content_job.id }}">{{ t('MUS+AI will automatically save grades in SEGA after grading. Only you can confirm them.') }}</p>
+      <p id="schedule-scope-{{ content_job.id }}">{{ t('MUS+AI will automatically save grades in SEGA for whole periods only.') }}
+        {{ t('Only you can confirm grades in SEGA.') }}</p>
       <div class="schedule-actions">
         <button class="btn btn-change" type="submit" name="confirm_sega_schedule" value="yes" aria-describedby="schedule-scope-{{ content_job.id }}">
           {{ t('Apply plan and schedule SEGA saves') }}

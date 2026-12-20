@@ -53,7 +53,7 @@
 
 {% macro dates_review(job) -%}
   {% set answer, dates = job.result.answer, job.result.dates %}
-  <details class="chat-dates" {% if not dates.applied %}open{% endif %}>
+  <details class="chat-dates" {% if dates.graded_activities %}data-graded-activities{% endif %} {% if not dates.applied %}open{% endif %}>
     <summary {% if not dates.applied %}hidden{% endif %}>{{ t('Original proposal') }} · {{ t('Dates') }}</summary>
     {# End each Markdown list before the following note, including the SEGA warning. #}
     {% set lines = [] %}

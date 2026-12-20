@@ -284,6 +284,10 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   margin-top: .45rem; padding: .25rem .75rem; background: var(--line-soft); border-radius: .7rem;
 }
 .chat .chat-dates ul ~ ul li:first-child { border: 0; }
+/* Keep the period and activity delivery notes on separate lines below the runs. */
+.chat-dates[data-graded-activities] ul ~ ul + p:not(:last-child) {
+  padding-left: .75rem; border-left: 3px solid var(--accent); white-space: pre-line; text-wrap: pretty;
+}
 .chat [data-dates-apply] { display: inline-block; vertical-align: top; max-width: 100%; scroll-margin-block: .75rem; }
 .chat-dates + [data-answer-review] { margin: 0 .4rem .55rem 0; vertical-align: top; }
 [data-dates-apply] .btn { min-height: 2.75rem; border-radius: 2rem; text-align: center; }

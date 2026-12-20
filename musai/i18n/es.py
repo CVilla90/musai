@@ -102,14 +102,22 @@ CATALOGUE: dict[str, str] = {
     "Grade at period deadlines": "Calificar al cierre de cada periodo",
     "Grade {period} when it closes": "Calificar {period} al cierre",
     "Grade only these periods when they close": "Calificar solo estos periodos al cierre",
-    "Save grades in SEGA automatically": "Guardar las calificaciones en SEGA automáticamente",
-    "Grading runs at the original deadline and again if a late window closes.":
-        "MUS+AI califica al cierre original y, si hay prórroga, vuelve a calificar cuando termina.",
+    "Grade <strong>{activity}</strong> when it closes": "Calificar <strong>{activity}</strong> al cierre",
+    "Grade <strong>{activity}</strong> on <time>{time}</time>": "Calificar <strong>{activity}</strong> el <time>{time}</time>",
+    "Single activity": "Actividad individual",
+    "Automatically save period grades in SEGA": "Guardar automáticamente en SEGA las calificaciones por periodo",
+    "MUS+AI grades whole periods at the original deadline and again if a late window closes.":
+        "MUS+AI califica los periodos completos al cierre original y, si hay prórroga, vuelve a calificar cuando termina.",
+    "Individual grading includes only work submitted by the activity deadline.":
+        "Al calificar una actividad por separado, solo se incluyen las entregas a tiempo.",
+    "These grades stay in Moodle and MUS+AI. SEGA requires a whole period.":
+        "Estas calificaciones quedan en Moodle y MUS+AI. SEGA requiere un periodo completo.",
     "After the Gradebook update succeeds, MUS+AI saves the grades using SEGA’s existing date or, if blank, the original deadline.":
         "Después de actualizar el Calificador, MUS+AI guarda las calificaciones con la fecha que ya tiene SEGA. Si no hay fecha, usa la del cierre original.",
     "Upcoming grading runs will be scheduled when the dates are verified.":
         "Las próximas calificaciones se programarán al verificar las fechas.",
-    "Successful runs will also save grades in SEGA.": "Las ejecuciones exitosas también guardarán las calificaciones en SEGA.",
+    "MUS+AI will automatically save grades in SEGA for whole periods only.":
+        "MUS+AI solo guardará automáticamente en SEGA las calificaciones de periodos completos.",
     "Late window close": "Cierre de prórroga",
     "Scheduled": "Programado",
     "Grading in progress": "Calificación en curso",
@@ -2354,7 +2362,6 @@ CATALOGUE: dict[str, str] = {
     'Confirm that MUS+AI may save these grades to SEGA on its own (never confirming them), then apply.': 'Confirma que MUS+AI puede guardar estas calificaciones en SEGA por su cuenta (sin confirmarlas nunca) y después aplica el cambio.',
     'Review automatic SEGA saves': 'Revisar el guardado automático en SEGA',
     'Automatic SEGA saves': 'Guardado automático en SEGA',
-    'MUS+AI will automatically save grades in SEGA after grading. Only you can confirm them.': 'MUS+AI guardará las notas en SEGA automáticamente. Solo tú puedes confirmarlas.',
     'Apply plan and schedule SEGA saves': 'Aplicar el plan y programar el guardado en SEGA',
     'Applying the date plan…': 'Aplicando el plan de fechas…',
     'MUS+AI could not verify the update. Check the Dates page before trying again.': 'MUS+AI no pudo verificar la actualización. Revisa la página Fechas antes de volver a intentarlo.',
@@ -2363,9 +2370,9 @@ CATALOGUE: dict[str, str] = {
     # Task 23 step 6C: one activity graded on its own.
     'when it closes': 'al cerrar',
     'on {time}': 'el {time}',
-    '- **{activity}**, graded on its own: {before} → {after}': '- **{activity}**, calificada por su cuenta: {before} → {after}',
+    '- **{activity}**, graded on its own: {before} → {after}': '- **{activity}**, calificada por separado: {before} → {after}',
     '- {activity}: on {time}': '- {activity}: el {time}',
-    'An activity graded on its own stays in Moodle and MUS+AI: SEGA takes grades only for a whole period.': 'Una actividad calificada por su cuenta queda en Moodle y MUS+AI: SEGA solo recibe calificaciones de un periodo completo.',
+    'An activity graded on its own stays in Moodle and MUS+AI: SEGA takes grades only for a whole period.': 'La calificación de una actividad por separado queda en Moodle y MUS+AI. SEGA solo recibe calificaciones de periodos completos.',
     '{activities} already closed. Say when to grade it on its own.': '{activities} ya cerró. Indica cuándo calificarla por su cuenta.',
     "MUS+AI can't grade {activities} on its own. It grades assignments and quizzes it is set up to grade; the Activities page shows how each one is graded.": 'MUS+AI no puede calificar {activities} por su cuenta. Califica las tareas y los cuestionarios que tiene configurados; la página Actividades muestra cómo se califica cada una.',
     'A special exam is graded with its whole period. Schedule the period instead.': 'Un examen especial se califica con todo su periodo. Programa el periodo.',

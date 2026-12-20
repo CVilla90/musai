@@ -81,7 +81,7 @@ def _schema(period_ids: list[str]) -> dict:
 def _seal(course_id: int, professor_id: int, chat_job: int, card: dict) -> str:
     from musai.config import settings
 
-    body = json.dumps([course_id, professor_id, chat_job, card["intent"], card["period"],
+    body = json.dumps([course_id, professor_id, chat_job, card["intent"], card["period"], card["state"],
                        [[c["student_id"], c["value"], c["reason"], c["before"]] for c in card["changes"]]],
                       sort_keys=True).encode()
     return hmac.digest(settings.session_secret.encode(), b"partials-review:" + body, "sha256").hex()
@@ -114,6 +114,22 @@ def _clamp(value: float) -> float:
     return round(max(0.0, min(10.0, value)), 1)
 
 
+def state(rows: list[dict]) -> str:
+    """The period as the card saw it: every student's exact grade, saved grade, curve, grade by hand,
+    extra credit and bonus. Approve refuses when any of it changed (Codex, December 19): a group
+    change approved later must not undo a grade set on the page in between, even one a cap hides."""
+    import hashlib
+
+    facts = sorted([row["student"].id, row["grade_10"], row["saved_exact"], row["curve_mode"], row["curve_base"],
+                    row["extra"], row["bonus"]] for row in rows)
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:24]
+
+
+def _after(base: float | None, extra: float, bonus: float) -> float | None:
+    """The page's own formula, capped and rounded once: never derived from an already capped final."""
+    return None if base is None else _clamp(base + extra + bonus)
+
+
 def _shown(value) -> str:
     return "—" if value is None else f"{value:.1f}"
 
@@ -132,22 +148,20 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
     if is_special_period(partial.sega_evaluacion):
         raise Question(SPECIAL)
     rows = routes_partial._compute_for_course(sess, course, partial)
-    card = {"intent": intent, "period": partial.id, "period_name": partial.name, "changes": [], "count": len(rows)}
+    card = {"intent": intent, "period": partial.id, "period_name": partial.name, "changes": [], "count": len(rows),
+            "state": state(rows)}
     if intent == COMPUTE:
         saved = {pg.student_id: pg.value_0_10 for pg in sess.exec(
             select(routes_partial.PartialGrade).where(routes_partial.PartialGrade.partial_id == partial.id))}
         card["changed"] = sum(1 for row in rows if row["student"].id not in saved
                               or saved[row["student"].id] != row["grade_10"])
         return card
-    # What curve, extra credit and bonus add on top of the curve base, from the page's own row.
-    added = {row["student"].id: (row["final_10"] - row["curve_base"]) if row["final_10"] is not None else 0.0
-             for row in rows}
     if intent in (CURVE, CLEAR):
         for row in rows:
             if row["grade_10"] is None or (intent == CURVE and row["curve_mode"] == "manual"):
                 continue
             base = routes_partial._auto_final(row["grade_10"]) if intent == CURVE else row["grade_10"]
-            after = _clamp(base + added[row["student"].id])
+            after = _after(base, row["extra"], row["bonus"])
             if after != row["final_10"]:
                 card["changes"].append({"student_id": row["student"].id, "name": row["student"].full_name,
                                         "value": None, "reason": "", "before": row["final_10"], "after": after})
@@ -169,11 +183,10 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
         reason = str(item.get("reason") or "").strip()[:200]
         if intent == OVERRIDE:
             value = _number(raw) if raw else None
-            base = row["grade_10"] if value is None else value
-            after = _clamp(base + added[student.id])
+            after = _after(row["grade_10"] if value is None else value, row["extra"], row["bonus"])
         else:
             value = _number(raw) if raw else 0.0
-            after = _clamp(row["final_10"] - row["extra"] + value)
+            after = _after(row["curve_base"], value, row["bonus"])
         card["changes"].append({"student_id": student.id, "name": student.full_name, "value": value,
                                 "reason": reason, "before": row["final_10"], "after": after})
     return card
@@ -282,6 +295,9 @@ def apply(sess, professor, course, card: dict) -> str:
     if partial is None or partial.course_id != course.id:
         return GONE
     intent, actor = card["intent"], professor.email
+    rows = routes_partial._compute_for_course(sess, course, partial)
+    if state(rows) != card.get("state"):
+        return CHANGED
     if intent == COMPUTE:
         routes_partial.compute(sess, course, partial, actor=actor)
         return ""
@@ -291,7 +307,7 @@ def apply(sess, professor, course, card: dict) -> str:
     if intent == CLEAR:
         routes_partial.curve_clear(sess, course, partial, actor=actor)
         return ""
-    now = {row["student"].id: row for row in routes_partial._compute_for_course(sess, course, partial)}
+    now = {row["student"].id: row for row in rows}
     for change in card["changes"]:
         row = now.get(change["student_id"])
         if row is None or row["final_10"] != change["before"]:

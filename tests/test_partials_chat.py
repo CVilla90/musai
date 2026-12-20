@@ -183,3 +183,80 @@ def test_the_page_and_the_chat_share_one_set_of_functions():
     for name in ("compute", "curve_auto", "curve_clear", "override", "extra_credit"):
         assert callable(getattr(routes_partial, name))
     assert Activity  # (imported for the fixture's mapping)
+
+
+def _row(course_id, period, student_id):
+    from musai.models import Course, Partial
+    from musai.web import routes_partial
+
+    with Session(engine, expire_on_commit=False) as sess:
+        rows = routes_partial._compute_for_course(sess, sess.get(Course, course_id), sess.get(Partial, period))
+    return next(row for row in rows if row["student"].id == student_id)
+
+
+def _page(client, course_id, period, path, **form):
+    assert client.post(f"/courses/{course_id}/partial/{period}/{path}", data=form,
+                       follow_redirects=False).headers["location"] == f"/courses/{course_id}/partial/{period}"
+
+
+def test_a_group_change_approved_late_never_undoes_a_newer_grade(partials):
+    """Codex, December 19: clear_curve approved after the page set a new grade by hand cleared it."""
+    client, course_id, period, ana, answers = partials
+    _page(client, course_id, period, "compute")
+    _page(client, course_id, period, "override", student_id=ana.id, final="8.5")
+    job = _ask(client, course_id, "Quita la curva del parcial 1", answers, {"intent": "clear_curve", "period": str(period)})
+    assert job["result"]["partials"]["changes"]
+    _page(client, course_id, period, "override", student_id=ana.id, final="9.5")
+    assert "data-partials-refused" in _approve(client, course_id, job["id"]).text
+    saved = _saved(period, ana.id)
+    assert saved.curve_mode == "manual" and saved.final_value_0_10 == 9.5
+
+
+@pytest.mark.parametrize("path, form", [("extra", {"extra": "0.2"}), ("compute", {})])
+def test_any_change_to_the_period_refuses_an_older_card(partials, path, form):
+    client, course_id, period, ana, answers = partials
+    _page(client, course_id, period, "compute")
+    job = _ask(client, course_id, "Apply the curve to Partial 1", answers, {"intent": "curve", "period": str(period)})
+    if path == "compute":  # a new mark in the Gradebook, picked up by a recompute on the page
+        with Session(engine) as sess:
+            grade = sess.exec(select(Grade).where(Grade.student_id == ana.id)).first()
+            grade.value = 100
+            sess.commit()
+        _page(client, course_id, period, "compute")
+    else:
+        _page(client, course_id, period, path, student_id=ana.id, **form)
+    assert "data-partials-refused" in _approve(client, course_id, job["id"]).text
+    assert _saved(period, ana.id).curve_mode != "auto"
+
+
+def test_a_preview_past_the_cap_shows_what_will_be_saved(partials):
+    """Codex, December 19: a manual 9.5 plus 1 extra shows 10; removing the extra previewed 9.0, saved 9.5."""
+    client, course_id, period, ana, answers = partials
+    _page(client, course_id, period, "compute")
+    _page(client, course_id, period, "override", student_id=ana.id, final="9.5")
+    _page(client, course_id, period, "extra", student_id=ana.id, extra="1")
+    assert _row(course_id, period, ana.id)["final_10"] == 10.0
+    job = _ask(client, course_id, "Quita el punto extra de Ana", answers,
+               {"intent": "extra", "period": str(period), "changes": [{"student": "Ana", "value": "0"}]})
+    change = job["result"]["partials"]["changes"][0]
+    assert (change["before"], change["after"]) == (10.0, 9.5)
+    assert "data-partials-saved" in _approve(client, course_id, job["id"]).text
+    assert _row(course_id, period, ana.id)["final_10"] == 9.5
+
+
+@pytest.mark.parametrize("answer", [
+    {"intent": "curve"},
+    {"intent": "override", "changes": [{"student": "Ana", "value": "9.8"}]},
+    {"intent": "override", "changes": [{"student": "Ana", "value": ""}]},
+    {"intent": "extra", "changes": [{"student": "Ana", "value": "2"}]},
+])
+def test_every_preview_equals_the_saved_grade(partials, answer):
+    client, course_id, period, ana, answers = partials
+    _page(client, course_id, period, "compute")
+    _page(client, course_id, period, "extra", student_id=ana.id, extra="0.7")
+    _page(client, course_id, period, "override", student_id=ana.id, final="9.1")
+    job = _ask(client, course_id, "a partial change", answers, {"period": str(period), **answer})
+    changes = job["result"]["partials"]["changes"]
+    assert "data-partials-saved" in _approve(client, course_id, job["id"]).text
+    for change in changes:
+        assert _row(course_id, period, change["student_id"])["final_10"] == change["after"], change

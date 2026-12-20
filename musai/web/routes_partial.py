@@ -108,6 +108,8 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
             "grade_10": grade_10,
             "curve_base": curve_base,
             "extra": extra,
+            "bonus": bonus,  # earned bonus points: final = cap(curve_base + extra + bonus)
+            "saved_exact": existing.value_0_10 if existing else None,
             "extra_note": existing.extra_note if existing else None,
             "final_10": final_10,
             "curve_mode": mode,

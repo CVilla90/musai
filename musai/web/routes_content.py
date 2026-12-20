@@ -1163,6 +1163,9 @@ def _propose(job_id, professor_id, params):
                 return _gradebook(job_id, professor, course, params, memory)
             if kind == course_reader.PARTIALS:
                 return _partials(job_id, professor, course, params, memory)
+            if kind == course_reader.GRADING:
+                # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
+                return _grading(job_id, professor, course, params, memory)
         trace(job_id, "proposal_started", course_id=course.id, moodle_id=course.moodle_course_id,
               message="Reading the current Moodle course…")
         host = course_host(course)

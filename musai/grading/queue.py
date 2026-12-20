@@ -25,8 +25,15 @@ _ALL_ACTIVITIES = {"ALL ACTIVITIES", "ALL ASSIGNMENTS", "TODAS LAS ACTIVIDADES",
 _ACTIVITY_LIST = re.compile(r"\s*(?:,|\s+and\s+|\s+y\s+)\s*", re.I)
 
 
+#: "Grade Parcial 2 when it closes", "califica el parcial 2 cuando cierre", "… on its own": grading LATER is
+#: the date plan's scheduled grading (task 23 step 6), so the router decides, not this shortcut.
+_LATER = re.compile(r"\b(?:when|once|cuando|al\s+(?:cerrar|cierre|terminar)|after\s+it\s+closes|on\s+its\s+own|"
+                    r"by\s+itself|automatic(?:ally)?|autom[aá]tic[oa]s?|autom[aá]ticamente|por\s+s[ií]\s+sol[oa]|"
+                    r"por\s+su\s+cuenta|(?:every|each)\s+(?:period|partial|parcial)|cada\s+parcial)\b", re.I)
+
+
 def is_grading_prompt(prompt):
-    return bool(_PROMPT.match(prompt.strip()))
+    return bool(_PROMPT.match(prompt.strip())) and not _LATER.search(prompt)
 
 
 def rows(sess, course_id):

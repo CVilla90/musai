@@ -101,6 +101,9 @@ class Schedule(BaseModel):
     late: LatePolicy = Field(default_factory=LatePolicy)
     scheduled_grading: bool = False
     auto_sega: bool = False
+    #: The periods scheduled grading covers, in plan order; None is every period (as every plan saved
+    #: before December 20, 2026). Set from the chat ("grade Parcial 2 when it closes").
+    grading_periods: list[str] | None = None
     windows: dict[str, Window]
     #: Activities with their own dates, by Moodle cmid. Older saved plans have none.
     activities: dict[str, ActivityDates] = Field(default_factory=dict)
@@ -109,6 +112,10 @@ class Schedule(BaseModel):
     def check(self):
         if self.auto_sega and not self.scheduled_grading:
             raise ValueError("Enable scheduled grading before scheduling SEGA uploads.")
+        if self.grading_periods is not None and (not self.grading_periods
+                                                 or len(set(self.grading_periods)) != len(self.grading_periods)
+                                                 or set(self.grading_periods) - set(self.windows)):
+            raise ValueError("Choose grading periods in this course for scheduled grading.")
         if self.term not in TERM_WEEKS or not 3 <= (self.ends - self.starts).days <= 366:
             raise ValueError("Choose a course end within one year of its start.")
         end = datetime.combine(self.ends, time(23, 59))
@@ -227,7 +234,20 @@ def carry(base: Schedule, new: Schedule) -> Schedule:
             raise DateError("That change would make an activity close before it opens. Change that activity's "
                             "dates first.")
         out[cmid] = own.model_copy(update={"opens": opens, "closes": closes})
-    return new.model_copy(update={"activities": out})
+    return _grading_choice(base, new.model_copy(update={"activities": out}))
+
+
+def _grading_choice(base: Schedule, new: Schedule) -> Schedule:
+    """The Dates page has one switch for scheduled grading. While it stays on, the periods chosen in the
+    chat stay chosen: a plan saved there never grades more periods than were asked for."""
+    if not new.scheduled_grading:
+        return new.model_copy(update={"grading_periods": None, "auto_sega": False})
+    if new.grading_periods is not None or base.grading_periods is None or not base.scheduled_grading:
+        return new
+    kept = [key for key in base.grading_periods if key in new.windows]
+    if not kept:  # never widen to every period
+        return new.model_copy(update={"scheduled_grading": False, "auto_sega": False, "grading_periods": None})
+    return new.model_copy(update={"grading_periods": kept})
 
 
 def dated_activities(sess, course, keys) -> dict:
@@ -340,7 +360,7 @@ def within_scheduled_work(sess, schedule):
         return schedule
     return schedule.model_copy(update={
         "late": schedule.late.model_copy(update={"enabled": False}),
-        "scheduled_grading": False, "auto_sega": False,
+        "scheduled_grading": False, "auto_sega": False, "grading_periods": None,
         "windows": {key: window.model_copy(update={"late": window.late.model_copy(update={"enabled": False})})
                     if window.late is not None else window for key, window in schedule.windows.items()},
     })
@@ -549,5 +569,6 @@ def _assistant_fields(current, request, definitions):
             None if "start" in fields or "term" in fields else current.ends)
         exam = (0 if fields["exam"] == "0" else _named_minutes(fields["exam"])) if "exam" in fields else current.exam_minutes
         updated = suggested(start, end, term, exam, late, definitions)
-        return updated.model_copy(update={"scheduled_grading": current.scheduled_grading, "auto_sega": current.auto_sega})
+        return updated.model_copy(update={"scheduled_grading": current.scheduled_grading, "auto_sega": current.auto_sega,
+                                          "grading_periods": current.grading_periods})
     return Schedule.model_validate(current.model_dump() | {"late": late})

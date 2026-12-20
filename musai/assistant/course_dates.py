@@ -61,6 +61,14 @@ course from X to Y"), use `course_window` with exact `opens` and `closes`: each 
 window and all of its activities take it. Special exams are not included.
 Exceptions in the same request ("all of Partial 1 from X to Y, except the essay from A to B") go in
 `activities`; they apply after the bulk change.
+MUS+AI can also grade a period's activities on its own when the period closes, and then save those
+grades to SEGA (saved, never confirmed). `plan.scheduled_grading` lists the periods it covers now and
+whether it then saves to SEGA. When the professor wants that changed ("grade each partial when it
+closes", "califica el parcial 2 cuando cierre", "and upload it to SEGA", "stop grading Parcial 1 on its
+own", "ya no lo subas a SEGA"), return `grading_schedule`: `periods` is the COMPLETE list of periods it
+should cover afterwards (keep the ones it covers now unless they asked to stop them; an empty list stops
+it), and `sega` true or false only when they said something about SEGA. Grading something right now is
+not part of the date plan.
 Use `opens` and `closes` ("YYYY-MM-DD HH:MM") or `course_starts` and `course_ends` ("YYYY-MM-DD") only when
 the professor names an exact date or time. "today" is given for words like "next Friday".
 Change only what was asked. When the request is not about the date plan, or you cannot tell which
@@ -70,7 +78,7 @@ period or by how much, leave `periods` empty and put one short question in `uncl
 _PERIOD_FIELDS = {"period", "move_days", "extend_days", "opens", "closes", "every_activity"}
 _ACTIVITY_FIELDS = {"activity", "move_days", "extend_days", "opens", "closes"}
 _TOP_FIELDS = {"periods", "activities", "course_move_days", "course_starts", "course_ends", "course_window",
-               "unclear"}
+               "grading_schedule", "unclear"}
 #: The most activities the request names for the model (a course page rarely holds more).
 MAX_ACTIVITIES = 200
 
@@ -99,6 +107,9 @@ def schema(keys: list[str], activity_ids: list[str] = ()) -> dict:
             "course_move_days": {"type": "INTEGER"},
             "course_window": {"type": "OBJECT", "required": ["opens", "closes"],
                               "properties": {"opens": {"type": "STRING"}, "closes": {"type": "STRING"}}},
+            "grading_schedule": {"type": "OBJECT", "required": ["periods"], "properties": {
+                "periods": {"type": "ARRAY", "items": {"type": "STRING", "enum": list(keys)}},
+                "sega": {"type": "BOOLEAN"}}},
             "course_starts": {"type": "STRING"},
             "course_ends": {"type": "STRING"},
             "unclear": {"type": "STRING"},
@@ -237,7 +248,48 @@ def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optio
                                                      if own.period not in every}})
     draft = carry(base, Schedule.model_validate(current.model_dump() | {
         "starts": starts, "ends": ends, "late": late, "windows": windows, "activities": {}}))
-    return _activity_changes(draft, edits.get("activities") or [], dated or {})
+    draft = _activity_changes(draft, edits.get("activities") or [], dated or {})
+    if edits.get("grading_schedule") is not None:
+        draft = _grading_schedule(draft, edits["grading_schedule"], definitions)
+    return draft
+
+
+def _grading_schedule(draft, change, definitions: list[dict]):
+    """Which periods MUS+AI grades on its own when they close, and whether it then saves to SEGA."""
+    from musai.coursedates.editor import DateError, Schedule
+
+    if (not isinstance(change, dict) or set(change) - {"periods", "sega"} or not isinstance(change.get("periods"), list)
+            or not isinstance(change.get("sega", False), bool)):
+        raise DateError("That date change could not be read. Try saying it another way.")
+    order = [item["key"] for item in definitions if item["key"] in draft.windows]
+    asked = change["periods"]
+    if any(key not in order for key in asked) or len(set(asked)) != len(asked):
+        raise DateError("Choose a grading period in this course.")
+    periods = [key for key in order if key in asked]
+    sega = bool(periods) and change.get("sega", draft.auto_sega)
+    return Schedule.model_validate(draft.model_dump() | {
+        "scheduled_grading": bool(periods), "auto_sega": sega,
+        "grading_periods": None if not periods or set(periods) == set(order) else periods})
+
+
+def grading_change(current, draft, definitions: list[dict]) -> Optional[dict]:
+    """What scheduled grading covers before and after, by label, and whether it then saves to SEGA;
+    None when the change leaves it as it was."""
+    before, after = covered(current, definitions), covered(draft, definitions)
+    sega = [bool(before) and current.auto_sega, bool(after) and draft.auto_sega]
+    if before == after and sega[0] == sega[1]:
+        return None
+    label = {item["key"]: item["label"] for item in definitions}
+    return {"before": [label[key] for key in before], "after": [label[key] for key in after], "sega": sega,
+            "keys": after}
+
+
+def covered(schedule, definitions: list[dict]) -> list[str]:
+    """The periods scheduled grading covers in this plan, in plan order."""
+    if not schedule.scheduled_grading:
+        return []
+    order = [item["key"] for item in definitions if item["key"] in schedule.windows]
+    return order if schedule.grading_periods is None else [key for key in order if key in schedule.grading_periods]
 
 
 def every_periods(edits: dict, definitions: list[dict]) -> set:
@@ -309,12 +361,14 @@ def _activity_changes(draft, changes, dated: dict):
 GONE = "This date proposal can't be applied any more. Ask again in the chat."
 CHANGED = "The course's dates changed since this proposal. Review them on the Dates page."
 BUSY = "A date update is already running for this course."
+#: A card that schedules SEGA saves, confirmed without its second, distinct confirmation.
+SEGA_UNCONFIRMED = "Confirm that MUS+AI may save these grades to SEGA on its own (never confirming them), then apply."
 #: On the Dates page, for a chat proposal whose plan has changed since (applied, or saved there).
 STALE = ("The course's dates changed since this chat proposal, so this page shows the current plan. "
          "Ask in the chat again for a new proposal.")
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
-WORDS = (GONE, CHANGED, BUSY, STALE,
+WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED,
     "These dates start from the ones Moodle holds now (read {when}).",
     "Moodle's current dates could not be read: {reason}",
     "**Proposed date changes.** Nothing is saved yet.", "- **Course**: {before} → {after}",
@@ -326,6 +380,12 @@ WORDS = (GONE, CHANGED, BUSY, STALE,
     "Activities with their own dates move by the same amount as their period.",
     "Activities with dates of their own that now take their period's dates: {count}.",
     "Give the exact first and last day for every activity of the course.",
+    "- **Scheduled grading**: {before} → {after}", "- **Then saved to SEGA**: {before} → {after}", "off", "yes", "no",
+    "MUS+AI would grade on its own:", "- {period}: on {time}", "- {period}, late work: on {time}",
+    "- {period}: on {time}, then saved to SEGA", "- {period}, late work: on {time}, then saved to SEGA",
+    "Grades go to SEGA saved, never confirmed: confirming them stays with you.",
+    "Nothing would be graded on its own: activities to grade, or their dates, are missing.",
+    "Scheduled work is off in MUS+AI, so nothing can be scheduled. The owner can turn it on in Settings.",
     "Choose an activity with dates in this course.", "That activity has no dates in Moodle yet. Give it exact dates.",
     "That activity has no closing date to extend.",
     "This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests.",
@@ -384,7 +444,8 @@ def changed_activities(current, draft, edits: dict, dated: dict) -> list[dict]:
 
 def describe(current, draft, rows: list[dict], writable: Optional[int], lang: str, *, others: int = 0,
              saved: bool = True, applicable: bool = False, moodle_read: str = "", read_error: str = "",
-             activities: list[dict] = (), followed: int = 0) -> str:
+             activities: list[dict] = (), followed: int = 0, grading: Optional[dict] = None,
+             runs: list[dict] = (), switch_off: bool = False) -> str:
     """The chat's Markdown: each moved window, the course dates if they moved, and the counts.
 
     `others` are activities outside the moved periods that applying the plan would also set, because
@@ -414,11 +475,32 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
         parts = [t("{field} {before} → {after}", field=t(words), before=row[name][0], after=row[name][1])
                  for name, words in (("opens", "opens"), ("closes", "closes")) if row[name][0] != row[name][1]]
         lines.append(f"- **{_clip(row['name'], 120)}**: " + "; ".join(parts))
+    if grading:
+        def named_periods(labels):
+            return ", ".join(t(label) for label in labels) or t("off")
+
+        lines.append(t("- **Scheduled grading**: {before} → {after}", before=named_periods(grading["before"]),
+                       after=named_periods(grading["after"])))
+        if grading["sega"][0] != grading["sega"][1]:
+            lines.append(t("- **Then saved to SEGA**: {before} → {after}",
+                           **{key: t("yes" if on else "no") for key, on in zip(("before", "after"), grading["sega"])}))
     if followed:
         lines.append(t("Activities with dates of their own that now take their period's dates: {count}.", count=followed))
     moved, named = {row["key"] for row in rows}, {row["cmid"] for row in activities}
     if any(own.period in moved and cmid not in named for cmid, own in draft.activities.items()):
         lines.append(t("Activities with their own dates move by the same amount as their period."))
+    if grading and grading["after"] and not switch_off:
+        lines += ["", t("MUS+AI would grade on its own:")] if runs else [
+            "", t("Nothing would be graded on its own: activities to grade, or their dates, are missing.")]
+        for run in runs:
+            words = {(False, False): "- {period}: on {time}", (True, False): "- {period}, late work: on {time}",
+                     (False, True): "- {period}: on {time}, then saved to SEGA",
+                     (True, True): "- {period}, late work: on {time}, then saved to SEGA"}[(run["late"], run["sega"])]
+            lines.append(t(words, period=t(run["label"]), time=run["time"]))
+        if grading["sega"][1]:
+            lines.append(t("Grades go to SEGA saved, never confirmed: confirming them stays with you."))
+    if switch_off:
+        lines.append(t("Scheduled work is off in MUS+AI, so nothing can be scheduled. The owner can turn it on in Settings."))
     lines.append("")
     if writable is None:
         lines.append(t("The Dates page shows which Moodle activities change."))
@@ -486,6 +568,7 @@ def interpret(*, prompt: str, current, definitions: list[dict], conversation: li
                         for name in ("opens", "closes", "exam_opens", "exam_closes")}}
                     for item in definitions if item["key"] in current.windows],
     }
+    plan["scheduled_grading"] = {"periods": covered(current, definitions), "sega": current.auto_sega}
     named = list((dated or {}).items())[:MAX_ACTIVITIES]
     if named:
         plan["activities"] = [{"id": cmid, "name": info["name"], "period": info["period"]} for cmid, info in named]
@@ -565,7 +648,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
 
     if edits.get("unclear") and not (edits.get("periods") or edits.get("activities") or edits.get("course_move_days")
                                      or edits.get("course_starts") or edits.get("course_ends")
-                                     or edits.get("course_window")):
+                                     or edits.get("course_window") or edits.get("grading_schedule")):
         return turn(str(edits["unclear"])[:500], "Asked which date change the professor means: " + prompt)
     try:
         draft = plan_date_change(current, edits, definitions, dated)
@@ -577,12 +660,22 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     activity_rows = changed_activities(current, draft, edits, dated)
     named = {row["cmid"] for row in activity_rows}
     taken = followed(current, draft, edits, definitions)
-    if (not rows and not activity_rows and not taken
-            and (current.starts, current.ends) == (draft.starts, draft.ends)):
+    grading = grading_change(current, draft, definitions)
+    dates_change = bool(rows or activity_rows or taken or (current.starts, current.ends) != (draft.starts, draft.ends))
+    if not dates_change and not grading:
         return turn(i18n.translate("Those dates are already set. Nothing would change.", lang),
                     "No date change needed for: " + prompt)
+    from musai import scheduled_work
     from musai.coursedates import scheduled_grading
 
+    with Session(engine, expire_on_commit=False) as sess:
+        # While the owner's switch is off, nothing can be scheduled: the card says so and plans no runs.
+        switch_off = bool(grading) and not scheduled_work.enabled(sess)
+    if switch_off:
+        grading = None
+        if not dates_change:
+            return turn(i18n.translate("Scheduled work is off in MUS+AI, so nothing can be scheduled. The owner can "
+                                       "turn it on in Settings.", lang), "Said scheduled work is off: " + prompt)
     with Session(engine, expire_on_commit=False) as sess:
         schedule = editor.within_scheduled_work(sess, draft)
         plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
@@ -596,21 +689,32 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         # A plan that starts from Moodle's current dates counts as the professor's own (December 19).
         seal = editor.approval(sess, course, schedule, plan, late, planned) if (
             has_inventory and source in ("saved", "moodle") and not writes_elsewhere
-            and (plan.writable or planned)) else ""
+            and (plan.writable or planned or grading)) else ""
     writable = (sum(1 for item in plan.writable if item.period in scope or item.cmid in named)
                 if has_inventory else None)
     others = len(plan.writable) - writable if has_inventory else 0
+    label = {item["key"]: item["label"] for item in definitions}
+    now = datetime.utcnow()
+    runs = [{"label": label.get(keys.get(run["partial_id"]), "?"), "late": run["phase"] == "extension",
+             "time": scheduled_grading.local_time(datetime.fromisoformat(run["due_at"])), "sega": bool(run["auto_sega"])}
+            for run in planned if datetime.fromisoformat(run["due_at"]) > now] if grading else []
+    # Saving to SEGA with no one watching takes a second, distinct confirmation on the card (the owner, December 20).
+    sega_schedule = bool(grading and schedule.auto_sega and set(covered(schedule, definitions))
+                         - set(covered(current, definitions) if current.auto_sega else []))
     summary = "; ".join([f"{row['label']} {row['opens'][1]}–{row['closes'][1]}" for row in rows]
                         + [f"{_clip(row['name'], 60)} {row['opens'][1]}–{row['closes'][1]}" for row in activity_rows]
+                        + ([f"scheduled grading {', '.join(grading['after']) or 'off'}"
+                            + (" then SEGA" if grading["sega"][1] else "")] if grading else [])
                         ) or "course dates"
     return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved, applicable=bool(seal),
                          moodle_read=moodle_read, read_error=read_error, activities=activity_rows,
-                         followed=taken),
+                         followed=taken, grading=grading, runs=runs, switch_off=switch_off),
                 "Proposed date changes, not saved: " + summary,
                 review_url=review_url,
                 dates={"edits": {key: value for key, value in edits.items() if key != "unclear"},
                        "periods": [row["key"] for row in rows], "activities": sorted(named),
                        "writable": writable, "others": others,
+                       "grading": grading["keys"] if grading else None, "sega_schedule": sega_schedule,
                        "saved_plan": saved, "source": source, "approval": seal, "base": fingerprint(current)})
 
 

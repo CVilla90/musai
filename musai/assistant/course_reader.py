@@ -157,7 +157,12 @@ by hand. Asking WHEN something opens, closes or is due ("when does Parcial 2 clo
 empieza el parcial?") is a question too. Answer "dates" only when they want the course's date plan
 CHANGED: when a grading period
 (Parcial 1, Parcial 2, the final, a special exam) opens or closes, moving, extending or shortening
-those windows, sliding the whole calendar, or the course's start or end. Answer "change" when they
+those windows, sliding the whole calendar, or the course's start or end. It is "dates" too when they
+want every activity of a period or of the course given the same dates ("every activity of the course
+from May 3 to May 14", "todas las actividades del parcial 1 del 18 al 26 de enero"), and when they want
+MUS+AI to grade a period ON ITS OWN, later, when it closes, with or without saving it to SEGA
+afterwards, or to stop that ("grade each partial when it closes", "califica el parcial 2 cuando cierre
+y súbelo a SEGA", "stop grading Parcial 1 automatically"). Answer "change" when they
 want anything else created, changed, removed, moved, hidden, shown, graded, sent, scheduled, backed
 up or restored, even when it is phrased as a question ("can you add a quiz?", "¿me ayudas a armar un cuestionario?"). A new activity with
 its own due date, or moving an activity to another tab, is a "change", not "dates". Answer
@@ -176,14 +181,15 @@ MUS+AI computed, curved or adjusted: compute or recompute a period ("compute Par
 el parcial 2"), apply or remove the curve ("aplica la curva al parcial 1"), set a student's period
 grade by hand ("ponle 8.5 a Ana en el parcial 1") or remove it ("remove Ana's manual grade in
 Parcial 1"), give extra-credit points in a period ("add 0.5 extra credit to Juan in Parcial 2"), or
-send a period's grades to SEGA ("send Parcial 2 to SEGA", "sube el parcial 1 a SEGA"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the
+send a period's grades to SEGA now ("send Parcial 2 to SEGA", "sube el parcial 1 a SEGA"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the
 final: "put Ana's Parcial 1 grade at 8.5") is "partials"; a mark in one activity ("ponle 9 a Juan en
 la tarea 2") is "gradebook". Seeing marks, averages or who is at risk ("show me the group's
 average", "muéstrame las calificaciones de Ana") is a question. Creating a Moodle activity or setting how much a category is worth
-("Exams are worth 40%") is a "change". Answer "grading" when they want MUS+AI to grade the work
+("Exams are worth 40%") is a "change". Answer "grading" when they want MUS+AI to grade now the work
 students submitted in an activity (an assignment or a quiz): "grade homework 2", "califica la tarea
-3", "I need you to grade the unit 3 essays", "revisa las entregas del foro 2 y califícalas". Giving
-one student a mark by hand is "gradebook", not "grading". Asking HOW to do something ("how do I give an extra attempt?", "¿cómo hago…?") is a
+3", "I need you to grade the unit 3 essays", "revisa las entregas del foro 2 y califícalas". Grading
+later, when a period closes or on its own, is "dates". Giving one student a mark by hand is
+"gradebook", not "grading". Asking HOW to do something ("how do I give an extra attempt?", "¿cómo hago…?") is a
 question: they want the steps, not the change. A request that asks a question AND asks for a change
 ("who is missing homework 2? and create a reminder") is a change. Short follow-ups ("yes, do it", "make it red") continue the
 previous turn: a follow-up to a date proposal is "dates", to a proposal about where activities
@@ -299,9 +305,14 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]]) 
             if not saved:
                 return {"saved": False, "note": "No date plan has been saved for this course in MUS+AI. "
                                                 "The professor can make one in the Dates tab."}
-            labels = {item["key"]: item["label"] for item in editor.definitions(sess, course)[0]}
+            definitions = editor.definitions(sess, course)[0]
+            labels = {item["key"]: item["label"] for item in definitions}
         plan = editor.Schedule.model_validate(saved)
+        from musai.assistant.course_dates import covered
+
         return {"saved": True, "starts": plan.starts.isoformat(), "ends": plan.ends.isoformat(),
+                "graded_on_their_own_when_they_close": [labels.get(key, key) for key in covered(plan, definitions)],
+                "then_saved_to_sega": bool(plan.scheduled_grading and plan.auto_sega),
                 "periods": [{"period": labels.get(key, key), "opens": _local(window.opens),
                              "closes": _local(window.closes), "exam_opens": _local(window.exam_opens),
                              "exam_closes": _local(window.exam_closes)}

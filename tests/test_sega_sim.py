@@ -6,6 +6,7 @@ through Chromium; nothing reaches the real SEGA. Every test also checks that not
 confirm.
 """
 import json
+from types import SimpleNamespace
 import time
 from pathlib import Path
 
@@ -113,13 +114,15 @@ def writer(sim, monkeypatch, engine):
 
 def test_the_writer_saves_once_with_todays_date_and_verifies(writer):
     sim, engine = writer
+    with Session(engine) as sess:
+        seen = len(sess.exec(select(AuditLog)).all())  # the engine is shared: only this save's rows count
     result = _write(_operation())
     assert result["outcome"] == "saved" and result["date_matches"] and result["save_attempted"]
     assert sim.saves == [{"grupo": "1ED-A", "evaluacion": "PARCIAL 1", "fecha": TODAY,
                           "grades": {"100001": "8.4", "100002": "9.1", "100003": "10.0"}}]
     assert not sim.refused and len(sim.logins) == 2  # one session to save, a fresh one to verify
     with Session(engine) as sess:
-        audits = sess.exec(select(AuditLog)).all()
+        audits = sess.exec(select(AuditLog)).all()[seen:]
     saved = [a for a in audits if a.action.startswith("sega_save")]
     assert [a.action for a in saved] == ["sega_save_verified"], [(a.action, a.target) for a in audits]
     assert json.loads(saved[0].detail_json)["simulator"] and not saved[0].dry_run
@@ -131,6 +134,38 @@ def test_the_writer_keeps_segas_date_when_asked(writer):
     result = _write(_operation(sega_date="13/09/2026"), preserve_date=True, write_date=False, expected_date=None)
     assert result["outcome"] == "saved" and result["date_preserved"]
     assert sim.saves[0]["fecha"] == "13/09/2026"
+
+
+def _scheduled(operation, **kwargs):
+    identity = SimpleNamespace(username="user", password="pass")
+    operation = {key: value for key, value in operation.items() if key != "origin"}
+    return W.save_scheduled(operation, identity=identity, actor="test", **kwargs)
+
+
+def test_a_scheduled_save_writes_the_close_date_when_sega_has_none(writer):
+    sim, _ = writer
+    result = _scheduled(_operation(sega_date="13/09/2026"))
+    assert result["outcome"] == "saved" and result["date_matches"] and result["date"] == "13/09/2026"
+    assert sim.saves[0]["fecha"] == "13/09/2026"
+
+
+def test_a_scheduled_save_keeps_the_date_sega_already_has(writer):
+    """The owner, December 20, 2026: the same rule as the chat's save. SEGA's date stays when it has one."""
+    sim, _ = writer
+    sim.evaluation("1ED-A", "PARCIAL 1").date = "15/09/2026"
+    result = _scheduled(_operation(sega_date="13/09/2026"))
+    assert result["outcome"] == "saved" and result["date_preserved"] and result["date"] == "15/09/2026"
+    assert result["date_matches"] is None and sim.saves[0]["fecha"] == "15/09/2026"
+
+
+def test_a_scheduled_late_run_raises_grades_and_keeps_segas_date(writer):
+    sim, _ = writer
+    evaluation = sim.evaluation("1ED-A", "PARCIAL 1")
+    evaluation.date, evaluation.grades = "15/09/2026", {"100001": "8.4", "100002": "9.1", "100003": "9.0"}
+    baseline = {"100001": 8.4, "100002": 9.1, "100003": 9.0}
+    result = _scheduled(_operation(sega_date="13/09/2026"), replacement_baseline=baseline)
+    assert result["outcome"] == "saved" and result["date_preserved"]
+    assert sim.saves[0]["fecha"] == "15/09/2026" and sim.saves[0]["grades"]["100003"] == "10.0"
 
 
 def test_the_writer_refuses_a_closed_evaluation_with_segas_words(writer):

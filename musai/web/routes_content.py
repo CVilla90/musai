@@ -409,8 +409,12 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
 
 
 @router.post("/{job_id}/dates/apply")
-def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
-    """Confirm the chat's date proposal: save the plan and start the Moodle job (task 23 step 2)."""
+def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
+                confirm_sega_schedule: str = Form("")):
+    """Confirm the chat's date proposal: save the plan and start the Moodle job (task 23 step 2).
+
+    A proposal that has MUS+AI save to SEGA on its own (`dates.sega_schedule`) needs the card's second,
+    distinct confirmation as well (`confirm_sega_schedule=yes`, the owner, December 20, 2026)."""
     from musai.web import routes_dates
     from musai.web.app import templates
 
@@ -419,7 +423,12 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
         job = _job(professor.email, course.id, job_id)
-        run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
+        if ((job.get("result") or {}).get("dates") or {}).get("sega_schedule") and confirm_sega_schedule != "yes":
+            from musai.assistant.course_dates import SEGA_UNCONFIRMED
+
+            run_id, error = None, SEGA_UNCONFIRMED
+        else:
+            run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
         if run_id:
             dates = {**job["result"]["dates"], "applied": run_id}
             proposal = {**job["result"]["proposal"],

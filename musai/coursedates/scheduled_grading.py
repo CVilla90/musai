@@ -43,7 +43,7 @@ def planned_runs(sess, course, schedule, period_keys, plan, late):
     runs = []
     for partial_id, key in period_keys.items():
         window = schedule.windows.get(key)
-        if window is None:
+        if window is None or (schedule.grading_periods is not None and key not in schedule.grading_periods):
             continue
         partial = sess.get(Partial, partial_id)
         selected = [row for row in rows if row["activity"].partial_id == partial_id
@@ -252,7 +252,7 @@ def _upload(run, course, professor):
             record.sega_values = operation["computed"]
             sess.commit()
     return {key: outcome[key] for key in ("ok", "outcome", "save_attempted", "verification") if key in outcome} | {
-        "date": operation["sega_date"]}
+        "date": outcome.get("date") or operation["sega_date"], "date_kept": bool(outcome.get("date_preserved"))}
 
 
 def _work(job_id, run_id):

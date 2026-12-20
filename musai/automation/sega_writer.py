@@ -438,7 +438,7 @@ def save_scheduled(operation, *, identity, actor, replacement_baseline=None, bef
         raise SaveRefused("SEGA credentials are missing.")
     return _save_operation(operation, identity.username, identity.password, actor=actor, headless=True, session=None,
                            replacement_baseline=replacement_baseline, preserve_date=replacement_baseline is not None,
-                           scheduled=True, before_save=before_save)
+                           scheduled=True, before_save=before_save, keep_existing_date=True)
 
 
 def chat_operation(sess, course, partial_id, *, date: str) -> dict:
@@ -485,9 +485,11 @@ def save_from_chat(operation, *, identity, actor, keep_date: bool, current_date:
 
 def _save_operation(operation, user, password, *, actor, headless, session, replacement_baseline,
                     preserve_date, scheduled=False, before_save=None, write_date=False, expected_date=None,
-                    strict=False):
+                    strict=False, keep_existing_date=False):
     """`write_date`: the operation's date must end up in SEGA (scheduled saves always). `expected_date`:
-    SEGA's date before the save ("" for none); anything else is refused before staging."""
+    SEGA's date before the save ("" for none); anything else is refused before staging.
+    `keep_existing_date` (scheduled saves, the owner, December 20, 2026): when SEGA already has a date, it
+    stays, whatever the operation's date; the operation's date is written only when SEGA has none."""
     write_date = write_date or scheduled
 
     def open_exact_group(page):
@@ -509,6 +511,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
     verification_error = ""
     verification = {"complete": False, "total": len(operation["computed"])}
     verification_diff = None
+    original_date = operation["sega_date"]  # the date SEGA ends with: SEGA's own when it is kept
     evidence_name = re.sub(r'[^a-zA-Z0-9_-]+', '_',
                            f"{operation['sega_group']}_{operation['evaluacion']}")
 
@@ -529,8 +532,10 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
             controls = _grade_controls(page)
             fill = (_preflight(operation["computed"], controls) if replacement_baseline is None
                     else _preflight_increases(operation['computed'], controls, replacement_baseline))
+            if keep_existing_date and not preserve_date and _read_date_or_blank(page):
+                preserve_date = True
             original_date = _read_date(page) if preserve_date else operation['sega_date']
-            if preserve_date and original_date != operation['sega_date']:
+            if preserve_date and original_date != operation['sega_date'] and not keep_existing_date:
                 raise SaveRefused('The live evaluation date differs from the reviewed local date.')
             if expected_date is not None and _read_date_or_blank(page) != expected_date:
                 raise SaveRefused("SEGA's evaluation date changed since the check.")
@@ -596,7 +601,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 if preserve_date:
                     verification['date_preserved'] = _read_date(verify_page) == original_date
                     verification['complete'] = verification['complete'] and verification['date_preserved']
-                if scheduled or (write_date and not preserve_date):
+                if write_date and not preserve_date:
                     verification["date_matches"] = _read_date(verify_page) == operation["sega_date"]
                     verification["complete"] = verification["complete"] and verification["date_matches"]
                 verification_diff = diff_summary(operation["computed"], live)
@@ -610,7 +615,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
                 verification["complete"] = False
                 if preserve_date:
                     verification.setdefault("date_preserved", False)
-                if scheduled or (write_date and not preserve_date):
+                if write_date and not preserve_date:
                     verification.setdefault("date_matches", False)
         except Exception as exc:
             if not save_attempted:
@@ -624,7 +629,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
     result = {
         "ok": True,
         "mode": "sega_save",
-        "date": operation["sega_date"],
+        "date": original_date,
         "date_matches": verification.get("date_matches"),
         "outcome": outcome,
         "group": operation["sega_group"],

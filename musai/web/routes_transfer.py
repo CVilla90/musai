@@ -313,13 +313,16 @@ def start_backup(request: Request, course_id: int):
     return _job_fragment(request, job_id, email, kind=jobs.COURSE_BACKUP)
 
 
-def _backup_work(job_id: int, professor_id: int, course_id: int) -> dict:
+def _backup_work(job_id: int, professor_id: int, course_id: int, expect: dict | None = None) -> dict:
+    """`expect`: the Moodle course and space a chat card offered; the job refuses if the mapping changed since."""
     def step(msg: str) -> None:
         jobs.update(job_id, step=msg)
 
     with Session(engine) as sess:
         prof = sess.get(Professor, professor_id)
         course = sess.get(Course, course_id)
+    if expect is not None and transfer.target_of(course) != expect:
+        return {"ok": False, "error": transfer.MOVED, "refused": True}
 
     try:
         result = transfer.run_backup(prof, course, on_step=step, headless=True)

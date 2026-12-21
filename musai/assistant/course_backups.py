@@ -24,12 +24,15 @@ from musai.config import settings
 
 NO_IDC = "{group} has no Moodle course id. Map your courses again from the dashboard, then ask again."
 NO_LOGIN = "MUS+AI has no Moodle password saved for you. Save it in Settings, then ask again."
+NO_SPACE = "MUS+AI does not know which Moodle space {group} is on. Map your courses again from the dashboard, then ask again."
+MOVED = ("This course's Moodle mapping changed after the card was offered. Nothing was started. "
+         "Ask the Course Assistant again.")
 GONE = "This backup was already started. Ask the Course Assistant again for another one."
 RUNNING = "A backup of this course is already running. Its progress is below."
 OFFER = ("**Back up {group} · {subject}.** Moodle makes a copy of the course's content, without student data, "
          "and MUS+AI keeps it for you to download or restore later. Nothing in the course changes.")
 
-WORDS = (NO_IDC, NO_LOGIN, GONE, RUNNING, OFFER, "See the backups", "Start the backup")
+WORDS = (NO_IDC, NO_LOGIN, NO_SPACE, MOVED, GONE, RUNNING, OFFER, "See the backups", "Start the backup")
 
 #: Approving the card and starting its job happen once, even from two tabs.
 _START = threading.Lock()
@@ -41,8 +44,8 @@ _UPLOADED = re.compile(r"^\d+_")
 LISTED = 50
 
 
-def _seal(course_id: int, professor_id: int, chat_job: int) -> str:
-    message = f"course-backup:{course_id}:{professor_id}:{chat_job}".encode()
+def _seal(course_id: int, professor_id: int, chat_job: int, target: dict) -> str:
+    message = f"course-backup:{course_id}:{professor_id}:{chat_job}:{target.get('idc')}@{target.get('host')}".encode()
     return hmac.digest(settings.session_secret.encode(), message, "sha256").hex()
 
 
@@ -59,8 +62,12 @@ def propose(*, professor, course, lang: str, chat_job: int) -> dict:
         transfer.identity_for(professor)
     except transfer.TransferRefused:
         return turn(i18n.translate(NO_LOGIN, lang), "Could not offer a backup: no Moodle password saved.")
-    card = {"group": course.group_code, "subject": course.subject, "approval": _seal(course.id, professor.id, chat_job),
-            "started": None}
+    # The card is for this Moodle course on this space; approval and the job's start both check it still is.
+    target = transfer.target_of(course)
+    if not target["host"]:
+        return turn(i18n.translate(NO_SPACE, lang, group=course.group_code), "Could not offer a backup: no Moodle space.")
+    card = {"group": course.group_code, "subject": course.subject, "target": target,
+            "approval": _seal(course.id, professor.id, chat_job, target), "started": None}
     text = i18n.translate(OFFER, lang, group=course.group_code, subject=course.subject)
     return turn(text, f"Offered a backup of {course.group_code}, not started.", backup=card,
                 link=(f"/courses/{course.id}/transfer", "See the backups", False))
@@ -68,16 +75,21 @@ def propose(*, professor, course, lang: str, chat_job: int) -> dict:
 
 def check(professor, course, chat_job: int, card: dict) -> str:
     """"" when the card can still start its backup, else why not (English, for `msg()`)."""
+    from musai import transfer
+
     if not card or card.get("started") or not isinstance(card.get("approval"), str):
         return GONE
-    if not hmac.compare_digest(card["approval"].encode(), _seal(course.id, professor.id, chat_job).encode()):
+    target = card.get("target") or {}
+    if not hmac.compare_digest(card["approval"].encode(), _seal(course.id, professor.id, chat_job, target).encode()):
         return GONE
+    if target != transfer.target_of(course):
+        return MOVED
     return ""
 
 
 def start(professor, course, chat_job: int, begin) -> tuple[str, int | None]:
-    """Start the backup the card offers: `(error, backup job)`. `begin()` starts the Management page's job and
-    returns its id. Under `_START` the turn is read again, so a second tab gets the same job, never a second
+    """Start the backup the card offers: `(error, backup job)`. `begin(target)` starts the Management page's job
+    for the card's Moodle course and space (the job refuses if the mapping changes before it runs) and returns its id. Under `_START` the turn is read again, so a second tab gets the same job, never a second
     backup. A backup of this course already running is returned instead of a new one."""
     from musai import jobs
 
@@ -91,7 +103,7 @@ def start(professor, course, chat_job: int, begin) -> tuple[str, int | None]:
         if error:
             return error, None
         running = jobs.running_for(professor.email, jobs.COURSE_BACKUP, target=course.id)
-        backup_job = running["id"] if running else begin()
+        backup_job = running["id"] if running else begin(card["target"])
         memo = str((result.get("proposal") or {}).get("memo") or "").replace(", not started.", ", started.", 1)
         jobs.update(chat_job, result={"backup": {**card, "started": backup_job},
                                       "proposal": {**(result.get("proposal") or {}), "memo": memo}})
@@ -139,7 +151,10 @@ def archives(professor) -> list[dict]:
 
     Only archives that can be restored anywhere are listed: readable, and saying they carry no student data
     (a teacher account's backups never do). An archive is tied to the professor's course with the same Moodle
-    course id on the same Moodle space; when MUS+AI no longer has that course, the archive's own name is shown.
+    course id on the same Moodle space, and only when the evidence agrees (Codex, December 21, 2026): the file
+    name and the archive name the same course id, the archive names its space, and every course of the
+    professor's that matches has the same group and subject. Otherwise, or when MUS+AI no longer has that
+    course, the archive's own Moodle name is shown.
     """
     from sqlmodel import Session, select
 
@@ -165,9 +180,11 @@ def archives(professor) -> list[dict]:
         if not manifest.get("ok") or manifest.get("includes_users") is not False:
             continue
         host = _host(manifest.get("wwwroot"))
-        matches = [course for course in by_id.get(found[1], []) if not host or course_host(course) == host]
-        # The same Moodle course in two semesters of MUS+AI: the newest one describes it.
-        course = max(matches, key=lambda item: item.id) if matches else None
+        agrees = bool(host) and str(manifest.get("course_id") or "") == found[1]
+        matches = [course for course in by_id.get(found[1], []) if agrees and course_host(course) == host]
+        # The same Moodle course in two semesters of MUS+AI: the newest one describes it, when they agree.
+        same = len({(course.group_code, course.subject) for course in matches}) == 1
+        course = max(matches, key=lambda item: item.id) if matches and same else None
         made = _utc(manifest.get("backup_date")) or _utc(path.stat().st_mtime)
         rows.append({
             "file": path.name,

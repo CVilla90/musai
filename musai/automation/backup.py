@@ -40,7 +40,7 @@ import tarfile
 import time
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import unquote, urljoin
+from urllib.parse import unquote, urljoin, urlparse
 from xml.etree import ElementTree as ET
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
@@ -48,7 +48,8 @@ from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.credentials import CredentialsMissing, resolve
-from musai.automation.moodle_export import _find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host
+from musai.automation.moodle_export import (_find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host,
+                                            space_refusal)
 from musai.config import settings
 from musai.audit import current_actor
 
@@ -290,6 +291,21 @@ def _wait_for_build(page, step) -> None:
         f"running server-side — check the private backup area before re-running.")
 
 
+def verify_download(target: Path, manifest: dict, idc: str, expect_host: str | None) -> None:
+    """Refuse a downloaded archive of another course, or of the same id on another Moodle space. The file is
+    renamed `….mbz.refused`, so neither the backup list nor a restore ever offers it (Codex, December 21, 2026)."""
+    made_on = (urlparse(manifest.get("wwwroot") or "").hostname or "").lower()
+    if str(manifest.get("course_id")) != str(idc):
+        wrong = f"is for course {manifest.get('course_id')}, not {idc}"
+    elif expect_host and made_on != expect_host.strip().lower():
+        wrong = f"was made on {made_on or 'an unknown Moodle space'}, not {expect_host}"
+    else:
+        return
+    kept = target.with_name(target.name + ".refused")
+    target.replace(kept)
+    raise BackupAborted(f"🔴 The downloaded backup {wrong}. Kept at {kept} for inspection — do NOT restore it anywhere.")
+
+
 def backup_course(
     *,
     idc: str,
@@ -302,8 +318,13 @@ def backup_course(
     as_user: str | None = None,
     identity=None,
     on_step=None,
+    expect_host: str | None = None,
 ) -> dict:
     """Back up Moodle course `idc` and download the `.mbz`. Returns a result dict.
+
+    `expect_host` (December 21, 2026) is the Moodle space the course is mapped to. The portal's tile, the page
+    Moodle lands on and the downloaded archive must all be on it, or the run refuses: the same id on another
+    space is another course.
 
     `dry_run=True` (default, rail 2) opens the backup form, proves this account may back this
     course up, screenshots it — and does **not** click *Saltar al paso final*. A backup is the
@@ -373,8 +394,12 @@ def backup_course(
                     f"Course tile not found for idc={idc} on this account's dashboard. The "
                     f"campusvirtual portal only lists courses YOU are enrolled in — a colleague's "
                     f"course cannot be reached from here.")
+            if refusal := space_refusal(host, expect_host, idc):
+                raise BackupAborted(refusal)
             vpage = _open_course(ctx, page, tile, host)
             host = resolve_landed_host(vpage, hint=host, idc=idc)
+            if refusal := space_refusal(host, expect_host, idc):
+                raise BackupAborted(refusal)
             step("Course opened")
 
             # `restorefile.php` wants a CONTEXT id, not a course id (restore.py §the hard way).
@@ -468,10 +493,11 @@ def backup_course(
             if not manifest["ok"]:
                 raise BackupAborted(
                     f"Downloaded file is not a readable Moodle backup: {manifest.get('error')}")
-            if str(manifest["course_id"]) != str(idc):
-                raise BackupAborted(
-                    f"🔴 The downloaded backup is for course {manifest['course_id']}, not {idc}. "
-                    f"Kept at {target} for inspection — do NOT restore it anywhere.")
+            try:
+                verify_download(target, manifest, idc, expect_host)
+            except BackupAborted:
+                out["file"] = None  # renamed out of reach: no receipt offers it for download
+                raise
             step(f"Verified: course {manifest['course_id']} · {manifest['fullname']} · "
                  f"{manifest['activities']} activities · "
                  f"users={'YES' if manifest['includes_users'] else 'no'}")

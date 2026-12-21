@@ -2789,4 +2789,8 @@ CATALOGUE: dict[str, str] = {
     "Starting the backup…": "Iniciando el respaldo…",
     "Check Management for the backup status before starting another one.": "Consulta el estado del respaldo en Gestión antes de iniciar otro.",
     "Nothing in the course changes. Moodle makes the copy with your own account.": "Nada del curso cambia. Moodle hace la copia con tu propia cuenta.",
+    # Codex's step 8A findings: the Moodle course and space a card or check was made for.
+    "MUS+AI does not know which Moodle space {group} is on. Map your courses again from the dashboard, then ask again.": "MUS+AI no sabe en qué espacio de Moodle está {group}. Vuelve a mapear tus cursos desde el panel y pídelo otra vez.",
+    "This course's Moodle mapping changed after the card was offered. Nothing was started. Ask the Course Assistant again.": "El mapeo de Moodle de este curso cambió después de ofrecer la tarjeta. No se inició nada. Vuelve a pedírselo al Asistente del curso.",
+    "The course's Moodle mapping changed after this was checked. Nothing was changed. Run the check again, or ask the Course Assistant again.": "El mapeo de Moodle del curso cambió después de revisarlo. No se cambió nada. Vuelve a hacer la revisión o vuelve a pedírselo al Asistente del curso.",
 }

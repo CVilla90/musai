@@ -39,7 +39,8 @@ from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.backup import inspect_mbz
 from musai.automation.credentials import CredentialsMissing, resolve as resolve_identity
-from musai.automation.moodle_export import _find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host
+from musai.automation.moodle_export import (_find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host,
+                                            space_refusal)
 from musai.config import settings
 from musai.audit import current_actor
 
@@ -218,8 +219,12 @@ def restore_course(
     identity=None,
     expect_course_name: str | None = None,
     on_step=None,
+    expect_host: str | None = None,
 ) -> dict:
     """Restore one `.mbz` into the Moodle course `idc`. Returns a result dict.
+
+    `expect_host` (December 21, 2026): the Moodle space the course is mapped to. The tile and the landing must
+    be on it, or the run refuses before the wizard: the same id on another space is another course.
 
     `dry_run=True` (default) walks the entire wizard, configures every setting, screenshots the
     review page — and stops without clicking *Realizar restauración*.
@@ -300,8 +305,12 @@ def restore_course(
             tile, host = _find_tile(page, idc, None, None)
             if tile is None:
                 raise RestoreAborted(f"Course tile not found for idc={idc}.")
+            if refusal := space_refusal(host, expect_host, idc):
+                raise RestoreAborted(refusal)
             vpage = _open_course(ctx, page, tile, host)
             host = resolve_landed_host(vpage, hint=host, idc=idc)
+            if refusal := space_refusal(host, expect_host, idc):
+                raise RestoreAborted(refusal)
             step("Course opened")
 
             # ── Targeting — before the wizard, because the wizard is where wiping starts ─
@@ -615,8 +624,10 @@ def _run_wizard(page, conf: dict, step) -> None:
 def check_target(*, idc: str, backup_path: str | Path | None = None,
                  as_user: str | None = None, identity=None,
                  expect_course_name: str | None = None,
-                 headless: bool = True) -> dict:
+                 headless: bool = True, expect_host: str | None = None) -> dict:
     """Read-only pre-flight: *would* this restore be allowed, and what would it destroy?
+
+    `expect_host`: as in `restore_course`, the course's mapped Moodle space; the check refuses anywhere else.
 
     The dry run already walks the whole wizard — but it **uploads the 50 MB file first**, so a
     target that was going to be refused costs minutes before it says so. This runs only the
@@ -650,8 +661,13 @@ def check_target(*, idc: str, backup_path: str | Path | None = None,
             if tile is None:
                 raise RestoreAborted(
                     f"Course tile not found for idc={idc} on {identity.username}'s dashboard.")
+            if refusal := space_refusal(host, expect_host, idc):
+                raise RestoreAborted(refusal)
             vpage = _open_course(ctx, page, tile, host)
             host = resolve_landed_host(vpage, hint=host, idc=idc)
+            if refusal := space_refusal(host, expect_host, idc):
+                raise RestoreAborted(refusal)
+            out["host"] = host
 
             name = _read_course_name(vpage, host, idc)
             out["target_name"] = name

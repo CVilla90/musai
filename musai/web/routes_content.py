@@ -567,11 +567,13 @@ def start_backup(request: Request, course_id: int, job_id: int, csrf: str = Form
             raise HTTPException(403, "Reload Course Assistant and try again.")
     _job(professor.email, course.id, job_id)  # 404 for a turn that is not this course's
 
-    def begin() -> int:
+    def begin(offered: dict) -> int:
         professor_id, target = professor.id, course.id
         return jobs.start(jobs.COURSE_BACKUP, owner=professor.email,
-                          params={"target": target, "group": course.group_code, "via": "course_assistant"},
-                          work=lambda backup_job: routes_transfer._backup_work(backup_job, professor_id, target))
+                          params={"target": target, "group": course.group_code, "via": "course_assistant",
+                                  "moodle": offered},
+                          work=lambda backup_job: routes_transfer._backup_work(backup_job, professor_id, target,
+                                                                               expect=offered))
 
     error, backup_job = course_backups.start(professor, course, job_id, begin)
     if request.headers.get("HX-Request") != "true":

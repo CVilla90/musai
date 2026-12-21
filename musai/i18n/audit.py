@@ -174,7 +174,7 @@ def python_strings() -> set[str]:
     way to regress — which is why the tables are read from the modules that own them rather
     than copied, and why each entry says which template renders it.
     """
-    from musai import activitymap, checklists, metering, professors
+    from musai import activitymap, checklists, metering, professors, transfer
     from musai.assistant import agent
     from musai.coursebuild import activity_restore, hub
     from musai.coursedates import editor, plan
@@ -195,6 +195,7 @@ def python_strings() -> set[str]:
     out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
     out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)
     out |= set(course_backups.WORDS)
+    out.add(transfer.MOVED)  # shown on the job card through msg()
     out |= set(course_weights.WORDS) | set(course_inbox.WORDS) | set(course_messages.WORDS)  # validation and exclusions (Codex's 22J request)
     out.add(PROTOCOL_LABELS[STANDARD])
     # The course home editor keeps the field descriptions alongside the saved field names.

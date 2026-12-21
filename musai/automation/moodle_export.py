@@ -234,6 +234,21 @@ def resolve_landed_host(vpage: Page, *, hint: str | None = None,
     return host
 
 
+def space_refusal(found: str | None, expected: str | None, idc: str) -> str:
+    """"" when course `idc` is on the Moodle space MUS+AI mapped it to (or none is expected), else why not.
+
+    A Moodle course id is unique only within one space: 9046 on virtual3 and 9046 on aulas1 are two different
+    courses. The portal's tile, the page Moodle landed on and a downloaded archive each name their space, and
+    every one of them is compared with the mapping before anything is written or kept (Codex, December 21).
+    """
+    want = (expected or "").strip().lower()
+    got = (found or "").strip().lower()
+    if not want or got == want:
+        return ""
+    return (f"Moodle course {idc} opened on {got or 'an unknown Moodle space'}, but MUS+AI has this course on "
+            f"{want}. Nothing was changed. Map your courses again from the dashboard, then try again.")
+
+
 def _open_course(context: BrowserContext, page: Page, tile, host_hint: str | None) -> Page:
     """Click the tile and return the Moodle page (new tab or same tab)."""
     log.step("Opening the course (SSO into Moodle)…")

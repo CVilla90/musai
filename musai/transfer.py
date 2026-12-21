@@ -47,6 +47,7 @@ from musai.automation.credentials import CredentialsMissing, resolve_for_profess
 from musai.automation.restore import RestoreAborted, check_target, restore_course
 from musai.db import engine
 from musai.models import Activity, Course, Grade, JobRequest, Professor
+from musai.moodle_spaces import PORTAL, course_host
 
 #: Where uploaded archives land. Per professor, so two people uploading `respaldo-moodle2-…`
 #: in the same minute cannot overwrite each other — Moodle's filenames are not unique across
@@ -88,9 +89,27 @@ class Preflight:
     backup_includes_users: Optional[bool] = None
     refusal: str = ""
     checked_at: float = 0.0
+    host: str = ""
 
     def as_dict(self) -> dict:
         return {**self.__dict__}
+
+
+#: Shown when the course's Moodle id or space changed after a card or a safety check was made (Codex, Dec 21).
+MOVED = ("The course's Moodle mapping changed after this was checked. Nothing was changed. "
+         "Run the check again, or ask the Course Assistant again.")
+
+
+def expected_host(course: Course) -> str:
+    """The Moodle space this course is mapped to, or "" when MUS+AI does not know it. The portal is not a space:
+    a course found through it is on whatever space its tile names, which is what the mapping recorded."""
+    host = course_host(course)
+    return "" if host == PORTAL else host
+
+
+def target_of(course: Course) -> dict:
+    """What a card or a job was offered for: the Moodle course id and the space it is on."""
+    return {"idc": str(course.moodle_course_id or "").strip(), "host": expected_host(course)}
 
 
 # ── the professor's own account ───────────────────────────────────────────────
@@ -212,10 +231,11 @@ def preflight(professor: Professor, course: Course, backup_path: str | Path | No
             # picked from her own mapped list, so the expectation is data, not a typed string.
             expect_course_name=None,
             headless=headless,
+            expect_host=expected_host(course) or None,
         )
     except RestoreAborted as e:
         return Preflight(ok=False, course_id=course.id, idc=idc, refusal=str(e),
-                         grades_held=grades_held, checked_at=time.time(),
+                         grades_held=grades_held, checked_at=time.time(), host=expected_host(course),
                          backup_name=manifest.get("fullname") or "",
                          backup_activities=manifest.get("activities"),
                          backup_includes_users=manifest.get("includes_users"))
@@ -224,6 +244,7 @@ def preflight(professor: Professor, course: Course, backup_path: str | Path | No
         ok=bool(info.get("allowed")),
         course_id=course.id,
         idc=idc,
+        host=expected_host(course),
         target_name=info.get("target_name") or "",
         target_activities=int(info.get("target_activities") or 0),
         target_sections=len(info.get("target_sections") or {}),
@@ -292,6 +313,7 @@ def run_backup(professor: Professor, course: Course, *, on_step=None,
         out_dir=upload_dir(professor),
         download=True,
         on_step=on_step,
+        expect_host=expected_host(course) or None,
     )
     _audit("course_backup", professor, course, result, dry_run=False)
     _mark(professor, ok=bool(result.get("ok")))
@@ -322,6 +344,8 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
     _guard_archive(manifest, into_course=course)
 
     pf = consume_preflight(preflight_job_id, owner=professor.email, course_id=course.id)
+    if {"idc": pf.idc, "host": pf.host} != target_of(course):
+        raise TransferRefused(MOVED)
     if pf.grades_held and not force:
         raise TransferRefused(
             f"MUS+AI holds {pf.grades_held} grades for {course.group_code}. A restore wipes the "
@@ -340,6 +364,7 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
         # of the same course minutes ago, so it catches a course that changed underneath us.
         expect_course_name=pf.target_name or None,
         on_step=on_step,
+        expect_host=expected_host(course) or None,
     )
     _audit("course_restore", professor, course, result, dry_run=False,
            extra={"preflight": pf.as_dict(), "forced": force,

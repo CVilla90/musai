@@ -398,21 +398,29 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
 
     def course_backups() -> dict:
         """Whole-course backups MUS+AI made of the professor's courses (all their courses, not only this
-        one), newest first: each with its course's subject, level, group, semester and Moodle space, when it
-        was made (campus time), how many activities it holds and its size in MB. Use for 'what backups do I
-        have?', 'when did I last back up this course?'. A backup is made only when the professor asks;
-        MUS+AI keeps them privately for download or restore."""
+        one): this course's first, then the others, each newest first, with its course's subject, level,
+        group, semester and Moodle space, when it was made (campus time), how many activities it holds and its
+        size in MB. Use for 'what backups do I have?', 'when did I last back up this course?'. A backup is
+        made only when the professor asks; MUS+AI keeps them privately for download or restore."""
         from musai.assistant import course_backups as backups
 
         rows = backups.archives(professor)
+        # Counted before the list is cut, and this course's backups listed first, so a course whose backups are
+        # older than many others' still finds them (Codex, December 21, 2026).
+        ours = [row for row in rows if row["course_id"] == course_id]
+        ordered = ours + [row for row in rows if row["course_id"] != course_id]
         # One ready line per backup: measured live, a model reading only the fields once gave one backup's
         # size with another's activity count (December 21, 2026).
         listed = [{"this_course": row["course_id"] == course_id, "summary": backups.summary(row),
                    **{key: value for key, value in row.items() if key not in ("file", "course_id")}}
-                  for row in rows[:backups.LISTED]]
-        return {"count": len(rows), "this_course": sum(item["this_course"] for item in listed), "backups": listed,
-                "note": "Back up this course from the chat or the Management tab. Quote each backup's summary "
-                        "as written; this_course marks the backups of the course on screen."}
+                  for row in ordered[:backups.LISTED]]
+        note = ("Back up this course from the chat or the Management tab. Quote each backup's summary as written; "
+                "this_course marks the backups of the course on screen.")
+        if len(rows) > len(listed):
+            note += (f" Only {len(listed)} of the {len(rows)} backups are listed here (this course's first, then "
+                     f"the newest); say so when the answer depends on the rest.")
+        return {"count": len(rows), "this_course": len(ours), "listed": len(listed),
+                "truncated": len(rows) > len(listed), "backups": listed, "note": note}
 
     return [course_contents, date_plan, scheduled_work] + ([course_backups] if professor is not None else [])
 

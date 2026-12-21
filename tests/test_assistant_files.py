@@ -171,7 +171,7 @@ def test_a_file_is_shared_only_when_it_was_attached():
     with pytest.raises(content_agent.ReviewError, match="no file attached"):
         plan(SHARE, documents=())
     with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
-        plan(SHARE, snapshot=authoring_snapshot())
+        plan(SHARE, snapshot={**authoring_snapshot(), "introduction_authoring": False})
     snapshot = {**authoring_snapshot(), "introduction_authoring": True}
     with pytest.raises(content_agent.ReviewError, match="Files are added hidden"):
         content_agent.validated(json.dumps({"message": "Ready", "actions": [SHARE]}), snapshot,

@@ -573,12 +573,6 @@ class ContentMoodle:
                 questions.append(query["id"][0])
         return questions
 
-    def pilot_tab(self, section_id):
-        require(self.pilot_allowed and self.origin == f"https://{CAPACITACION}"
-                and self.course_id == PILOT_COURSE and section_id == PILOT_SECTION,
-                "This action is available only in the Capacitación pilot tab.")
-        return self.quiz_tab(section_id)
-
     def quiz_tab(self, section_id):
         state = self.state()
         tab = next((s for s in state["section"] if str(s["id"]) == section_id), None)
@@ -587,18 +581,24 @@ class ContentMoodle:
                      if str(cm["sectionid"]) == section_id and cm["module"] == "quiz"}
 
     def change_existing(self, action, *, progress, settings_version=None):
-        tab, quizzes = (self.quiz_tab(action.section_id) if action.settings_only()
-                        else self.pilot_tab(action.section_id))
+        if not action.settings_only():
+            # Any tab of a course with editing on (December 21, 2026); it was the Capacitación test tab only.
+            require(self.authoring or (self.pilot_allowed and self.origin == f"https://{CAPACITACION}"
+                                       and self.course_id == PILOT_COURSE),
+                    "Changing content is not available in this course.")
+        tab, quizzes = self.quiz_tab(action.section_id)
         affected = action.affected
         if action.kind == "rename_tab":
-            require(affected[0]["id"] == PILOT_SECTION, "The approved tab changed.")
-            target = {"id": PILOT_SECTION, "course": self.course_id}
-            path = f"{SECTION_FORM}?id={PILOT_SECTION}"
+            section_id = affected[0]["id"]
+            require(section_id == action.section_id and clean(unescape(tab.get("rawtitle") or tab.get("title") or ""))
+                    == affected[0]["name"], "The approved tab changed. Request a new proposal.")
+            target = {"id": section_id, "course": self.course_id}
+            path = f"{SECTION_FORM}?id={section_id}"
             self.submit(SECTION_FORM, self.form(path, target), {"name": action.name}, "submitbutton")
             require(self.form(path, target)["data"].get("name") == action.name,
                     "Moodle could not verify the new tab name.")
-            self.event("tab_rename_verified", section_id=PILOT_SECTION)
-            return {"id": PILOT_SECTION, "name": action.name}
+            self.event("tab_rename_verified", section_id=section_id)
+            return {"id": section_id, "name": action.name}
         for target in affected:
             require(target["id"] in quizzes and clean(unescape(quizzes[target["id"]]["name"])) == target["name"],
                     "A quiz in the approved proposal changed. Request a new proposal.")
@@ -612,14 +612,14 @@ class ContentMoodle:
             expected.insert(expected.index(destination), cmid)
             if expected != original:
                 self.ajax("core_courseformat_update_course", action="cm_move", ids=[int(cmid)],
-                          targetsectionid=int(PILOT_SECTION), targetcmid=int(destination))
-            after, _ = self.pilot_tab(PILOT_SECTION)
+                          targetsectionid=int(action.section_id), targetcmid=int(destination))
+            after, _ = self.quiz_tab(action.section_id)
             require([str(value) for value in after["cmlist"]] == expected, "Moodle could not verify the quiz order.")
             self.event("quiz_move_verified", quiz_id=cmid, before_quiz=destination)
             return {"id": cmid, "name": affected[0]["name"], "before": affected[1]["name"]}
         if action.kind == "remove_quiz":
             self.ajax("core_courseformat_update_course", action="cm_delete", ids=[int(cmid)])
-            after, current = self.pilot_tab(PILOT_SECTION)
+            after, current = self.quiz_tab(action.section_id)
             require(cmid not in current and [str(value) for value in after["cmlist"]] == [value for value in original if value != cmid],
                     "Moodle could not verify removal of the selected quiz.")
             self.event("quiz_removal_verified", quiz_id=cmid)

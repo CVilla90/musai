@@ -674,7 +674,8 @@ def test_moodle_question_readback_accepts_encoding_changes_only(field, expected,
 
 
 def authoring_snapshot():
-    return {**deepcopy(SNAPSHOT), "pilot": True, "sections": [
+    # A real snapshot with the pilot tab always has editing on (`ContentMoodle.snapshot`).
+    return {**deepcopy(SNAPSHOT), "pilot": True, "introduction_authoring": True, "sections": [
         {"id": "8901", "name": "abc", "number": 5, "visible": False, "modules": ["11", "12"]},
         {"id": "8902", "name": "Elsewhere", "number": 6, "visible": False, "modules": ["13"]},
     ], "quizzes": [
@@ -790,8 +791,23 @@ def test_move_edit_and_dates_bind_exact_moodle_targets():
     assert parse(outside.actions[0].model_dump(mode="json")) == outside
     with pytest.raises(content_agent.ReviewError):
         parse({"kind": "edit_quiz", "target": "quiz:13", "section": "section:8901", "limit_minutes": 45})
-    with pytest.raises(content_agent.ReviewError):
-        parse({"kind": "edit_quiz", "target": "quiz:13", "name": "Renamed outside the pilot"})
+    # The owner's pilot core (December 21, 2026): quizzes in any tab can be renamed, moved, extended, removed.
+    renamed = parse({"kind": "edit_quiz", "target": "quiz:13", "name": "Renamed outside the pilot"}).actions[0]
+    assert (renamed.affected, renamed.section_id) == ([{"id": "13", "name": "Outside quiz"}], "8902")
+    with pytest.raises(content_agent.ReviewError, match="already has a quiz with that name"):
+        parse({"kind": "edit_quiz", "target": "quiz:11", "name": "Second quiz"})
+    with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
+        parse({"kind": "edit_quiz", "target": "quiz:13", "name": "Renamed"},
+              {**authoring_snapshot(), "introduction_authoring": False})
+    tab = parse({"kind": "rename_tab", "target": "section:8902", "name": "Unit 2"}).actions[0]
+    assert tab.affected == [{"id": "8902", "name": "Elsewhere"}] and tab.section_id == "8902"
+    with pytest.raises(content_agent.ReviewError, match="Another tab already has that name"):
+        parse({"kind": "rename_tab", "target": "section:8902", "name": "abc"})
+    added = parse({"kind": "edit_quiz", "target": "quiz:13", "questions": [
+        {"type": "ddwtos", "text": "We [[1]] here.", "choices": ["are", "is"]}]}).actions[0]
+    assert added.section_id == "8902" and added.questions[0].type == "ddwtos"
+    removal = parse({"kind": "remove_quiz", "target": "quiz:13"}).actions[0]
+    assert removal.affected == [{"id": "13", "name": "Outside quiz"}]
 
 
 def test_editing_a_quiz_only_sends_the_requested_date_fields():
@@ -1432,3 +1448,74 @@ def test_the_chat_remembers_which_format_a_change_replaced():
     assert content_history.outcome(job) == 'applied in Moodle: format "onetopic" (was "weeks")'
     job["result"] = {"proposal": {"actions": [{"kind": "format", "format": "weeks"}]}}
     assert content_history.outcome(job) == 'proposed, not yet approved: format "weeks"'
+
+
+def _own_course_site(authoring=True):
+    """A professor's own course on virtual3, not the Capacitación pilot: one tab with two quizzes."""
+    site = content_moodle.ContentMoodle(SimpleNamespace(), "https://virtual3.uach.mx", 9046, "key")
+    site.authoring = authoring
+    order = ["31", "32"]
+    titles = {"501": "Unit 1"}
+    calls = []
+    site.state = lambda: {"section": [{"id": 501, "number": 1, "title": titles["501"], "rawtitle": titles["501"],
+                                       "visible": True, "cmlist": list(order)}],
+                          "cm": [{"id": int(cmid), "sectionid": 501, "module": "quiz", "name": f"Quiz {cmid}"}
+                                 for cmid in order]}
+
+    def ajax(name, **kwargs):
+        calls.append((name, kwargs))
+        if kwargs["action"] == "cm_move":
+            order.remove(str(kwargs["ids"][0]))
+            order.insert(order.index(str(kwargs["targetcmid"])), str(kwargs["ids"][0]))
+        if kwargs["action"] == "cm_delete":
+            order.remove(str(kwargs["ids"][0]))
+
+    def form(path, target, **kwargs):
+        return {"data": {"name": titles["501"]}, "controls": {}, "buttons": {}}
+
+    def submit(path, form, fields, button, **kwargs):
+        titles["501"] = fields["name"]
+
+    site.ajax, site.form, site.submit = ajax, form, submit
+    return site, calls
+
+
+def test_quizzes_and_tabs_change_in_any_tab_of_an_own_course():
+    """The owner's pilot core (December 21, 2026): no longer only the Capacitación test tab."""
+    def action(**fields):
+        return content_agent.Action(section_id="501", section="Unit 1", **fields)
+
+    site, calls = _own_course_site()
+    moved = site.change_existing(action(kind="move_quiz", target="quiz:32", before="quiz:31", affected=[
+        {"id": "32", "name": "Quiz 32"}, {"id": "31", "name": "Quiz 31"}]), progress=lambda message: None)
+    assert moved["before"] == "Quiz 31" and calls[-1][1]["targetsectionid"] == 501
+    renamed = site.change_existing(action(kind="rename_tab", target="section:501", name="Unidad 1",
+                                          affected=[{"id": "501", "name": "Unit 1"}]), progress=lambda message: None)
+    assert renamed == {"id": "501", "name": "Unidad 1"}
+    removed = site.change_existing(action(kind="remove_quiz", target="quiz:31", affected=[{"id": "31", "name": "Quiz 31"}]),
+                                   progress=lambda message: None)
+    assert removed["removed_id"] == "31"
+    # A course without editing turned on refuses before any change.
+    site, calls = _own_course_site(authoring=False)
+    with pytest.raises(RuntimeError, match="not available in this course"):
+        site.change_existing(action(kind="remove_quiz", target="quiz:31", affected=[{"id": "31", "name": "Quiz 31"}]),
+                             progress=lambda message: None)
+    assert calls == []
+
+
+@pytest.mark.parametrize("kind", ["remove_quiz", "move_quiz"])
+def test_a_quiz_named_in_a_removal_or_move_must_be_that_quiz(kind):
+    """Gemini repeats the quiz's name in `name` (3 of 4 live removals, December 21, 2026)."""
+    extra = {"before": "quiz:11"} if kind == "move_quiz" else {}
+    action = parse({"kind": kind, "target": "quiz:12", "name": "Second quiz", **extra}).actions[0]
+    assert action.name is None and action.affected[0] == {"id": "12", "name": "Second quiz"}
+    with pytest.raises(content_agent.ReviewError, match="doesn't match"):
+        parse({"kind": kind, "target": "quiz:12", "name": "First quiz", **extra})
+
+
+def test_a_hidden_activity_named_in_the_plan_must_be_that_activity():
+    snapshot = {**authoring_snapshot(), "activities": [{"id": "70", "name": "Forum 1", "module": "forum", "visible": True}]}
+    assert parse({"kind": "hide", "target": "activity:70", "name": "Forum 1"}, snapshot).actions[0].name is None
+    with pytest.raises(content_agent.ReviewError, match="doesn't match"):
+        parse({"kind": "hide", "target": "activity:70", "name": "Forum 2"}, snapshot)
+    assert parse({"kind": "show", "target": "section:8902", "name": "Elsewhere"}).actions[0].name is None

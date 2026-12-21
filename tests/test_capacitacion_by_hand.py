@@ -196,9 +196,8 @@ def _moodle(pilot_allowed):
 
 def test_the_course_162_pilot_extras_need_the_owners_flag():
     snapshot = _moodle(False).snapshot()
+    # Quiz and tab edits work in any tab with editing on (December 21, 2026); only the demo extras need the flag.
     assert snapshot["introduction_authoring"] and not snapshot["pilot_course"] and not snapshot["pilot"]
-    with pytest.raises(RuntimeError, match="pilot tab"):
-        _moodle(False).pilot_tab(PILOT_SECTION)
 
     snapshot = _moodle(True).snapshot()
     assert snapshot["pilot_course"] and snapshot["pilot"]

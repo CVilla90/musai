@@ -265,9 +265,10 @@ The only actions are:
   unless the professor asks to rename the quiz. Use attempts:1
   for a single attempt, and attempts:0 only for an explicit request for unlimited
   attempts. Include only settings requested. A hidden quiz can have its settings edited.
-  Ask which quiz or tab if more than one matches. In the pilot tab you may also rename
-  a quiz, append new questions, or set timing for the whole tab using its reference
-  as target. Never rewrite an existing question.
+  Ask which quiz or tab if more than one matches. In any tab you may also rename
+  a quiz or append new questions (any question type below). Only in the pilot tab may
+  timing be set for the whole tab using its reference as target. Never rewrite an
+  existing question.
 - rename_tab: set name to the new tab title and target to the original tab reference.
 - hide, show: hide or show one existing activity (target "activity:<id>" from the
   activities list) or one tab (target "section:<id>"). Empty name. One action only.
@@ -293,8 +294,8 @@ The only actions are:
   previews the destination, and requires manual approval. It restores the quiz hidden.
   Ask for clarification if the tab or the open course does not match the destination.
 If only_quiz_settings is true, offer only edit_quiz with timing or attempts for
-one existing quiz. Quiz moves, renames and question additions are supported only in the pilot tab
-identified in the data. A new quiz may mix every question type below, in any tab.
+one existing quiz. A quiz can be renamed, moved before another quiz of its own tab, given more questions
+or removed, and a tab renamed, in any tab. A new quiz may mix every question type below, in any tab.
 Backups can target any entry in activities_for_backup.
 Ask if the request does not identify a unique target.
 Every action has a name field. For restore_activity follow the rule above. Use the
@@ -496,9 +497,10 @@ class Action(BaseModel):
             if not (self.questions or quiz_settings):
                 if self.kind == "rename_tab" and self.name and not self.before:
                     return self
-                if self.kind == "move_quiz" and self.before and not self.name:
+                # A name here is only Gemini repeating the target's name: `_drop_echoed_name` checks it.
+                if self.kind == "move_quiz" and self.before:
                     return self
-                if self.kind in ("remove_quiz", "hide", "show", "remove") and not (self.before or self.name):
+                if self.kind in ("remove_quiz", "hide", "show", "remove") and not self.before:
                     return self
                 if self.kind == "backup_activity" and not self.before:
                     return self
@@ -827,35 +829,51 @@ def _resolve_edit(action, snapshot):
         action.section_id = tab["id"]
         action.affected = [{"id": tab["id"], "name": tab["name"]}]
         return
-    if not snapshot.get("pilot"):
-        raise ReviewError("Renaming tabs and editing, moving or removing quizzes work only in the Capacitación test tab for now. Here you can hide, show or remove a tab or activity, or change a quiz's dates, time limit or attempts.")
+    # Renaming tabs, and renaming, moving, extending or removing quizzes: any tab of a course with editing on
+    # (the owner's pilot core, December 21, 2026; it was the Capacitación test tab only).
+    if not snapshot.get("introduction_authoring"):
+        raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
     sections = snapshot["sections"]
-    pilot = next(section for section in sections if section["id"] == PILOT_SECTION)
-    quizzes = [quiz for quiz in snapshot["quizzes"] if quiz["section"] == PILOT_SECTION]
     if action.kind == "rename_tab":
         tab = _unique(action.target, "section:", sections, "Choose a unique Moodle tab to rename.")
-        if tab["id"] != PILOT_SECTION or any(s["id"] != PILOT_SECTION and s["name"].casefold() == action.name.casefold() for s in sections):
-            raise ReviewError("Choose a unique name for the pilot tab.")
-        targets = [tab]
-    elif action.kind == "edit_quiz" and action.target in (f"section:{PILOT_SECTION}", pilot["name"]):
-        if action.name or action.questions or not quizzes:
-            raise ReviewError("Select one quiz to rename it or add questions. The tab option applies only to timing.")
-        targets = quizzes
+        if not action.name or any(s["id"] != tab["id"] and s["name"].casefold() == action.name.casefold() for s in sections):
+            raise ReviewError("Another tab already has that name. Choose a unique name.")
+        home, targets = tab, [tab]
     else:
-        quiz = _unique(action.target, "quiz:", quizzes, "Choose a unique quiz in the pilot tab.")
+        if action.kind == "edit_quiz" and (action.target or "").startswith("section:"):
+            raise ReviewError("Select one quiz to rename it or add questions. The tab option applies only to timing.")
+        quiz = _unique(action.target, "quiz:", snapshot["quizzes"], "Choose one identifiable quiz.")
+        home = _unique(f"section:{quiz['section']}", "section:", sections, "Moodle did not identify the quiz's tab.")
+        neighbours = [q for q in snapshot["quizzes"] if q["section"] == quiz["section"]]
         targets = [quiz]
         if action.kind == "move_quiz":
-            before = _unique(action.before, "quiz:", quizzes, "Choose a unique destination quiz in the pilot tab.")
+            before = _unique(action.before, "quiz:", neighbours, "Choose a destination quiz in the same tab.")
             if before["id"] == quiz["id"]:
                 raise ReviewError("Choose two different quizzes to change their order.")
             targets.append(before)
         if action.kind == "edit_quiz" and action.name and any(
-            q["id"] != quiz["id"] and q["name"].casefold() == action.name.casefold() for q in quizzes
+            q["id"] != quiz["id"] and q["name"].casefold() == action.name.casefold() for q in neighbours
         ):
             raise ReviewError("This tab already has a quiz with that name.")
     action.affected = [{"id": record["id"], "name": record["name"]} for record in targets]
-    action.section_id = pilot["id"]
-    action.section = pilot["name"]
+    action.section_id = home["id"]
+    action.section = home["name"]
+
+
+def _drop_echoed_name(action, snapshot):
+    """Gemini often puts the target's own name in `name` when it removes, hides, shows or moves it
+    (3 of 4 live removals, December 21, 2026). That name must be the target's: it is dropped then,
+    and a different one is refused, so a confused proposal can never remove the wrong quiz."""
+    if action.kind not in ("move_quiz", "remove_quiz", "hide", "show", "remove") or not action.name:
+        return
+    target = action.target or ""
+    records = (snapshot.get("quizzes", []) if action.kind in ("move_quiz", "remove_quiz") else
+               snapshot.get("sections", []) if target.startswith("section:") else snapshot.get("activities", []))
+    prefix = target.split(":", 1)[0] + ":" if ":" in target else ""
+    record = next((r for r in records if prefix and target == f"{prefix}{r['id']}"), None)
+    if record is None or clean(unescape(record["name"])).casefold() != clean(action.name).casefold():
+        raise ReviewError("The name in the plan doesn't match what it would change. Ask again, naming it exactly.")
+    action.name = None
 
 
 def _drop_unchanged_quiz_name(action, snapshot):
@@ -888,6 +906,7 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
 
     for action in proposal.actions:
         _drop_unchanged_quiz_name(action, snapshot)
+        _drop_echoed_name(action, snapshot)
     _place_picture(proposal, picture)
     _check_files(proposal, documents or [])
     finished = []

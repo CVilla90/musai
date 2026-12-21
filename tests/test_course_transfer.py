@@ -405,7 +405,7 @@ def test_a_missing_upload_is_refused_rather_than_opening_a_browser(prof, tmp_pat
 def test_a_restore_is_refused_while_musai_holds_grades(prof, db, monkeypatch, tmp_path):
     """🔴 A restore wipes the gradebook with everything else."""
     path = transfer.save_upload(prof, "ok.mbz", _mbz_bytes(course_id="9012"))
-    job_id = _stash_preflight(db, monkeypatch, grades_held=41)
+    job_id = _stash_preflight(db, monkeypatch, grades_held=41, archive_sha256=transfer.file_sha256(path))
     with pytest.raises(TransferRefused) as e:
         transfer.run_restore(prof, _course_row(), path, preflight_job_id=job_id)
     assert "41 grades" in str(e.value)
@@ -415,7 +415,7 @@ def test_the_grade_guard_can_be_overridden_deliberately(prof, db, monkeypatch):
     """`force=True` gets past the gradebook guard — and then still needs a Moodle password,
     which is the next refusal. The point is that the guard was the thing that moved."""
     path = transfer.save_upload(prof, "ok.mbz", _mbz_bytes(course_id="9012"))
-    job_id = _stash_preflight(db, monkeypatch, grades_held=41)
+    job_id = _stash_preflight(db, monkeypatch, grades_held=41, archive_sha256=transfer.file_sha256(path))
     with pytest.raises(TransferRefused) as e:
         transfer.run_restore(prof, _course_row(), path, preflight_job_id=job_id, force=True)
     assert "grades" not in str(e.value)

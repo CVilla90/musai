@@ -291,6 +291,18 @@ def _wait_for_build(page, step) -> None:
         f"running server-side — check the private backup area before re-running.")
 
 
+def free_name(folder: Path, name: str) -> Path:
+    """`folder / name`, or `name-2.mbz`, `name-3.mbz`… when taken: a new backup never replaces one already on
+    disk, which a safety check may have read (Codex, December 21, 2026)."""
+    target = folder / name
+    stem, suffix = target.stem, target.suffix
+    number = 2
+    while target.exists():
+        target = folder / f"{stem}-{number}{suffix}"
+        number += 1
+    return target
+
+
 def verify_download(target: Path, manifest: dict, idc: str, expect_host: str | None) -> None:
     """Refuse a downloaded archive of another course, or of the same id on another Moodle space. The file is
     renamed `….mbz.refused`, so neither the backup list nor a restore ever offers it (Codex, December 21, 2026)."""
@@ -472,7 +484,7 @@ def backup_course(
 
             # ── Download through the session's own request context ──────────────────────
             dest_dir.mkdir(parents=True, exist_ok=True)
-            target = dest_dir / (out_name or name)
+            target = free_name(dest_dir, out_name or name)
             resp = ctx.request.get(href, timeout=BUILD_TIMEOUT_MS)
             if not resp.ok:
                 raise BackupAborted(f"Download returned HTTP {resp.status} for {name}.")

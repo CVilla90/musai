@@ -95,6 +95,9 @@ def _ask(client, course_id, prompt="copy English II's content into this course")
 
 
 def _post(client, course_id, job_id, step, **form):
+    if step == "run" and "check_job" not in form:  # the check the card shows, as the page sends it
+        card = routes_content._job(OWNER, course_id, job_id)["result"]["restore"]
+        form["check_job"] = str(card.get("check_job") or "")
     return client.post(_url(course_id, job_id, step), data={"csrf": _csrf(course_id), **form}, headers={"HX-Request": "true"})
 
 
@@ -164,7 +167,7 @@ def test_every_step_out_of_order_or_altered_is_refused(restore_chat, monkeypatch
     # A stale safety check is refused by the Management page's own rule.
     state["checked_at"] = time.time() - 16 * 60
     _checked(client, course_id, job["id"])
-    assert "minutes old" in _post(client, course_id, job["id"], "run", phrase="RESTORE RST-TEST").text
+    assert "The safety check expired" in _post(client, course_id, job["id"], "run", phrase="RESTORE RST-TEST").text
     # A refused safety check offers no restore.
     state["checked_at"], state["preflight_ok"] = None, False
     refused = _checked(client, course_id, job["id"], status="failed")
@@ -238,3 +241,56 @@ def test_a_long_list_says_how_many_backups_the_card_shows(restore_chat):
     job = _ask(client, course_id)
     assert len(job["result"]["restore"]["archives"]) == 50
     assert "The card shows the newest 50 of your 62 backups." in job["result"]["answer"]["text"]
+
+
+def test_the_confirmation_restores_only_the_check_that_was_shown(restore_chat):
+    """Codex's reproduction (December 21): check one backup, check another on the same card (another tab), then
+    confirm with the first check on screen: the second backup was restored."""
+    client, course_id, state, _ = restore_chat
+    job = _ask(client, course_id)
+    _checked(client, course_id, job["id"], FILES[0])
+    first = routes_content._job(OWNER, course_id, job["id"])["result"]["restore"]["check_job"]
+    _checked(client, course_id, job["id"], FILES[1])
+    stale = _post(client, course_id, job["id"], "run", phrase="RESTORE RST-TEST", check_job=str(first))
+    assert "checked again, maybe in another tab" in stale.text and state["restores"] == []
+    assert "checked again" in _post(client, course_id, job["id"], "run", phrase="RESTORE RST-TEST", check_job="").text
+    assert state["restores"] == []
+    assert 'data-restore-status="started"' in _post(client, course_id, job["id"], "run", phrase="RESTORE RST-TEST").text
+    wait(OWNER, kind=jobs.COURSE_RESTORE)
+    assert [restore["path"].endswith(FILES[1]) for restore in state["restores"]] == [True]
+
+
+def test_a_backup_file_that_no_longer_matches_the_card_is_refused(restore_chat, monkeypatch):
+    client, course_id, state, _ = restore_chat
+    real = routes_transfer._check_work
+
+    def check_work(job_id, professor_id, course_id, path):
+        return {**real(job_id, professor_id, course_id, path), "archive": {"fullname": "SOMETHING ELSE", "activities": 3}}
+
+    monkeypatch.setattr(routes_transfer, "_check_work", check_work)
+    job = _ask(client, course_id)
+    refused = _checked(client, course_id, job["id"])
+    assert 'data-restore-status="refused"' in refused.text and "changed after the card was made" in refused.text
+
+
+def test_the_management_page_refuses_a_chat_check_or_another_archive(restore_chat):
+    client, course_id, state, folder = restore_chat
+    job = _ask(client, course_id)
+    _checked(client, course_id, job["id"])
+    check = routes_content._job(OWNER, course_id, job["id"])["result"]["restore"]["check_job"]
+    sent = client.post(f"/courses/{course_id}/restore", data={"archive_path": str(folder / FILES[0]), "preflight_job": check})
+    assert "made in the Course Assistant" in sent.text and state["restores"] == []
+    # A Management check licenses only the archive it read.
+    own = jobs.start(jobs.COURSE_RESTORE + ":check", owner=OWNER, params={"target": course_id, "archive": str(folder / FILES[0])},
+                     work=lambda job_id: {"ok": True})
+    wait(OWNER, kind=jobs.COURSE_RESTORE + ":check")
+    sent = client.post(f"/courses/{course_id}/restore", data={"archive_path": str(folder / FILES[1]), "preflight_job": own})
+    assert "changed after the safety check" in sent.text and state["restores"] == []
+
+
+def test_gemini_knows_which_backups_are_this_courses(restore_chat):
+    client, course_id, state, _ = restore_chat
+    job = _ask(client, course_id, "restore this course's latest backup")
+    assert state["picked_from"]["course"] == "RST-TEST · Inglés I"
+    assert [item["this_course"] for item in state["picked_from"]["backups"]] == [False, True]
+    assert (job["result"]["restore"]["shown"], job["result"]["restore"]["total"]) == (2, 2)

@@ -195,6 +195,7 @@ def test_backups_and_restores_refuse_another_moodle_space(tmp_path, monkeypatch)
     # A safety check made before the mapping changed does not license the restore.
     archive = tmp_path / "archive.mbz"
     archive.write_bytes(b"x")
+    preflight.archive_sha256 = transfer.file_sha256(archive)
     monkeypatch.setattr(transfer, "inspect_mbz", lambda path: {"ok": True, "includes_users": False})
     monkeypatch.setattr(transfer, "_guard_archive", lambda manifest, into_course: None)
     monkeypatch.setattr(transfer, "consume_preflight", lambda job_id, owner, course_id: preflight)
@@ -206,6 +207,17 @@ def test_backups_and_restores_refuse_another_moodle_space(tmp_path, monkeypatch)
     assert "restore" not in seen
     transfer.run_restore(professor, course, archive, preflight_job_id=1)
     assert seen["restore"]["expect_host"] == "virtual3.uach.mx"
+    # Codex's step 8B finding: a file replaced after the check (a same-name download, a new upload) is refused.
+    seen.pop("restore")
+    archive.write_bytes(b"another archive")
+    with pytest.raises(transfer.TransferRefused, match="changed after the safety check"):
+        transfer.run_restore(professor, course, archive, preflight_job_id=1)
+    assert "restore" not in seen
+    # And a new backup never takes the name of one already on disk.
+    assert backup.free_name(tmp_path, "archive.mbz").name == "archive-2.mbz"
+    (tmp_path / "archive-2.mbz").write_bytes(b"x")
+    assert backup.free_name(tmp_path, "archive.mbz").name == "archive-3.mbz"
+    assert backup.free_name(tmp_path, "new.mbz").name == "new.mbz"
 
 
 def test_backup_requests_reach_the_router():

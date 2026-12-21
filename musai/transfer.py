@@ -31,6 +31,7 @@ structurally unreachable without one: no pre-flight token, no restore.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -90,6 +91,7 @@ class Preflight:
     refusal: str = ""
     checked_at: float = 0.0
     host: str = ""
+    archive_sha256: str = ""
 
     def as_dict(self) -> dict:
         return {**self.__dict__}
@@ -98,6 +100,22 @@ class Preflight:
 #: Shown when the course's Moodle id or space changed after a card or a safety check was made (Codex, Dec 21).
 MOVED = ("The course's Moodle mapping changed after this was checked. Nothing was changed. "
          "Run the check again, or ask the Course Assistant again.")
+
+
+#: Shown when the archive on disk is not the file the safety check read (Codex, December 21, 2026).
+CHANGED = "The backup file changed after the safety check. Nothing was changed. Run the check again."
+#: Shown when the Management page is handed a safety check made in the Course Assistant.
+CHAT_CHECK = ("This safety check was made in the Course Assistant. Finish the restore there, where you choose the "
+              "safety backup and type the confirmation.")
+
+
+def file_sha256(path: str | Path) -> str:
+    """The archive's fingerprint: the restore must be of the very file the safety check read."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def expected_host(course: Course) -> str:
@@ -205,6 +223,7 @@ def preflight(professor: Professor, course: Course, backup_path: str | Path | No
 
     identity = identity_for(professor)
     manifest = inspect_mbz(backup_path) if backup_path else {}
+    fingerprint = file_sha256(backup_path) if backup_path and Path(backup_path).is_file() else ""
     if manifest:
         _guard_archive(manifest, into_course=course)
 
@@ -238,7 +257,7 @@ def preflight(professor: Professor, course: Course, backup_path: str | Path | No
                          grades_held=grades_held, checked_at=time.time(), host=expected_host(course),
                          backup_name=manifest.get("fullname") or "",
                          backup_activities=manifest.get("activities"),
-                         backup_includes_users=manifest.get("includes_users"))
+                         backup_includes_users=manifest.get("includes_users"), archive_sha256=fingerprint)
 
     return Preflight(
         ok=bool(info.get("allowed")),
@@ -253,6 +272,7 @@ def preflight(professor: Professor, course: Course, backup_path: str | Path | No
         backup_activities=manifest.get("activities"),
         backup_includes_users=manifest.get("includes_users"),
         checked_at=time.time(),
+        archive_sha256=fingerprint,
     )
 
 
@@ -346,6 +366,9 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
     pf = consume_preflight(preflight_job_id, owner=professor.email, course_id=course.id)
     if {"idc": pf.idc, "host": pf.host} != target_of(course):
         raise TransferRefused(MOVED)
+    # A same-name download, or a new upload, could have replaced the file since the check read it.
+    if not pf.archive_sha256 or file_sha256(path) != pf.archive_sha256:
+        raise TransferRefused(CHANGED)
     if pf.grades_held and not force:
         raise TransferRefused(
             f"MUS+AI holds {pf.grades_held} grades for {course.group_code}. A restore wipes the "

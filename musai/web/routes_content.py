@@ -641,7 +641,7 @@ def restore_status(request: Request, course_id: int, job_id: int):
 
 @router.post("/{job_id}/restore/run")
 def run_restore(request: Request, course_id: int, job_id: int, csrf: str = Form(...), phrase: str = Form(""),
-                safety: str = Form("")):
+                safety: str = Form(""), check_job: str = Form("")):
     """🔴 The live one: after the check, the typed RESTORE {group} starts the restore job, which deletes the
     course's contents and restores the backup (with the safety backup first unless switched off)."""
     from musai.assistant import course_restores
@@ -658,7 +658,7 @@ def run_restore(request: Request, course_id: int, job_id: int, csrf: str = Form(
                               restore_job, professor_id, target, path, check_job, safety=keep_safety, force=force,
                               restore_work=routes_transfer._restore_work, expect=offered))
 
-    error, _ = course_restores.restore(professor, course, job_id, phrase, safety == "yes", begin_restore)
+    error, _ = course_restores.restore(professor, course, job_id, phrase, safety == "yes", begin_restore, check_job)
     return _restore_status(request, professor, course, job_id, error)
 
 

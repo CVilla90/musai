@@ -430,6 +430,15 @@ def start_restore(request: Request, course_id: int,
         prof, course = owned_course(request, sess, course_id)
         prof_id, email, cid = prof.id, prof.email, course.id
 
+    # The archive is the one the safety check read, and a check made in the Course Assistant is finished there,
+    # where the typed confirmation and the safety backup are (Codex, December 21, 2026).
+    check = jobs.get(preflight_job, owner=email) or {}
+    params = check.get("params") or {}
+    if params.get("via") == "course_assistant":
+        return _job_fragment(request, None, email, error=transfer.CHAT_CHECK)
+    if not params.get("archive") or params["archive"] != archive_path:
+        return _job_fragment(request, None, email, error=transfer.CHANGED)
+
     already = jobs.running_for(email, jobs.COURSE_RESTORE, target=cid)
     if already:
         # 🔴 The double-click guard. A second restore into a course the first is still writing

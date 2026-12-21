@@ -325,8 +325,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     started = time.monotonic()
     contents = json.dumps({"request": prompt[:2000], "language": "Spanish" if lang == "es" else "English",
                            "periods": shown, "categories": [{"key": k, "name": n} for k, n in categories.items()],
-                           "conversation": [{"route": m.get("route"), "said": str(m.get("memo") or "")[:300]}
-                                            for m in (conversation or [])[-4:]]}, ensure_ascii=False)
+                           "conversation": (conversation or [])[-4:]}, ensure_ascii=False)
     result = generate(system=SYSTEM, profile=PROFILE, response_schema=_schema(list(periods), list(categories)),
                       contents=contents)
     with Session(engine) as sess:

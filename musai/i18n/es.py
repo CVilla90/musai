@@ -2461,6 +2461,8 @@ CATALOGUE: dict[str, str] = {
     'Sending started. Check Messages for delivery details.': 'Se inició el envío. Revisa los detalles de entrega en Mensajes.',
     'Message status': 'Estado del mensaje',
     'A newer draft replaced this one.': 'Un borrador más reciente reemplazó este mensaje.',
+    'This draft was not sent.': 'Este borrador no se envió.',
+    'Drafts already sent or replaced are read-only.': 'Los borradores enviados o reemplazados son de solo lectura.',
     'View newer draft': 'Ver el nuevo borrador',
     'Checking Moodle again before sending…': 'Revisando Moodle de nuevo antes de enviar…',
     'MUS+AI will check Moodle again before sending.': 'MUS+AI volverá a consultar Moodle antes de enviar.',

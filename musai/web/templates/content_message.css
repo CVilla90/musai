@@ -16,6 +16,10 @@
 .message-confirm .schedule-actions { min-width: 0; }
 .message-confirm .btn { min-height: 2.75rem; }
 
+.partial-result[data-message-replaced] { background: var(--warning-tint); color: var(--warning); }
+.partial-result[data-message-replaced] p { flex: 1 1 16rem; }
+.partial-result[data-message-replaced] strong { display: block; margin-bottom: .15rem; }
+
 @media (scripting: none) {
   .workspace-preferences .theme-toggle, .chat--talking .chat-head { display: none; }
 }

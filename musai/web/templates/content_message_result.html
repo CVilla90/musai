@@ -3,9 +3,14 @@
 {% if error %}
 {% set replaced = card.replaced and not card.sent %}
 <div class="partial-result" role="alert" data-message-refused{% if replaced %} data-message-replaced{% endif %} tabindex="-1">
-  <p>{{ msg(error) }}</p>
   {% if replaced %}
+  <p>
+    <strong>{{ t('This draft was not sent.') }}</strong>
+    {{ t('Drafts already sent or replaced are read-only.') }}
+  </p>
   <a class="partial-link" href="/courses/{{ course.id }}/workspace/content?proposal={{ card.replaced }}#content-proposal">{{ t('View newer draft') }} →</a>
+  {% else %}
+  <p>{{ msg(error) }}</p>
   {% endif %}
 </div>
 {% elif confirm %}

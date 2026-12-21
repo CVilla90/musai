@@ -452,16 +452,36 @@ def chat_operation(sess, course, partial_id, *, date: str) -> dict:
     semester = active_semester(sess)
     if semester is None or course.semester_id != semester.id:
         raise SaveRefused("SEGA only takes grades for a course in the active semester.")
-    operation = _operation_for(sess, course, partial)
+    from musai.sega_periods import is_special_period
+
+    special = is_special_period(partial.sega_evaluacion)
+    operation = _special_operation(sess, course, partial) if special else _operation_for(sess, course, partial)
     if not operation["sega_group"] or operation["evaluacion"] not in PERIODS:
         raise SaveRefused("The course has no exact SEGA group and evaluation.")
     try:
         datetime.strptime(date, "%d/%m/%Y")
     except (TypeError, ValueError):
         raise SaveRefused("The SEGA date must use DD/MM/YYYY.")
-    active, skipped = _partition_computed(operation["computed"], operation["statuses"])
+    if special:  # every registered student: the chat's check refused any of them missing from SEGA
+        active, skipped = dict(operation["computed"]), []
+    else:
+        active, skipped = _partition_computed(operation["computed"], operation["statuses"])
     return operation | {"sega_date": date, "planned": operation["computed"], "computed": active,
                         "skipped_deactivated": skipped, "origin": "chat"}
+
+
+def _special_operation(sess, course, partial) -> dict:
+    """A special period's registered students and their exam grades, in `_operation_for`'s shape."""
+    from musai.automation import sega
+
+    try:
+        plan = sega.special_plan(sess, course, partial)
+    except sega.SpecialNotReady:
+        raise SaveRefused("The special exam's registrations or grades changed.") from None
+    return {"course_id": course.id, "professor_id": course.professor_id, "semester_id": course.semester_id,
+            "partial_id": partial.id, "group_code": course.group_code, "sega_group": plan["sega_group"],
+            "materia": plan["materia"], "evaluacion": evaluation_label(partial.sega_evaluacion), "sega_date": "",
+            "env": course.moodle_env, "computed": plan["computed"], "statuses": {}, "names": plan["names"]}
 
 
 def save_from_chat(operation, *, identity, actor, keep_date: bool, current_date: str, before_save=None) -> dict:

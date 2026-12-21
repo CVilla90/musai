@@ -38,7 +38,9 @@
     </p>
     {% else %}
     <p data-sega-blocked>
-      {% if d.extra_in_sega or not (d.differs or d.unreadable) %}
+      {% if r.error %}
+      <strong>{{ msg(r.error) }}</strong>
+      {% elif d.extra_in_sega or not (d.differs or d.unreadable) %}
       <strong>{{ t('Check the group and roster in SEGA.') }}</strong>
       {% elif d.unreadable %}
       <strong>{{ t('Check the unreadable grades in SEGA and compare again.') }}</strong>
@@ -54,7 +56,8 @@
     <li><span>{{ t('Matching grades') }}</span> <strong>{{ d.matches }}</strong></li>
     <li><span>{{ t('Blank in SEGA') }}</span> <strong>{{ d.blank }}</strong></li>
     {% if d.differs %}<li class="sega-issue"><span>{{ t('Different grades') }}</span> <strong>{{ d.differs }}</strong></li>{% endif %}
-    {% if d.missing_in_sega %}<li><span>{{ t('Absent from SEGA · skipped') }}</span> <strong>{{ d.missing_in_sega }}</strong></li>{% endif %}
+    {% if d.missing_in_sega and r.error %}<li class="sega-issue"><span>{{ t('Registered but not in SEGA') }}</span> <strong>{{ d.missing_in_sega }}</strong></li>
+    {% elif d.missing_in_sega %}<li><span>{{ t('Absent from SEGA · skipped') }}</span> <strong>{{ d.missing_in_sega }}</strong></li>{% endif %}
     {% if d.extra_in_sega %}<li class="sega-issue"><span>{{ t('Only in SEGA') }}</span> <strong>{{ d.extra_in_sega }}</strong></li>{% endif %}
     {% if d.unreadable %}<li class="sega-issue"><span>{{ t('Unreadable grades') }}</span> <strong>{{ d.unreadable }}</strong></li>{% endif %}
   </ul>

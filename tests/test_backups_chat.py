@@ -287,7 +287,7 @@ def test_the_list_describes_each_backup_by_its_course_newest_first(tmp_path, my_
     assert listed["backups"][0]["summary"] == f"LIST-A · Inglés I · semester {semester} · made {oldest['made_at']} · 83 activities · 50.2 MB"
     assert not listed["truncated"] and "Only" not in listed["note"]
     assert [tool.__name__ for tool in course_reader.course_tools(sample_id, lambda: ({}, 0))] == [
-        "course_contents", "date_plan", "scheduled_work"]
+        "course_contents", "date_plan", "scheduled_work", "special_exams"]
 
 
 def test_a_backup_is_tied_to_a_course_only_when_the_evidence_agrees(tmp_path, my_course, monkeypatch):

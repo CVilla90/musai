@@ -10,6 +10,11 @@ The evaluation date (decided December 19, 2026): a date the professor asked for 
 current date stays, and when SEGA has none, today's date is written. The form shows the date before
 the second confirmation.
 
+A special period (Extraordinario, Título de Suficiencia; December 21, 2026) sends only the students registered
+for it, as the latest checked registration list has them, each with their exam grade. Every registered student
+needs a grade, and the check also refuses a registered student SEGA doesn't list (an ordinary period treats that
+as a deactivated student and skips them).
+
 The card is sealed to its chat turn, the grades, the group, the evaluation and any date asked for; the
 check and the save refuse anything that changed since, before SEGA opens and again before saving.
 """
@@ -38,6 +43,7 @@ BUSY = "A SEGA check is already running for this course."
 FAILED = "The SEGA check could not finish. Nothing was written to SEGA."
 TARGET_CHANGED = "This period's SEGA group or evaluation changed since the review. Ask again in the chat."
 BAD_DATE = "Say the evaluation date as day, month and year."
+NOT_LISTED = "SEGA doesn't list every registered student for this exam. Check the registrations on the Special Exams page."
 # 5B-2, the save
 NOT_CHECKED = "Check against SEGA first. Saving needs a check that found no conflicts."
 CONFIRM = "Type {phrase} exactly to save."
@@ -58,6 +64,8 @@ CHECK_ERRORS = (
 
 WORDS = (
     NOT_ACTIVE, NO_GROUP, NO_EVALUATION, RECOMPUTE, NO_LOGIN, CHANGED, BUSY, FAILED, BAD_DATE, *CHECK_ERRORS,
+    NOT_LISTED, "- {name}", "1 registered student's exam grade would go to SEGA:",
+    "{count} registered students' exam grades would go to SEGA:",
     NOT_CHECKED, CONFIRM, NO_DATE, DATE_MOVED, RECHECK, SAVE_BUSY, REFUSED, SAVE_FAILED, SAVING,
     "**{period} → SEGA** · group {group}, {evaluation}.", "{count} grades would go to SEGA:",
     "1 grade would go to SEGA:", "- {name}: **{grade}**", "- and {count} more",
@@ -146,10 +154,16 @@ def review(sess, professor, course, partial) -> dict:
     evaluation = evaluation_label(partial.sega_evaluacion)
     if evaluation not in PERIODS:
         problems.append((NO_EVALUATION, {"period": partial.name}))
-    values, names, group = {}, {}, ""
+    from musai.sega_periods import is_special_period
+
+    special = is_special_period(partial.sega_evaluacion)
+    values, names, group, missing = {}, {}, "", []
     try:
-        plan = sega.dry_run_plan(sess, course, partial)
+        plan = sega.period_plan(sess, course, partial)
         values, names, group = plan["computed"], plan["names"], plan["sega_group"]
+    except sega.SpecialNotReady as exc:
+        problems.append((exc.template, exc.params))
+        missing = exc.missing
     except RuntimeError:
         problems.append((RECOMPUTE, {"period": partial.name}))
     from musai.mapping import sega_group_code
@@ -157,14 +171,15 @@ def review(sess, professor, course, partial) -> dict:
     group = group or sega_group_code(course.sega_group_label or course.group_code)
     if not group:
         problems.append((NO_GROUP, {}))
-    if (not values or set(values) != set(names)) and (RECOMPUTE, {"period": partial.name}) not in problems:
+    if (not special and (not values or set(values) != set(names))
+            and (RECOMPUTE, {"period": partial.name}) not in problems):
         problems.append((RECOMPUTE, {"period": partial.name}))
     try:
         credentials.resolve_for_professor(professor, system="sega")
     except credentials.CredentialsMissing:
         problems.append((NO_LOGIN, {}))
     return {"period": partial.id, "period_name": partial.name, "group": group, "evaluation": evaluation,
-            "values": values, "names": names, "problems": problems}
+            "values": values, "names": names, "problems": problems, "special": special, "missing": missing}
 
 
 def describe(found: dict, lang: str, *, date: str = "") -> str:
@@ -178,9 +193,18 @@ def describe(found: dict, lang: str, *, date: str = "") -> str:
     if found["problems"]:
         lines.append(t("Before this can go to SEGA:"))
         lines += [t("- {problem}", problem=t(text, **params)) for text, params in found["problems"]]
+        missing = found.get("missing") or []
+        lines += [t("- {name}", name=name) for name in missing[:SHOWN]]
+        if len(missing) > SHOWN:
+            lines.append(t("- and {count} more", count=len(missing) - SHOWN))
         return "\n".join(lines)
     count = len(found["values"])
-    lines.append(t("1 grade would go to SEGA:") if count == 1 else t("{count} grades would go to SEGA:", count=count))
+    if found.get("special"):
+        lines.append(t("1 registered student's exam grade would go to SEGA:") if count == 1 else
+                     t("{count} registered students' exam grades would go to SEGA:", count=count))
+    else:
+        lines.append(t("1 grade would go to SEGA:") if count == 1 else
+                     t("{count} grades would go to SEGA:", count=count))
     ordered = sorted(found["values"], key=lambda mat: found["names"].get(mat, mat))
     lines += [t("- {name}: **{grade}**", name=found["names"].get(mat, mat), grade=f"{found['values'][mat]:.1f}")
               for mat in ordered[:SHOWN]]
@@ -273,8 +297,13 @@ def _check_work(job_id: int, professor_id: int, course_id: int, period: int, val
         logging.getLogger(__name__).warning("SEGA check %s failed (%s)", job_id, type(exc).__name__)
         return {"ok": False, "error": FAILED}
     date, closed = diff.pop("date", None), diff.pop("closed", None)
+    from musai.sega_periods import is_special_period
+
+    # A registered student SEGA doesn't list is not a deactivated student to skip: the registrations are stale.
+    unlisted = is_special_period(target[1]) and bool(diff.get("missing_in_sega"))
     return {"ok": True, "diff": diff, "date": date, "closed": closed is not None, "notice": closed or "",
-            "ready": bool(diff.get("complete")) and not diff.get("differs") and closed is None}
+            **({"error": NOT_LISTED} if unlisted else {}),
+            "ready": bool(diff.get("complete")) and not diff.get("differs") and closed is None and not unlisted}
 
 
 # ── 5B-2: the save ────────────────────────────────────────────────────────────

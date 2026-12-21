@@ -213,7 +213,9 @@ MUS+AI computed, curved or adjusted: compute or recompute a period ("compute Par
 el parcial 2"), apply or remove the curve ("aplica la curva al parcial 1"), set a student's period
 grade by hand ("ponle 8.5 a Ana en el parcial 1") or remove it ("remove Ana's manual grade in
 Parcial 1"), give extra-credit points in a period ("add 0.5 extra credit to Juan in Parcial 2"), or
-send a period's grades to SEGA now ("send Parcial 2 to SEGA", "sube el parcial 1 a SEGA"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the
+send a period's grades to SEGA now, special exams too ("send Parcial 2 to SEGA", "sube el extraordinario a
+SEGA"), or see what would go to SEGA before sending ("¿cómo quedaría el parcial 1 en SEGA?", "what would go to SEGA
+for Parcial 2?"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the
 final: "put Ana's Parcial 1 grade at 8.5") is "partials"; a mark in one activity ("ponle 9 a Juan en
 la tarea 2") is "gradebook". Seeing marks, averages or who is at risk ("show me the group's
 average", "muéstrame las calificaciones de Ana") is a question. Answer "weights" when they want how much a
@@ -260,6 +262,12 @@ ROUTER_SCHEMA = {"type": "OBJECT", "required": ["kind"],
                                                                    BACKUP, RESTORE, HOME, CHANGE]}}}
 
 
+#: "¿Cómo quedaría el parcial 1 en SEGA?", "what would go to SEGA?": a question in form, but it asks for the
+#: read-only SEGA review card (which sends nothing), so it stays a partials request (December 21, 2026).
+_SEGA_PREVIEW = re.compile(r"(?:c[oó]mo\s+(?:quedar\w*|se\s+ver\w*)|how\s+would\b.*\blook|what\s+would\b.*\b(?:go|send)\w*)"
+                           r".*\bsega\b", re.IGNORECASE)
+
+
 def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]:
     """`("question" | "dates" | "mapping" | "gradebook" | "partials" | "grading" | "weights" | "inbox" | "message"
     | "backup" | "restore" | "change", AiResult)`.
@@ -282,6 +290,8 @@ def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]
         kind = json.loads(result.text).get("kind")
     except (ValueError, AttributeError):
         return CHANGE, result
+    if kind == PARTIALS and _SEGA_PREVIEW.search(prompt):
+        return kind, result
     if kind in (DATES, MAPPING, GRADEBOOK, PARTIALS, GRADING, WEIGHTS, MESSAGE, BACKUP, RESTORE, HOME) and _asks(prompt):
         # "When does Parcial 2 close?" read as a date change by the fast model in 2 of 3 live runs:
         # a request that opens with an interrogative word asks about dates, where an activity
@@ -305,7 +315,8 @@ names no group, use group_code "{group}" and semester "{semester}". They may sti
 other groups; then use the group they name. For what is in the course in Moodle (tabs, activities,
 what students can see), call course_contents. For when each grading period opens and closes in
 MUS+AI's date plan, call date_plan. For grading runs and late-submission checks MUS+AI will run on
-its own, call scheduled_work. For the backups of their courses MUS+AI keeps, call course_backups, and
+its own, call scheduled_work. For who is registered for a special exam (Extraordinario, Título de
+Suficiencia) and their exam grades, call special_exams. For the backups of their courses MUS+AI keeps, call course_backups, and
 name each backup by its group, subject and date. In this turn you only read: never say that something was created,
 changed, graded or sent. If the professor asks for a change, say in one sentence that you can
 prepare it as a proposal for their approval, and suggest the exact request to send. When no help
@@ -413,6 +424,50 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
                                         "state": window.state} for window in windows],
         }
 
+    def special_exams() -> dict:
+        """This course's special exams (Extraordinario, Título de Suficiencia): for each, who is registered
+        for it in SEGA, by name and student ID, from the latest registration list MUS+AI checked (with when it
+        was checked and who is new since the check before), the exam date, and each registered student's exam
+        grade on SEGA's 0-10 scale (empty: no grade yet). Use for 'who is registered for the Extraordinario?',
+        'did everyone registered take it?', 'what did they get?'. MUS+AI doesn't read SEGA here: the list is
+        refreshed on the Special Exams page. To send the grades, the professor asks to send that period to SEGA."""
+        from musai import special_exams as board
+        from musai.grading import sega_preview
+        from musai.sega_periods import evaluation_label, is_special_period
+
+        with Session(ro_engine) as sess:
+            course = sess.get(Course, course_id)
+            special = [p for p in sess.exec(select(Partial).where(Partial.course_id == course_id).order_by(Partial.id))
+                       if is_special_period(p.sega_evaluacion)]
+            activities = list(sess.exec(select(Activity).where(Activity.course_id == course_id)))
+            rosters = sega_preview._special_rosters(sess, course) if special else {}
+            previews = sega_preview.periods(sess, course, special, activities) if special else []
+        periods = []
+        for partial, preview in zip(special, previews):
+            exams = rosters.get(evaluation_label(partial.sega_evaluacion), [])
+            exam = exams[0] if len(exams) == 1 and exams[0].get("current") else None
+            if exam is None:
+                periods.append({"period": partial.name, "sega_evaluation": evaluation_label(partial.sega_evaluacion),
+                                "registrations": "unknown", "note": "No current registration list matched to this "
+                                "course. The professor checks it on the Special Exams page."})
+                continue
+            graded = {s["matricula"]: s["grade"] for s in preview["students"]} if preview["state"] == "captured" else {}
+            students = [{"name": s["name"], "student_id": s["matricula"], "exam_grade": graded.get(s["matricula"]),
+                         **({"new_since_last_check": True} if s.get("new") else {})} for s in exam["students"]]
+            periods.append({
+                "period": partial.name, "sega_evaluation": evaluation_label(partial.sega_evaluacion),
+                "exam_date": exam.get("date"), "registrations_checked": board.display_checked_at(
+                    exam["roster_checked_at"]) if exam.get("roster_checked_at") else None,
+                "registered": len(students), "graded": sum(s["exam_grade"] is not None for s in students),
+                "students": students[:60],
+                **({"note": "The period's exam isn't assigned to it in the Activities tab, so no grades are shown."}
+                   if preview["state"] != "captured" else {}),
+                **({"truncated": True} if len(students) > 60 else {})})
+        if not special:
+            return {"special_periods": [], "note": "This course has no special-exam period (Extraordinario or Título "
+                                                   "de Suficiencia) in MUS+AI."}
+        return {"special_periods": periods}
+
     def course_backups() -> dict:
         """Whole-course backups MUS+AI made of the professor's courses (all their courses, not only this
         one): this course's first, then the others, each newest first, with its course's subject, level,
@@ -439,7 +494,7 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
         return {"count": len(rows), "this_course": len(ours), "listed": len(listed),
                 "truncated": len(rows) > len(listed), "backups": listed, "note": note}
 
-    return [course_contents, date_plan, scheduled_work] + ([course_backups] if professor is not None else [])
+    return [course_contents, date_plan, scheduled_work, special_exams] + ([course_backups] if professor is not None else [])
 
 
 def _with_sources(tools: list[Callable], sources: list[dict]) -> list[Callable]:

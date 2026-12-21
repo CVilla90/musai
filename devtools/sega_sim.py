@@ -12,6 +12,8 @@ It reproduces what MUS+AI touches, nothing more:
   evaluation hide the same controls;
 - a blank date shows "-", and saving without a date pops "Favor de seleccionar una fecha";
 - POST /guardar_calificaciones.json stores the grades and the date;
+- a special evaluation (Extraordinario, Título de Suficiencia) lists only the students registered for it
+  (`Evaluation.registered`), as SEGA lists only those who registered and paid;
 - POST /confirmar_calificaciones.json is recorded in `confirms` and refused. Tests assert it stays empty.
 
 What it can't know is SEGA's server side. This one refuses an incomplete roster, an unknown matrícula,
@@ -56,6 +58,7 @@ class Evaluation:
     closed: str = ""                                        # SEGA's notice; "" while it takes grades
     dates_over: bool = False
     confirmed: bool = False
+    registered: list[str] | None = None                     # a special evaluation's matrículas; None for all
 
 
 @dataclass
@@ -108,9 +111,13 @@ class Sega:
                     ev.closed = SPECIAL_CLOSED if tipo in SPECIAL else ORDINARY_CLOSED
 
     # ── the server side ──────────────────────────────────────────────────────
+    @staticmethod
+    def _listed(group: Group, ev: Evaluation) -> list[tuple[str, str]]:
+        return [s for s in group.students if ev.registered is None or s[0] in ev.registered]
+
     def _rows(self, group: Group, ev: Evaluation) -> list[dict]:
         rows = []
-        for n, (matricula, name) in enumerate(group.students):
+        for n, (matricula, name) in enumerate(self._listed(group, ev)):
             grade = ev.grades.get(matricula)
             rows.append({
                 "IdInscripcion": 900001 + n, "IddInscripcion": 900001 + n,
@@ -138,7 +145,7 @@ class Sega:
         except ValueError:
             return "Favor de seleccionar una fecha"
         sent = {str(row.get("Matricula")): row.get("Calificacion") for row in body.get("datos") or []}
-        if set(sent) != {m for m, _ in group.students} or any(str(v) not in GRADES for v in sent.values()):
+        if set(sent) != {m for m, _ in self._listed(group, ev)} or any(str(v) not in GRADES for v in sent.values()):
             return "Favor de capturar todas las calificaciones"
         ev.grades, ev.date = {m: str(v) for m, v in sent.items()}, fecha
         self.saves.append({"grupo": group.grupo, "evaluacion": dict((t, d) for t, _, d in EVALUATIONS)[

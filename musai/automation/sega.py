@@ -372,6 +372,63 @@ def dry_run_plan(sess, course, partial) -> dict:
             "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env}
 
 
+# A special period (Extraordinario, Título de Suficiencia) from the chat (December 21, 2026): its grades are the
+# registered students' exam grades, as the Grades page's SEGA preview shows them, never the whole enrolled roster.
+SPECIAL_REGISTRATIONS = "Check who is registered for {period} on the Special Exams page first."
+SPECIAL_MAPPING = "Assign {period}'s exam to it in the Activities tab first."
+SPECIAL_EMPTY = "Nobody is registered for {period}."
+SPECIAL_MISSING = "{count} registered students have no grade in {period} yet:"
+SPECIAL_MISSING_ONE = "1 registered student has no grade in {period} yet:"
+SPECIAL_WORDS = (SPECIAL_REGISTRATIONS, SPECIAL_MAPPING, SPECIAL_EMPTY, SPECIAL_MISSING, SPECIAL_MISSING_ONE)
+
+
+class SpecialNotReady(RuntimeError):
+    """Why a special period can't go to SEGA yet: a message template, its params, and who has no grade."""
+
+    def __init__(self, template: str, params: dict, missing: list[str] | None = None):
+        super().__init__(template)
+        self.template, self.params, self.missing = template, params, missing or []
+
+
+def special_plan(sess, course, partial) -> dict:
+    """What goes to SEGA for a special period: every registered student's exam grade (0-10), or SpecialNotReady.
+
+    The roster is the latest checked SEGA registration list matched to this course; a student registered
+    without a grade stops the whole period (SEGA must get the complete list, as for the scheduled save).
+    """
+    from sqlmodel import select
+    from musai.grading import sega_preview
+    from musai.models import Activity
+
+    activities = list(sess.exec(select(Activity).where(Activity.course_id == course.id)))
+    preview = sega_preview.periods(sess, course, [partial], activities)[0]
+    if preview["state"] == "registrations":
+        raise SpecialNotReady(SPECIAL_REGISTRATIONS, {"period": partial.name})
+    if preview["state"] != "captured":
+        raise SpecialNotReady(SPECIAL_MAPPING, {"period": partial.name})
+    students = preview["students"]
+    if not students:
+        raise SpecialNotReady(SPECIAL_EMPTY, {"period": partial.name})
+    missing = [student["name"] for student in students if student["grade"] is None]
+    if missing:
+        raise SpecialNotReady(SPECIAL_MISSING_ONE if len(missing) == 1 else SPECIAL_MISSING,
+                              {"period": partial.name, "count": len(missing)}, missing)
+    return {"names": {student["matricula"]: student["name"] for student in students},
+            "computed": {student["matricula"]: float(student["grade"]) for student in students},
+            "evaluacion": partial.sega_evaluacion, "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
+            "sega_group": sega_group_code(course.sega_group_label or course.group_code),
+            "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env,
+            "special": True, "exam_date": preview.get("date")}
+
+
+def period_plan(sess, course, partial) -> dict:
+    """`special_plan` for a special period, else `dry_run_plan`."""
+    from musai.sega_periods import is_special_period
+
+    return special_plan(sess, course, partial) if is_special_period(partial.sega_evaluacion) else \
+        dry_run_plan(sess, course, partial)
+
+
 def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool, with_state: bool = False):
     """One read-only SEGA session: open the exact group and evaluación, snapshot the grade table.
 
@@ -476,7 +533,10 @@ def dry_run_for_course(course_id: int, partial_id: int, *, user: str, password: 
         semester = active_semester(sess)
         if semester is None or course.semester_id != semester.id:
             raise RuntimeError("SEGA only takes grades for a course in the active semester.")
-        plan = dry_run_plan(sess, course, partial)
+        try:
+            plan = period_plan(sess, course, partial)
+        except SpecialNotReady:  # the review found it ready: something changed since
+            raise RuntimeError(CHANGED) from None
     if not plan["computed"]:
         raise RuntimeError("Recompute the period before checking SEGA.")
     if (group is not None and plan["sega_group"] != group) or (
@@ -510,7 +570,7 @@ def _record_dry_run(partial_id, group_code, evaluacion, env, computed, sega, dif
             sess.execute(update(Course).where(Course.id == course_id).values(id=Course.id))
             course, partial = sess.get(Course, course_id), sess.get(Partial, partial_id)
             try:
-                now = dry_run_plan(sess, course, partial) if course and partial else None
+                now = period_plan(sess, course, partial) if course and partial else None
             except RuntimeError:
                 now = None
             if now is None or not _same_plan(plan, now):

@@ -29,7 +29,8 @@ GONE = course_mapping.GONE
 CHANGED = "A grade changed since this proposal. Ask the Course Assistant again."
 UNAVAILABLE = "Partial grades aren't available for this course yet."
 NO_PERIODS = "This course has no grading periods yet. Set them up on the Weights page."
-SPECIAL = "Special exams are graded on the Special Exams page."
+SPECIAL = ("A special exam's grade is the exam itself, so there is nothing to compute. Ask who is registered, "
+           "or ask to send it to SEGA.")
 RECOMPUTE = "Recompute {period} first: its grades aren't saved in MUS+AI yet. Ask “Compute {period}”."
 SCALE = "Partial grades go from 0 to 10. Say the grade on that scale."
 NOTHING = "Nothing would change in {period}."
@@ -63,7 +64,8 @@ one course in MUS+AI. "periods" lists each period's id and name. Choose the inte
 - "extra": extra-credit points added to a student's period grade ("add 0.5 extra credit to Ana in
   Parcial 1", "dale 1 punto extra a Juan en el parcial 2"). 0 removes it.
 - "sega": send or upload a period's grades to SEGA, or check them against SEGA ("send Parcial 2 to
-  SEGA", "sube el parcial 1 a SEGA", "¿cómo quedaría el parcial 1 en SEGA?"). "date" is the
+  SEGA", "sube el parcial 1 a SEGA", "¿cómo quedaría el parcial 1 en SEGA?"), special exams too ("send the
+  Extraordinario to SEGA", "sube el título de suficiencia a SEGA"). "date" is the
   evaluation date for SEGA, as YYYY-MM-DD, only when the professor gives one ("with the date December
   12", "con fecha de hoy", "cambia la fecha a ayer"); "today" is the professor's date. Otherwise empty.
 - "unclear": anything else, or the period can't be told apart. Then write one short question in
@@ -281,11 +283,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         answer = {}
     answer = answer if isinstance(answer, dict) else {}
     if answer.get("intent") == SEGA and str(answer.get("period") or "") in periods:
-        from musai.sega_periods import is_special_period
-
         partial = periods[str(answer["period"])]
-        if is_special_period(partial.sega_evaluacion):
-            return turn(i18n.translate(SPECIAL, lang), "Sent special exams to their page: " + prompt)
         return course_sega.propose(professor=professor, course=course, partial=partial, prompt=prompt, lang=lang,
                                    chat_job=chat_job, date=str(answer.get("date") or ""))
     try:

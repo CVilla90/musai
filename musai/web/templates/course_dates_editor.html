@@ -1,3 +1,4 @@
+{% set activities_only = graded_activities and not grading_periods %}
 {% macro grading_scope() -%}
   {% if grading_some and grading_periods %}
   <span class="dates-grading-scope">
@@ -8,9 +9,18 @@
     {% for label in grading_periods %}<span class="dates-badge">{{ msg(label) }}</span>{% endfor %}
     {% endif %}
   </span>
-  {% else %}
+  {% elif not activities_only %}
   {{ t('Grade at period deadlines') }}
   {% endif %}
+  {% for activity in graded_activities %}
+  <span class="dates-activity">
+    {% if activity.at == 'close' %}
+    {{ t('Grade <strong>{activity}</strong> when it closes', activity=activity.name) }}
+    {% else %}
+    {{ t('Grade <strong>{activity}</strong> on <time>{time}</time>', activity=activity.name, time=activity.at) }}
+    {% endif %}
+  </span>
+  {% endfor %}
 {%- endmacro %}
 
 {% macro duration(name, value, label, minimum='', maximum=1440) %}
@@ -215,21 +225,35 @@
         <span data-grading-scope>{{ grading_scope() }}</span>
         {% if not scheduled_work %}<span class="dates-badge">{{ t('Currently unavailable') }}</span>{% endif %}
       </label>
-      <div data-late-options class="dates-scheduled">
-        <p class="dates-hint">{{ t('Grading runs at the original deadline and again if a late window closes.') }}</p>
+      <div data-late-options data-grading-options class="dates-scheduled">
+        {% if not activities_only %}
+        <p class="dates-hint">{{ t('MUS+AI grades whole periods at the original deadline and again if a late window closes.') }}</p>
+        {% endif %}
+        {% if graded_activities %}
+        <p class="dates-hint">{{ t('Individual grading includes only work submitted by the activity deadline.') }}</p>
+        {% endif %}
         <label class="dates-check">
-          <input type="checkbox" name="auto_sega" value="yes" {% if schedule.auto_sega %}checked{% endif %}>
-          {{ t('Save grades in SEGA automatically') }}
+          <input type="checkbox" name="auto_sega" value="yes"
+                 {% if activities_only %}disabled aria-describedby="dates-sega-limit"{% elif schedule.auto_sega %}checked{% endif %}>
+          {{ t('Automatically save period grades in SEGA') }}
         </label>
+        {% if activities_only %}
+        <p class="dates-hint" id="dates-sega-limit">{{ t('These grades stay in Moodle and MUS+AI. SEGA requires a whole period.') }}</p>
+        {% else %}
         <p class="dates-hint">{{ t('After the Gradebook update succeeds, MUS+AI saves the grades using SEGA’s existing date or, if blank, the original deadline.') }}
           {{ t('Only you can confirm grades in SEGA.') }}</p>
+        {% endif %}
       </div>
       {% if scheduled_runs %}
         <ul class="divide-y divide-line text-sm">
           {% for run in scheduled_runs %}
           <li class="flex flex-wrap justify-between items-center gap-2 py-2">
+            {% if run.stage == 'activity' %}
+            <span>{% if run.activity %}<strong>{{ run.activity }}</strong> · {% endif %}{{ t('Single activity') }} · {{ run.name }}</span>
+            {% else %}
             <span>{{ run.name }} · {{ t('Original deadline') if run.stage == 'original' else t('Late window close') }}</span>
-            <span class="text-muted">{{ run.time }} ·
+            {% endif %}
+            <span class="text-muted"><time>{{ run.time }}</time> ·
               {% if run.state == 'scheduled' %}{{ t('Scheduled') }}
               {% elif run.state == 'running' %}{{ t('Grading in progress') }}
               {% elif run.state == 'done' %}{{ t('Finished') }}
@@ -336,10 +360,10 @@
       {% endif %}
       {% if schedule.scheduled_grading %}
       <div class="dates-scheduled">
-        {% if grading_some %}{{ grading_scope() }}{% endif %}
+        {% if grading_some or graded_activities %}{{ grading_scope() }}{% endif %}
         <p>{{ t('Upcoming grading runs will be scheduled when the dates are verified.') }}</p>
         {% if schedule.auto_sega %}
-        <p class="dates-notice"><strong>{{ t('Successful runs will also save grades in SEGA.') }}</strong>
+        <p class="dates-notice"><strong>{{ t('MUS+AI will automatically save grades in SEGA for whole periods only.') }}</strong>
           {{ t('Only you can confirm grades in SEGA.') }}</p>
         {% endif %}
       </div>

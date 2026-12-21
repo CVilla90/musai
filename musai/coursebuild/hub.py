@@ -345,6 +345,10 @@ def _digits(phone: str) -> str:
 def _wa_me(phone: str) -> str:
     """A tappable link from the same number that is printed. Typed once, used twice."""
     d = _digits(phone)
+    # wa.me needs the country code. Every UACH number is Mexican, so ten digits typed without it
+    # ("614 555 1234", as Gemini also writes it) get Mexico's 52: wa.me/6145551234 reaches no one.
+    if len(d) == 10:
+        d = "52" + d
     return f"https://wa.me/{d}" if 8 <= len(d) <= 15 else ""
 
 

@@ -260,6 +260,18 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
+  {% elif result.home and result.home.approval and not result.home.saved %}
+  {# The pilot core: the home page's fields, saved and published in Moodle's top section on Approve. #}
+  <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/home/apply"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/home/apply" hx-swap="outerHTML" hx-disabled-elt="find button"
+        hx-sync="this:drop" hx-history="false" data-home-apply>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="partial-scope">{{ t("Approve saves these changes and publishes this course's home page in Moodle, at the top of the course.") }}</p>
+    <fieldset>
+      <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and publish') }}</button>
+    </fieldset>
+    <p role="status" tabindex="-1" hidden></p>
+  </form>
   {% elif result.message and result.message.approval and not result.message.sent and not result.message.replaced %}
   {# Task 23 step 7A: Approve opens the second step ("Send to N students"); nothing is sent from here. #}
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"

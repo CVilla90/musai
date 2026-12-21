@@ -511,6 +511,35 @@ def apply_weights(request: Request, course_id: int, job_id: int, csrf: str = For
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/home/apply")
+def apply_home(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve the chat's home page card: saved as the Home page saves it, then published (the pilot core)."""
+    from musai.assistant import course_hub
+    from musai.coursebuild import jobs as publish_jobs
+    from musai.web.app import templates
+
+    publish = None
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        job = _job(professor.email, course.id, job_id)
+        card = (job.get("result") or {}).get("home") or {}
+        if card.get("saved") or not course_hub.check(card, course, professor, job_id):
+            error = course_hub.GONE
+        else:
+            error, publish = course_hub.apply(sess, professor, course, card)
+        if not error:
+            course_hub.settle(job_id, publish, owner=professor.email)
+    url = f"/courses/{course_id}/hub"
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url if not error else f"/courses/{course_id}", status_code=303)
+    return templates.TemplateResponse(request, "content_home_result.html",
+                                      {"course": course, "error": error, "url": url, "job_id": publish,
+                                       "job": publish_jobs.get_job(publish) if publish else None},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/message/send")
 def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form(...), confirm_send: str = Form("")):
     """Send the chat's message card (task 23 step 7A). The card's Approve only opens the second step, a
@@ -1302,6 +1331,19 @@ def _weights(job_id, professor, course, params, memory):
     return result
 
 
+def _home(job_id, professor, course, params, memory):
+    """The course home page: the Home page's fields, as a card saved and published on Approve (the pilot core)."""
+    from musai.assistant import course_hub
+
+    started = monotonic()
+    trace(job_id, "home_started", course_id=course.id, result={"route": "home"}, message="Reading the home page…")
+    result = course_hub.propose(professor=professor, course=course, prompt=params["prompt"],
+                                lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
+    trace(job_id, "home_finished", ok=result["ok"], fields=len((result.get("home") or {}).get("changes") or []),
+          elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _inbox(job_id, professor, course, params, memory):
     """The Moodle inbox: the latest messages from this group's students, answered from (task 23 step 7A)."""
     from musai.assistant import course_inbox
@@ -1492,6 +1534,8 @@ def _propose(job_id, professor_id, params):
                 return _backup(job_id, professor, course, params)
             if kind == course_reader.RESTORE:
                 return _restore(job_id, professor, course, params)
+            if kind == course_reader.HOME:
+                return _home(job_id, professor, course, params, memory)
             if kind == course_reader.GRADING:
                 # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
                 return _grading(job_id, professor, course, params, memory)

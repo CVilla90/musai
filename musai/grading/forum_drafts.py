@@ -1,0 +1,342 @@
+"""Draft whole-forum grades from each student's posts, and save them in Moodle (the pilot core).
+
+The owner grades forums a lot (December 21, 2026): this gives a forum the same road as homework and
+quiz essays. A forum with a **whole-forum grade in points** (`grade_forum[modgrade_type]=point`, what the
+chat creates) is read through the calls Moodle's own forum grader makes:
+
+* `mod_forum_get_discussion_posts_by_userid` — one student's posts, and the posts they replied to;
+* `core_grades_grader_gradingpanel_point_external_fetch` — that student's current forum grade;
+* `core_grades_grader_gradingpanel_point_external_store` — the grade, saved only after the professor's
+  second confirmation, and read back with `fetch`.
+
+Students are the course's participants whose student email (`a<matrícula>@uach.mx`) matches MUS+AI's
+enrolment, read in the same session: Moodle user ids differ between spaces, so none is reused from storage.
+A forum graded with ratings (`assessed`) is refused: its grade comes from rating each post, in Moodle.
+
+A student's work goes to Gemini as text: their posts, the discussion names and a short excerpt of each post
+they replied to, without its author. Attached files are counted, not sent.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from datetime import datetime, timezone
+from html import unescape
+from urllib.parse import urlencode
+
+from playwright.sync_api import sync_playwright
+
+from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.grading.activity_grader import InventoryRefused
+from musai.grading.activity_submission import matricula_from_identity, open_mapped_course
+from musai.moodle_spaces import course_host
+from musai.sega_periods import normalized
+
+COMPONENT, ITEM = "mod_forum", "forum"
+FETCH = "core_grades_grader_gradingpanel_point_external_fetch"
+STORE = "core_grades_grader_gradingpanel_point_external_store"
+POSTS = "mod_forum_get_discussion_posts_by_userid"
+#: The most text one student's posts may have for a draft; past it the professor reads them in Moodle.
+MAX_TEXT = 24000
+#: The participants page is read at this size; a course that fills it is refused, never cut.
+ROSTER_PAGE = 200
+REPLY_EXCERPT = 400
+
+RATINGS = "This forum is graded with ratings on each post. Rate the posts in Moodle; MUS+AI reads the grade when the Gradebook refreshes."
+NOT_POINTS = "MUS+AI drafts forum grades for a whole-forum grade in points. Set one in the forum's settings, or grade it in Moodle."
+WORDS = (RATINGS, NOT_POINTS,
+         "Moodle did not confirm this forum's settings.",
+         "Moodle opened a different course space.",
+         "Moodle did not identify this forum.",
+         "The course has too many participants to read on one page. Grade this forum in Moodle.",
+         "More than one student matched the name. Use the student's full name or matrícula.",
+         "Open this forum in Moodle to assess these longer posts.",
+         "A proposed forum grade has missing or out-of-range data.",
+         "Moodle could not read this student's posts.",
+         "Moodle did not return the student's forum grade.")
+
+_TAGS = re.compile(r"<[^>]+>")
+_BODY_CLASSES = re.compile(r"<body\b[^>]*\bclass=\"([^\"]*)\"", re.I)
+
+
+def plain(html: str) -> str:
+    text = re.sub(r"<(br|/p|/div|/li|/h\d)\b[^>]*>", "\n", html or "", flags=re.I)
+    return re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n\n", unescape(_TAGS.sub("", text)))).strip()
+
+
+def forum_settings(data: dict) -> dict:
+    """`{instance, maximum, intro}` from the forum's own settings form, or a refusal that says why."""
+    kind = data.get("grade_forum[modgrade_type]") or ""
+    if kind != "point":
+        if (data.get("assessed") or "0") != "0":
+            raise InventoryRefused(RATINGS)
+        raise InventoryRefused(NOT_POINTS)
+    try:
+        maximum = float(data.get("grade_forum[modgrade_point]") or 0)
+    except ValueError:
+        maximum = 0
+    if not math.isfinite(maximum) or maximum <= 0 or not str(data.get("instance") or "").isdigit():
+        raise InventoryRefused("Moodle did not confirm this forum's settings.")
+    return {"instance": str(data["instance"]), "maximum": maximum, "intro": plain(data.get("introeditor[text]") or "")}
+
+
+def context_id(html: str, *, cmid, course_id) -> str:
+    """The forum's context id, from its page's `<body class>`, only when the page is this forum."""
+    match = _BODY_CLASSES.search(html or "")
+    classes = set(match.group(1).split()) if match else set()
+    contexts = [name.removeprefix("context-") for name in classes if re.fullmatch(r"context-\d+", name)]
+    if {f"cmid-{cmid}", f"course-{course_id}"} - classes or len(contexts) != 1:
+        raise InventoryRefused("Moodle did not identify this forum.")
+    return contexts[0]
+
+
+def students(raw: dict, expected: set[str]) -> dict[str, dict]:
+    """`{moodle_user_id: {matricula, name}}` for the participants enrolled in MUS+AI as students."""
+    rows = raw.get("rows") or []
+    if len(rows) >= ROSTER_PAGE:
+        raise InventoryRefused("The course has too many participants to read on one page. Grade this forum in Moodle.")
+    found = {}
+    for row in rows:
+        uid, matricula = str(row.get("user_id") or ""), matricula_from_identity(row.get("email") or "")
+        if uid.isdigit() and matricula and matricula in expected and uid != str(raw.get("me") or ""):
+            found[uid] = {"matricula": matricula, "name": " ".join(str(row.get("name") or "").split())}
+    return found
+
+
+def only(found: dict[str, dict], student: str) -> dict[str, dict]:
+    """The one student the professor named (full name or matrícula), or everyone."""
+    if not student:
+        return found
+    wanted = normalized(student)
+    matches = {uid: item for uid, item in found.items()
+               if wanted == normalized(item["name"]) or wanted.removeprefix("A") == item["matricula"]}
+    if len(matches) > 1:
+        raise InventoryRefused("More than one student matched the name. Use the student's full name or matrícula.")
+    return matches
+
+
+def user_posts(payload: dict, uid: str, *, until: datetime | None = None) -> list[dict]:
+    """The student's own posts, oldest first, each with the excerpt of the post it replies to."""
+    posts = []
+    for discussion in (payload or {}).get("discussions") or []:
+        container = discussion.get("posts") or {}
+        parents = {str(post.get("id")): post for post in container.get("parentposts") or []}
+        for post in container.get("userposts") or []:
+            if str((post.get("author") or {}).get("id")) != uid or post.get("isdeleted"):
+                continue
+            created = int(post.get("timecreated") or 0)
+            if until is not None and created > until.timestamp():
+                continue
+            parent = parents.get(str(post.get("parentid") or ""))
+            posts.append({"id": str(post.get("id")), "discussion": plain(discussion.get("name") or ""),
+                          "subject": plain(post.get("subject") or ""), "text": plain(post.get("message") or ""),
+                          "files": len(post.get("attachments") or []), "created": created,
+                          "modified": int(post.get("timemodified") or created),
+                          "reply_to": plain((parent or {}).get("message") or "")[:REPLY_EXCERPT]})
+    return sorted(posts, key=lambda post: (post["created"], post["id"]))
+
+
+def evidence(posts: list[dict]) -> str:
+    blocks = []
+    for number, post in enumerate(posts, 1):
+        # Counted here: Gemini told a 12-word post it met a 60-word minimum (live check, December 21, 2026).
+        words = len(post["text"].split())
+        kind = "a reply" if post["reply_to"] else "a new post"
+        lines = [f"Post {number} · {kind} · {words} words · discussion: {post['discussion']}"]
+        if post["reply_to"]:
+            lines.append(f"(A reply to a classmate's post that begins: {post['reply_to']})")
+        lines.append(f"{post['subject']}\n{post['text']}".strip())
+        if post["files"]:
+            lines.append(f"[{post['files']} attached file(s), not shown]")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def fingerprint(posts: list[dict]) -> str:
+    parts = [[post[key] for key in ("id", "discussion", "subject", "text", "files", "modified")] for post in posts]
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+def current_grade(payload: dict):
+    """The student's forum grade, or None when Moodle has none. A payload without `grade` is refused."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("grade"), dict):
+        raise InventoryRefused("Moodle did not return the student's forum grade.")
+    if payload.get("hasgrade") is False:
+        return None
+    value = payload["grade"].get("grade")
+    try:
+        number = float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        number = None
+    return number if number is not None and math.isfinite(number) and number >= 0 else None
+
+
+class Forum:
+    """One forum, read and graded through the professor's own Moodle session."""
+
+    def __init__(self, page, host: str, course, activity):
+        from musai.coursebuild.content_moodle import MODULE_FORM, ContentMoodle
+
+        self.page, self.host, self.course, self.activity = page, host, course, activity
+        self.cmid, self.idc = str(activity.moodle_cmid), str(course.moodle_course_id)
+        self.site = ContentMoodle(page, f"https://{host}", self.idc, page.evaluate("window.M?.cfg?.sesskey") or "")
+        form = self.site.form(f"{MODULE_FORM}?update={self.cmid}", {"course": self.idc, "update": self.cmid})
+        if form["data"].get("modulename") not in (None, "forum"):
+            raise InventoryRefused("Moodle did not identify this forum.")
+        self.settings = forum_settings(form["data"])
+        view = self.site.request(f"/mod/forum/view.php?id={self.cmid}")
+        self.context = context_id(view.text(), cmid=self.cmid, course_id=self.idc)
+
+    def call(self, method: str, **args):
+        response = self.site.request("/lib/ajax/service.php", method="POST",
+                                     params={"sesskey": self.site.key, "info": method},
+                                     data=[{"index": 0, "methodname": method, "args": args}])
+        try:
+            item = response.json()[0]
+            if not item.get("error"):
+                data = item["data"]
+                return json.loads(data) if isinstance(data, str) else data
+        except (ValueError, KeyError, IndexError, TypeError):
+            pass
+        raise InventoryRefused("Moodle could not read this student's posts." if method == POSTS
+                               else "Moodle did not return the student's forum grade.")
+
+    def roster(self, expected: set[str]) -> dict[str, dict]:
+        from musai.automation.messaging import _ROSTER_JS
+
+        self.page.goto(f"https://{self.host}/user/index.php?id={self.idc}&perpage={ROSTER_PAGE}",
+                       wait_until="domcontentloaded", timeout=30000)
+        if not self.page.locator(f"body.course-{self.idc}").count():
+            raise InventoryRefused("Moodle opened a different course space.")
+        return students(self.page.evaluate(_ROSTER_JS), expected)
+
+    def posts(self, uid: str, *, until=None) -> list[dict]:
+        return user_posts(self.call(POSTS, userid=int(uid), cmid=int(self.cmid)), uid, until=until)
+
+    def grade(self, uid: str):
+        return current_grade(self.call(FETCH, component=COMPONENT, contextid=int(self.context), itemname=ITEM,
+                                       gradeduserid=int(uid)))
+
+    def store(self, uid: str, grade: float):
+        return self.call(STORE, component=COMPONENT, contextid=int(self.context), itemname=ITEM,
+                         gradeduserid=int(uid), notifyuser=False, formdata=urlencode({"grade": _mark(grade)}))
+
+
+def _mark(value) -> str:
+    return f"{round(float(value), 2):g}"
+
+
+def _enrolled(course) -> set[str]:
+    from sqlmodel import Session, select
+
+    from musai.db import engine
+    from musai.models import Enrollment, Student
+
+    with Session(engine) as sess:
+        return set(sess.exec(select(Student.matricula).join(Enrollment, Enrollment.student_id == Student.id)
+                             .where(Enrollment.course_id == course.id)).all())
+
+
+def _open(pw, course, identity):
+    browser = pw.chromium.launch(headless=True)
+    page, host = open_mapped_course(browser.new_context(accept_downloads=False), course, identity)
+    if host != course_host(course):
+        browser.close()
+        raise InventoryRefused("Moodle opened a different course space.")
+    return browser, page, host
+
+
+def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
+          allowed_matriculas=None, submission_interval=None, closes_at=None):
+    """`{plans, unavailable}` for the students who posted and have no forum grade yet. Saves nothing."""
+    from musai.grading.assignment_drafts import review_evidence
+
+    until = (submission_interval or (None, None))[1] or closes_at
+    until = until.replace(tzinfo=timezone.utc) if isinstance(until, datetime) and until.tzinfo is None else until
+    expected = _enrolled(course)
+    if allowed_matriculas is not None:
+        expected &= set(allowed_matriculas)
+    ensure_subprocess_capable_loop()
+    waiting = []
+    with sync_playwright() as pw:
+        browser, page, host = _open(pw, course, identity)
+        try:
+            forum = Forum(page, host, course, activity)
+            on_step("Reading the forum's participants…")
+            people = only(forum.roster(expected), student)
+            for index, (uid, person) in enumerate(people.items(), 1):
+                on_step(f"Reading forum posts for student {index} of {len(people)}…")
+                posts = forum.posts(uid, until=until)
+                if posts and forum.grade(uid) is None:
+                    waiting.append((uid, person, posts))
+        finally:
+            browser.close()
+    if student and not people:
+        return {"plans": [], "unavailable": [], "state": "student_not_found"}
+    settings, plans, unavailable = forum.settings, [], []
+    instructions = f"Forum: {activity.name}\n{settings['intro']}".strip()
+    for index, (uid, person, posts) in enumerate(waiting, 1):
+        on_step(f"Drafting forum grade {index} of {len(waiting)}…")
+        try:
+            text = evidence(posts)
+            if len(text) > MAX_TEXT:
+                raise ValueError("Open this forum in Moodle to assess these longer posts.")
+            review = review_evidence(instructions, activity.rubric or "", [text], owner=owner, is_admin=is_admin)
+            if review.score_percent is None:
+                raise ValueError(review.feedback)
+            plan = {"full_name": person["name"], "proposed_grade": round(settings["maximum"] * review.score_percent / 100, 2),
+                    "maximum_points": settings["maximum"], "proposed_feedback": review.feedback,
+                    "criteria": [{"label": rule} for rule in review.criteria], "posts": len(posts)}
+            if for_save:
+                plan.update(matricula=person["matricula"], moodle_user_id=uid, evidence_hash=fingerprint(posts),
+                            until=until.isoformat() if until else None, instructor_note=review.instructor_note)
+            plans.append(plan)
+        except ValueError as exc:
+            unavailable.append({"name": person["name"], "reason": str(exc), "matricula": person["matricula"]})
+    return {"plans": plans, "unavailable": unavailable, "inferred_criteria": not bool(activity.rubric)}
+
+
+def _valid(plan) -> bool:
+    try:
+        maximum, grade = float(plan["maximum_points"]), float(plan["proposed_grade"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (str(plan.get("moodle_user_id") or "").isdigit() and bool(plan.get("matricula"))
+            and bool(plan.get("evidence_hash")) and math.isfinite(grade) and 0 < maximum and 0 <= grade <= maximum)
+
+
+def save_marks(course, activity, identity, plans, *, on_step):
+    """Save the approved grades: each one only if the student's posts are unchanged and still ungraded,
+    then read back. `{saved, uncertain}` like the quiz and assignment writers."""
+    if not plans or not all(_valid(plan) for plan in plans) or len({p["moodle_user_id"] for p in plans}) != len(plans):
+        raise InventoryRefused("A proposed forum grade has missing or out-of-range data.")
+    ensure_subprocess_capable_loop()
+    saved, uncertain = [], 0
+    with sync_playwright() as pw:
+        browser, page, host = _open(pw, course, identity)
+        try:
+            forum = Forum(page, host, course, activity)
+            if any(abs(float(plan["maximum_points"]) - forum.settings["maximum"]) > 1e-9 for plan in plans):
+                raise InventoryRefused("Moodle did not confirm this forum's settings.")
+            on_step("Saving forum grades in Moodle…")
+            for plan in plans:
+                uid = plan["moodle_user_id"]
+                until = datetime.fromisoformat(plan["until"]) if plan.get("until") else None
+                if fingerprint(forum.posts(uid, until=until)) != plan["evidence_hash"] or forum.grade(uid) is not None:
+                    continue
+                try:
+                    forum.store(uid, plan["proposed_grade"])
+                except InventoryRefused:
+                    uncertain += 1
+                    continue
+                after = forum.grade(uid)
+                if after is not None and abs(after - float(plan["proposed_grade"])) < 0.005:
+                    saved.append(plan)
+                else:
+                    uncertain += 1
+        finally:
+            browser.close()
+    return {"saved": saved, "uncertain": uncertain}

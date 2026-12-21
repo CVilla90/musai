@@ -126,8 +126,6 @@
           {% endif %}
           {% if row.action == 'mapping' %}
           <a class="btn btn-ghost" href="/courses/{{ course.id }}/activities">{{ t('Review mapping') }}</a>
-          {% elif row.action == 'moodle' %}
-          {{ grading_moodle_link(activity, moodle_host) }}
           {% elif row.action == 'gradebook' %}
           <a class="btn btn-ghost" href="/courses/{{ course.id }}/grades?view=detailed">{{ t('Enter marks in Gradebook') }}</a>
           {% elif row.action == 'draft' %}

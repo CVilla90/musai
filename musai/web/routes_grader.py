@@ -17,7 +17,7 @@ from musai.automation import credentials
 from musai.config import settings
 from musai.coursedates import store as dates_store
 from musai.db import engine
-from musai.grading import activity_grader, activity_writer, assignment_drafts, automatic, methods, queue, quiz_drafts, status
+from musai.grading import activity_grader, activity_writer, automatic, methods, queue, status
 from musai.models import Activity, Course, Professor
 from musai.moodle_spaces import course_host
 from musai.web import activity_views
@@ -253,8 +253,7 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
     identity = identity or credentials.resolve_for_professor(professor)
     for activity in activities:
         try:
-            grader = quiz_drafts if activity.moodle_modname == "quiz" else assignment_drafts
-            draft = grader.draft(course, activity, identity, owner=professor.email,
+            draft = automatic.drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email,
                                  is_admin=professor.is_admin, student=student, on_step=on_step)
         except activity_grader.InventoryRefused as exc:
             results[str(activity.id)] = {"state": "unavailable", "reason": str(exc)}

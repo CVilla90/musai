@@ -14,7 +14,8 @@ FILTERS = ("method", "period", "category", "sort")
 GRADER_FILTERS = (*FILTERS, "status")
 SORTS = ("name", "method", "period", "category")
 UNASSIGNED_PERIOD = "unassigned"
-ASSISTED_MODULES = {"assign", "quiz"}
+# Forums joined on December 21, 2026 (the pilot core): a whole-forum grade in points (`forum_drafts`).
+ASSISTED_MODULES = {"assign", "quiz", "forum"}
 _PROMPT = re.compile(r"^¿?\s*(?:(?:please|por favor)[ ,]+|(?:go ahead and|can you|could you|puedes|podrías|podrias)\s+)?"
                      r"(?:grade|califica|calificar|calificame|califícame)\s+(.+?)\??$", re.I)
 _TARGET = re.compile(r"\s+(?:only\s+for\b|just\s+for\b|for\b|solo\s+para\b|para\b)\s+", re.I)
@@ -63,8 +64,6 @@ def activity_rows(activities, partials, overrides, detected, unassigned_ids, cat
             else "check" if method in {"moodle", "instructor"}
             else "draft" if method in {"assistant", "mixed", "review"} and activity.moodle_cmid
                  and activity.moodle_modname in ASSISTED_MODULES
-            else "moodle" if method in {"assistant", "mixed"} and activity.moodle_cmid
-                 and activity.moodle_modname == "forum"
             else "mapping"
         )
         result.append({"activity": activity, "method": method, "action": action, "settings": config,

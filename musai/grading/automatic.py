@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from musai import jobs
 from musai.audit import log as audit_log
-from musai.grading import activity_submission_writer, assignment_drafts, queue, quiz_drafts, quiz_writer, status
+from musai.grading import activity_submission_writer, assignment_drafts, forum_drafts, queue, quiz_drafts, quiz_writer, status
 from musai.grading.activity_grader import InventoryRefused
 from musai.grading.ingest import protected_activity_ids
 from musai.models import Course
@@ -28,9 +28,16 @@ def _check_scope(engine, course, activity, action):
             raise InventoryRefused("This activity is managed through the recovery grading workflow.")
 
 
+def drafter(modname):
+    """The module that drafts this kind of activity's grades: quiz essays, forums, or homework."""
+    return {"quiz": quiz_drafts, "forum": forum_drafts}.get(modname, assignment_drafts)
+
+
 def _write(course, activity, identity, plans, step):
     if activity.moodle_modname == "quiz":
         return quiz_writer.save_marks(course, activity, identity, plans, on_step=step)
+    if activity.moodle_modname == "forum":
+        return forum_drafts.save_marks(course, activity, identity, plans, on_step=step)
     receipt = activity_submission_writer.write_submission_plans(
         course=course, activity=activity, identity=identity, expected_plans=plans, marks_only=True, on_step=step)
     verified = {row["moodle_user_id"] for row in receipt.get("results", ()) if row["outcome"] == "saved"}
@@ -55,8 +62,7 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
             if action == "check":
                 imports.append(activity.id)
                 continue
-            grader = quiz_drafts if activity.moodle_modname == "quiz" else assignment_drafts
-            draft = grader.draft(course, activity, identity, owner=professor.email, is_admin=professor.is_admin,
+            draft = drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email, is_admin=professor.is_admin,
                                  student=student, on_step=step, for_save=True,
                                  **((draft_options or {}).get(activity.id, {})))
         except InventoryRefused as exc:

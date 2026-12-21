@@ -1,4 +1,4 @@
-{% from "content_thread.html" import answer_body, dates_review, expired, mark, sega_review with context %}
+{% from "content_thread.html" import answer_body, dates_review, expired, inbox_review, mark, sega_review with context %}
 {% from "content_questions.html" import review_questions with context %}
 {% set result = content_job.result %}
 {% set moodle_origin = 'https://' ~ result.moodle_host if result.moodle_host else content_origin %}
@@ -98,14 +98,15 @@
     <span class="spin content-status-icon" aria-hidden="true"></span>{{ t('Preparing activity backup…') }}
   </button>
   {% else %}
+  {% set message_step = result.steps[-1].msg if result.steps and result.route in ('inbox', 'message') else '' %}
   <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink">
     {{ mark() }}
-    {{ t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Working out the new dates…') if result.route == 'dates' else t('Checking where activities count…') if result.route == 'mapping' else t('Preparing your proposal…') }}
+    {{ msg(message_step) if message_step else t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Working out the new dates…') if result.route == 'dates' else t('Checking where activities count…') if result.route == 'mapping' else t('Preparing your proposal…') }}
   </h3>
   {% endif %}
   {% if content_job.pausing %}
   <p class="mt-2 text-sm text-muted">{{ t('Pausing after the current step…') }}</p>
-  {% elif result.steps and msg(result.steps[-1].msg) not in (t('Looking it up…'), t('Working out the new dates…'), t('Checking where activities count…')) %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+  {% elif not message_step and result.steps and msg(result.steps[-1].msg) not in (t('Looking it up…'), t('Working out the new dates…'), t('Checking where activities count…')) %}<p class="mt-2 text-sm text-muted">{{ msg(result.steps[-1].msg) }}</p>{% endif %}
   <p class="mt-2 text-sm text-muted" data-content-connection hidden>{{ t('Reconnecting to check progress…') }}</p>
   {% if content_job.can_pause %}
   <form class="mt-3" method="post" action="{{ assistant_url }}/{{ content_job.id }}/pause">
@@ -154,6 +155,8 @@
   {% if result.answer %}
   {% if result.partials %}{% include "content_partials_review.html" %}
   {% elif result.weights %}{% include "content_weights_review.html" %}
+  {% elif result.inbox %}{{ inbox_review(result) }}
+  {% elif result.message %}{% include "content_message_review.html" %}
   {% elif result.sega %}{{ sega_review(content_job) }}
   {% elif result.dates %}{{ dates_review(content_job) }}
   {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
@@ -255,11 +258,7 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
-  {% elif result.message and result.message.sent %}
-  {% with error='', confirm=false, card=result.message, url='/courses/' ~ course.id ~ '/mensajes#message-' ~ result.message.sent %}
-    {% include "content_message_result.html" %}
-  {% endwith %}
-  {% elif result.message and result.message.approval %}
+  {% elif result.message and result.message.approval and not result.message.sent %}
   {# Task 23 step 7A: Approve opens the second step ("Send to N students"); nothing is sent from here. #}
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/message/send" hx-swap="outerHTML" hx-disabled-elt="find button"

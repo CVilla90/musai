@@ -51,6 +51,25 @@
   {% if decision and decision.preview %}</details>{% endif %}
 {%- endmacro %}
 
+{% macro inbox_review(result, history=false) -%}
+  {# A successful read appends one source paragraph. Keep it separate from the answer,
+     including when the last sentence is a list item or a quotation. #}
+  {% set count = result.inbox.count %}
+  {% set body, separator, footer = result.answer.text.rpartition('\n\n') %}
+  <div class="chat-inbox" hx-history="false">
+    <div class="assistant-markdown prose text-ink" data-answer-text>{{ (body if count and separator else result.answer.text) | assistant_markdown }}</div>
+    <div class="inbox-source">
+      {% if count and separator and not history %}
+      <p>{{ footer if count > 1 else t('Just checked 1 recent Moodle message from a student in this group.') ~ ' ' ~ t('Nothing was marked as read.') }}</p>
+      {% elif count %}
+      <p>{{ t('Read 1 recent Moodle message from this group.') if count == 1 else t('Read {count} recent Moodle messages from this group.', count=count) }}
+        {{ t('Nothing was marked as read.') }}</p>
+      {% endif %}
+      <a class="partial-link" data-answer-review href="{{ result.answer.review_url }}">{{ t('Open Messages') }} →</a>
+    </div>
+  </div>
+{%- endmacro %}
+
 {% macro dates_review(job) -%}
   {% set answer, dates = job.result.answer, job.result.dates %}
   <details class="chat-dates" {% if dates.graded_activities %}data-graded-activities{% endif %} {% if not dates.applied %}open{% endif %}>
@@ -164,6 +183,10 @@
       {{ dates_review(job) }}
       {% elif result.weights %}
       {% with history=true %}{% include "content_weights_review.html" %}{% endwith %}
+      {% elif result.inbox %}
+      {{ inbox_review(result, history=true) }}
+      {% elif result.message %}
+      {% with history=true %}{% include "content_message_review.html" %}{% endwith %}
       {% elif result.partials %}
       {% include "content_partials_review.html" %}
       {% if result.partials.saved %}
@@ -176,11 +199,6 @@
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}
-      {% endif %}
-      {% if result.message and result.message.sent %}
-      {% with error='', confirm=false, card=result.message, url='/courses/' ~ course.id ~ '/mensajes#message-' ~ result.message.sent %}
-        {% include "content_message_result.html" %}
-      {% endwith %}
       {% endif %}
       {% if local and (local.saved or local.declined) %}
       <p class="chat-local-outcome">{{ msg('Declined. Nothing was saved.') if local.declined else msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}</p>

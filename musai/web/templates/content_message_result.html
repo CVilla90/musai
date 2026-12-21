@@ -1,4 +1,4 @@
-{# Task 23 step 7A: the message card's second step, its receipt, or its refusal. Minimal: Codex styles it. #}
+{# Task 23 step 7A. A job id means sending started. Per-student receipts live on Messages. #}
 {% set count = (card.recipients or [])|length %}
 {% if error %}
 <div class="partial-result" role="alert" data-message-refused tabindex="-1">
@@ -6,26 +6,31 @@
 </div>
 {% elif confirm %}
 {# The second, distinct confirmation (the owner, December 20, 2026): this click sends it, live. #}
-<form class="chat-grading" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"
+<form class="schedule-confirm message-confirm" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"
       hx-post="{{ assistant_url }}/{{ content_job.id }}/message/send" hx-swap="outerHTML" hx-disabled-elt="find button"
-      hx-sync="this:drop" hx-history="false" data-message-confirm tabindex="-1">
+      hx-sync="this:drop" hx-history="false" data-message-confirm tabindex="-1" aria-labelledby="message-confirm-{{ content_job.id }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <div class="chat-grading-scope">
+  <div class="chat-grading-scope" id="message-confirm-{{ content_job.id }}">
     <span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
     <strong>{{ course.group_code }}</strong>
+    <span>{{ t('1 student') if count == 1 else t('{count} students', count=count) }}</span>
   </div>
-  <fieldset>
+  <p>{{ t('Each selected student gets a separate Moodle message.') }}</p>
+  <fieldset class="schedule-actions">
+    <button class="btn btn-ghost" type="button" data-message-cancel>{{ t('Not now') }}</button>
     <button class="btn btn-change" type="submit" name="confirm_send" value="yes">
       {{ t('Send to 1 student') if count == 1 else t('Send to {count} students', count=count) }}
     </button>
   </fieldset>
-  <p role="status" tabindex="-1" hidden></p>
+  <p role="status" tabindex="-1" hidden>{{ t('Sending to Moodle…') }}</p>
 </form>
 {% else %}
 <p class="partial-result" role="status" data-message-sent tabindex="-1">
-  <span><span aria-hidden="true">✓</span>
-    {{ msg('Sending to 1 student. The receipt is on the Messages page.') if count == 1
-       else t('Sending to {count} students. The receipts are on the Messages page.', count=count) }}</span>
+  <span>
+    {% if card.sent %}{{ t('Sending started. Check Messages for delivery details.') }}
+    {% elif count == 1 %}{{ msg('Sending to 1 student. The receipt is on the Messages page.') }}
+    {% else %}{{ t('Sending to {count} students. The receipts are on the Messages page.', count=count) }}{% endif %}
+  </span>
   <a class="partial-link" data-answer-review href="{{ url }}">{{ t('See the messages') }} →</a>
 </p>
 {% endif %}

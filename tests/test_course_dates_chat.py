@@ -364,3 +364,93 @@ def test_capacitacion_opens_dates_and_the_gradebook_for_the_owners_testing_only(
     monkeypatch.setattr(moodle_spaces, "development_access", lambda professor: False)
     with Session(engine) as sess:
         assert not moodle_spaces.dates_and_gradebook(sess.get(Professor, professor_id), sess.get(Course, staging_id))
+
+
+# ── Late work from the chat (the owner, December 21, 2026: "a different base grade for a later window") ──
+
+def test_a_period_gets_its_own_late_window_and_base():
+    current = _plan()
+    draft = course_dates.plan_date_change(current, {"periods": [
+        {"period": "PARCIAL 2", "late": {"days": 3, "base": 70}}]}, DEFINITIONS)
+    late = draft.windows["PARCIAL 2"].late
+    assert (late.enabled, late.minutes, late.base) == (True, 3 * 1440, 70)
+    assert draft.windows["PARCIAL 1"].late is None and not draft.late.enabled  # nothing else changes
+    rows = course_dates.late_changes(current, draft, DEFINITIONS)
+    assert rows == [{"key": "PARCIAL 2", "label": "Partial 2", "custom": False,
+                     "before": (False, "", None), "after": (True, "2027-04-07 23:59", 70)}]
+    assert course_dates.changed_periods(current, draft, DEFINITIONS) == []
+    text = course_dates.describe(current, draft, [], 2, "en", late=rows)
+    assert "- **Partial 2**, late work: off → until 2027-04-07 23:59, worth 70%" in text
+    assert "- **Parcial 2**, entregas tardías: desactivada → hasta 2027-04-07 23:59, valen 70%" in course_dates.describe(
+        current, draft, [], 2, "es", late=rows)
+
+
+def test_late_work_for_the_whole_course_an_exact_close_and_turning_it_off():
+    current = _plan()
+    every = course_dates.plan_date_change(current, {"course_late": {"until_course_end": True, "base": 80}}, DEFINITIONS)
+    assert every.late.enabled and every.late.base == 80 and every.late.minutes is None
+    assert [row["key"] for row in course_dates.late_changes(current, every, DEFINITIONS)] == [
+        "PARCIAL 1", "PARCIAL 2", "EXAMEN FINAL ORDINARIO"]
+    # A period's own late work in the same request wins over the course's.
+    mixed = course_dates.plan_date_change(current, {"course_late": {"days": 2, "base": 80}, "periods": [
+        {"period": "PARCIAL 1", "late": {"closes": "2027-02-26 18:00", "base": 60}}]}, DEFINITIONS)
+    assert mixed.windows["PARCIAL 1"].late.ends == datetime(2027, 2, 26, 18, 0) and mixed.windows["PARCIAL 1"].late.base == 60
+    assert mixed.windows["PARCIAL 2"].late is None and mixed.late.minutes == 2 * 1440
+    # Only the base changes: the window keeps its length.
+    rebased = course_dates.plan_date_change(mixed, {"periods": [{"period": "PARCIAL 1", "late": {"base": 50}}]}, DEFINITIONS)
+    assert rebased.windows["PARCIAL 1"].late.ends == datetime(2027, 2, 26, 18, 0) and rebased.windows["PARCIAL 1"].late.base == 50
+    off = course_dates.plan_date_change(mixed, {"periods": [{"period": "PARCIAL 1", "late": {"enabled": False}}]}, DEFINITIONS)
+    assert not off.windows["PARCIAL 1"].late.enabled
+    assert course_dates.late_changes(mixed, off, DEFINITIONS)[0]["after"] == (False, "", None)
+    # Moving a period moves its exact late close with it.
+    moved = course_dates.plan_date_change(mixed, {"periods": [{"period": "PARCIAL 1", "move_days": 7}]}, DEFINITIONS)
+    assert moved.windows["PARCIAL 1"].late.ends == datetime(2027, 3, 5, 18, 0)
+
+
+@pytest.mark.parametrize("late", [{"base": 120}, {"base": -5}, {"days": 0, "closes": "2027-04-08", "base": 70},
+                                  {"days": 3, "until_course_end": True}, {"days": 90}, {"surprise": 1}, {},
+                                  {"closes": "2027-04-01 10:00"}, {"enabled": "no"}])
+def test_late_work_that_cannot_be_planned_is_refused(late):
+    if late == {"days": 0, "closes": "2027-04-08", "base": 70}:
+        # "days": 0 counts as not given: this one is a valid exact close.
+        assert course_dates.plan_date_change(_plan(), {"periods": [{"period": "PARCIAL 2", "late": late}]}, DEFINITIONS)
+        return
+    with pytest.raises((editor.DateError, ValueError)):
+        course_dates.plan_date_change(_plan(), {"periods": [{"period": "PARCIAL 2", "late": late}]}, DEFINITIONS)
+
+
+def test_special_exams_take_no_late_work():
+    definitions = DEFINITIONS + [{"key": "EXTRAORDINARIO", "label": "Extraordinary exam", "special": True}]
+    plan = _plan().model_copy(update={"ends": date(2027, 5, 2), "windows": {**_plan().windows, "EXTRAORDINARIO": editor.Window(
+        opens=datetime(2027, 5, 10), closes=datetime(2027, 5, 12, 23, 59))}})
+    with pytest.raises(editor.DateError, match="late extensions for regular periods"):
+        course_dates.plan_date_change(plan, {"periods": [{"period": "EXTRAORDINARIO", "late": {"days": 2}}]}, definitions)
+    everyone = course_dates.plan_date_change(plan, {"course_late": {"days": 2, "base": 70}}, definitions)
+    assert "EXTRAORDINARIO" not in {row["key"] for row in course_dates.late_changes(plan, everyone, definitions)}
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_a_late_window_asked_in_the_chat_is_confirmed_and_saved(my_course, sign_in, monkeypatch, switch):
+    """Only late work changes: the card still counts it as a change, offers the confirm, and saves the policy.
+    With the owner's scheduled-work switch off, late work can't open on its own, and the chat says so."""
+    from musai import scheduled_work
+    from musai.db import engine
+
+    monkeypatch.setattr(scheduled_work, "enabled", lambda sess=None: switch)
+    client, _professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "late": {"days": 3, "base": 70}}]})
+    result = job["result"]
+    if not switch:
+        assert "Scheduled work is off" in result["answer"]["text"] and "late work" not in result["answer"]["text"]
+        assert not result.get("dates")
+        return
+    assert "late work: off → until" in result["answer"]["text"] and "worth 70%" in result["answer"]["text"]
+    assert result["dates"]["approval"] and result["answer"]["applicable"]
+    assert "late work until" in result["proposal"]["memo"]
+    done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply",
+                       data={"csrf": csrf}, headers={"HX-Request": "true"})
+    assert done.status_code == 200 and len(launched) == 1
+    with Session(engine) as sess:
+        terms, _ = editor.definitions(sess, course)
+        late = editor.load(sess, course, terms).windows["PARCIAL 1"].late
+    assert (late.enabled, late.minutes, late.base) == (True, 3 * 1440, 70)

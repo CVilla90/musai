@@ -2846,6 +2846,11 @@ CATALOGUE: dict[str, str] = {
     "A proposed forum grade has missing or out-of-range data.": "Una calificación de foro propuesta tiene datos faltantes o fuera de rango.",
     "Moodle could not read this student's posts.": "Moodle no pudo leer las publicaciones de este estudiante.",
     "Moodle did not return the student's forum grade.": "Moodle no devolvió la calificación de foro del estudiante.",
+    "- **{period}**, late work: {before} → {after}": "- **{period}**, entregas tardías: {before} → {after}",
+    "until {close}, worth {base}%": "hasta {close}, valen {base}%",
+    "Give late work's worth as a percent from 0 to 100.": "Indica cuánto valen las entregas tardías, como porcentaje de 0 a 100.",
+    "Give late work one end: a number of days, a date, or the end of the course.": "Indica un solo cierre para las entregas tardías: un número de días, una fecha o el fin del curso.",
+    "Late work can stay open from 1 to 60 days after the close.": "Las entregas tardías pueden quedar abiertas de 1 a 60 días después del cierre.",
     "Drag and drop": "Arrastrar y soltar",
     "Extra words": "Palabras de más",
 }

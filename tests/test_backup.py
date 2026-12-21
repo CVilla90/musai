@@ -147,8 +147,10 @@ def test_the_filename_survives_url_escaping():
 
 
 def test_credentials_are_checked_before_a_browser_exists(monkeypatch):
-    monkeypatch.setattr(B.settings, "uach_username", "", raising=False)
-    monkeypatch.setattr(B.settings, "uach_password", "", raising=False)
+    from musai.config import settings
+
+    monkeypatch.setattr(settings, "uach_username", "", raising=False)
+    monkeypatch.setattr(settings, "uach_password", "", raising=False)
     with pytest.raises(B.BackupAborted, match="credentials missing"):
         B.backup_course(idc="9023")
 

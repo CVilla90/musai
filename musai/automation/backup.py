@@ -48,9 +48,7 @@ from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.credentials import CredentialsMissing, resolve
-from musai.automation.moodle_export import (_find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host,
-                                            space_refusal)
-from musai.config import settings
+from musai.automation.moodle_export import CourseNotOpened, _shot, enter_course_page
 from musai.audit import current_actor
 
 SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
@@ -399,19 +397,11 @@ def backup_course(
             ctx = browser.new_context(accept_downloads=False)
             page = ctx.new_page()
 
-            _login_campusvirtual(page, settings.moodle_base_url_prod, user, pwd)
-            tile, host = _find_tile(page, idc, None, None)
-            if tile is None:
-                raise BackupAborted(
-                    f"Course tile not found for idc={idc} on this account's dashboard. The "
-                    f"campusvirtual portal only lists courses YOU are enrolled in — a colleague's "
-                    f"course cannot be reached from here.")
-            if refusal := space_refusal(host, expect_host, idc):
-                raise BackupAborted(refusal)
-            vpage = _open_course(ctx, page, tile, host)
-            host = resolve_landed_host(vpage, hint=host, idc=idc)
-            if refusal := space_refusal(host, expect_host, idc):
-                raise BackupAborted(refusal)
+            try:
+                vpage, host = enter_course_page(ctx, page, idc=idc, identity=identity, expect_host=expect_host,
+                                                step=step)
+            except CourseNotOpened as e:
+                raise BackupAborted(str(e)) from e
             step("Course opened")
 
             # `restorefile.php` wants a CONTEXT id, not a course id (restore.py §the hard way).

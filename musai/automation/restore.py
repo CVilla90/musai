@@ -39,8 +39,8 @@ from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.backup import inspect_mbz
 from musai.automation.credentials import CredentialsMissing, resolve as resolve_identity
-from musai.automation.moodle_export import (_find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host,
-                                            space_refusal)
+from musai.automation.moodle_export import (CourseNotOpened, _find_tile, _login_campusvirtual, _open_course, _shot,
+                                            enter_course_page, resolve_landed_host)
 from musai.config import settings
 from musai.audit import current_actor
 
@@ -301,16 +301,11 @@ def restore_course(
             ctx = browser.new_context(accept_downloads=False)
             page = ctx.new_page()
 
-            _login_campusvirtual(page, settings.moodle_base_url_prod, user, pwd)
-            tile, host = _find_tile(page, idc, None, None)
-            if tile is None:
-                raise RestoreAborted(f"Course tile not found for idc={idc}.")
-            if refusal := space_refusal(host, expect_host, idc):
-                raise RestoreAborted(refusal)
-            vpage = _open_course(ctx, page, tile, host)
-            host = resolve_landed_host(vpage, hint=host, idc=idc)
-            if refusal := space_refusal(host, expect_host, idc):
-                raise RestoreAborted(refusal)
+            try:
+                vpage, host = enter_course_page(ctx, page, idc=idc, identity=identity, expect_host=expect_host,
+                                                step=step)
+            except CourseNotOpened as e:
+                raise RestoreAborted(str(e)) from e
             step("Course opened")
 
             # ── Targeting — before the wizard, because the wizard is where wiping starts ─
@@ -655,18 +650,10 @@ def check_target(*, idc: str, backup_path: str | Path | None = None,
         ctx = browser.new_context()
         page = ctx.new_page()
         try:
-            _login_campusvirtual(page, settings.moodle_base_url_prod,
-                                 identity.username, identity.password)
-            tile, host = _find_tile(page, idc, None, None)
-            if tile is None:
-                raise RestoreAborted(
-                    f"Course tile not found for idc={idc} on {identity.username}'s dashboard.")
-            if refusal := space_refusal(host, expect_host, idc):
-                raise RestoreAborted(refusal)
-            vpage = _open_course(ctx, page, tile, host)
-            host = resolve_landed_host(vpage, hint=host, idc=idc)
-            if refusal := space_refusal(host, expect_host, idc):
-                raise RestoreAborted(refusal)
+            try:
+                vpage, host = enter_course_page(ctx, page, idc=idc, identity=identity, expect_host=expect_host)
+            except CourseNotOpened as e:
+                raise RestoreAborted(str(e)) from e
             out["host"] = host
 
             name = _read_course_name(vpage, host, idc)

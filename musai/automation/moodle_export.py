@@ -30,7 +30,7 @@ from playwright.sync_api import sync_playwright, Page, BrowserContext, TimeoutEr
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.automation.moodle_direct import open_course
+from musai.automation.moodle_direct import MoodleSourceError, open_course
 from musai.moodle_spaces import PORTAL
 from musai.audit import current_actor
 
@@ -247,6 +247,44 @@ def space_refusal(found: str | None, expected: str | None, idc: str) -> str:
         return ""
     return (f"Moodle course {idc} opened on {got or 'an unknown Moodle space'}, but MUS+AI has this course on "
             f"{want}. Nothing was changed. Map your courses again from the dashboard, then try again.")
+
+
+class CourseNotOpened(RuntimeError):
+    """The course could not be opened, or it opened somewhere other than where MUS+AI has it."""
+
+
+def enter_course_page(context: BrowserContext, page: Page, *, idc: str, identity,
+                      expect_host: str | None = None, step=None) -> tuple[Page, str]:
+    """`(page, host)`: course `idc` open, and checked to be on the course's mapped Moodle space.
+
+    With the space known (`expect_host`), it signs in directly to that Moodle, as grading and the gradebook
+    export do. The Campus Virtual portal is only the fallback for a course whose space MUS+AI does not know:
+    it was down on December 20, 2026 while every direct sign-in worked, and it may not list Capacitación
+    courses. Either way the landing must be on the mapped space (`space_refusal`).
+    """
+    say = step or (lambda message: None)
+    want = (expect_host or "").strip().lower()
+    expect = want if want and want != PORTAL else None
+    try:
+        if expect:
+            say(f"Signing in directly to Moodle at {expect}…")
+            open_course(page, host=expect, idc=idc, identity=identity)
+            vpage, hint = page, expect
+        else:
+            say("Signing in through Campus Virtual…")
+            _login_campusvirtual(page, settings.moodle_base_url_prod, identity.username, identity.password)
+            tile, hint = _find_tile(page, idc, None, None)
+            if tile is None:
+                raise CourseNotOpened(
+                    f"Course tile not found for idc={idc} on {identity.username}'s Campus Virtual dashboard. "
+                    f"The portal lists only the courses this account is enrolled in.")
+            vpage = _open_course(context, page, tile, hint)
+        host = resolve_landed_host(vpage, hint=hint, idc=idc)
+    except (MoodleSourceError, HostUnresolved) as e:
+        raise CourseNotOpened(str(e)) from e
+    if refusal := space_refusal(host, expect, idc):
+        raise CourseNotOpened(refusal)
+    return vpage, host
 
 
 def _open_course(context: BrowserContext, page: Page, tile, host_hint: str | None) -> Page:

@@ -477,6 +477,10 @@ def restore_course(
                         pass
 
 
+_MODULE_IDS_JS = """() => [...document.querySelectorAll('[id^=module-]')].map(el => el.id)
+    .filter(id => /^module-\\d+$/.test(id))"""
+
+
 def _count_activities(page, host: str, idc: str, *, max_sections: int = 24) -> tuple[int, dict]:
     """Count the course's activities across ALL sections. Returns (total, {section: n}).
 
@@ -489,8 +493,12 @@ def _count_activities(page, host: str, idc: str, *, max_sections: int = 24) -> t
     An early "stop after N empty sections" optimisation is therefore a way to undercount — and
     since this count is what decides success, undercounting reports a good restore as a failed
     one. Every section is scanned; ~24 page loads is nothing next to a 15-minute restore.
+
+    🔴 Each activity counts ONCE, by its module id. A section the course doesn't have isn't an empty page: the
+    one-tab format answers it with a tab that exists. Found live on December 21, 2026: the safety check said a
+    restore would delete 157 activities in 24 sections of a course that holds 8 in 4 tabs.
     """
-    total, per_section = 0, {}
+    seen, per_section = set(), {}
     for n in range(max_sections):
         page.goto(f"https://{host}/course/view.php?id={idc}&section={n}",
                   wait_until="domcontentloaded", timeout=60000)
@@ -498,11 +506,11 @@ def _count_activities(page, host: str, idc: str, *, max_sections: int = 24) -> t
             page.wait_for_load_state("networkidle", timeout=15000)
         except PWTimeout:
             pass
-        mods = page.evaluate("() => document.querySelectorAll('[id^=module-]').length")
-        if mods:
-            total += mods
-            per_section[n] = mods
-    return total, per_section
+        new = set(page.evaluate(_MODULE_IDS_JS)) - seen
+        if new:
+            seen |= new
+            per_section[n] = len(new)
+    return len(seen), per_section
 
 
 def _upload_backup(page, path: Path, step) -> None:

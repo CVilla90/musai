@@ -202,7 +202,11 @@ class _SectionPage:
         pass
 
     def evaluate(self, js, *a):
-        return self.mods.get(self.current, 0)
+        section = self.shown(self.current)
+        return [f"module-{section}{n:03}" for n in range(self.mods.get(section, 0))]
+
+    def shown(self, section):
+        return section
 
 
 def test_counts_activities_across_all_sections():
@@ -218,6 +222,20 @@ def test_a_wide_gap_between_sections_does_not_truncate_the_count():
     SUCCESSFUL restore as a failed one. Sections 2-12 empty here, 13 populated."""
     total, _ = R._count_activities(_SectionPage({1: 5, 13: 9}), "h", "9023")
     assert total == 14
+
+
+def test_a_section_the_course_does_not_have_never_counts_twice():
+    """Found live (December 21, 2026): the one-tab format answers a missing tab with one that exists, so the
+    safety check said 157 activities in 24 sections about a course with 8 in 4 tabs."""
+    from musai.automation import course_import
+
+    class Fallback(_SectionPage):
+        def shown(self, section):
+            return section if section < 4 else 1
+
+    real = {0: 1, 1: 6, 3: 1}
+    assert R._count_activities(Fallback(real), "h", "162") == (8, real)
+    assert course_import._count_activities(Fallback(real), "h", "162") == 8
 
 
 def test_an_empty_course_counts_zero():

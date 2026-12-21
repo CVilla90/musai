@@ -209,24 +209,14 @@ def _read_course(page, host: str, idc: str) -> dict:
 
 
 def _count_activities(page, host: str, idc: str, *, max_sections: int = 24) -> int:
-    """Every section's activities, summed.
+    """Every section's activities, each counted once: `restore._count_activities`, which says why it scans them all.
 
-    🔴 Straight from `restore._count_activities`, including the reason it looks wasteful:
-    counting on `course/view.php` alone reports **0** for a one-section-at-a-time format, and
-    sections are not contiguous, so "stop after N empty ones" undercounts. Here an undercount
-    is worse than in restore — it is what would let the emptiness rail wave through a course
+    An undercount is worse here than in restore: it is what would let the emptiness rail wave through a course
     that is not empty.
     """
-    total = 0
-    for n in range(max_sections):
-        page.goto(f"https://{host}/course/view.php?id={idc}&section={n}",
-                  wait_until="domcontentloaded", timeout=60000)
-        try:
-            page.wait_for_load_state("networkidle", timeout=10000)
-        except PWTimeout:
-            pass
-        total += page.evaluate("() => document.querySelectorAll('[id^=module-]').length")
-    return total
+    from musai.automation import restore
+
+    return restore._count_activities(page, host, idc, max_sections=max_sections)[0]
 
 
 def _click_forward(page, kind: str, *, timeout: int = 15000,

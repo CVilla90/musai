@@ -553,6 +553,35 @@ def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/backup/start")
+def start_backup(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve the chat's backup card: the Management page's own backup job starts (task 23 step 8A). A backup
+    changes nothing in the course, so this one click is the only confirmation (the owner, December 21, 2026)."""
+    from musai.assistant import course_backups
+    from musai.web import routes_transfer
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    _job(professor.email, course.id, job_id)  # 404 for a turn that is not this course's
+
+    def begin() -> int:
+        professor_id, target = professor.id, course.id
+        return jobs.start(jobs.COURSE_BACKUP, owner=professor.email,
+                          params={"target": target, "group": course.group_code, "via": "course_assistant"},
+                          work=lambda backup_job: routes_transfer._backup_work(backup_job, professor_id, target))
+
+    error, backup_job = course_backups.start(professor, course, job_id, begin)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/transfer" if backup_job else f"/courses/{course_id}",
+                                status_code=303)
+    return templates.TemplateResponse(request, "content_backup_result.html",
+                                      {"course": course, "error": error, "backup_job": backup_job},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/partials/apply")
 def apply_partials(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
     """Approve the chat's partials card: saved in MUS+AI through the partial page's functions (task 23 step 5)."""
@@ -1207,6 +1236,15 @@ def _inbox(job_id, professor, course, params, memory):
     return result
 
 
+def _backup(job_id, professor, course, params):
+    """A backup of the whole course: a card, started on Approve as the Management page starts it (task 23 step 8A)."""
+    from musai.assistant import course_backups
+
+    trace(job_id, "backup_offered", course_id=course.id, result={"route": "backup"})
+    return course_backups.propose(professor=professor, course=course, lang=params.get("language") or "en",
+                                  chat_job=job_id)
+
+
 def _message(job_id, professor, course, params, memory):
     """A message to students: a card to approve and then confirm; sent live from the card (task 23 step 7A)."""
     from musai.assistant import course_messages
@@ -1360,6 +1398,8 @@ def _propose(job_id, professor_id, params):
                 return _inbox(job_id, professor, course, params, memory)
             if kind == course_reader.MESSAGE:
                 return _message(job_id, professor, course, params, memory)
+            if kind == course_reader.BACKUP:
+                return _backup(job_id, professor, course, params)
             if kind == course_reader.GRADING:
                 # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
                 return _grading(job_id, professor, course, params, memory)

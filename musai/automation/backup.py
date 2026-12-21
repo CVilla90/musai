@@ -109,6 +109,8 @@ def inspect_mbz(path: str | Path) -> dict:
             out["course_id"] = orig.text.strip()
         out["fullname"] = (info.findtext("original_course_fullname") or "").strip() or None
         out["shortname"] = (info.findtext("original_course_shortname") or "").strip() or None
+        # Which Moodle the course came from ("https://virtual3.uach.mx"): course ids repeat across spaces.
+        out["wwwroot"] = (info.findtext("original_wwwroot") or "").strip() or None
         out["backup_type"] = info.findtext("details/detail/type")
         out["activity_items"] = [{"id": item.findtext("moduleid"), "module": item.findtext("modulename"),
                                   "directory": item.findtext("directory")}

@@ -189,11 +189,12 @@ def python_strings() -> set[str]:
     out |= {step.label for steps in checklists.CHECKLISTS.values() for step in steps}
     out |= set(checklists.DURATION.values())
     # The chat's date proposals (content_assistant_status.html, through answer text).
-    from musai.assistant import (course_dates, course_gradebook, course_grading, course_mapping, course_partials,
-                                 course_inbox, course_messages, course_sega, course_weights)
+    from musai.assistant import (course_backups, course_dates, course_gradebook, course_grading, course_mapping,
+                                 course_partials, course_inbox, course_messages, course_sega, course_weights)
     from musai.coursedates import current as current_dates
     out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
     out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)
+    out |= set(course_backups.WORDS)
     out |= set(course_weights.WORDS) | set(course_inbox.WORDS) | set(course_messages.WORDS)  # validation and exclusions (Codex's 22J request)
     out.add(PROTOCOL_LABELS[STANDARD])
     # The course home editor keeps the field descriptions alongside the saved field names.

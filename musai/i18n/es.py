@@ -2775,4 +2775,13 @@ CATALOGUE: dict[str, str] = {
     "The curve applies to the group’s current grades. Manual grades stay in place.": "El ajuste se aplica a las calificaciones actuales del grupo. Se respetan las calificaciones manuales.",
     "Remaining changes ({count})": "Cambios restantes ({count})",
     "MUS+AI could not confirm the save. Check the partial before asking again.": "MUS+AI no pudo confirmar si se guardaron los cambios. Revisa el parcial antes de volver a pedirlos.",
+    # Task 23 step 8A: whole-course backups from the chat.
+    "{group} has no Moodle course id. Map your courses again from the dashboard, then ask again.": "{group} no tiene id de curso de Moodle. Vuelve a mapear tus cursos desde el panel y pídelo otra vez.",
+    "MUS+AI has no Moodle password saved for you. Save it in Settings, then ask again.": "MUS+AI no tiene guardada tu contraseña de Moodle. Guárdala en Ajustes y pídelo otra vez.",
+    "This backup was already started. Ask the Course Assistant again for another one.": "Este respaldo ya se inició. Pídele otro al Asistente del curso.",
+    "A backup of this course is already running. Its progress is below.": "Ya se está haciendo un respaldo de este curso. Abajo ves su avance.",
+    "**Back up {group} · {subject}.** Moodle makes a copy of the course's content, without student data, and MUS+AI keeps it for you to download or restore later. Nothing in the course changes.": "**Respaldar {group} · {subject}.** Moodle hace una copia del contenido del curso, sin datos de estudiantes, y MUS+AI la guarda para que la descargues o la restaures después. Nada del curso cambia.",
+    "See the backups": "Ver los respaldos",
+    "Start the backup": "Iniciar el respaldo",
+    "Nothing in the course changes. Moodle makes the copy with your own account.": "Nada del curso cambia. Moodle hace la copia con tu propia cuenta.",
 }

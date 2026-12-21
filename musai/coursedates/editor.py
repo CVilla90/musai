@@ -241,6 +241,7 @@ def overtaken(schedule: Schedule, dated: dict) -> list[str]:
 
 
 #: The Dates page's refusal; the chat names the activities instead.
+LATE_OPEN = "Late work is already open in a period you changed, so it can't change until it closes."
 OVERTAKEN = ("A new close would come after the time set to grade an activity on its own, so it would never be "
              "graded. Ask the Course Assistant for a later time or to grade it when it closes, then change these dates.")
 
@@ -455,7 +456,33 @@ WORDS = (
     "Choose term and exam length for the whole course and late extensions for regular periods.",
     "Enter Dates settings as named values.", "Check the course dates and durations.",
     "That change would make an activity close before it opens. Change that activity's dates first.", OVERTAKEN,
+    LATE_OPEN,
 )
+
+
+def _late_differs(waiting, rule) -> bool:
+    """Whether the late window waiting to open is not what the plan now says. Late work grades by that window, so
+    a new base or an end to late work must reach it even when Moodle already holds the activity's dates."""
+    from musai.coursedates.late_windows import _utc
+
+    if rule is None:
+        return waiting is not None
+    due, close = (_utc(datetime.fromisoformat(rule[name])) for name in ("due", "close"))
+    if close <= datetime.utcnow():
+        return False
+    return waiting is None or (waiting.base, waiting.due_at, waiting.closes_at) != (rule["base"], due, close)
+
+
+def late_already_open(sess, course, before, after, keys) -> bool:
+    """Whether `after` changes the late work of a period whose late window is open: that one runs to its end."""
+    partials = {activity.partial_id for activity in sess.exec(
+        select(Activity).join(LateActivityWindow, LateActivityWindow.activity_id == Activity.id).where(
+            LateActivityWindow.course_id == course.id, LateActivityWindow.state == "open",
+            LateActivityWindow.closes_at > datetime.utcnow()))}
+    for key in {keys.get(partial_id) for partial_id in partials} & set(before.windows) & set(after.windows):
+        if (before.windows[key].late or before.late) != (after.windows[key].late or after.late):
+            return True
+    return False
 
 
 def preview(sess, course, schedule, keys):
@@ -474,6 +501,9 @@ def preview(sess, course, schedule, keys):
     protected.update(sess.exec(select(LateActivityWindow.activity_id).where(
         LateActivityWindow.course_id == course.id, LateActivityWindow.state == "open",
         LateActivityWindow.closes_at > datetime.utcnow())))
+    waiting = {window.activity_id: window for window in sess.exec(select(LateActivityWindow).where(
+        LateActivityWindow.course_id == course.id, LateActivityWindow.state == "waiting"))}
+    rearm = set()
     for section in snap["sections"]:
         for item in section["activities"]:
             cmid = str(item.get("cmid") or "")
@@ -508,12 +538,14 @@ def preview(sess, course, schedule, keys):
                                             "opens": opens_late.isoformat(), "close": close.isoformat(),
                                             "base": chosen.base, "cmid": cmid, "name": activity.name,
                                             "section": section["section"], "tab": section["name"]}
+            if change.status == PLANNED and _late_differs(waiting.get(activity.id), late_targets.get(activity.id)):
+                rearm.add(cmid)
             plan.activities.append(change)
     # Activities that already hold these dates in Moodle are not written; the rest carry the dates
     # they were read with, so the writer refuses one that changed in Moodle since.
     from musai.coursedates import current as moodle_dates
 
-    moodle_dates.compare(plan, moodle_dates.stored(sess, course))
+    moodle_dates.compare(plan, moodle_dates.stored(sess, course), rewrite=rearm)
     unchanged = {item.cmid for item in plan.activities if item.note == moodle_dates.ALREADY_SET}
     late_targets = {key: value for key, value in late_targets.items() if value["cmid"] not in unchanged}
     return plan, late_targets, True

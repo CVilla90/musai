@@ -63,9 +63,9 @@ def inspect_settings(site, snapshot, module_ids=None):
                 elif kind == "forum":
                     grade = data.get("grade_forum[modgrade_type]")
                     ratings = data.get("assessed")
-                    if grade in {"point", "scale"}:
+                    if grade == "point":
                         item["grading_method"] = "assistant"
-                    elif ratings and ratings != "0":
+                    elif grade == "scale" or ratings and ratings != "0":
                         item["grading_method"] = "instructor"
                     elif ratings == "0" and grade in {"none", ""}:
                         item["grading_method"] = "ungraded"

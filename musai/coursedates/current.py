@@ -313,12 +313,13 @@ def _has_date_fields(reading: dict) -> bool:
 
 # ── comparing a plan with the readings ────────────────────────────────────────
 
-def compare(plan, data: Optional[dict]) -> None:
+def compare(plan, data: Optional[dict], *, rewrite=()) -> None:
     """Mark planned activities that already hold their dates; seal the rest with the dates read.
 
     In place, on `editor.preview`'s plan. An unchanged activity is left out of the writes (status
     SKIPPED with `ALREADY_SET`), so the chat's counts and the Dates job see only real changes. A
     write keeps `expected_dates`: the writer refuses it if Moodle no longer holds what was read.
+    `rewrite` holds the cmids written even when nothing changes, so their dates are verified again.
     """
     from musai.coursedates.apply import _same, _snap
     from musai.coursedates.plan import PLANNED, SKIPPED
@@ -331,7 +332,7 @@ def compare(plan, data: Optional[dict]) -> None:
         fields = reading.get("fields") or {}
         if any(change.field not in fields for change in item.changes):
             continue
-        if all(_same(fields[c.field], c.enable, _snap(fields[c.field], c.when)) for c in item.changes):
+        if str(item.cmid) not in rewrite and all(_same(fields[c.field], c.enable, _snap(fields[c.field], c.when)) for c in item.changes):
             item.status, item.note = SKIPPED, ALREADY_SET
             continue
         item.expected_dates = {c.field: (_when(fields[c.field]),) for c in item.changes}

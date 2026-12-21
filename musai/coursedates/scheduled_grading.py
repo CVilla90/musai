@@ -73,7 +73,7 @@ def planned_runs(sess, course, schedule, period_keys, plan, late):
         scopes = {
             "course": str(course.moodle_course_id), "host": course_host(course), "semester": course.semester_id,
             "evaluation": evaluation_label(partial.sega_evaluacion),
-            "activities": sorted(_binding(row) for row in selected),
+            "activities": sorted(_binding(row) for row in selected), "forum_drafts": True,
             "verified_dates": sorted(str(row["activity"].moodle_cmid) for row in selected
                                      if str(row["activity"].moodle_cmid) in writes),
         }
@@ -116,7 +116,7 @@ def _activity_runs(sess, course, schedule, period_keys, rows, protected, writes)
             continue
         partial = sess.get(Partial, partial_id)
         scope = {"course": str(course.moodle_course_id), "host": course_host(course), "semester": course.semester_id,
-                 "evaluation": evaluation_label(partial.sega_evaluacion), "activities": [_binding(found[0])],
+                 "evaluation": evaluation_label(partial.sega_evaluacion), "activities": [_binding(found[0])], "forum_drafts": True,
                  "verified_dates": [cmid] if cmid in writes else [], "closes": _utc(closes or due).isoformat()}
         runs.append({"partial_id": partial_id, "phase": ACTIVITY_PHASE + cmid, "due_at": _utc(due).isoformat(),
                      "original_deadline": (closes or due).isoformat(), "scope": scope, "auto_sega": False})
@@ -167,6 +167,10 @@ def _targets(sess, course, partial, run):
             if row["activity"].partial_id == partial.id and row["activity"].id not in protected
             and row["activity"].category != UNASSIGNED and row["activity"].moodle_cmid
             and row["action"] in {"draft", "check"} and (one is None or str(row["activity"].moodle_cmid) == one)}
+    if "forum_drafts" not in run.scope:
+        # Planned before MUS+AI drafted forum grades (December 21, 2026): that run never included the forum.
+        rows = {key: row for key, row in rows.items()
+                if row["activity"].moodle_modname != "forum" or row["action"] != "draft"}
     scheduled = run.scope["activities"]
     if sorted(_binding(row) for row in rows.values()) != scheduled:
         raise ValueError("An activity changed after the grading run was scheduled.")

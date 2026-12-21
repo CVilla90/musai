@@ -65,6 +65,14 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
             draft = drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email, is_admin=professor.is_admin,
                                  student=student, on_step=step, for_save=True,
                                  **((draft_options or {}).get(activity.id, {})))
+        except forum_drafts.GradedInMoodle as exc:
+            # On its own schedule, a forum the professor grades in Moodle is read like any other mark given there,
+            # and never stops the rest of the period.
+            if draft_options is not None:
+                imports.append(activity.id)
+            else:
+                results[key] = {"state": "unavailable", "reason": str(exc)}
+            continue
         except InventoryRefused as exc:
             results[key] = {"state": "unavailable", "reason": str(exc)}
             continue

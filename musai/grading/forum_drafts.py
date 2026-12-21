@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from html import unescape
 from urllib.parse import urlencode
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.grading.activity_grader import InventoryRefused
@@ -56,7 +56,12 @@ WORDS = (RATINGS, NOT_POINTS,
          "Open this forum in Moodle to assess these longer posts.",
          "A proposed forum grade has missing or out-of-range data.",
          "Moodle could not read this student's posts.",
-         "Moodle did not return the student's forum grade.")
+         "Moodle did not return the student's forum grade.",
+         "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle.")
+
+
+class GradedInMoodle(InventoryRefused):
+    """The professor grades this forum in Moodle (ratings, or no whole-forum grade in points): nothing to draft."""
 
 _TAGS = re.compile(r"<[^>]+>")
 _BODY_CLASSES = re.compile(r"<body\b[^>]*\bclass=\"([^\"]*)\"", re.I)
@@ -72,8 +77,8 @@ def forum_settings(data: dict) -> dict:
     kind = data.get("grade_forum[modgrade_type]") or ""
     if kind != "point":
         if (data.get("assessed") or "0") != "0":
-            raise InventoryRefused(RATINGS)
-        raise InventoryRefused(NOT_POINTS)
+            raise GradedInMoodle(RATINGS)
+        raise GradedInMoodle(NOT_POINTS)
     try:
         maximum = float(data.get("grade_forum[modgrade_point]") or 0)
     except ValueError:
@@ -104,6 +109,15 @@ def students(raw: dict, expected: set[str]) -> dict[str, dict]:
         if uid.isdigit() and matricula and matricula in expected and uid != str(raw.get("me") or ""):
             found[uid] = {"matricula": matricula, "name": " ".join(str(row.get("name") or "").split())}
     return found
+
+
+def unmatched(raw: dict, found: dict[str, dict], expected: set[str]) -> set[str]:
+    """Enrolled matrículas that may be hiding behind a participant whose email Moodle doesn't show. With every
+    email shown, a missing student is simply not in the course, so there is nothing to grade."""
+    me = str(raw.get("me") or "")
+    hidden = any(not (row.get("email") or "").strip() and str(row.get("user_id") or "") != me
+                 for row in raw.get("rows") or [])
+    return expected - {person["matricula"] for person in found.values()} if hidden or not raw.get("rows") else set()
 
 
 def only(found: dict[str, dict], student: str) -> dict[str, dict]:
@@ -161,17 +175,24 @@ def fingerprint(posts: list[dict]) -> str:
 
 
 def current_grade(payload: dict):
-    """The student's forum grade, or None when Moodle has none. A payload without `grade` is refused."""
+    """The student's forum grade, or None when Moodle has none. A payload without `grade`, or a grade that can't
+    be read, is refused: reading it as "no grade" would let a draft replace the professor's own grade."""
     if not isinstance(payload, dict) or not isinstance(payload.get("grade"), dict):
         raise InventoryRefused("Moodle did not return the student's forum grade.")
     if payload.get("hasgrade") is False:
         return None
     value = payload["grade"].get("grade")
+    if value in (None, "") and not payload.get("hasgrade"):
+        return None
     try:
-        number = float(value) if value not in (None, "") else None
-    except (TypeError, ValueError):
-        number = None
-    return number if number is not None and math.isfinite(number) and number >= 0 else None
+        number = float(re.sub(r"^\s*(-?\d+),(\d+)\s*$", r"\1.\2", str(value)))  # "8,5" in a Spanish space
+    except ValueError:
+        number = math.nan
+    if number < 0 and not payload.get("hasgrade"):
+        return None  # Moodle's own "no grade"
+    if not math.isfinite(number) or number < 0:
+        raise InventoryRefused("Moodle did not return the student's forum grade.")
+    return number
 
 
 class Forum:
@@ -211,7 +232,10 @@ class Forum:
                        wait_until="domcontentloaded", timeout=30000)
         if not self.page.locator(f"body.course-{self.idc}").count():
             raise InventoryRefused("Moodle opened a different course space.")
-        return students(self.page.evaluate(_ROSTER_JS), expected)
+        raw = self.page.evaluate(_ROSTER_JS)
+        found = students(raw, expected)
+        self.unmatched = unmatched(raw, found, expected)
+        return found
 
     def posts(self, uid: str, *, until=None) -> list[dict]:
         return user_posts(self.call(POSTS, userid=int(uid), cmid=int(self.cmid)), uid, until=until)
@@ -238,6 +262,19 @@ def _enrolled(course) -> set[str]:
     with Session(engine) as sess:
         return set(sess.exec(select(Student.matricula).join(Enrollment, Enrollment.student_id == Student.id)
                              .where(Enrollment.course_id == course.id)).all())
+
+
+def _names(matriculas: set[str]) -> dict[str, str]:
+    from sqlmodel import Session, select
+
+    from musai.db import engine
+    from musai.models import Student
+
+    if not matriculas:
+        return {}
+    with Session(engine) as sess:
+        return dict(sess.exec(select(Student.matricula, Student.full_name).where(Student.matricula.in_(matriculas))
+                              .order_by(Student.full_name)).all())
 
 
 def _open(pw, course, identity):
@@ -274,9 +311,18 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                     waiting.append((uid, person, posts))
         finally:
             browser.close()
-    if student and not people:
+    if student and not people and not forum.unmatched:
         return {"plans": [], "unavailable": [], "state": "student_not_found"}
-    settings, plans, unavailable = forum.settings, [], []
+    settings, plans = forum.settings, []
+    # Never "nothing pending" for someone MUS+AI could not look up: a period would be computed without their grade.
+    hidden = _names(forum.unmatched)
+    unavailable = [{"name": name, "matricula": matricula,
+                    "reason": "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle."}
+                   for matricula, name in hidden.items()
+                   if not student or normalized(student) == normalized(name)
+                   or normalized(student).removeprefix("A") == matricula]
+    if student and not people and not unavailable:
+        return {"plans": [], "unavailable": [], "state": "student_not_found"}
     instructions = f"Forum: {activity.name}\n{settings['intro']}".strip()
     for index, (uid, person, posts) in enumerate(waiting, 1):
         on_step(f"Drafting forum grade {index} of {len(waiting)}…")
@@ -325,14 +371,20 @@ def save_marks(course, activity, identity, plans, *, on_step):
             for plan in plans:
                 uid = plan["moodle_user_id"]
                 until = datetime.fromisoformat(plan["until"]) if plan.get("until") else None
-                if fingerprint(forum.posts(uid, until=until)) != plan["evidence_hash"] or forum.grade(uid) is not None:
+                # One student's failed read never hides the grades already saved for the others (found in review,
+                # December 21, 2026): before the save it is a skip, after it the result is uncertain.
+                try:
+                    if (fingerprint(forum.posts(uid, until=until)) != plan["evidence_hash"]
+                            or forum.grade(uid) is not None):
+                        continue
+                except (InventoryRefused, BrowserError):
                     continue
                 try:
                     forum.store(uid, plan["proposed_grade"])
-                except InventoryRefused:
+                    after = forum.grade(uid)
+                except (InventoryRefused, BrowserError):
                     uncertain += 1
                     continue
-                after = forum.grade(uid)
                 if after is not None and abs(after - float(plan["proposed_grade"])) < 0.005:
                     saved.append(plan)
                 else:

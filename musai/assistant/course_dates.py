@@ -888,6 +888,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                                        "turn it on in Settings.", lang), "Said scheduled work is off: " + prompt)
     with Session(engine, expire_on_commit=False) as sess:
         schedule = editor.within_scheduled_work(sess, draft)
+        if editor.late_already_open(sess, course, editor.within_scheduled_work(sess, current), schedule, keys):
+            return turn(i18n.translate(editor.LATE_OPEN, lang), "Said late work is already open: " + prompt)
         plan, late, has_inventory = editor.preview(sess, course, schedule, keys)
         planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late) if has_inventory else []
         scope = moved_scope(current, draft, rows) | every_periods(edits, definitions) | {row["key"] for row in late_rows}

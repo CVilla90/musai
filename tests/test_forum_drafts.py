@@ -91,6 +91,13 @@ def test_the_current_grade_is_read_or_refused():
     assert forum_drafts.current_grade({"hasgrade": False, "grade": {"grade": None}}) is None
     assert forum_drafts.current_grade({"hasgrade": True, "grade": {"grade": 7.5}}) == 7.5
     assert forum_drafts.current_grade({"grade": {"grade": ""}}) is None
+    assert forum_drafts.current_grade({"hasgrade": True, "grade": {"grade": "8,5"}}) == 8.5  # a Spanish space
+    assert forum_drafts.current_grade({"hasgrade": False, "grade": {"grade": -1}}) is None
+    assert forum_drafts.current_grade({"grade": {"grade": "-1.00"}}) is None
+    # A grade that can't be read is never "not graded yet": a draft would replace the professor's grade.
+    for unreadable in ("8.5 / 10", "B+", None, "", "nan"):
+        with pytest.raises(InventoryRefused):
+            forum_drafts.current_grade({"hasgrade": True, "grade": {"grade": unreadable}})
     with pytest.raises(InventoryRefused):
         forum_drafts.current_grade({"warnings": []})
 
@@ -107,7 +114,11 @@ class FakeForum:
     refuse_store = False
     keep_old_grade = False
 
+    unmatched = frozenset()
+    broken_reads = ()
+
     def __init__(self, page, host, course, activity):
+        self.reads = {}
         self.settings = forum_drafts.forum_settings(POINTS)
 
     def roster(self, expected):
@@ -117,6 +128,9 @@ class FakeForum:
         return forum_drafts.user_posts(payload((self.posts_by.get(uid, []), [])), uid, until=until)
 
     def grade(self, uid):
+        self.reads[uid] = self.reads.get(uid, 0) + 1
+        if (uid, self.reads[uid]) in self.broken_reads:
+            raise InventoryRefused("Moodle did not return the student's forum grade.")
         return self.grades.get(uid)
 
     def store(self, uid, grade):
@@ -136,6 +150,7 @@ def fake_moodle(monkeypatch):
     FakeForum.posts_by = {"11": [post(21, 11, "Hello, I am Ana.")], "12": [post(22, 12, "Hi, I'm Luis.")]}
     FakeForum.grades, FakeForum.stored = {"12": 9.0}, []
     FakeForum.refuse_store = FakeForum.keep_old_grade = False
+    FakeForum.broken_reads, FakeForum.unmatched = (), frozenset()
     monkeypatch.setattr(forum_drafts, "sync_playwright", playwright)
     monkeypatch.setattr(forum_drafts, "_open", lambda pw, course, identity: (SimpleNamespace(close=lambda: None), None, "virtual3.uach.mx"))
     monkeypatch.setattr(forum_drafts, "Forum", FakeForum)
@@ -213,6 +228,57 @@ def test_a_malformed_plan_is_refused_before_moodle_opens(fake_moodle, monkeypatc
         forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
 
 
+@pytest.mark.parametrize(("read", "uncertain", "stored"), [(1, 0, ["12"]), (2, 1, ["11", "12"])])
+def test_one_students_failed_read_never_hides_the_grades_already_saved(fake_moodle, read, uncertain, stored):
+    """Read 1 is before the save (skipped), read 2 is the read-back (uncertain). The other student still counts."""
+    FakeForum.grades = {}
+    plans = _plans()
+    assert len(plans) == 2
+    FakeForum.broken_reads = (("11", read),)
+    result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
+    assert [plan["moodle_user_id"] for plan in result["saved"]] == ["12"] and result["uncertain"] == uncertain
+    assert [uid for uid, _grade in FakeForum.stored] == stored
+
+
+def test_a_student_moodle_hides_is_reported_never_nothing_pending(fake_moodle, monkeypatch):
+    expected = {"100011", "100012"}
+    shown = {"me": "9", "rows": [{"user_id": "9", "name": "Teacher", "email": ""},
+                                 {"user_id": "11", "name": "Ana López", "email": "a100011@uach.mx"}]}
+    found = forum_drafts.students(shown, expected)
+    assert forum_drafts.unmatched(shown, found, expected) == set()  # every email shows: Luis left the course
+    hidden = {**shown, "rows": [*shown["rows"], {"user_id": "12", "name": "Luis Pérez", "email": ""}]}
+    assert forum_drafts.unmatched(hidden, found, expected) == {"100012"}
+    assert forum_drafts.unmatched({"me": "9", "rows": []}, {}, expected) == expected
+    monkeypatch.setattr(forum_drafts, "_names", lambda matriculas: {"100014": "Eva Ruiz"} if matriculas else {})
+    monkeypatch.setattr(FakeForum, "people", {})
+    FakeForum.unmatched = frozenset({"100014"})
+    everyone = forum_drafts.draft(COURSE, ACTIVITY, None, owner="p", is_admin=False, student="", on_step=print)
+    assert [row["name"] for row in everyone["unavailable"]] == ["Eva Ruiz"] and "state" not in everyone
+    one = forum_drafts.draft(COURSE, ACTIVITY, None, owner="p", is_admin=False, student="Nadie", on_step=print)
+    assert one["state"] == "student_not_found"
+
+
+def test_a_forum_graded_in_moodle_never_stops_a_scheduled_period(monkeypatch):
+    """A scale or ratings forum is read like any other mark given in Moodle; asked by hand, it says why."""
+    monkeypatch.setattr(automatic, "_check_scope", lambda *args: None)
+    monkeypatch.setattr(automatic.jobs, "update", lambda *args, **kwargs: None)
+
+    def refuse(*args, **kwargs):
+        raise forum_drafts.GradedInMoodle(forum_drafts.NOT_POINTS)
+
+    monkeypatch.setattr(forum_drafts, "draft", refuse)
+    activity = SimpleNamespace(id=5, moodle_modname="forum")
+    professor = SimpleNamespace(email="p@uach.mx", is_admin=False)
+
+    def run(options):
+        return automatic.run(None, 0, professor, COURSE, [{"activity": activity, "action": "draft"}],
+                             {"5": {"state": "changed"}}, None, "",
+                             lambda ids, **kwargs: {"matched_activity_ids": ids}, draft_options=options)["activities"]["5"]
+
+    assert run({5: {}}) == {"state": "gradebook"}
+    assert run(None) == {"state": "unavailable", "reason": forum_drafts.NOT_POINTS}
+
+
 def test_a_changed_maximum_stops_the_save(fake_moodle):
     plans = [{**_plans()[0], "maximum_points": 20.0}]
     with pytest.raises(InventoryRefused, match="settings"):
@@ -250,3 +316,14 @@ def test_a_forum_with_a_points_grade_is_drafted_like_homework():
         sess.rollback()
     assert actions["Forum ratings"] == "check"
     assert actions["Forum points"] == "draft"  # it was "moodle": a link to grade it by hand
+
+
+@pytest.mark.parametrize(("grade", "assessed", "method"), [("point", "0", "assistant"), ("scale", "0", "instructor"),
+                                                           ("none", "1", "instructor"), ("none", "0", "ungraded")])
+def test_only_a_forum_in_points_is_offered_for_drafts(grade, assessed, method):
+    from musai.grading import methods
+
+    site = SimpleNamespace(course_id=9, form=lambda *args: {"data": {"grade_forum[modgrade_type]": grade, "assessed": assessed}})
+    snapshot = {"sections": [{"activities": [{"modname": "forum", "cmid": 5}]}]}
+    methods.inspect_settings(site, snapshot)
+    assert snapshot["sections"][0]["activities"][0]["grading_method"] == method

@@ -164,3 +164,19 @@ def test_long_pasted_syllabus_uses_local_intake_by_default(my_course, sign_in, m
     assert client.post(f"{home}/content-assistant/propose", data={
         "csrf": csrf, "prompt": "x" * (syllabus.MAX_TEXT + 1),
     }).status_code == 422
+
+
+def test_a_drag_and_drop_question_can_be_edited_in_the_draft():
+    """Its words used to be missing from the form, so every save was refused."""
+    import re
+
+    from musai.coursebuild.content_agent import Question
+    from musai.web.app import templates
+
+    question = Question(type="ddwtos", text="I [[1]] here and she [[2]] there.", choices=["am", "is", "are"]).model_dump()
+    page = templates.env.from_string(
+        "{% import 'syllabus_edit.html' as edit with context %}{{ edit.questions([question], '/x', 'c', 1, 'a') }}"
+    ).render(question=question, t=lambda text, **params: text.format(**params) if params else text)
+    words = re.findall(r'<input name="choice" value="([^"]*)"', page)
+    assert words == ["am", "is", "are"]
+    assert Question(type="ddwtos", text=question["text"], choices=words).choices == words

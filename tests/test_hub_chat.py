@@ -206,3 +206,35 @@ def test_a_capacitacion_course_gets_the_home_page_only_where_the_home_page_opens
     done = _approve(client, course_id, job["id"])
     assert done.status_code == 200 and "data-home-saved" in done.text, done.text[:300]
     assert len(published) == 1 and client.get(f"/courses/{course_id}/hub").status_code == 200
+
+
+def test_an_inline_picture_never_goes_to_gemini(hub_chat):
+    client, course_id, answers, _published = hub_chat
+    picture = "data:image/png;base64," + "A" * 50000
+    with Session(engine) as sess:
+        owner = hub_store.profile_owner_for(sess.get(Course, course_id))
+        photo = next(f.key for f in hub.FIELDS if f.scope == "profile" and "photo" in f.key)
+        hub_store.save_profile(sess, {**hub_store.load_profile(sess, owner), photo: picture}, owner)
+    job = _ask(client, course_id, answers, _set((photo, course_hub.INLINE), ("course_tagline", "New tagline")))
+    assert "base64" not in json.dumps(answers["sent"])
+    assert next(f["value"] for f in answers["sent"]["fields"] if f["key"] == photo) == course_hub.INLINE
+    assert [row["key"] for row in job["result"]["home"]["changes"]] == ["course_tagline"]
+
+
+def test_a_page_whose_publish_failed_can_be_published_again(hub_chat):
+    from musai.coursebuild import jobs as publish_jobs
+    from musai.models import JobRequest
+    from musai.web.routes_hub import HUB_SECTION
+
+    client, course_id, answers, published = hub_chat
+    same = _set(("course_tagline", "Old tagline"))
+    assert not _ask(client, course_id, answers, same)["result"].get("home")  # nothing to change, nothing failed
+    with Session(engine) as sess:
+        sess.add(JobRequest(kind=publish_jobs.KIND, status="failed", requested_by=OWNER, result_json="{}",
+                            params_json=json.dumps({"course_id": course_id, "section": HUB_SECTION, "dry_run": False,
+                                                    "target": publish_jobs.SECTION_SUMMARY})))
+        sess.commit()
+    job = _ask(client, course_id, answers, same)
+    assert job["result"]["home"]["changes"] == []
+    assert _approve(client, course_id, job["id"]).status_code == 200
+    assert len(published) == 1 and "Old tagline" in published[0]["html"]

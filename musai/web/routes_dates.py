@@ -243,6 +243,9 @@ async def edit_dates(request: Request, course_id: int):
                 shown, editor.parse(form, definitions, recalculate=action == "calculate")))
             if editor.overtaken(schedule, editor.dated_activities(sess, course, keys)):
                 raise editor.DateError(editor.OVERTAKEN)
+            saved = editor.load(sess, course, definitions)
+            if editor.late_already_open(sess, course, _within_scheduled_work(sess, saved), schedule, keys):
+                raise editor.DateError(editor.LATE_OPEN)
         except (ValueError, OverflowError, TypeError) as exc:
             error = _date_error(exc)
             return _render_editor(request, sess, professor, course, error=error)

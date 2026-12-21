@@ -72,6 +72,14 @@
           </div>
           {% endfor %}
         </fieldset>
+        {% elif kind == 'ddwtos' %}
+        <fieldset class="grid gap-2">
+          <legend class="mb-2 font-medium">{{ t('Words to drag: the first ones fill the numbered gaps in order, the rest are extra') }}</legend>
+          {% for choice in question.choices %}
+          <input name="choice" value="{{ choice }}" required maxlength="100" class="field"
+                 aria-label="{{ t('Answer {n}', n=loop.index) }}">
+          {% endfor %}
+        </fieldset>
         {% elif kind == 'truefalse' %}
         <fieldset class="flex flex-wrap gap-3">
           <legend class="mb-2 font-medium">{{ t('Select the correct answer') }}</legend>

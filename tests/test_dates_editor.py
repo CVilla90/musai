@@ -390,3 +390,94 @@ def test_with_scheduled_work_off_late_extensions_and_grading_runs_are_unavailabl
         stripped = routes_dates._within_scheduled_work(sess, editor.parse(form, definitions))
     assert not stripped.late.enabled and not stripped.scheduled_grading and not stripped.auto_sega
     assert all(window.late is None or not window.late.enabled for window in stripped.windows.values())
+
+
+def _late(base="80", enabled="yes"):
+    return {"starts": "2096-09-01", "ends": "2096-12-14", "term": "semester", "exam_days": "7",
+            **({"late_enabled": "yes", "late_duration": "2", "late_unit": "day", "late_base": base} if enabled else {})}
+
+
+def test_a_late_work_change_reaches_the_window_when_moodle_already_has_the_dates(my_course, sign_in, monkeypatch):
+    """The window grades late work: "at 50%" or "no late work" must reach it with no Moodle date to change."""
+    from musai.coursedates import current as moodle_dates
+
+    monkeypatch.setattr(routes_dates.scheduled_work, "enabled", lambda sess=None: True)
+    _client, _professor, course, assignment = _course(my_course, sign_in)
+
+    def held(when):
+        return {"enabled": True, "day": when.day, "month": when.month, "year": when.year, "hour": when.hour,
+                "minute": when.minute, "opts": {}}
+
+    with Session(engine, expire_on_commit=False) as sess:
+        definitions, keys = editor.definitions(sess, course)
+
+        def preview(form):
+            return editor.preview(sess, course, editor.parse(form, definitions), keys)
+
+        def arm(plan, late):
+            late_windows.arm(sess, course, 1, late, {item.cmid for item in plan.writable})
+            sess.commit()
+            return sess.get(LateActivityWindow, assignment.id)
+
+        plan, late, _ = preview(_late())
+        assert arm(plan, late).base == 80
+        fields = {item.cmid: {"fields": {change.field: held(change.when) for change in item.changes if change.when}}
+                  for item in plan.writable}
+        monkeypatch.setattr(moodle_dates, "stored", lambda *args: {"activities": fields})
+        same, _, _ = preview(_late())
+        assert "11" not in {item.cmid for item in same.writable}  # nothing to change anywhere
+        plan, late, _ = preview(_late(base="50"))
+        assert "11" in {item.cmid for item in plan.writable} and arm(plan, late).base == 50
+        plan, late, _ = preview(_late(enabled=""))
+        assert "11" in {item.cmid for item in plan.writable} and not late
+        assert arm(plan, late).state == "cancelled"
+
+
+def test_late_work_already_open_cannot_change_until_it_closes(my_course, sign_in, monkeypatch):
+    monkeypatch.setattr(routes_dates.scheduled_work, "enabled", lambda sess=None: True)
+    client, professor, course, assignment = _course(my_course, sign_in)
+    now = datetime.utcnow()
+    with Session(engine, expire_on_commit=False) as sess:
+        definitions, keys = editor.definitions(sess, course)
+        at_80, at_50 = (editor.parse(_late(base=base), definitions) for base in ("80", "50"))
+        assert not editor.late_already_open(sess, course, at_80, at_50, keys)
+        sess.add(LateActivityWindow(activity_id=assignment.id, course_id=course.id, professor_id=professor.id, job_id=1,
+                                    scope={}, due_at=now - timedelta(days=1), closes_at=now + timedelta(days=1),
+                                    base=80, state="open", opened_at=now, check_at=now))
+        store.save_settings(sess, course.id, date_editor=at_80.model_dump(mode="json"))
+        sess.commit()
+        assert editor.late_already_open(sess, course, at_80, at_50, keys)
+        assert not editor.late_already_open(sess, course, at_80, at_80, keys)
+    page = client.post(f"/courses/{course.id}/cronograma/editor", data={
+        **_late(base="50"), "csrf": routes_dates._date_csrf(professor.id, course.id), "action": "preview"})
+    assert "Late work is already open" in page.text
+
+
+def test_a_run_planned_before_forum_drafts_still_grades_its_own_activities(my_course, sign_in):
+    _client, professor, course, assignment = _course(my_course, sign_in)
+    with Session(engine, expire_on_commit=False) as sess:
+        forum = Activity(course_id=course.id, partial_id=assignment.partial_id, name="Forum", category="general",
+                         moodle_modname="forum", moodle_cmid=13)
+        sess.add(forum)
+        sess.flush()
+        snap = store.snapshot(sess, course.id)
+        for item in snap["sections"][0]["activities"]:
+            item["grading_method"] = "assistant" if item["cmid"] == "11" else "moodle"
+        snap["sections"][0]["activities"].append(
+            {"cmid": "13", "modname": "forum", "name": "Forum", "grading_method": "assistant"})
+        store.save_snapshot(sess, course.id, snap)
+        partial = sess.get(Partial, assignment.partial_id)
+        rows = [row for row in scheduled_grading.queue.rows(sess, course.id) if row["action"] in {"draft", "check"}]
+        assert {row["activity"].moodle_modname for row in rows} >= {"assign", "forum"}
+        before = sorted(scheduled_grading._binding(row) for row in rows if row["activity"].moodle_modname != "forum")
+        scope = {"course": "117", "host": "virtual3.uach.mx", "semester": course.semester_id,
+                 "evaluation": "PARCIAL 1", "activities": before}
+        run = SimpleNamespace(professor_id=professor.id, scope=scope, phase="original")
+        assert [row["activity"].id for row in scheduled_grading._targets(sess, course, partial, run)] == [r[0] for r in before]
+        run.scope = {**scope, "forum_drafts": True}  # planned today, then a forum was added: review it
+        try:
+            scheduled_grading._targets(sess, course, partial, run)
+        except ValueError as exc:
+            assert "changed" in str(exc)
+        else:
+            raise AssertionError("a forum added after planning must send the run to review")

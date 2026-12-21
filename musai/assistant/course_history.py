@@ -1,6 +1,7 @@
 """What MUS+AI changed in one course, for "what did I change last week?" (the finish-line plan's item E).
 
-Read from the audit log, plus the finished date and Gradebook jobs, which write no audit row. Only actions on
+Read from the audit log, plus the finished date, Gradebook and message jobs, whose own row says what Moodle
+confirmed. Only actions on
 the list below are told: real changes MUS+AI verified, never dry runs, checks or attempts. A change made by hand
 in Moodle or SEGA leaves no record here, and the answer says so.
 
@@ -15,7 +16,7 @@ from datetime import datetime, timedelta
 
 from sqlmodel import select
 
-from musai.models import Activity, AuditLog, Course, JobRequest, Partial, Semester, Student
+from musai.models import Activity, AuditLog, Course, JobRequest, MessageBatch, Partial, Semester, Student
 
 MAX_DAYS = 200
 LISTED = 60
@@ -101,8 +102,6 @@ def _tell(sess, course, row, detail, partials, starts) -> str | None:
             return None
         return (f"Saved {count} grade(s) in Moodle for “{name}”" if action == "moodle_auto_grade_verified" else
                 f"Saved {count} zero(s) in Moodle for “{name}”")
-    if action == "course_message_sent":
-        return f"Sent a Moodle message to {detail.get('recipients')} student(s)"
     if action == "coursebuild_publish_section":
         return "Published the home page in Moodle" if detail.get("ok") and detail.get("section") == 0 else None
     if action == "course_backup":
@@ -119,25 +118,48 @@ def _same_job_course(sess, detail, course) -> bool:
 
 ACTIONS = ("content_apply_verified", "activity_mapping_changed", "curve_override", "extra_credit", "sega_save_verified",
            "sega_save_unknown", "compute_partial", "curve_auto", "curve_clear", "grade_weights_saved",
-           "moodle_auto_grade_verified", "moodle_assignment_zero_batch", "course_message_sent",
+           "moodle_auto_grade_verified", "moodle_assignment_zero_batch",
            "coursebuild_publish_section", "recovery.prepare", "recovery.open", *_FIXED)
 
 
-def _restores_and_jobs(sess, course, since) -> list[tuple[datetime, str]]:
-    """Finished jobs whose own row is the record: dates written in Moodle and Gradebook imports."""
+def _message(params: dict, result: dict) -> str:
+    """What Moodle confirmed of one send, never what was asked for."""
+    asked, sent = len(params.get("recipients") or []), len(result.get("receipts") or {})
+    if result.get("delivery_unknown"):
+        return f"Tried to send a Moodle message to {asked} student(s); Moodle confirmed {sent}, the rest are unknown"
+    if sent < asked:
+        return (f"Sent a Moodle message to {sent} of {asked} student(s)" if sent else
+                f"A Moodle message to {asked} student(s) was not sent")
+    return f"Sent a Moodle message to {sent} student(s)"
+
+
+def _finished_jobs(sess, course, since) -> list[tuple[datetime, str]]:
+    """Finished jobs whose own row is the record: dates written in Moodle, Gradebook imports and messages.
+
+    A date job with one refused activity ends as failed though the others were written, so failed ones count too.
+    """
     told = []
-    for job in sess.exec(select(JobRequest).where(JobRequest.kind.in_(("course_dates", "gradebook_import")),
-                                                  JobRequest.status == "done", JobRequest.created_at >= since)):
-        if json.loads(job.params_json or "{}").get("target") != course.id:
-            continue
-        result = json.loads(job.result_json or "{}")
-        if result.get("dry_run"):
+    for job in sess.exec(select(JobRequest).where(
+            JobRequest.kind.in_(("course_dates", "gradebook_import", "course_message")),
+            JobRequest.status.in_(("done", "failed")), JobRequest.created_at >= since)):
+        params, result = json.loads(job.params_json or "{}"), json.loads(job.result_json or "{}")
+        if (params.get("course_id") if job.kind == "course_message" else params.get("target")) != course.id:
             continue
         when = job.finished_at or job.created_at
-        if job.kind == "gradebook_import":
-            told.append((when, "Refreshed the Gradebook from Moodle"))
+        if job.kind == "course_message":
+            told.append((when, _message(params, result)))
+        elif result.get("dry_run"):
+            continue
+        elif job.kind == "gradebook_import":
+            if job.status == "done":
+                told.append((when, "Refreshed the Gradebook from Moodle"))
         elif result.get("written"):
-            told.append((when, f"Changed the dates of {result['written']} activity(ies) in Moodle"))
+            told.append((when, f"Changed the dates of {result['written']} activity(ies) in Moodle"
+                         + (f"; {result['failed']} could not be changed" if result.get("failed") else "")))
+    # The Messages page's older sender keeps its own rows.
+    for batch in sess.exec(select(MessageBatch).where(MessageBatch.course_id == course.id, MessageBatch.ok == True,  # noqa: E712
+                                                      MessageBatch.only_me == False, MessageBatch.sent_at >= since)):  # noqa: E712
+        told.append((batch.sent_at, f"Sent a Moodle message to {batch.recipient_count} student(s)"))
     return told
 
 
@@ -146,7 +168,7 @@ def changes(sess, course: Course, days: int, *, now: datetime | None = None) -> 
     since = (now or datetime.utcnow()) - timedelta(days=max(1, min(int(days), MAX_DAYS)))
     partials = {p.id: p.name for p in sess.exec(select(Partial).where(Partial.course_id == course.id))}
     semester = sess.get(Semester, course.semester_id) if course.semester_id else None
-    told = _restores_and_jobs(sess, course, since)
+    told = _finished_jobs(sess, course, since)
     for row in sess.exec(select(AuditLog).where(AuditLog.action.in_(ACTIONS), AuditLog.dry_run == False,  # noqa: E712
                                                 AuditLog.created_at >= since)):
         text = _tell(sess, course, row, json.loads(row.detail_json or "{}"), partials, semester and semester.starts_on)

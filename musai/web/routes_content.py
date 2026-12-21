@@ -511,6 +511,43 @@ def apply_weights(request: Request, course_id: int, job_id: int, csrf: str = For
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/message/send")
+def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form(...), confirm_send: str = Form("")):
+    """Send the chat's message card (task 23 step 7A). The card's Approve only opens the second step, a
+    distinct "Send to N students" (`confirm_send=yes`, the owner, December 20, 2026); that one sends it
+    live through the Messages page's sender."""
+    from musai.assistant import course_messages
+    from musai.automation.messaging import MessagingRefused
+    from musai.web.app import templates
+
+    error, send_job, confirm = "", None, False
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    job = _job(professor.email, course.id, job_id)
+    card = (job.get("result") or {}).get("message") or {}
+    error = course_messages.check(professor, course, job_id, card)
+    if not error and confirm_send != "yes":
+        confirm = True
+    elif not error:
+        try:
+            send_job = course_messages.send(professor, course, job_id, card)
+        except MessagingRefused as exc:
+            error = str(exc)
+        else:
+            course_messages.settle(job_id, owner=professor.email, send_job=send_job)
+    url = f"/courses/{course_id}/mensajes" + (f"#message-{send_job}" if send_job else "")
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(url, status_code=303)
+    return templates.TemplateResponse(request, "content_message_result.html",
+                                      {"course": course, "error": error, "url": url, "confirm": confirm,
+                                       "card": card, "csrf": csrf, "send_job": send_job,
+                                       "assistant_url": f"/courses/{course_id}/content-assistant",
+                                       "content_job": {"id": job_id}},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/partials/apply")
 def apply_partials(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
     """Approve the chat's partials card: saved in MUS+AI through the partial page's functions (task 23 step 5)."""
@@ -1151,6 +1188,36 @@ def _weights(job_id, professor, course, params, memory):
     return result
 
 
+def _inbox(job_id, professor, course, params, memory):
+    """The Moodle inbox: the latest messages from this group's students, answered from (task 23 step 7A)."""
+    from musai.assistant import course_inbox
+
+    started = monotonic()
+    trace(job_id, "inbox_started", course_id=course.id, result={"route": "inbox"}, message=course_inbox.READING)
+    result = course_inbox.propose(professor=professor, course=course, prompt=params["prompt"],
+                                  lang=params.get("language") or "en", conversation=memory,
+                                  on_step=lambda message: trace(job_id, "inbox_step", message=message))
+    trace(job_id, "inbox_finished", ok=result["ok"], messages=(result.get("inbox") or {}).get("count", 0),
+          elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
+def _message(job_id, professor, course, params, memory):
+    """A message to students: a card to approve and then confirm; sent live from the card (task 23 step 7A)."""
+    from musai.assistant import course_messages
+
+    started = monotonic()
+    trace(job_id, "message_started", course_id=course.id, result={"route": "message"},
+          message=course_messages.PREPARING)
+    result = course_messages.propose(professor=professor, course=course, prompt=params["prompt"],
+                                     lang=params.get("language") or "en", conversation=memory, chat_job=job_id,
+                                     on_step=lambda message: trace(job_id, "message_step", message=message))
+    trace(job_id, "message_finished", ok=result["ok"],
+          recipients=len((result.get("message") or {}).get("recipients") or []),
+          elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _grading(job_id, professor, course, params, memory):
     """Grading: the Grades page's preview, shown in the chat; saving is the card's second confirmation."""
     from musai.assistant import course_grading
@@ -1276,6 +1343,10 @@ def _propose(job_id, professor_id, params):
                 return _partials(job_id, professor, course, params, memory)
             if kind == course_reader.WEIGHTS:
                 return _weights(job_id, professor, course, params, memory)
+            if kind == course_reader.INBOX:
+                return _inbox(job_id, professor, course, params, memory)
+            if kind == course_reader.MESSAGE:
+                return _message(job_id, professor, course, params, memory)
             if kind == course_reader.GRADING:
                 # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
                 return _grading(job_id, professor, course, params, memory)

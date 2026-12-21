@@ -1,0 +1,263 @@
+"""Task 23 step 7A: Moodle messages through the Course Assistant chat (the owner's decisions, December 20, 2026).
+
+Reading: "any new messages?" reads the course inbox and Gemini answers from it; nothing is marked or sent.
+Sending: Gemini writes the text (or keeps the professor's words, checked here), MUS+AI picks the recipients
+(everyone, named students, or who hasn't submitted an assignment, read from Moodle), Approve opens a second
+step, and only "Send to N students" hands it to the Messages page's live sender.
+"""
+import json
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from musai.ai import gemini
+from musai.assistant import course_inbox, course_messages, course_reader
+from musai.automation.messaging import MessagingRefused
+from musai.db import engine
+from musai.messaging import inbox, jobs as message_jobs
+from musai.models import Activity, AuditLog, Course, Enrollment, Student
+from musai.web.app import app  # noqa: F401  (registers the routes first)
+from musai.web import routes_content
+from tests.test_content_assistant import wait
+from tests.test_course_questions import REAL_ROUTE
+
+OWNER = "professor@uach.mx"
+NAMES = ("Ana Sofía López García", "Juan Pérez Ruiz", "Luis Ángel Torres Mora")
+
+
+@pytest.fixture
+def message_chat(my_course, sign_in, monkeypatch):
+    professor_id, sample_id = my_course
+    with Session(engine, expire_on_commit=False) as sess:
+        sample = sess.get(Course, sample_id)
+        course = Course(semester_id=sample.semester_id, professor_id=professor_id, subject="Messages",
+                        group_code="MSG-TEST", level=1, moodle_course_id="582", moodle_server="virtual3")
+        sess.add(course)
+        sess.flush()
+        numbers = []
+        for index, name in enumerate(NAMES):
+            student = Student(full_name=name, matricula=str(395100000 + course.id * 10 + index))
+            sess.add(student)
+            sess.flush()
+            sess.add(Enrollment(course_id=course.id, student_id=student.id))
+            numbers.append(student.matricula)
+        sess.add(Activity(course_id=course.id, name="Homework 2", category="general", moodle_cmid=801,
+                          moodle_modname="assign"))
+        sess.add(Activity(course_id=course.id, name="Quiz 3", category="general", moodle_cmid=802,
+                          moodle_modname="quiz"))
+        sess.commit()
+    state = {"sent": [], "starts": []}
+
+    def generate(**kwargs):
+        name = kwargs["profile"].name
+        if name == "course_router":
+            return gemini.AiResult(ok=True, text=json.dumps({"kind": state["kind"]}), calls=1)
+        state["sent"].append(json.loads(kwargs["contents"]))
+        if name == "inbox_chat":
+            return gemini.AiResult(ok=True, text=state["next"], calls=1)
+        assert name == "message_chat"
+        state["schema"] = kwargs["response_schema"]
+        return gemini.AiResult(ok=True, text=json.dumps(state["next"]), calls=1)
+
+    def start_selected(course_id, **kwargs):
+        state["starts"].append((course_id, kwargs))
+        return 4242
+
+    monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
+    monkeypatch.setattr(gemini, "generate", generate)
+    monkeypatch.setattr(message_jobs, "start_selected", start_selected)
+    return sign_in(TestClient(app)), course.id, numbers, state
+
+
+def _csrf(course_id):
+    with Session(engine) as sess:
+        return routes_content._csrf(sess.get(Course, course_id).professor_id, course_id)
+
+
+def _ask(client, course_id, state, answer, prompt, kind="message"):
+    state["kind"], state["next"] = kind, answer
+    sent = client.post(f"/courses/{course_id}/content-assistant/propose",
+                       data={"csrf": _csrf(course_id), "prompt": prompt})
+    assert sent.status_code == 200, (sent.status_code, sent.text[:300])
+    return wait(OWNER)
+
+
+def _send(client, course_id, job_id, **form):
+    return client.post(f"/courses/{course_id}/content-assistant/{job_id}/message/send",
+                       data={"csrf": _csrf(course_id), **form}, headers={"HX-Request": "true"})
+
+
+def _everyone(text="Hola, mañana no hay clase. Nos vemos el lunes."):
+    return {"intent": "send", "who": "all", "mode": "written", "text": text}
+
+
+# ── sending ──────────────────────────────────────────────────────────────────
+
+def test_a_message_to_everyone_is_sent_only_after_approve_and_a_second_confirmation(message_chat):
+    client, course_id, numbers, state = message_chat
+    job = _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    result = job["result"]
+    card, text = result["message"], result["answer"]["text"]
+    assert result["route"] == "message" and card["approval"] and card["sent"] is None
+    assert [item["matricula"] for item in card["recipients"]] == sorted(numbers) and card["everyone"]
+    assert "**Message to 3 students.**" in text and "- **To**: everyone in the group" in text
+    assert "> Hola, mañana no hay clase. Nos vemos el lunes." in text and "written from your request" in text
+    # Gemini picks no one: it never sees the roster, only the activities and the request.
+    sent = json.dumps(state["sent"][-1], ensure_ascii=False)
+    assert not any(name in sent or number in sent for name, number in zip(NAMES, numbers))
+    assert {item["id"] for item in state["sent"][-1]["activities"]} == {"801", "802"}
+
+    first = _send(client, course_id, job["id"])
+    assert first.status_code == 200 and "data-message-confirm" in first.text and "Send to 3 students" in first.text
+    assert 'name="confirm_send" value="yes"' in first.text and state["starts"] == []
+    second = _send(client, course_id, job["id"], confirm_send="yes")
+    assert second.status_code == 200 and "data-message-sent" in second.text and "#message-4242" in second.text
+    (target, kwargs), = state["starts"]
+    assert target == course_id and kwargs["confirmed"] is True and kwargs["request_id"] == f"chat-{job['id']}"
+    assert kwargs["body"] == card["text"] and kwargs["matriculas"] == sorted(numbers)
+    with Session(engine) as sess:
+        audit = sess.exec(select(AuditLog).where(AuditLog.action == "course_message_sent")).one()
+        assert not audit.dry_run and json.loads(audit.detail_json)["recipients"] == 3
+    again = _send(client, course_id, job["id"], confirm_send="yes")
+    assert "data-message-refused" in again.text and len(state["starts"]) == 1
+
+
+def test_the_professors_words_are_kept_exactly_or_refused(message_chat):
+    client, course_id, _, state = message_chat
+    prompt = 'Send everyone literally: "La entrega es el viernes 5 a las 23:59, sin prórroga."'
+    kept = "La entrega es el viernes 5 a las 23:59, sin prórroga."
+    job = _ask(client, course_id, state, {"intent": "send", "who": "all", "mode": "literal", "text": f'"{kept}"'},
+               prompt)
+    assert job["result"]["message"]["text"] == kept and "your words, as typed" in job["result"]["answer"]["text"]
+    # A literal text Gemini changed is refused, never sent as the professor's words.
+    job = _ask(client, course_id, state, {"intent": "send", "who": "all", "mode": "literal",
+                                          "text": "La entrega es el viernes 5 a las 11:59 pm."}, prompt)
+    assert "message" not in job["result"] and "couldn't keep your words exactly" in job["result"]["answer"]["text"]
+    mixed = {"intent": "send", "who": "all", "mode": "mixed", "kept": ["sin prórroga"],
+             "text": "Hola, recuerden que la entrega es el viernes, sin prórroga."}
+    assert _ask(client, course_id, state, mixed, prompt)["result"]["message"]["mode"] == "mixed"
+    mixed["kept"] = ["sin excepciones"]
+    assert "message" not in _ask(client, course_id, state, mixed, prompt)["result"]
+
+
+def test_named_students_are_matched_here(message_chat):
+    client, course_id, numbers, state = message_chat
+    answer = {"intent": "send", "who": "students", "students": ["Ana López", "juan perez"], "mode": "written",
+              "text": "Su calificación ya está en Moodle."}
+    card = _ask(client, course_id, state, answer, "tell Ana López and Juan Pérez their grade is ready")["result"]["message"]
+    assert [item["name"] for item in card["recipients"]] == list(NAMES[:2]) and not card["everyone"]
+    assert "- **To**: Ana Sofía López García, Juan Pérez Ruiz" in describe_text(card)
+    answer["students"] = ["Pedro"]
+    job = _ask(client, course_id, state, answer, "tell Pedro his grade is ready")
+    assert "No student in this group matches “Pedro”" in job["result"]["answer"]["text"]
+
+
+def describe_text(card):
+    return course_messages.describe(card, "en")
+
+
+def _rows(monkeypatch, numbers, statuses, *, emails=True):
+    from musai.grading import activity_grader
+
+    rows = [{"moodle_user_id": str(900 + index), "email": f"a{number}@uach.mx" if emails else "",
+             "status": status} for index, (number, status) in enumerate(zip(numbers, statuses))]
+    monkeypatch.setattr(activity_grader, "read_assignment", lambda **kwargs: {"rows": rows})
+    monkeypatch.setattr("musai.automation.credentials.resolve_for_professor", lambda professor: object())
+
+
+def test_students_missing_an_assignment_are_read_from_moodle(message_chat, monkeypatch):
+    client, course_id, numbers, state = message_chat
+    _rows(monkeypatch, numbers, ["submitted", "missing", "other"])
+    answer = {"intent": "send", "who": "missing", "activity": "801", "mode": "written",
+              "text": "Hola, aún no veo tu Homework 2. Envíala antes del viernes."}
+    job = _ask(client, course_id, state, answer, "remind the students missing homework 2 to send it by Friday")
+    card = job["result"]["message"]
+    assert [item["matricula"] for item in card["recipients"]] == sorted(numbers[1:]) and card["read_at"]
+    assert "haven't submitted **Homework 2** in Moodle (read at" in job["result"]["answer"]["text"]
+    # A list read from Moodle goes stale: after the window, the card asks for a fresh read.
+    monkeypatch.setattr(course_messages, "FRESH", timedelta(seconds=-1))
+    assert "data-message-refused" in _send(client, course_id, job["id"]).text and state["starts"] == []
+
+    _rows(monkeypatch, numbers, ["submitted"] * 3)
+    assert "Everyone has submitted Homework 2" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
+    _rows(monkeypatch, numbers, ["missing"] * 3, emails=False)
+    assert "didn't show every student's email" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
+    answer["activity"] = "802"
+    assert "assignments only, for now" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
+
+
+def test_a_roster_change_or_an_altered_card_is_refused(message_chat):
+    client, course_id, _, state = message_chat
+    job = _ask(client, course_id, state, _everyone(), "avísales a todos")
+    with Session(engine) as sess:
+        late = Student(full_name="Late Enrollment", matricula="395199999")
+        sess.add(late)
+        sess.flush()
+        sess.add(Enrollment(course_id=course_id, student_id=late.id))
+        sess.commit()
+    assert "students changed since this draft" in _send(client, course_id, job["id"], confirm_send="yes").text
+    from musai import jobs
+
+    card = {**job["result"]["message"], "text": "Something else."}
+    jobs.update(job["id"], result={"message": card})
+    assert "already sent or replaced" in _send(client, course_id, job["id"], confirm_send="yes").text
+    assert state["starts"] == []
+
+
+def test_a_refusal_from_the_sender_is_shown(message_chat, monkeypatch):
+    client, course_id, _, state = message_chat
+    job = _ask(client, course_id, state, _everyone(), "avísales a todos")
+
+    def refuse(course_id, **kwargs):
+        raise MessagingRefused("This message was already sent to at least one selected student.")
+
+    monkeypatch.setattr(message_jobs, "start_selected", refuse)
+    page = _send(client, course_id, job["id"], confirm_send="yes").text
+    assert "data-message-refused" in page and "already sent to at least one" in page
+
+
+def test_a_follow_up_edits_the_previous_draft(message_chat):
+    client, course_id, _, state = message_chat
+    _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    _ask(client, course_id, state, _everyone("Mañana no hay clase."), "hazlo más corto")
+    seen = state["sent"][-1]
+    assert seen["previous"]["text"] == "Hola, mañana no hay clase. Nos vemos el lunes."
+    assert seen["conversation"] and "professor" in seen["conversation"][-1]
+
+
+# ── reading ──────────────────────────────────────────────────────────────────
+
+def test_the_inbox_is_read_and_answered_without_marking_or_sending(message_chat, monkeypatch):
+    client, course_id, _, state = message_chat
+    messages = [{"name": NAMES[0], "groups": ["MSG-TEST · Messages"], "text": "Profe, ¿ya está mi calificación?",
+                 "timestamp": "2026-12-20T18:00:00+00:00", "local_time": "20/12/2026 12:00"}]
+    monkeypatch.setattr(inbox, "read_course_inbox", lambda professor_id, course_id: {"messages": messages,
+                                                                                   "scanned": 7})
+    job = _ask(client, course_id, state, "Ana Sofía López García pregunta si ya está su calificación.",
+               "¿qué me preguntan los alumnos?", kind="inbox")
+    result = job["result"]
+    assert result["route"] == "inbox" and "Ana Sofía López García pregunta" in result["answer"]["text"]
+    assert "Nothing was marked as read." in result["answer"]["text"] and result["answer"]["review_url"].endswith("/mensajes")
+    assert state["sent"][-1]["messages"] == [{"from": NAMES[0], "sent": "20/12/2026 12:00",
+                                             "text": "Profe, ¿ya está mi calificación?"}]
+    assert state["starts"] == []
+
+    calls = len(state["sent"])
+    monkeypatch.setattr(inbox, "read_course_inbox", lambda professor_id, course_id: {"messages": [], "scanned": 12})
+    job = _ask(client, course_id, state, "", "any new messages?", kind="inbox")
+    assert "among your latest 12 Moodle messages" in job["result"]["answer"]["text"] and len(state["sent"]) == calls
+
+    def refused(professor_id, course_id):
+        raise MessagingRefused(inbox.UNAVAILABLE)
+
+    monkeypatch.setattr(inbox, "read_course_inbox", refused)
+    job = _ask(client, course_id, state, "", "any new messages?", kind="inbox")
+    assert "Could not load the Moodle inbox" in job["result"]["answer"]["text"]
+
+
+@pytest.mark.parametrize("prompt", ["Send everyone a reminder about Friday", "create a message for Ana",
+                                    "make a reminder for the group", "envía un aviso a todos"])
+def test_message_requests_reach_the_router(prompt):
+    assert course_reader.needs_router(prompt)

@@ -2604,6 +2604,8 @@ CATALOGUE: dict[str, str] = {
     "Which activity do you mean? Name it as it appears in the Gradebook.": "¿Qué actividad? Escribe su nombre como aparece en el libro de calificaciones.",
     "Say which student gets each mark, and the mark.": "Indica qué estudiante recibe cada calificación, y la calificación.",
     "Review on the Gradebook page": "Revisar en el libro de calificaciones",
+    "Here is the group's evidence sheet: a finished Excel summary of its grades. To edit marks, ask for the Gradebook in Excel instead.": "Aquí está la hoja de evidencias del grupo: un resumen terminado de sus calificaciones en Excel. Para editar calificaciones, pide mejor el libro de calificaciones en Excel.",
+    "The evidence sheet isn't available for this course.": "La hoja de evidencias no está disponible para este curso.",
     "Download the Gradebook (Excel)": "Descargar el libro de calificaciones (Excel)",
     "Here is the Gradebook as an Excel workbook. You can edit marks in it and upload it on the Gradebook page; nothing changes until you approve the review.": "Aquí está el libro de calificaciones en Excel. Puedes editar calificaciones en él y subirlo en la página del libro de calificaciones; nada cambia hasta que apruebes la revisión.",
     "See the Gradebook": "Ver el libro de calificaciones",

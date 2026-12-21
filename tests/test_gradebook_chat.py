@@ -233,6 +233,14 @@ def test_download_answers_with_the_excel_link(gradebook, monkeypatch):  # noqa: 
     assert answer["review_label"] == "Download the Gradebook (Excel)"
 
 
+def test_the_evidence_sheet_answers_with_its_own_link_and_it_opens(gradebook, monkeypatch):  # noqa: F811
+    client, owner, professor_id, course_id, *_ = _setup(gradebook)
+    _chat(monkeypatch, {"intent": "evidence"})
+    answer = _ask(client, owner, professor_id, course_id, "Download the evidence sheet")["result"]["answer"]
+    assert answer["review_url"] == f"/courses/{course_id}/export.xlsx" and "evidence sheet" in answer["text"]
+    assert client.get(answer["review_url"]).content[:2] == b"PK"  # a real Excel file
+
+
 def test_refresh_runs_the_gradebook_pages_own_moodle_read(gradebook, monkeypatch):  # noqa: F811
     client, owner, professor_id, course_id, *_ = _setup(gradebook)
     _chat(monkeypatch, {"intent": "refresh"})

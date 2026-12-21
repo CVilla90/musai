@@ -35,7 +35,10 @@ from musai.db import engine
 
 PROFILE = Profile("gradebook_chat", max_remote_calls=0, max_output_tokens=2500, timeout_s=40,
                   model="gemini-flash-lite-latest")
-MARKS, REFRESH, DOWNLOAD, UNCLEAR = "marks", "refresh", "download", "unclear"
+MARKS, REFRESH, DOWNLOAD, EVIDENCE, UNCLEAR = "marks", "refresh", "download", "evidence", "unclear"
+EVIDENCE_READY = ("Here is the group's evidence sheet: a finished Excel summary of its grades. To edit marks, ask for the "
+                  "Gradebook in Excel instead.")
+NO_EVIDENCE = "The evidence sheet isn't available for this course."
 #: Mark lines shown on the card before "…and N more marks".
 SHOWN_MARKS = 12
 
@@ -65,6 +68,7 @@ WORDS = (
     "Review on the Gradebook page", "Download the Gradebook (Excel)", "Open the Gradebook",
     "Here is the Gradebook as an Excel workbook. You can edit marks in it and upload it on the Gradebook "
     "page; nothing changes until you approve the review.",
+    EVIDENCE_READY, NO_EVIDENCE,
     "The Gradebook refresh did not finish.",  # routes_content._gradebook_refresh, when the job says nothing
     # routes_content._gradebook_refresh; starts with "**", so the audit's scan of that module skips it.
     "**Gradebook refreshed from Moodle.** {before} → {after} students · {new} new and {updated} updated grades.",
@@ -77,6 +81,8 @@ in MUS+AI, which count in MUS+AI only. Set intent:
   column such as a cultural event or oral participation), or both at once.
 - "refresh": read the Gradebook again from Moodle (new students, new Moodle grades).
 - "download": the Gradebook as an Excel file.
+- "evidence": the group's evidence sheet or summary as Excel ("the evidence sheet", "el libro de evidencias",
+  "the summary to hand in"): a finished report, not a file to edit.
 - "unclear": you cannot tell what they want; say in message what to clarify.
 For "marks": activity_id is the id of the activity from the list, or 0 for a NEW activity outside
 Moodle, whose name goes in new_activity_name (otherwise ""). period and category are keys from the
@@ -97,7 +103,7 @@ SCHEMA = {
     "required": ["intent", "message", "activity_id", "new_activity_name", "period", "category", "weight",
                  "bonus", "marks", "everyone"],
     "properties": {
-        "intent": {"type": "STRING", "enum": [MARKS, REFRESH, DOWNLOAD, UNCLEAR]},
+        "intent": {"type": "STRING", "enum": [MARKS, REFRESH, DOWNLOAD, EVIDENCE, UNCLEAR]},
         "message": {"type": "STRING"},
         "activity_id": {"type": "INTEGER"},
         "new_activity_name": {"type": "STRING"},
@@ -396,6 +402,11 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                               "the Gradebook page; nothing changes until you approve the review.", lang)
         return turn(text, "Gave the Gradebook download link.", lang,
                     link=(f"/courses/{course.id}/grades/download.xlsx", "Download the Gradebook (Excel)", False))
+    if intent == EVIDENCE:
+        if course.catalog_only:  # the sheet opens for the professor's mapped courses only
+            return turn(i18n.translate(NO_EVIDENCE, lang), "Said the evidence sheet is unavailable here.", lang)
+        return turn(i18n.translate(EVIDENCE_READY, lang), "Gave the evidence sheet download link.", lang,
+                    link=(f"/courses/{course.id}/export.xlsx", "Evidence sheet (.xlsx)", False))
     if intent != MARKS:
         return turn(message or i18n.translate("Say which student gets each mark, and the mark.", lang),
                     "Asked what to change in the Gradebook: " + prompt, lang)

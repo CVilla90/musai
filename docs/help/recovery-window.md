@@ -7,6 +7,12 @@ keywords: recovery, late work, second chance, deadlines, parcial, recuperacion
 tab: Grades
 ---
 
+**The simplest second chance is late work.** Ask the Course Assistant, for example *accept late work in
+Parcial 1 until the end of the course worth 80%*, and approve the card. It does not need anything on this page.
+You can also ask it whether a prepared recovery window is open and when it closes.
+
+The rest of this topic is about a prepared recovery window, which freezes a partial's original grades first.
+
 Open **Grades → Gradebook → Recovery window** (`/courses/{course_id}/recovery`). The page shows the
 preserved original grades, original deadlines, recovery closing dates and any manually
 prepared proposal. A blank proposal means grading has not been requested; it does not

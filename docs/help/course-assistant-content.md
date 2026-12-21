@@ -1,10 +1,10 @@
 ---
 id: course-assistant-content
-title: Course Assistant — create, show, hide and remove content by asking
-summary: Ask in plain words. The Course Assistant proposes the change, you approve it, MUS+AI writes it to your Moodle course and reads it back. New content in a live course always starts hidden.
+title: Course Assistant — everything you can change by asking
+summary: Everything you can ask it to do: content, dates, late work, grading, Gradebook, partials, SEGA, messages, backups and the home page. You approve each change, and new content starts hidden.
 applies_to: musai
 tab: Course Assistant
-keywords: course assistant, create, activity, tab, hide, show, remove, delete, design, colors, label, forum, book, homework, poll, page, crear, ocultar, mostrar, eliminar, attach, picture, file, pdf, word, excel, gradient, adjuntar, imagen, archivo
+keywords: course assistant, create, activity, tab, hide, show, remove, delete, design, colors, label, forum, book, homework, poll, page, crear, ocultar, mostrar, eliminar, attach, picture, file, pdf, word, excel, gradient, adjuntar, imagen, archivo, dates, late work, grade, sega, message, backup, restore, fechas, calificar, mensaje, respaldo, restaurar
 ---
 
 The Course Assistant is the prompt box on each course's first tab. Write what you want, in
@@ -24,11 +24,25 @@ Courses page (**Save and refresh courses**) so they appear.
   other Moodle activities the Assistant lists.
 - **Show or hide** one activity or one tab.
 - **Remove** one activity, or one tab that is already empty.
-- **Change a quiz**: dates, time limit, attempts.
+- **Change a quiz**: dates, time limit, attempts, its name, more questions, or its place in its tab.
 - **Back up** one activity to a Moodle file, or **restore** a quiz from a Moodle backup file
   (it arrives hidden).
 - **Move an activity to another period or category**, or say it does not count. This changes
   MUS+AI only, not Moodle or SEGA.
+- **Dates**: move a period, extend it, or give every activity the same dates: *move Parcial 2 a week later*.
+- **Late work or a second chance**: *accept late work in Parcial 1 until the end of the course worth 80%*. It
+  needs scheduled work, which the owner turns on in Settings.
+- **Grade** homework, quiz essays or a forum: *grade homework 2*. You review the proposed grades first.
+- **The Gradebook**: give or correct a mark by hand, add an activity outside Moodle, refresh it from Moodle, or
+  download it as Excel.
+- **A period's grades**: compute them, apply or remove the curve, set one by hand, give extra credit, change what
+  each category is worth.
+- **SEGA**: see how a period would look, check it against SEGA, and save it there. You confirm it in SEGA yourself.
+- **Messages**: read what students wrote to you in Moodle, or write to the group, some students, or the ones
+  missing an activity.
+- **Back up the course**, or **restore** a backup into it. A restore replaces what the course has, so it asks you
+  to type a phrase and offers a safety backup first.
+- **The home page**: its links, text, topics, photo or color.
 
 ## How approval works
 

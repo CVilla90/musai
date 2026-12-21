@@ -1,13 +1,17 @@
-{# Task 23 step 8A: the Management page's own job card, polled in place: progress, then the receipt and the
-   download. A refusal names what to do. Minimal: Codex styles it. #}
+{# The Management job owns progress, completion and the archive-specific download. #}
 {% if error and not backup_job %}
 <div class="partial-result" role="alert" data-backup-refused tabindex="-1">
+  {% if error == 'This backup was already started. Ask the Course Assistant again for another one.' %}
+  <p>{{ t('This request is no longer valid. Check Management to see if a backup already started.') }}</p>
+  {% else %}
   <p>{{ msg(error) }}</p>
+  {% endif %}
 </div>
 {% else %}
-<div class="partial-result" role="status" data-backup-started tabindex="-1">
-  {% if error %}<p>{{ msg(error) }}</p>{% endif %}
-  <div hx-get="/work/{{ backup_job }}" hx-trigger="load" hx-swap="outerHTML"></div>
-  <a class="partial-link" href="/courses/{{ course.id }}/transfer">{{ t('See the backups') }} →</a>
+<div data-backup-started tabindex="-1">
+  {% if error %}<p class="backup-note" role="status">{{ msg(error) }}</p>{% endif %}
+  <div hx-get="/work/{{ backup_job }}" hx-trigger="load" hx-swap="outerHTML">
+    <p role="status">{{ t('Checking the backup…') }}</p>
+  </div>
 </div>
 {% endif %}

@@ -175,6 +175,42 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   min-height: 2.75rem; border-radius: 2rem; text-align: center;
 }
 .chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
+.chat-backup {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: .8rem;
+  padding: 1rem 1rem .5rem; border: 1px solid var(--line); border-radius: 1rem;
+  background: var(--surface); color: var(--ink); font-size: .94rem; overflow-wrap: anywhere;
+}
+.backup-course { display: flex; align-items: center; gap: .8rem; margin-bottom: .75rem; }
+.backup-course svg {
+  flex: none; width: 2.75rem; height: 2.75rem; padding: .65rem; border-radius: .85rem;
+  background: var(--accent-tint); color: var(--accent-deep);
+}
+.backup-course .eyebrow { letter-spacing: .05em; text-wrap: balance; }
+.backup-course h4 { font-size: 1.1rem; font-weight: 650; }
+.backup-course h4 span {
+  display: inline-block; max-width: 100%; padding: .1rem .45rem; margin-left: .2rem; border-radius: .4rem;
+  font-weight: 600; font-size: .85rem; background: var(--line-soft); color: var(--ink-soft);
+}
+.chat-backup .backup-note { flex: 1 1 16rem; color: var(--ink-soft); font-size: .9rem; }
+.chat-backup [data-backup-start] {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1rem;
+  padding-top: .85rem; border-top: 1px solid var(--line);
+}
+.chat-backup button { min-height: 2.75rem; border-radius: 2rem; }
+.chat-backup > .partial-link { justify-self: start; }
+.chat-backup [data-backup-start] [role=status] { flex-basis: 100%; }
+.chat-backup [data-backup-start] .btn { margin-left: auto; }
+@media (scripting: none) {
+  .chat-backup [data-backup-started] [hx-trigger="load"] { display: none; }
+}
+.chat-backup [data-backup-started] { display: grid; gap: .6rem; grid-template-columns: minmax(0,1fr); }
+.chat-backup .job-card { box-shadow: none; }
+.chat-backup [data-backup-refused] { margin-top: 0; color: var(--danger-deep); background: var(--danger-tint); }
+.chat-backup [data-backup-started]:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 3px; }
+@media (max-width: 38rem) {
+  .chat-backup .btn { width: 100%; }
+  .chat-backup .job-card { --job-pad: .75rem; }
+}
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
 .chat-partials, .chat-weights, .chat-message, .chat-sega, .sega-status, .chat-dates {
   padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);

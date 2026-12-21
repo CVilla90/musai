@@ -174,7 +174,14 @@
       <a href="{{ r.download }}" class="btn btn-accent">{{ t('Download the .mbz') }}</a>
       {% if r.file and r.bytes is number %}<span>{{ (r.bytes / 1048576) | round(1) }} MB</span>{% endif %}
       {% if r.manifest and r.manifest.activities is defined %}
-      <span>{{ t('{count} activities', count=r.manifest.activities) }} · {{ t('Includes user data') if r.manifest.includes_users else t('No user data') }}</span>
+      <span>{{ t('{count} activities', count=r.manifest.activities) }}</span>
+      {% endif %}
+      {% if kind == 'course_backup' or r.manifest %}
+        {% if r.manifest and r.manifest.includes_users is sameas false %}
+        <span>{{ t('No user data') }}</span>
+        {% else %}
+        <strong class="text-danger">{{ t('Includes user data') if r.manifest and r.manifest.includes_users else t('User data unknown') }}</strong>
+        {% endif %}
       {% endif %}
       {% endif %}
       {% if r.course_url %}

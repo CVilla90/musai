@@ -157,6 +157,7 @@
   {% elif result.weights %}{% include "content_weights_review.html" %}
   {% elif result.inbox %}{{ inbox_review(result) }}
   {% elif result.message %}{% include "content_message_review.html" %}
+  {% elif result.backup %}{% with history=false %}{% include "content_backup_review.html" %}{% endwith %}
   {% elif result.sega %}{{ sega_review(content_job) }}
   {% elif result.dates %}{{ dates_review(content_job) }}
   {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
@@ -267,20 +268,6 @@
     <p class="partial-scope">{{ t('Nothing is sent until you approve it and then confirm.') }}</p>
     <fieldset>
       <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve') }}</button>
-    </fieldset>
-    <p role="status" tabindex="-1" hidden></p>
-  </form>
-  {% elif result.backup and result.backup.started %}
-  {% with error='', backup_job=result.backup.started %}{% include "content_backup_result.html" %}{% endwith %}
-  {% elif result.backup and result.backup.approval %}
-  {# Task 23 step 8A: a backup changes nothing in the course, so the card's Approve starts it (the owner, December 21, 2026). #}
-  <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/backup/start"
-        hx-post="{{ assistant_url }}/{{ content_job.id }}/backup/start" hx-swap="outerHTML" hx-disabled-elt="find button"
-        hx-sync="this:drop" hx-history="false" data-backup-start>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p class="partial-scope">{{ t('Nothing in the course changes. Moodle makes the copy with your own account.') }}</p>
-    <fieldset>
-      <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Start the backup') }}</button>
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>

@@ -441,9 +441,17 @@
       const approvals = '[data-grading-apply],[data-partials-apply],[data-weights-apply],[data-message-apply],[data-message-confirm]';
       const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
       const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
-      const cardRequests = [approvals, segaCheck, segaSave, '[data-dates-apply]'].join(',');
+      const backupRequests = '[data-backup-start],[data-backup-started] > [hx-trigger="load"]';
+      const cardRequests = [approvals, segaCheck, segaSave, backupRequests, '[data-dates-apply]'].join(',');
       root.addEventListener('htmx:beforeRequest', event => {
         const card = event.detail.elt;
+        if (card.hasAttribute('data-backup-start')) {
+          const pending = card.querySelector('[role=status]');
+          if (!pending.hidden) return event.preventDefault();
+          pending.hidden = false;
+          pending.scrollIntoView({block: 'nearest'});
+          return;
+        }
         if (card.hasAttribute('data-dates-apply')) {
           const confirm = card.elements.confirm_sega_schedule;
           const pending = card.querySelector('[role=status]');
@@ -499,6 +507,8 @@
         if (!event.detail.shouldSwap || !target.matches(cardRequests)) return;
         const dates = target.hasAttribute('data-dates-apply');
         const expected = dates ? '#dates-progress,[data-dates-refused]' :
+          target.hasAttribute('data-backup-start') ? '[data-backup-started],[data-backup-refused]' :
+          target.matches(backupRequests) ? '[data-job-state]' :
           target.matches(segaSave) ? '[data-sega-save-result]' :
           target.matches(segaCheck) ? '[data-sega-check-result]' :
           target.hasAttribute('data-message-apply') ? '[data-message-confirm],[data-message-refused]' :
@@ -522,6 +532,16 @@
         }
         if (typeof reason !== 'string' || !reason.trim()) reason = '';
         if (xhr.status === 403) reason = {{ t('Reload Course Assistant and try again.') | tojson }};
+        if (target.matches(backupRequests)) {
+          const warning = document.createElement('p');
+          warning.className = 'chat-grading-warning';
+          warning.setAttribute('role', 'alert');
+          warning.tabIndex = -1;
+          warning.textContent = reason || {{ t('Check Management for the backup status before starting another one.') | tojson }};
+          target.replaceWith(warning);
+          if (target.hasAttribute('data-backup-start')) warning.focus();
+          return;
+        }
         // Only an explicit refusal leaves a live save form available for correction.
         if (target.hasAttribute('data-sega-save') && xhr.status === 409) {
           const error = target.querySelector('[role=alert]');
@@ -586,6 +606,18 @@
         note.focus();
       });
       root.addEventListener('htmx:afterSwap', event => {
+        // The first progress card can be taller than its loading line. Leave history and later polls alone.
+        if (event.target.matches('[data-backup-started] > [data-job-state]') &&
+            event.detail.target?.getAttribute('hx-trigger') === 'load' &&
+            event.target.parentElement === document.activeElement) {
+          event.target.scrollIntoView({block: 'nearest'});
+          return;
+        }
+        if (event.target.matches('[data-backup-started],[data-backup-refused]')) {
+          event.target.focus({preventScroll: true});
+          event.target.scrollIntoView({block: 'nearest'});
+          return;
+        }
         if (event.target.matches('[data-message-confirm],[data-message-refused],[data-message-sent]')) {
           const review = event.target.closest('[data-answer]').querySelector('.chat-message');
           if (!event.target.hasAttribute('data-message-confirm')) messageApprovals.delete(review);
@@ -717,6 +749,10 @@
             if (!anchor) setTalking(true);
             showMessageTimes(batch);
             thread.prepend(...turns);
+            for (const turn of turns) {
+              const receipt = turn.querySelector('[data-backup-started]');
+              if (receipt) window.htmx?.process(receipt);
+            }
             if (anchor) scroll.scrollTop += anchor.getBoundingClientRect().top - top;
             else reveal(thread.lastElementChild);
             if (focused) scroll.focus({preventScroll: true});

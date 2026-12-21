@@ -2783,5 +2783,10 @@ CATALOGUE: dict[str, str] = {
     "**Back up {group} · {subject}.** Moodle makes a copy of the course's content, without student data, and MUS+AI keeps it for you to download or restore later. Nothing in the course changes.": "**Respaldar {group} · {subject}.** Moodle hace una copia del contenido del curso, sin datos de estudiantes, y MUS+AI la guarda para que la descargues o la restaures después. Nada del curso cambia.",
     "See the backups": "Ver los respaldos",
     "Start the backup": "Iniciar el respaldo",
+    "Moodle copies all course content into an .mbz file. You can download or restore it later.": "Moodle copia todo el contenido del curso en un archivo .mbz. Puedes descargarlo o restaurarlo después.",
+    "This request is no longer valid. Check Management to see if a backup already started.": "Esta solicitud ya no es válida. Revisa en Gestión si ya se inició un respaldo.",
+    "Backup not started": "Respaldo sin iniciar",
+    "Starting the backup…": "Iniciando el respaldo…",
+    "Check Management for the backup status before starting another one.": "Consulta el estado del respaldo en Gestión antes de iniciar otro.",
     "Nothing in the course changes. Moodle makes the copy with your own account.": "Nada del curso cambia. Moodle hace la copia con tu propia cuenta.",
 }

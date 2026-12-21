@@ -1,0 +1,30 @@
+{% set backup = result.backup %}
+<section class="chat-backup" hx-history="false" aria-label="{{ t('Course backup') }}">
+  <div data-answer-text>
+    <div class="backup-course">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+        <path d="M3 4h18v4H3zM5 8v12h14V8M9 12h6"/>
+      </svg>
+      <div>
+        <p class="eyebrow">{{ t('Course backup') }}{% if course.level %} · {{ t('Level {n}', n=course.level) }}{% endif %}</p>
+        <h4><bdi>{{ backup.subject }}</bdi> <span>{{ backup.group }}</span></h4>
+      </div>
+    </div>
+    <p>{{ t('Moodle copies all course content into an .mbz file. You can download or restore it later.') }}</p>
+  </div>
+  {% if backup.started %}
+    {% with error='', backup_job=backup.started %}{% include "content_backup_result.html" %}{% endwith %}
+  {% elif history or not backup.approval %}
+    <p class="backup-note">{{ t('Backup not started') }}</p>
+  {% else %}
+    <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/backup/start"
+          hx-post="{{ assistant_url }}/{{ content_job.id }}/backup/start" hx-swap="outerHTML" hx-disabled-elt="find button"
+          hx-sync="this:drop" hx-history="false" data-backup-start>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <p class="backup-note">{{ t('Nothing in the course changes. Moodle makes the copy with your own account.') }}</p>
+      <button class="btn btn-change" type="submit">{{ t('Start the backup') }}</button>
+      <p role="status" tabindex="-1" hidden>{{ t('Starting the backup…') }}</p>
+    </form>
+  {% endif %}
+  <a class="partial-link" data-answer-review href="/courses/{{ course.id }}/transfer">{{ t('See the backups') }} →</a>
+</section>

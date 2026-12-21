@@ -531,6 +531,8 @@ def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form
     if not error and confirm_send != "yes":
         confirm = True
     elif not error:
+        error = course_messages.recheck(professor, course, card, current(request))
+    if not error and not confirm:
         try:
             send_job = course_messages.send(professor, course, job_id, card)
         except MessagingRefused as exc:
@@ -538,9 +540,9 @@ def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form
         else:
             course_messages.settle(job_id, owner=professor.email, send_job=send_job)
     url = f"/courses/{course_id}/mensajes" + (f"#message-{send_job}" if send_job else "")
-    if request.headers.get("HX-Request") != "true":
-        return RedirectResponse(url, status_code=303)
-    return templates.TemplateResponse(request, "content_message_result.html",
+    # Without JavaScript the same two steps and any refusal render as a page (Codex's review, December 20, 2026).
+    page = request.headers.get("HX-Request") != "true"
+    return templates.TemplateResponse(request, "content_message_page.html" if page else "content_message_result.html",
                                       {"course": course, "error": error, "url": url, "confirm": confirm,
                                        "card": card, "csrf": csrf, "send_job": send_job,
                                        "assistant_url": f"/courses/{course_id}/content-assistant",
@@ -1303,6 +1305,13 @@ def _gradebook_refresh(job_id, professor, course, lang):
                 refreshed=import_id)
 
 
+def _follows_draft(actor: str, course, job_id: int, params: dict) -> bool:
+    """The last turn of this conversation drafted a message: a short "Make it shorter" edits it (task 23 step 7A)."""
+    from musai.assistant import course_messages
+
+    return not params.get("new_conversation") and course_messages.follows_draft(actor, course.id, job_id)
+
+
 def _propose(job_id, professor_id, params):
     started = monotonic()
     try:
@@ -1328,7 +1337,7 @@ def _propose(job_id, professor_id, params):
             # The structured "Gradebook: …" form names its destination: no router call.
             memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
             return _gradebook(job_id, professor, course, params, memory)
-        if plain and course_reader.needs_router(params["prompt"]):
+        if plain and (course_reader.needs_router(params["prompt"]) or _follows_draft(actor, course, job_id, params)):
             memory = [] if params.get("new_conversation") else content_history.memory(actor, course.id, job_id)
             kind = _routed(job_id, actor, params["prompt"], memory)
             if kind == course_reader.QUESTION:

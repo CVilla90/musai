@@ -2482,6 +2482,8 @@ CATALOGUE: dict[str, str] = {
     'This list of students was read from Moodle more than 15 minutes ago. Ask again so MUS+AI reads it again.': 'Esta lista de estudiantes se leyó de Moodle hace más de 15 minutos. Vuelve a pedirlo para que MUS+AI la lea de nuevo.',
     "The group's students changed since this draft. Ask the Course Assistant again.": 'Los estudiantes del grupo cambiaron desde este borrador. Vuelve a pedírselo al Asistente del curso.',
     'This message was already sent or replaced. Ask the Course Assistant again.': 'Este mensaje ya se envió o se reemplazó. Vuelve a pedírselo al Asistente del curso.',
+    'Moodle changed since this draft: the students missing it are not the ones shown. Nothing was sent. Ask the Course Assistant again for a fresh list.': 'Moodle cambió desde este borrador: a quienes les falta ya no son los estudiantes que se muestran. No se envió nada. Pide al Asistente del curso una lista nueva.',
+    'Back to the Course Assistant': 'Volver al Asistente del curso',
     'Sending to {count} students. The receipts are on the Messages page.': 'Enviando a {count} estudiantes. Los comprobantes están en la página Mensajes.',
     'Sending to 1 student. The receipt is on the Messages page.': 'Enviando a 1 estudiante. El comprobante está en la página Mensajes.',
     '**Message to {count} students.** Nothing is sent until you approve it and then confirm.': '**Mensaje para {count} estudiantes.** No se envía nada hasta que lo apruebes y después lo confirmes.',

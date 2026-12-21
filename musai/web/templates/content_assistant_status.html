@@ -258,7 +258,7 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
-  {% elif result.message and result.message.approval and not result.message.sent %}
+  {% elif result.message and result.message.approval and not result.message.sent and not result.message.replaced %}
   {# Task 23 step 7A: Approve opens the second step ("Send to N students"); nothing is sent from here. #}
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/message/send" hx-swap="outerHTML" hx-disabled-elt="find button"

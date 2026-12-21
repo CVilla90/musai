@@ -71,8 +71,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     contents = json.dumps({
         "request": prompt[:2000], "language": "Spanish" if lang == "es" else "English",
         "messages": [{"from": item["name"], "sent": item["local_time"], "text": item["text"]} for item in messages],
-        "conversation": [{"route": m.get("route"), "said": str(m.get("memo") or "")[:300]}
-                         for m in (conversation or [])[-4:]]}, ensure_ascii=False)
+        "conversation": (conversation or [])[-4:]}, ensure_ascii=False)
     result = generate(system=SYSTEM, profile=PROFILE, contents=contents)
     with Session(engine) as sess:
         bud.record(sess, actor, result)

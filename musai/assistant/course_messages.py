@@ -55,11 +55,14 @@ OLD = ("This list of students was read from Moodle more than 15 minutes ago. Ask
        "reads it again.")
 CHANGED = "The group's students changed since this draft. Ask the Course Assistant again."
 GONE = "This message was already sent or replaced. Ask the Course Assistant again."
+#: The send-time re-read (Codex's review, December 20, 2026): never remind someone who has submitted since.
+MOVED = ("Moodle changed since this draft: the students missing it are not the ones shown. Nothing was sent. "
+         "Ask the Course Assistant again for a fresh list.")
 UNCONFIRMED = "Confirm the recipients before sending."
 SENDING = "Sending to {count} students. The receipts are on the Messages page."
 SENDING_ONE = "Sending to 1 student. The receipt is on the Messages page."
 
-WORDS = (PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, ALL_IN, NO_IDS, READ_FAILED, EMPTY,
+WORDS = (PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, ALL_IN, NO_IDS, READ_FAILED, MOVED, EMPTY,
          LONG, NOT_KEPT, OLD, CHANGED, GONE, UNCONFIRMED, SENDING, SENDING_ONE,
          "**Message to {count} students.** Nothing is sent until you approve it and then confirm.",
          "**Message to 1 student.** Nothing is sent until you approve it and then confirm.",
@@ -291,7 +294,7 @@ def plan(sess, professor, course, answer: dict, prompt: str, *, on_step, read_mi
         raise Question(NO_ROSTER)
     text, mode = _text(answer, prompt)
     who = answer.get("who") if answer.get("who") in (EVERYONE, STUDENTS, MISSING) else None
-    card = {"who": who, "mode": mode, "text": text, "activity": None, "read_at": None}
+    card = {"who": who, "mode": mode, "text": text, "activity": None, "cmid": None, "read_at": None}
     if who == EVERYONE:
         chosen = sorted(roster)
     elif who == STUDENTS:
@@ -306,7 +309,8 @@ def plan(sess, professor, course, answer: dict, prompt: str, *, on_step, read_mi
         chosen = (read_missing or missing_students)(professor, course, activity, roster, on_step)
         if not chosen:
             raise Question(ALL_IN, activity=activity.name)
-        card |= {"activity": activity.name, "read_at": datetime.utcnow().isoformat(timespec="seconds")}
+        card |= {"activity": activity.name, "cmid": str(activity.moodle_cmid),
+                 "read_at": datetime.utcnow().isoformat(timespec="seconds")}
     else:
         raise Question(ASK)
     card["recipients"] = [{"matricula": number, "name": roster[number].full_name} for number in chosen]
@@ -320,8 +324,8 @@ def _roster_hash(roster) -> str:
 
 
 def _seal(course_id: int, professor_id: int, chat_job: int, card: dict) -> str:
-    body = json.dumps({key: card.get(key) for key in ("who", "mode", "text", "activity", "read_at", "recipients",
-                                                      "roster")}, sort_keys=True, ensure_ascii=False)
+    body = json.dumps({key: card.get(key) for key in ("who", "mode", "text", "activity", "cmid", "read_at",
+                                                      "recipients", "roster")}, sort_keys=True, ensure_ascii=False)
     message = f"message-review:{course_id}:{professor_id}:{chat_job}:{body}".encode()
     return hmac.digest(settings.session_secret.encode(), message, "sha256").hex()
 
@@ -356,14 +360,25 @@ def describe(card: dict, lang: str) -> str:
     return "\n".join([head, "", to, i18n.translate(how, lang), "", quoted])
 
 
-def _previous(owner: str, course_id: int, chat_job: int):
-    """The last turn's draft, when the last turn was a message card: a follow-up edits it."""
+def _last_draft(owner: str, course_id: int, chat_job: int) -> tuple[int | None, dict]:
+    """`(job id, card)` of the last turn, when it drafted a message; `(None, {})` otherwise."""
     from musai.coursebuild import content_history
 
     turns = [job for job in content_history.thread(owner, course_id, before_id=chat_job, limit=1)
              if job["kind"] == content_history.CONTENT_KIND]
     card = ((turns[-1].get("result") or {}).get("message") or {}) if turns else {}
-    if not card.get("text"):
+    return (turns[-1]["id"], card) if card.get("text") else (None, {})
+
+
+def follows_draft(owner: str, course_id: int, chat_job: int) -> bool:
+    """The last turn drafted a message, so even a short "make it shorter" goes to the router."""
+    return _last_draft(owner, course_id, chat_job)[0] is not None
+
+
+def _previous(owner: str, course_id: int, chat_job: int):
+    """The last turn's draft, when the last turn was a message card: a follow-up edits it."""
+    card = _last_draft(owner, course_id, chat_job)[1]
+    if not card:
         return None
     return {"text": card["text"], "who": card.get("who"), "activity": card.get("activity"),
             "students": [item["name"] for item in card.get("recipients") or []][:NAMES_SHOWN]
@@ -423,10 +438,21 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return turn(i18n.translate(exc.template, lang, **exc.params), "Asked to clarify a message: " + prompt)
     card["approval"] = _seal(course.id, professor.id, chat_job, card)
     card["sent"] = None
+    _retire(actor, course.id, chat_job)
     count = len(card["recipients"])
     memo = f"Drafted a message to {count} student{'s' if count != 1 else ''}, not sent: {card['text']}"
     return turn(describe(card, lang), memo, message=card,
                 link=(f"/courses/{course.id}/mensajes", "See the messages", False))
+
+
+def _retire(owner: str, course_id: int, chat_job: int) -> None:
+    """A new draft replaces the last turn's unsent one on the server, so its Approve stops working in every
+    tab (Codex's review, December 20, 2026)."""
+    from musai import jobs
+
+    previous, card = _last_draft(owner, course_id, chat_job)
+    if previous is not None and not card.get("sent") and not card.get("replaced"):
+        jobs.update(previous, result={"message": {**card, "replaced": chat_job}})
 
 
 def check(professor, course, chat_job: int, card: dict) -> str:
@@ -435,7 +461,7 @@ def check(professor, course, chat_job: int, card: dict) -> str:
 
     from musai.messaging import store
 
-    if not card or card.get("sent") or not isinstance(card.get("approval"), str):
+    if not card or card.get("sent") or card.get("replaced") or not isinstance(card.get("approval"), str):
         return GONE
     if not hmac.compare_digest(card["approval"].encode(), _seal(course.id, professor.id, chat_job, card).encode()):
         return GONE
@@ -447,6 +473,31 @@ def check(professor, course, chat_job: int, card: dict) -> str:
         roster = {student.matricula for student in store.enrolled_students(sess, course.id)}
     if _roster_hash(roster) != card.get("roster"):
         return CHANGED
+    return ""
+
+
+def recheck(professor, course, card: dict, lang: str) -> str:
+    """Right before sending a "missing" card: read Moodle again. "" when the students missing it are exactly
+    the ones approved, else why not, in `lang`. Never sends to anyone who has submitted since, never adds
+    anyone (Codex's review, December 20, 2026)."""
+    from sqlmodel import Session
+
+    from musai import i18n
+    from musai.messaging import store
+
+    if card.get("who") != MISSING:
+        return ""
+    with Session(engine, expire_on_commit=False) as sess:
+        activity = _activities(sess, course).get(str(card.get("cmid") or ""))
+        roster = {student.matricula: student for student in store.enrolled_students(sess, course.id)}
+    if activity is None:
+        return i18n.translate(GONE, lang)
+    try:
+        missing = missing_students(professor, course, activity, roster, lambda step: None)
+    except Question as exc:
+        return i18n.translate(exc.template, lang, **exc.params)
+    if set(missing) != {item["matricula"] for item in card.get("recipients") or []}:
+        return i18n.translate(MOVED, lang)
     return ""
 
 

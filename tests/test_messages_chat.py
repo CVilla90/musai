@@ -249,6 +249,77 @@ def test_a_follow_up_edits_the_previous_draft(message_chat):
     assert seen["conversation"] and "professor" in seen["conversation"][-1]
 
 
+def _missing_homework(client, course_id, numbers, state, monkeypatch):
+    _rows(monkeypatch, numbers, ["submitted", "missing", "other"])
+    answer = {"intent": "send", "who": "missing", "activity": "801", "mode": "written",
+              "text": "Hola, aún no veo tu Homework 2. Envíala antes del viernes."}
+    job = _ask(client, course_id, state, answer, "remind the students missing homework 2")
+    assert [item["matricula"] for item in job["result"]["message"]["recipients"]] == sorted(numbers[1:])
+    assert "data-message-confirm" in _send(client, course_id, job["id"]).text
+    return job
+
+
+def test_moodle_is_read_again_right_before_sending(message_chat, monkeypatch):
+    """Codex's reproduction (December 20, 2026): everyone submitted between the review and the click."""
+    client, course_id, numbers, state = message_chat
+    job = _missing_homework(client, course_id, numbers, state, monkeypatch)
+    _rows(monkeypatch, numbers, ["submitted"] * 3)
+    refused = _send(client, course_id, job["id"], confirm_send="yes")
+    assert "data-message-refused" in refused.text and "Moodle changed since this draft" in refused.text
+    # Someone newly missing is never added to the reviewed list either.
+    _rows(monkeypatch, numbers, ["missing"] * 3)
+    assert "Moodle changed since this draft" in _send(client, course_id, job["id"], confirm_send="yes").text
+
+    def unreadable(professor, course, activity):
+        raise RuntimeError("browser timeout")
+
+    monkeypatch.setattr(course_messages, "_read_rows", unreadable)
+    assert "read Homework 2 in Moodle" in _send(client, course_id, job["id"], confirm_send="yes").text
+    assert state["starts"] == []
+    # Moodle unchanged: sent to exactly the students reviewed.
+    _rows(monkeypatch, numbers, ["submitted", "missing", "other"])
+    assert "data-message-sent" in _send(client, course_id, job["id"], confirm_send="yes").text
+    (_, kwargs), = state["starts"]
+    assert kwargs["matriculas"] == sorted(numbers[1:])
+
+
+def test_a_replaced_draft_cannot_be_sent_from_any_tab(message_chat):
+    client, course_id, _, state = message_chat
+    first = _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    assert "data-message-confirm" in _send(client, course_id, first["id"]).text
+    second = _ask(client, course_id, state, _everyone("Mañana no hay clase."), "Make it shorter")
+    assert second["result"]["route"] == "message" and second["result"]["message"]["text"] == "Mañana no hay clase."
+    for form in ({}, {"confirm_send": "yes"}):
+        assert "already sent or replaced" in _send(client, course_id, first["id"], **form).text
+    assert state["starts"] == []
+    # A question in between keeps the draft: only a new draft replaces it.
+    third = _ask(client, course_id, state, {"intent": "unclear", "question": "¿A quiénes?"}, "y a los otros")
+    assert "message" not in third["result"]
+    assert "data-message-sent" in _send(client, course_id, second["id"], confirm_send="yes").text
+
+
+def test_a_short_follow_up_to_a_draft_reaches_the_router(message_chat):
+    client, course_id, _, state = message_chat
+    assert not course_reader.needs_router("Make it shorter")
+    _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    job = _ask(client, course_id, state, _everyone("Mañana no hay clase."), "Make it shorter")
+    assert job["result"]["route"] == "message"
+    assert state["sent"][-1]["previous"]["text"] == "Hola, mañana no hay clase. Nos vemos el lunes."
+
+
+def test_the_two_steps_work_without_javascript(message_chat):
+    client, course_id, numbers, state = message_chat
+    job = _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    url = f"/courses/{course_id}/content-assistant/{job['id']}/message/send"
+    first = client.post(url, data={"csrf": _csrf(course_id)}, follow_redirects=False)
+    assert first.status_code == 200 and "data-message-confirm" in first.text and "<html" in first.text
+    assert state["starts"] == [] and "Back to the Course Assistant" in first.text
+    second = client.post(url, data={"csrf": _csrf(course_id), "confirm_send": "yes"}, follow_redirects=False)
+    assert second.status_code == 200 and "data-message-sent" in second.text and len(state["starts"]) == 1
+    again = client.post(url, data={"csrf": _csrf(course_id), "confirm_send": "yes"}, follow_redirects=False)
+    assert again.status_code == 200 and "data-message-refused" in again.text and len(state["starts"]) == 1
+
+
 # ── reading ──────────────────────────────────────────────────────────────────
 
 def test_the_inbox_is_read_and_answered_without_marking_or_sending(message_chat, monkeypatch):
@@ -265,6 +336,10 @@ def test_the_inbox_is_read_and_answered_without_marking_or_sending(message_chat,
     assert state["sent"][-1]["messages"] == [{"from": NAMES[0], "sent": "20/12/2026 12:00",
                                              "text": "Profe, ¿ya está mi calificación?"}]
     assert state["starts"] == []
+    # A follow-up sees the last turn as the chat memory keeps it (Codex's review, December 20, 2026).
+    _ask(client, course_id, state, "Solo eso.", "¿qué más dijo?", kind="inbox")
+    last = state["sent"][-1]["conversation"][-1]
+    assert last["professor"] == "¿qué me preguntan los alumnos?" and "Ana Sofía López García pregunta" in last["assistant"]
 
     calls = len(state["sent"])
     monkeypatch.setattr(inbox, "read_course_inbox", lambda professor_id, course_id: {"messages": [], "scanned": 12})

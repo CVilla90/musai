@@ -1,0 +1,12 @@
+{% extends "course_base.html" %}
+{# Task 23 step 7A without JavaScript: the message card's second step, its receipt or its refusal, as a page.
+   Minimal: Codex styles it. #}
+{% set active_tab = 'content' %}
+{% set tab_title = t('Course Assistant') %}
+
+{% block course_content %}
+<section class="content-message-page">
+  {% include "content_message_result.html" %}
+  <p><a class="partial-link" href="/courses/{{ course.id }}">{{ t('Back to the Course Assistant') }}</a></p>
+</section>
+{% endblock %}

@@ -3,9 +3,7 @@
      {% if not error and state.state == 'checking' %}hx-get="{{ assistant_url }}/{{ content_job.id }}/restore/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if error %}
   <p class="partial-result" role="alert" data-restore-refused tabindex="-1">
-    {% if error.startswith('The safety check is ') and ' minutes old.' in error %}
-    {{ t('The safety check is {minutes} minutes old. Check the backup again.', minutes=error.split()[4]) }}
-    {% elif error == t('A restore into this course is already running. Its progress is below.') %}
+    {% if error == t('A restore into this course is already running. Its progress is below.') %}
     {{ t('A restore is already running. Check its progress in Management.') }}
     {% else %}{{ error }}{% endif %}
   </p>
@@ -13,7 +11,7 @@
   <p role="status"><span class="spin" aria-hidden="true"></span> {{ t('Checking {group} in Moodle (read-only)…', group=course.group_code) }}</p>
   {% elif state.state == 'refused' %}
   <div class="partial-result" role="alert" data-restore-refused tabindex="-1">
-    <p>{{ t('Moodle returned a different course.') if state.error == 'Moodle shows a different course.' else msg(state.error) }}</p>
+    <p>{{ msg(state.error) }}</p>
     <p>{{ t('Nothing was changed. Choose another backup or ask again.') }}</p>
   </div>
   {% elif state.state == 'ready' %}
@@ -27,7 +25,7 @@
     <p><span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
       <strong>{{ t('This deletes everything in {name} in Moodle: {activities} activities in {sections} sections.',
                    name=pf.target_name, activities=pf.target_activities, sections=pf.target_sections) }}</strong></p>
-    <p>{{ t('Enrolled students keep their enrollment. Their submissions and grades are deleted.') }}</p>
+    <p>{{ t('Students stay enrolled. Moodle deletes their submissions and grades, along with the current course groups and groupings.') }}</p>
     {% if pf.grades_held %}
     <p><strong>{{ t('MUS+AI holds {count} grades for this course. The restore wipes them.', count=pf.grades_held) }}</strong></p>
     {% endif %}

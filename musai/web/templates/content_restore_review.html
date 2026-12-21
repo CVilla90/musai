@@ -21,9 +21,9 @@
         hx-swap="outerHTML" hx-disabled-elt="find button" hx-sync="this:drop" data-restore-pick>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <p>{{ t('Restoring replaces all content in this course. Check a backup first to see what would be deleted. The check changes nothing.') }}</p>
-    {# The offer carries the exact truncation count only in its final paragraph. #}
-    {% set notes = result.answer.text.split('\n\n')[1 + (1 if card.suggested else 0):] %}
-    {% for note in notes %}<p class="backup-note">{{ note }}</p>{% endfor %}
+    {% if card.total is number and card.shown is number and card.shown < card.total %}
+    <p class="backup-note">{{ t('The card shows the newest {shown} of your {count} backups.', shown=card.shown, count=card.total) }}</p>
+    {% endif %}
     <fieldset>
       <legend>{{ t('Backups of your courses') }}</legend>
       <div class="restore-list">

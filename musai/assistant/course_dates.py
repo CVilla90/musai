@@ -447,6 +447,8 @@ WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED,
     "when it closes", "on {time}", "- **{activity}**, graded on its own: {before} → {after}", "- {activity}: on {time}",
     "An activity graded on its own stays in Moodle and MUS+AI: SEGA takes grades only for a whole period.",
     "{activities} already closed. Say when to grade it on its own.",
+    "The new dates would close {activities} after the time set to grade it on its own, so it would never be "
+    "graded. Say a later time to grade it, or to grade it when it closes.",
     "MUS+AI can't grade {activities} on its own. It grades assignments and quizzes it is set up to grade; the "
     "Activities page shows how each one is graded.",
     "A special exam is graded with its whole period. Schedule the period instead.",
@@ -737,6 +739,14 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         text = i18n.translate("I can't plan that date change: {reason}", lang,
                               reason=i18n.translate(editor.error_message(exc), lang))
         return turn(text, "Could not plan the date change asked: " + prompt)
+    overtaken = editor.overtaken(draft, dated)
+    if overtaken:
+        # A set grading time the new close passes would never run (Codex's review of 6C): ask, don't save it.
+        return turn(i18n.translate("The new dates would close {activities} after the time set to grade it on its own, "
+                                   "so it would never be graded. Say a later time to grade it, or to grade it when "
+                                   "it closes.", lang,
+                                   activities=", ".join(_clip(dated[cmid]["name"], 80) for cmid in overtaken)),
+                    "Said the new close passes an activity's grading time: " + prompt)
     rows = changed_periods(current, draft, definitions)
     activity_rows = changed_activities(current, draft, edits, dated)
     named = {row["cmid"] for row in activity_rows}

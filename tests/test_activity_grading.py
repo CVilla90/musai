@@ -243,3 +243,80 @@ def test_the_chat_refuses_an_activity_mus_ai_cannot_grade_on_its_own(my_course, 
     result = job["result"]
     assert "MUS+AI can't grade Second essay on its own" in result["answer"]["text"]
     assert "dates" not in result and not _saved(course).scheduled_grading
+
+
+# ── a new close that passes a set grading time (Codex's review of 6C) ─────────
+
+def test_a_close_moved_past_a_set_grading_time_is_flagged():
+    plan = _activities([{"activity": "21", "at": "2027-04-09 18:00"}, {"activity": "11"}])
+    assert editor.overtaken(plan, DATED) == []
+    window = plan.windows["PARCIAL 2"]
+    later = window.model_copy(update={"closes": datetime(2027, 4, 10, 23, 59)})
+    moved = plan.model_copy(update={"windows": plan.windows | {"PARCIAL 2": later}})
+    assert editor.overtaken(moved, DATED) == ["21"]  # the essay graded at its close follows it
+    # The activity's own close counts when it has one.
+    own = editor.ActivityDates(period="PARCIAL 2", opens=window.opens, closes=datetime(2027, 4, 10, 8))
+    assert editor.overtaken(plan.model_copy(update={"activities": {"21": own}}), DATED) == ["21"]
+    assert editor.overtaken(moved.model_copy(update={"scheduled_grading": False}), DATED) == []
+
+
+def _graded_later(my_course, sign_in, monkeypatch, edits):
+    """Codex's case: Second essay graded on its own a day after Parcial 2 closes, then a date change."""
+    from musai import scheduled_work
+    from tests.test_content_assistant import wait
+    from tests.test_course_dates_chat import _fake
+    from tests.test_course_questions import REAL_ROUTE
+    from tests.test_scheduling_chat import _applied_plan
+    from musai.assistant import course_reader
+    from musai.web import routes_content
+
+    monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
+    monkeypatch.setattr(scheduled_work, "enabled", lambda sess=None: True)
+    client, professor, course = _two_periods(my_course, sign_in)
+    _applied_plan(course)
+    at = _second_close() + timedelta(hours=18)
+    with Session(engine, expire_on_commit=False) as sess:
+        definitions, _ = editor.definitions(sess, course)
+        saved = editor.load(sess, course, definitions)
+        graded = editor.Schedule.model_validate(saved.model_dump() | {
+            "scheduled_grading": True, "grading_periods": [],
+            "graded_activities": {"21": {"period": "PARCIAL 2", "at": at}}})
+        store.save_settings(sess, course.id, date_editor=graded.model_dump(mode="json"))
+        sess.commit()
+    _fake(monkeypatch, edits)
+    csrf = routes_content._csrf(professor.id, course.id)
+    client.post(f"/courses/{course.id}/content-assistant/propose",
+                data={"prompt": "Give Parcial 2 two more days", "csrf": csrf})
+    return client, course, wait(professor.email), at
+
+
+def test_the_chat_asks_again_when_new_dates_pass_a_set_grading_time(my_course, sign_in, monkeypatch):
+    _, course, job, at = _graded_later(my_course, sign_in, monkeypatch,
+                                       {"periods": [{"period": "PARCIAL 2", "extend_days": 2}]})
+    result = job["result"]
+    assert "The new dates would close Second essay after the time set to grade it on its own" in result["answer"]["text"]
+    assert "dates" not in result
+    assert _saved(course).graded_activities["21"].at == at  # nothing saved
+
+
+def test_the_chat_takes_new_dates_with_a_new_grading_time(my_course, sign_in, monkeypatch):
+    _, course, job, at = _graded_later(my_course, sign_in, monkeypatch, {
+        "periods": [{"period": "PARCIAL 2", "extend_days": 2}],
+        "grading_schedule": {"periods": [], "activities": [{"activity": "21"}]}})
+    dates = job["result"]["dates"]
+    assert dates["approval"] and dates["graded_activities"] == ["21"]
+
+
+def test_the_dates_page_refuses_a_close_that_passes_a_set_grading_time(my_course, sign_in, monkeypatch):
+    from tests.test_activity_dates import _fields
+
+    client, course, _, at = _graded_later(my_course, sign_in, monkeypatch,
+                                          {"periods": [{"period": "PARCIAL 2", "extend_days": 2}]})
+    fields = _fields(client.get(f"/courses/{course.id}/cronograma").text)
+    closes = datetime.fromisoformat(fields["period_PARCIAL 2_closes"]) + timedelta(days=2)
+    page = client.post(f"/courses/{course.id}/cronograma/editor", data={
+        **fields, "period_PARCIAL 2_closes": closes.strftime("%Y-%m-%dT%H:%M"), "action": "preview"}).text
+    assert "so it would never be graded" in page
+    same = client.post(f"/courses/{course.id}/cronograma/editor", data={**fields, "action": "preview"}).text
+    assert "so it would never be graded" not in same
+    assert _saved(course).graded_activities["21"].at == at

@@ -222,6 +222,29 @@ def edges(window, exam: bool) -> tuple:
     return (window.exam_opens, window.exam_closes) if exam else (window.opens, window.closes)
 
 
+def overtaken(schedule: Schedule, dated: dict) -> list[str]:
+    """The activities graded on their own at a set time that this plan's dates would close after: their
+    run would be skipped, so the plan must not be saved that way (Codex's review of 6C, December 20, 2026).
+    `dated` is `dated_activities`."""
+    if not schedule.scheduled_grading:
+        return []
+    out = []
+    for cmid, choice in schedule.graded_activities.items():
+        info, window = dated.get(cmid), schedule.windows.get(choice.period)
+        if choice.at is None or not info or window is None:
+            continue
+        own = schedule.activities.get(cmid)
+        closes = own.closes if own and own.period == choice.period else edges(window, info["exam"])[1]
+        if closes and choice.at < closes:
+            out.append(cmid)
+    return sorted(out)
+
+
+#: The Dates page's refusal; the chat names the activities instead.
+OVERTAKEN = ("A new close would come after the time set to grade an activity on its own, so it would never be "
+             "graded. Ask the Course Assistant for a later time or to grade it when it closes, then change these dates.")
+
+
 def carry(base: Schedule, new: Schedule) -> Schedule:
     """`new` with `base`'s activity dates moved by what their periods' windows moved.
 
@@ -431,7 +454,7 @@ WORDS = (
     "Choose a grading period to set its exam times.",
     "Choose term and exam length for the whole course and late extensions for regular periods.",
     "Enter Dates settings as named values.", "Check the course dates and durations.",
-    "That change would make an activity close before it opens. Change that activity's dates first.",
+    "That change would make an activity close before it opens. Change that activity's dates first.", OVERTAKEN,
 )
 
 

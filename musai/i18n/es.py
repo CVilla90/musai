@@ -1639,6 +1639,18 @@ CATALOGUE: dict[str, str] = {
     "Content label": "Etiqueta del contenido",
     "Could not read the course": "No se pudo leer el curso",
     "Could not read this assignment": "No se pudo leer esta tarea",
+    "Signing in to Moodle with your saved account…": "Iniciando sesión en Moodle con tu cuenta guardada…",
+    "Checking Moodle again before entering grades…": "Revisando Moodle de nuevo antes de capturar calificaciones…",
+    "Moodle sign-in failed. Check your saved password and Moodle space in Settings.":
+        "No se pudo iniciar sesión en Moodle. Revisa tu contraseña guardada y el espacio de Moodle en Ajustes.",
+    "Moodle refused sign-in. Check that you can sign in to this Moodle space directly.":
+        "Moodle rechazó el inicio de sesión. Comprueba que puedes entrar directamente a este espacio de Moodle.",
+    "Moodle did not show the sign-in form. Check the selected Moodle space in Settings.":
+        "Moodle no mostró el formulario de inicio de sesión. Revisa el espacio de Moodle seleccionado en Ajustes.",
+    "The Moodle page is unavailable. Check that you can open it in your browser.":
+        "La página de Moodle no está disponible. Comprueba que puedes abrirla en tu navegador.",
+    "Moodle did not open this course. Check that your account has access to it.":
+        "Moodle no abrió este curso. Comprueba que tu cuenta tenga acceso al curso.",
     "Count what a restore would destroy": "Contar el contenido que eliminaría la restauración",
     "Count what landed": "Contar el contenido restaurado",
     "Course home page": "Portada del curso",

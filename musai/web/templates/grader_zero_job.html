@@ -1,4 +1,4 @@
-{% from "job_feedback.html" import heading, quick_log with context %}
+{% from "job_feedback.html" import heading, quick_log, grading_message with context %}
 {% set result = job.result or {} %}
 {% set running = job.status in ('pending', 'running') and not job.stale %}
 {% set live = job.kind == 'activity_zero_apply' or result.mode == 'zero_apply' %}
@@ -20,9 +20,9 @@
   <div class="job-body">
   {% if result.activity_name %}<h4 class="font-semibold">{{ result.activity_name }}</h4>{% endif %}
   {% if running %}
-    {% if result.steps %}<p>{{ msg(result.steps[-1].msg) }}</p>{% endif %}
+    {% if result.steps %}<p class="job-message">{{ grading_message(result.steps[-1].msg) }}</p>{% endif %}
   {% elif state == 'failed' or job.stale %}
-    <p>{{ msg(result.error) or t('The browser stopped before a verified result.') }}</p>
+    <p class="job-message">{{ grading_message(result.error) or t('The browser stopped before a verified result.') }}</p>
     <p class="job-hint">{{ t('Do not retry a live save from this message; refresh Moodle first.') if live else t('No grade or comment was changed.') }}</p>
 
   {% elif job.status == 'done' and result.mode == 'zero_dryrun' %}
@@ -105,5 +105,5 @@
     {% endif %}
   {% endif %}
   </div>
-  {{ quick_log(result.steps, state) }}
+  {{ quick_log(result.steps, state, grading_message) }}
 </div>

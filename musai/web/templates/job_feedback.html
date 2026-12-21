@@ -49,7 +49,29 @@
   {% endif %}
 {%- endmacro %}
 
-{% macro quick_log(steps, state) -%}
+{# A direct Moodle failure is stored as an exception in the result and as an ERROR step in the log. #}
+{% macro grading_message(text) -%}
+  {%- set detail = ((text or '') | string).removeprefix('ERROR: ') -%}
+  {%- if detail == 'Signing in to Moodle with your stored account…' -%}
+    {{ t('Signing in to Moodle with your saved account…') }}
+  {%- elif detail == 'Re-reading Moodle before touching any grade field…' -%}
+    {{ t('Checking Moodle again before entering grades…') }}
+  {%- elif detail == 'MoodleSourceError: Moodle sign-in failed. Check the saved password and selected space.' -%}
+    {{ t('Moodle sign-in failed. Check your saved password and Moodle space in Settings.') }}
+  {%- elif detail == 'MoodleSourceError: The selected Moodle space refused the sign-in request.' -%}
+    {{ t('Moodle refused sign-in. Check that you can sign in to this Moodle space directly.') }}
+  {%- elif detail == 'MoodleSourceError: The selected space did not show its Moodle sign-in form.' -%}
+    {{ t('Moodle did not show the sign-in form. Check the selected Moodle space in Settings.') }}
+  {%- elif detail == 'MoodleSourceError: The selected Moodle page is unavailable.' -%}
+    {{ t('The Moodle page is unavailable. Check that you can open it in your browser.') }}
+  {%- elif detail == 'MoodleSourceError: Moodle did not open the selected course.' -%}
+    {{ t('Moodle did not open this course. Check that your account has access to it.') }}
+  {%- else -%}
+    {{ msg(text) }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro quick_log(steps, state, render_step=msg) -%}
   {% if steps %}
   <details class="job-log" data-job-log {% if state in ('failed', 'unknown') %}open{% endif %}>
     <summary>
@@ -60,7 +82,7 @@
     </summary>
     <ol tabindex="0" aria-label="{{ t('Quick log') }}" aria-live="off">
       {% for step in steps | reverse %}
-      <li><time>{{ step.t }}</time><span>{{ msg(step.msg) }}</span></li>
+      <li><time>{{ step.t }}</time><span>{{ render_step(step.msg) }}</span></li>
       {% endfor %}
     </ol>
   </details>

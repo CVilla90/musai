@@ -75,13 +75,19 @@ DEFAULT_SETTINGS = {
 _FORWARD = {
     "continue": ['input[type="submit"][value="Continuar"]',
                  'input.proceedbutton[type="submit"]',
+                 '#region-main form[action*="restore.php"] button[id^="single_button"][type="submit"]',
                  '#id_submitbutton'],
+    # The destination page holds one form per kind of target, each with the same "Continue" button (measured on
+    # Capacitación, December 21, 2026). Only the button in the form of the radio we checked may be clicked: another
+    # form's restores into a different course.
+    "destination": ['form:has(input[type="radio"][name="target"][value="0"]) input[type="submit"]'],
     "next": ['input.proceedbutton[type="submit"][value="Siguiente"]',
              'input.proceedbutton[type="submit"]',
              '#id_submitbutton'],
     "perform": ['input.proceedbutton[name="submitbutton"][value*="Realizar restauración"]',
                 'input.proceedbutton[name="submitbutton"]',
-                'input.proceedbutton[type="submit"]'],
+                'input.proceedbutton[type="submit"]',
+                'form:has(input[name="_qf__restore_review_form"]) input[type="submit"][name="submitbutton"]'],
 }
 
 
@@ -194,6 +200,15 @@ def _set_and_verify(page, name: str, value: str, label: str) -> None:
     """
     loc = page.locator(f'select[name="{name}"]').first
     if not loc.count():
+        # A setting the site's administrator locked is text plus a hidden field with the value Moodle will use.
+        locked = page.locator(f'input[type="hidden"][name="{name}"]').first
+        if locked.count():
+            got = locked.input_value()
+            if got != value:
+                raise RestoreAborted(f"Restore setting '{label}' ({name}) is locked by the site at {got!r}; "
+                                     f"this restore needs {value!r}.")
+            log.success(f"✓ {label} = {value} (locked by the site)")
+            return
         raise RestoreAborted(
             f"Restore setting '{label}' ({name}) not found on the page. Refusing to continue — "
             f"proceeding would restore with Moodle's defaults."
@@ -600,7 +615,7 @@ def _run_wizard(page, conf: dict, step) -> None:
     target.check()
     if not target.is_checked():
         raise RestoreAborted("Destination radio would not stay checked.")
-    _click_forward(page, "continue")
+    _click_forward(page, "destination")
     step("2/4 Destination = replace this course's contents")
 
     # 3 ── schema: enrolment methods

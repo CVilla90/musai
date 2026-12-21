@@ -111,6 +111,63 @@ def test_setting_that_takes_is_accepted():
     assert loc.input_value() == "1"
 
 
+class _ByKind:
+    """A page whose <select> is missing and whose hidden field holds `locked` (None = no hidden field either)."""
+
+    def __init__(self, locked):
+        self._locked = locked
+
+    def locator(self, sel):
+        hidden = "hidden" in sel and self._locked is not None
+        return type("L", (), {"first": _FakeLocator(count=int(hidden), value=self._locked or "")})()
+
+
+def test_a_setting_the_site_locked_at_the_wanted_value_is_accepted():
+    R._set_and_verify(_ByKind("0"), "setting_course_overwrite_conf", "0", "overwrite")
+
+
+def test_a_setting_the_site_locked_at_another_value_aborts():
+    with pytest.raises(R.RestoreAborted, match="locked by the site"):
+        R._set_and_verify(_ByKind("1"), "setting_course_overwrite_conf", "0", "overwrite")
+    with pytest.raises(R.RestoreAborted, match="not found"):
+        R._set_and_verify(_ByKind(None), "setting_course_overwrite_conf", "0", "overwrite")
+
+
+@pytest.mark.parametrize("words", [("Continue", "Next", "Perform restore"),
+                                   ("Continuar", "Siguiente", "Realizar restauración")])
+def test_the_wizard_buttons_are_found_in_either_language(words):
+    """Capacitación's wizard is in English for an English account, and its buttons carry no `proceedbutton` class."""
+    from playwright.sync_api import sync_playwright
+
+    go, following, perform = words
+    pages = {
+        "continue": f"""<div id=region-main><form action=restore.php><button type=submit id=single_button6b2 name=right>{go}
+                        </button></form></div>""",
+        # The other target's form comes first here, so taking the page's first button would restore elsewhere.
+        "destination": f"""<div id=region-main><form action=restore.php><input type=radio name=target value=2>
+                           <input type=submit name=wrong value="{go}"></form><form action=restore.php>
+                           <input type=radio name=target value=0><input type=radio name=target value=1>
+                           <input type=submit name=right value="{go}"></form></div>""",
+        "next": f"""<form><input type=submit name=cancel value=Cancel><input type=submit id=id_submitbutton name=right
+                    value="{following}"></form>""",
+    }
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        for kind, html in pages.items():
+            page.set_content(html)
+            page.evaluate("""() => document.addEventListener('submit', e => {
+                e.preventDefault(); document.title = e.submitter.name })""")
+            R._click_forward(page, kind)
+            assert page.title() == "right", kind
+        page.set_content(f"""<form><input type=hidden name=_qf__restore_review_form value=1>
+            <input type=submit name=previous value=Previous><input type=submit name=cancel value=Cancel>
+            <input type=submit id=id_submitbutton name=submitbutton value="{perform}"></form>""")
+        found = [page.locator(sel) for sel in R._FORWARD["perform"] if page.locator(sel).count()]
+        assert found and found[0].first.get_attribute("name") == "submitbutton"
+        browser.close()
+
+
 def test_no_forward_button_aborts():
     with pytest.raises(R.RestoreAborted, match="No 'next' button"):
         R._click_forward(_FakePage(_FakeLocator(count=0)), "next")

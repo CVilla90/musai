@@ -118,6 +118,15 @@ def test_a_row_with_no_student_email_is_excluded():
         == "no tiene correo de estudiante"
 
 
+@pytest.mark.parametrize("extra", [{"only_me": False, "expected_matriculas": ["123456"]},
+                                   {"only_me": True, "as_user": "colleague"}])
+def test_a_direct_sign_in_is_only_for_a_test_to_yourself(extra):
+    # Students are reached only through a confirmed selection; the direct road is for the self-test.
+    with pytest.raises(MessagingRefused, match="only for a test sent to yourself"):
+        M.send_message(idc="9028", body="Hola", dry_run=False, direct_host="virtual3.uach.mx",
+                       **{"expected_matriculas": [], **extra})
+
+
 def test_only_me_selects_exactly_the_sender():
     r = M.build_roster(RAW, expected_matriculas=MATRICULAS, only_me=True)
     assert len(r.included) == 1 and r.included[0].moodle_user_id == "31033"
@@ -988,6 +997,36 @@ def test_the_typed_code_is_case_insensitive_and_that_is_deliberate(session, cour
                         lambda **kw: type("T", (), {"start": lambda s: None})())
     assert jobs.start(course.id, jobs.SEND, purpose="aviso", body="Hola",
                       confirm=course.group_code.lower()) > 0
+
+
+@pytest.mark.parametrize("server, only_me, action, expected", [
+    ("virtual3", True, "send", {"direct_host": "virtual3.uach.mx", "transport": "ajax"}),
+    ("virtual3", True, "dryrun", {"direct_host": "virtual3.uach.mx", "transport": "auto"}),
+    ("campusvirtual", True, "send", {}),          # no course host known: the portal, as before
+    ("virtual3", False, "dryrun", {}),            # a group: never the direct test road
+])
+def test_the_test_to_yourself_signs_in_to_the_course_s_own_moodle(session, course, monkeypatch, server, only_me,
+                                                                  action, expected):
+    from musai.automation import messaging
+    from musai.messaging import jobs
+    monkeypatch.setattr(jobs, "engine", session.get_bind())
+    monkeypatch.setattr(jobs.settings, "dry_run", False)
+    monkeypatch.setattr(jobs.threading, "Thread", lambda **kw: type("T", (), {"start": lambda s: None})())
+    course.moodle_server = server
+    session.add(course)
+    session.commit()
+    seen = {}
+
+    def fake_send(**kwargs):
+        seen.update(kwargs)
+        raise MessagingRefused("stop here")
+
+    monkeypatch.setattr(messaging, "send_message", fake_send)
+    action = jobs.SEND if action == "send" else jobs.DRYRUN
+    job_id = jobs.start(course.id, action, purpose="prueba", body="Hola", only_me=only_me,
+                        confirm=course.group_code)
+    jobs._run(job_id, course.id, action, "prueba", "Hola", only_me)
+    assert {key: seen[key] for key in ("direct_host", "transport") if key in seen} == expected
 
 
 def test_an_empty_body_is_refused_before_a_browser_exists(session, course, monkeypatch):

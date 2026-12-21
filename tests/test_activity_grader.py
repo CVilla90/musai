@@ -123,6 +123,52 @@ def test_any_submission_or_grade_change_changes_the_approved_fingerprint():
                 after_grade["roster_fingerprint"]}) == 3
 
 
+_OLD_LAYOUT = """
+  <table id="submissions"><thead><tr>
+    <th class="header c0">Select</th><th class="header c1">User picture</th><th class="header c2 fullname">Name</th>
+    <th class="header c3 email">Email address</th><th class="header c4 status">Status</th><th class="header c5 grade">Grade</th>
+    <th class="header c6">Edit</th><th class="header c7">Last modified (submission)</th></tr></thead>
+  <tbody><tr class="user7">
+    <td class="cell c0"><input name="selectedusers" value="7"></td><td class="cell c1"><img alt=""></td>
+    <td class="cell c2 fullname">Test Student One</td><td class="cell c3 email">a100000001@uach.mx</td>
+    <td class="cell c4 status"><div class="submissionstatussubmitted">Submitted for grading</div></td>
+    <td class="cell c5 grade"><input name="quickgrade_7" value=""></td><td class="cell c6"></td>
+    <td class="cell c7"><time datetime="2026-12-01T10:00:00">1 Dec</time></td>
+    <td><textarea name="quickgrade_comments_7"></textarea></td></tr></tbody></table>"""
+
+#: Live virtual3, December 20, 2026: no picture column, the name in "username", the time with no class.
+_NEW_LAYOUT = """
+  <table id="submissions"><thead><tr>
+    <th class="header c0">Seleccionar</th><th class="header c1 username">Nombre / Apellido(s)</th>
+    <th class="header c2 email">Dirección Email</th><th class="header c3 status">Estatus</th>
+    <th class="header c4 grade">Calificación</th><th class="header c5">Última modificación (entrega)</th>
+    <th class="header c6">Envíos de archivo</th><th class="header c7">Comentarios al envío</th></tr></thead>
+  <tbody><tr class="user8">
+    <td class="cell c0"><input name="selectedusers" value="8"></td><td class="cell c1 username">Test Student Two</td>
+    <td class="cell c2 email">a100000002@uach.mx</td>
+    <td class="cell c3 status"><div class="submissionstatus">Sin entrega</div></td>
+    <td class="cell c4 grade"><input name="quickgrade_8" value=""></td>
+    <td class="cell c5"><time datetime="2026-12-02T11:00:00">2 dic</time></td><td class="cell c6"></td>
+    <td class="cell c7">A comment the student wrote</td>
+    <td><textarea name="quickgrade_comments_8"></textarea></td></tr></tbody></table>"""
+
+
+@pytest.mark.parametrize("html, expected", [
+    (_OLD_LAYOUT, ("7", "Test Student One", "a100000001@uach.mx", "submitted", "2026-12-01T10:00:00")),
+    (_NEW_LAYOUT, ("8", "Test Student Two", "a100000002@uach.mx", "missing", "2026-12-02T11:00:00")),
+])
+def test_grading_rows_find_their_columns_by_name_in_both_moodle_layouts(html, expected):
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+        row, = G.shape_rows(page.evaluate(G._GRADING_ROWS_JS))
+        browser.close()
+    assert (row["moodle_user_id"], row["full_name"], row["email"], row["status"], row["submitted_at"]) == expected
+
+
 def test_the_form_helper_fills_only_grade_inputs_and_never_feedback():
     from playwright.sync_api import sync_playwright
 

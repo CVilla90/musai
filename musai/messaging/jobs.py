@@ -192,15 +192,21 @@ def _run(job_id: int, course_id: int, action: str, purpose: str, body: str,
                 raise RuntimeError(f"{course.group_code} no tiene id de curso en Moodle.")
             students = store.enrolled_students(sess, course_id)
             matriculas = [s.matricula for s in students]
-            idc, label = course.moodle_course_id, course.group_code
+            idc, label, host = course.moodle_course_id, course.group_code, course_host(course)
 
+        # The test to yourself signs in to the course's own Moodle, not through the Campus Virtual portal
+        # (down on December 20, 2026), and sends over AJAX, which refuses any recipient but the signed-in
+        # account. Measured live that day on capacitacion, whose newer Moodle keeps the old form's
+        # bulk-action menu disabled.
+        direct = ({"direct_host": host, "transport": "ajax" if action == SEND else "auto"}
+                  if only_me and host and host != PORTAL else {})
         # `only_me` deliberately bypasses the enrolment cross-check by passing no expected
         # roster: it is a test of the PATH, on a course whose enrolment is irrelevant to it.
         result = send_message(
             idc=idc, body=body,
             expected_matriculas=[] if only_me else matriculas,
             dry_run=(action != SEND), only_me=only_me, headless=True,
-            group_label=label, on_step=lambda m: _update(job_id, step=m), again=again)
+            group_label=label, on_step=lambda m: _update(job_id, step=m), again=again, **direct)
 
         with Session(engine, expire_on_commit=False) as sess:
             course = sess.get(Course, course_id)

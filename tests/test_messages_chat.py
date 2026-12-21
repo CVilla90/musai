@@ -159,12 +159,9 @@ def describe_text(card):
 
 
 def _rows(monkeypatch, numbers, statuses, *, emails=True):
-    from musai.grading import activity_grader
-
     rows = [{"moodle_user_id": str(900 + index), "email": f"a{number}@uach.mx" if emails else "",
              "status": status} for index, (number, status) in enumerate(zip(numbers, statuses))]
-    monkeypatch.setattr(activity_grader, "read_assignment", lambda **kwargs: {"rows": rows})
-    monkeypatch.setattr("musai.automation.credentials.resolve_for_professor", lambda professor: object())
+    monkeypatch.setattr(course_messages, "_read_rows", lambda professor, course, activity: rows)
 
 
 def test_students_missing_an_assignment_are_read_from_moodle(message_chat, monkeypatch):
@@ -184,8 +181,33 @@ def test_students_missing_an_assignment_are_read_from_moodle(message_chat, monke
     assert "Everyone has submitted Homework 2" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
     _rows(monkeypatch, numbers, ["missing"] * 3, emails=False)
     assert "didn't show every student's email" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
-    answer["activity"] = "802"
-    assert "assignments only, for now" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
+    # A browser failure (the portal's sign-in timing out, December 20) is a plain answer, not a crash.
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+
+    def times_out(professor, course, activity):
+        raise BrowserTimeout("Timeout 15000ms exceeded.")
+
+    monkeypatch.setattr(course_messages, "_read_rows", times_out)
+    assert "couldn't read Homework 2 in Moodle" in _ask(client, course_id, state, answer, "remind them")["result"]["answer"]["text"]
+
+
+def test_students_without_a_finished_quiz_attempt_are_read_from_moodle(message_chat, monkeypatch):
+    client, course_id, numbers, state = message_chat
+    def row(index, email=True):
+        return {"uid": str(700 + index), "email": f"a{numbers[index]}@uach.mx" if email else ""}
+
+    # Moodle's report: everyone enrolled (a row per attempt; a later attempt's row has no email), then only
+    # the finished attempts.
+    read = {"enrolled": [row(0), row(0, email=False), row(1), row(2)], "finished": [row(0), row(0, email=False)]}
+    monkeypatch.setattr(course_messages, "_read_quiz", lambda professor, course, activity: read)
+    answer = {"intent": "send", "who": "missing", "activity": "802", "mode": "written",
+              "text": "Hola, aún no veo tu Quiz 3 terminado."}
+    card = _ask(client, course_id, state, answer, "recuérdales a los que no han hecho el Quiz 3")["result"]["message"]
+    assert [item["matricula"] for item in card["recipients"]] == sorted(numbers[1:]) and card["activity"] == "Quiz 3"
+    # A row without its student's email lists nobody: a gap is never "missing".
+    read["enrolled"].append({"uid": "799", "email": ""})
+    text = _ask(client, course_id, state, answer, "recuérdales")["result"]["answer"]["text"]
+    assert "didn't show every student's email in Quiz 3" in text
 
 
 def test_a_roster_change_or_an_altered_card_is_refused(message_chat):

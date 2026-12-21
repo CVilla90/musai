@@ -51,8 +51,23 @@ _ASSIGNMENT_META_JS = r"""
 """
 
 
+#: Columns are found by Moodle's column classes (the name and email) or the heading (the submission time,
+#: which has no class), and only then by the old positions (c2 name, c3 email, c7 time). Live virtual3 on
+#: December 20, 2026 dropped the picture column, so every position moved one place: the "email" read the
+#: status, and the submission time read the submission comments.
 _GRADING_ROWS_JS = r"""
-() => Array.from(document.querySelectorAll('input[name^="quickgrade_"]')).map(grade => {
+() => {
+  const first = document.querySelector('input[name^="quickgrade_"]');
+  const table = first ? first.closest('table') : null;
+  const heads = table ? Array.from(table.querySelectorAll('thead th')) : [];
+  const position = th => { const m = (th && th.className || '').match(/\bc(\d+)\b/); return m ? m[1] : null; };
+  const byClass = name => position(heads.find(th => th.classList.contains(name)));
+  const byHeading = pattern => position(heads.find(th => pattern.test((th.textContent || '').replace(/\s+/g, ' ').trim())));
+  const nameAt = byClass('fullname') ?? byClass('username') ?? '2';
+  const emailAt = byClass('email') ?? '3';
+  const timeAt = byClass('timesubmitted')
+    ?? byHeading(/^(Última modificación \(entrega\)|Last modified \(submission\))/i) ?? '7';
+  return Array.from(document.querySelectorAll('input[name^="quickgrade_"]')).map(grade => {
   const userId = (grade.name || '').replace(/^quickgrade_/, '');
   const tr = grade.closest('tr');
   const cell = n => tr && tr.querySelector('td.cell.c' + n);
@@ -66,17 +81,18 @@ _GRADING_ROWS_JS = r"""
   }) : [];
   return {
     moodle_user_id: userId,
-    full_name: text(cell(2)),
-    email: text(cell(3)),
+    full_name: text(cell(nameAt)),
+    email: text(cell(emailAt)),
     status_text: text(status),
     status_class: status ? status.className : '',
-    submitted_at: cell(7)?.querySelector('time[datetime]')?.getAttribute('datetime') || text(cell(7)),
+    submitted_at: cell(timeAt)?.querySelector('time[datetime]')?.getAttribute('datetime') || text(cell(timeAt)),
     file_names: links.map(a => text(a)).filter(Boolean),
     current_grade: grade.value || '',
     current_comment: comments ? (comments.value || '') : '',
     has_comment_field: !!comments
   };
-})
+  });
+}
 """
 
 
@@ -227,8 +243,12 @@ def _all_students_on_one_page(page, expected: Optional[int]) -> None:
 
 
 def read_meta_on_page(page, *, host: str, activity,
-                      expected_description_title: Optional[str] = None) -> dict:
-    """Open and identify one assignment, returning its text metadata."""
+                      expected_description_title: Optional[str] = None, check_title: bool = True) -> dict:
+    """Open and identify one assignment, returning its text metadata.
+
+    `check_title=False` (who submitted, for a message: task 23 step 7A) keeps the exact-cmid check and skips
+    the description-title check, which guards the grader's instructions and refused a live assignment whose
+    name adds "(Page 90)" to its description's first line (December 20, 2026)."""
     cmid = int(activity.moodle_cmid)
     page.goto(f"https://{host}/mod/assign/view.php?id={cmid}",
               wait_until="domcontentloaded", timeout=60000)
@@ -240,7 +260,7 @@ def read_meta_on_page(page, *, host: str, activity,
                       else expected_description_title)
     if expected_description_title is not None and not expected_description_title.strip():
         raise InventoryRefused("The reviewed description title must not be blank.")
-    if intro_title and not _titles_match(intro_title, expected_title):
+    if check_title and intro_title and not _titles_match(intro_title, expected_title):
         raise InventoryRefused(
             f"Activity {cmid} calls itself {intro_title!r}, not {activity.name!r}.")
     summary = meta.get("summary") or {}
@@ -254,14 +274,19 @@ def read_meta_on_page(page, *, host: str, activity,
 
 
 def read_rows_on_page(page, *, host: str, activity,
-                      participants: Optional[int]) -> list[dict]:
-    """Open, completeness-check and shape the quick-grading rows; never submit the grade form."""
+                      participants: Optional[int], status_only: bool = False) -> list[dict]:
+    """Open, completeness-check and shape the quick-grading rows; never submit the grade form.
+
+    `status_only` (who submitted, for a message: task 23 step 7A) skips the feedback-field check, which only
+    the grader's writes need."""
     cmid = int(activity.moodle_cmid)
     page.goto(f"https://{host}/mod/assign/view.php?id={cmid}&action=grading",
               wait_until="domcontentloaded", timeout=60000)
     _wait(page)
     _exact_cmid(page, cmid)
-    if not page.locator('input[name="quickgrading"]').count():
+    # The per-student quick-grade fields are what quick grading means. Live virtual3 on December 20, 2026
+    # rendered all 39 of them but no `quickgrading` option field, which this check used to require.
+    if not page.locator('input[name^="quickgrade_"]').count():
         raise InventoryRefused("This assignment has no Moodle quick-grading table.")
     _all_students_on_one_page(page, participants)
     rows = shape_rows(page.evaluate(_GRADING_ROWS_JS))
@@ -269,7 +294,7 @@ def read_rows_on_page(page, *, host: str, activity,
         raise InventoryRefused(
             f"Moodle reports {participants} participants but exposed {len(rows)} "
             "quick-grading rows.")
-    if any(not row["has_comment_field"] for row in rows):
+    if not status_only and any(not row["has_comment_field"] for row in rows):
         raise InventoryRefused(
             "At least one grade row has no matching feedback field; row identity is "
             "not safe enough for the grader.")

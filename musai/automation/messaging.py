@@ -438,6 +438,7 @@ def send_message(
     again: bool = False,
     selection: Optional[CourseSend] = None,
     on_dispatch: Optional[Callable[[], None]] = None,
+    direct_host: Optional[str] = None,
 ) -> Dict:
     """Compose and (optionally) send. `dry_run=True` stops on Moodle's own preview.
 
@@ -457,6 +458,11 @@ def send_message(
         raise MessagingRefused('Transporte de mensajes desconocido.')
     if not only_me and not expected_matriculas:
         raise MessagingRefused('No se envían mensajes a alumnos sin un roster esperado.')
+    # `direct_host` signs in to the course's Moodle directly instead of through the Campus Virtual portal,
+    # which was down on December 20, 2026. Only for the test to yourself: students are reached only
+    # through a confirmed `selection`, which already signs in directly.
+    if direct_host is not None and (not only_me or selection is not None or as_user or session is not None):
+        raise MessagingRefused("A direct sign-in is only for a test sent to yourself.")
     if selection is not None:
         selected = set(selection.matriculas)
         if (dry_run or only_me or not exclude_self or as_user or session is not None or again
@@ -500,6 +506,9 @@ def send_message(
                 host, vpage = selection.host, page
                 origin = moodle_direct.open_course(page, host=host, idc=idc, identity=identity)
                 transport = 'ajax'
+            elif direct_host:
+                host, vpage = direct_host, page
+                moodle_direct.open_course(page, host=host, idc=idc, identity=identity)
             else:
                 vpage, host = enter_course(ctx, page, idc, as_user=as_user)
             if transport == 'auto':
@@ -510,7 +519,11 @@ def send_message(
                     runner.release(ctx)
                     ctx = None
                     ctx = runner.context(username=identity.username, reusable=False)
-                    vpage, host = enter_course(ctx, ctx.new_page(), idc, as_user=as_user)
+                    if direct_host:
+                        vpage = ctx.new_page()
+                        moodle_direct.open_course(vpage, host=host, idc=idc, identity=identity)
+                    else:
+                        vpage, host = enter_course(ctx, ctx.new_page(), idc, as_user=as_user)
             out['transport'] = 'ui' if dry_run else transport
             out['host'] = host
 

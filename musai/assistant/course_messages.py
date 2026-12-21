@@ -39,14 +39,12 @@ FRESH = timedelta(minutes=15)
 NAMES_SHOWN = 30
 
 PREPARING = "Writing the message…"
-READING = "Reading who has submitted the assignment in Moodle…"
+READING = "Reading who has submitted it in Moodle…"
 ASK = "Say who should get the message and what it should say."
 NO_ADDRESS = "This course has no verified Moodle address."
 NO_ROSTER = "Import the Moodle gradebook to load the student list."
 NAMED = "Name the students to send it to."
-WHICH = "Say which assignment, so MUS+AI can read who hasn't submitted it."
-QUIZ = ("MUS+AI can tell who hasn't submitted assignments only, for now. For {activity}, name the students "
-        "or send it to everyone.")
+WHICH = "Say which assignment or quiz, so MUS+AI can read who hasn't submitted it."
 ALL_IN = "Everyone has submitted {activity} in Moodle. Nothing to send."
 NO_IDS = "Moodle didn't show every student's email in {activity}, so MUS+AI can't tell who is missing it."
 READ_FAILED = "MUS+AI couldn't read {activity} in Moodle. Try again in a minute."
@@ -61,7 +59,7 @@ UNCONFIRMED = "Confirm the recipients before sending."
 SENDING = "Sending to {count} students. The receipts are on the Messages page."
 SENDING_ONE = "Sending to 1 student. The receipt is on the Messages page."
 
-WORDS = (PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, QUIZ, ALL_IN, NO_IDS, READ_FAILED, EMPTY,
+WORDS = (PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, ALL_IN, NO_IDS, READ_FAILED, EMPTY,
          LONG, NOT_KEPT, OLD, CHANGED, GONE, UNCONFIRMED, SENDING, SENDING_ONE,
          "**Message to {count} students.** Nothing is sent until you approve it and then confirm.",
          "**Message to 1 student.** Nothing is sent until you approve it and then confirm.",
@@ -148,19 +146,128 @@ def _activities(sess, course) -> dict:
     return {str(activity.moodle_cmid): activity for activity in rows if activity.moodle_modname in ("assign", "quiz")}
 
 
+def _read_rows(professor, course, activity) -> list[dict]:
+    """The assignment's grading-table rows, read now with a direct sign-in to the course's Moodle (the inbox's
+    and the status reader's road): the Campus Virtual portal was down on December 20, 2026, and the
+    portal road failed while the direct one worked. Read-only; nothing is opened but the two pages."""
+    from playwright.sync_api import sync_playwright
+
+    from musai.automation import moodle_direct
+    from musai.automation._loop import ensure_subprocess_capable_loop
+    from musai.automation.credentials import resolve_for_professor
+    from musai.grading import activity_grader
+    from musai.moodle_spaces import course_host
+
+    identity, host = resolve_for_professor(professor), course_host(course)
+    ensure_subprocess_capable_loop()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(accept_downloads=False)
+            moodle_direct.open_course(page, host=host, idc=course.moodle_course_id, identity=identity)
+            meta = activity_grader.read_meta_on_page(page, host=host, activity=activity, check_title=False)
+            return activity_grader.read_rows_on_page(page, host=host, activity=activity,
+                                                     participants=meta["participants"], status_only=True)
+        finally:
+            browser.close()
+
+
+#: One quiz report view: each student row's Moodle user id (from the name's profile link) and email, by the
+#: email column's heading (the columns move between views: "without attempts" has no checkbox column). A
+#: student's later attempts get rows with a blank email, so the id is what ties them together. The heading
+#: carries hidden text after the label. Measured live on virtual3, December 20, 2026.
+_QUIZ_EMAILS_JS = r"""
+() => {
+  const table = document.querySelector('table#attempts');
+  if (!table) return null;
+  const heads = Array.from(table.querySelectorAll('thead th'));
+  const label = th => (th.textContent || '').replace(/\s+/g, ' ').trim();
+  const head = heads.find(th => /^(Dirección Email|Direccion Email|Email address|Correo electrónico)/i.test(label(th)));
+  const match = head && (head.className || '').match(/\bc(\d+)\b/);
+  const at = match ? match[1] : null;
+  return Array.from(table.querySelectorAll('tbody tr')).flatMap(tr => {
+    const link = tr.querySelector('a[href*="/user/view.php"]');
+    if (!link) return [];
+    const uid = new URL(link.href, location.href).searchParams.get('id') || '';
+    const cell = at === null ? null : tr.querySelector('td.c' + at);
+    return [{uid, email: cell ? (cell.textContent || '').replace(/\s+/g, ' ').trim() : ''}];
+  });
+}
+"""
+
+
+def _read_quiz(professor, course, activity) -> dict:
+    """`{"enrolled": [{uid, email} per row], "finished": [{uid, email} per row]}` from the quiz's overview report:
+    every enrolled student, then only those with a finished attempt (Moodle's own state filter, in any
+    language). Read-only, with the direct sign-in."""
+    from urllib.parse import urlencode
+
+    from playwright.sync_api import sync_playwright
+
+    from musai.automation import moodle_direct
+    from musai.automation._loop import ensure_subprocess_capable_loop
+    from musai.automation.credentials import resolve_for_professor
+    from musai.grading.activity_grader import InventoryRefused
+    from musai.moodle_spaces import course_host
+
+    identity, host = resolve_for_professor(professor), course_host(course)
+    views = {"enrolled": {"attempts": "enrolled_any"},
+             "finished": {"attempts": "enrolled_with", "statefinished": 1, "stateinprogress": 0, "stateoverdue": 0,
+                          "stateabandoned": 0}}
+    out = {}
+    ensure_subprocess_capable_loop()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(accept_downloads=False)
+            origin = moodle_direct.open_course(page, host=host, idc=course.moodle_course_id, identity=identity)
+            for name, view in views.items():
+                query = urlencode({"id": activity.moodle_cmid, "mode": "overview", "group": 0, "pagesize": 1000,
+                                   "onlygraded": 0, "slotmarks": 0, **view})
+                moodle_direct.open_page(page, f"{origin}/mod/quiz/report.php?{query}", origin=origin)
+                if page.locator(f"body.cmid-{activity.moodle_cmid}").count() != 1:
+                    raise InventoryRefused("Moodle opened a different activity.")
+                if page.locator('.pagination a[href*="page="]').count():
+                    raise InventoryRefused("The quiz report is split into pages.")
+                emails = page.evaluate(_QUIZ_EMAILS_JS)
+                if emails is None:
+                    raise InventoryRefused("Moodle showed no quiz report.")
+                out[name] = emails
+        finally:
+            browser.close()
+    return out
+
+
 def missing_students(professor, course, activity, roster: dict, on_step) -> list[str]:
-    """The matrículas in `roster` that Moodle shows without a submission for this assignment, read now."""
-    from musai.automation.credentials import CredentialsMissing, resolve_for_professor
+    """The matrículas in `roster` that Moodle shows without a submission (an assignment) or without a finished
+    attempt (a quiz), read now. Every row must name its student, or nobody is listed: a gap is never "missing"."""
+    from playwright.sync_api import Error as BrowserError
+
+    from musai.automation.credentials import CredentialsMissing
+    from musai.automation.moodle_direct import MoodleSourceError
     from musai.grading import activity_grader
     from musai.grading.activity_submission import matricula_from_identity
 
     on_step(READING)
     try:
-        inventory = activity_grader.read_assignment(course=course, activity=activity,
-                                                    identity=resolve_for_professor(professor))
-    except (activity_grader.InventoryRefused, CredentialsMissing, RuntimeError, OSError, ValueError):
+        if activity.moodle_modname == "quiz":
+            read = _read_quiz(professor, course, activity)
+        else:
+            rows = _read_rows(professor, course, activity)
+    except (activity_grader.InventoryRefused, CredentialsMissing, MoodleSourceError, BrowserError, RuntimeError,
+            OSError, ValueError, KeyError, TypeError):
         raise Question(READ_FAILED, activity=activity.name) from None
-    rows = inventory.get("rows") or []
+    if activity.moodle_modname == "quiz":
+        emails = {}
+        for row in read["enrolled"]:
+            if row.get("email"):
+                emails.setdefault(row["uid"], row["email"])
+        enrolled = {row["uid"] for row in read["enrolled"]}
+        numbers = {uid: matricula_from_identity(emails.get(uid, "")) for uid in enrolled}
+        finished = {row["uid"] for row in read["finished"]}
+        if not enrolled or "" in enrolled or not all(numbers.values()) or not finished <= enrolled:
+            raise Question(NO_IDS, activity=activity.name)
+        return sorted({numbers[uid] for uid in enrolled - finished} & set(roster))
     numbers = {row["moodle_user_id"]: matricula_from_identity(row.get("email") or "") for row in rows}
     if not rows or not all(numbers.values()):
         raise Question(NO_IDS, activity=activity.name)
@@ -196,8 +303,6 @@ def plan(sess, professor, course, answer: dict, prompt: str, *, on_step, read_mi
         activity = _activities(sess, course).get(str(answer.get("activity") or ""))
         if activity is None:
             raise Question(WHICH)
-        if activity.moodle_modname != "assign":
-            raise Question(QUIZ, activity=activity.name)
         chosen = (read_missing or missing_students)(professor, course, activity, roster, on_step)
         if not chosen:
             raise Question(ALL_IN, activity=activity.name)

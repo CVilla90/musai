@@ -157,6 +157,7 @@
   {% elif result.weights %}{% include "content_weights_review.html" %}
   {% elif result.inbox %}{{ inbox_review(result) }}
   {% elif result.message %}{% include "content_message_review.html" %}
+  {% elif result.restore %}{% with history=false %}{% include "content_restore_review.html" %}{% endwith %}
   {% elif result.backup %}{% with history=false %}{% include "content_backup_review.html" %}{% endwith %}
   {% elif result.sega %}{{ sega_review(content_job) }}
   {% elif result.dates %}{{ dates_review(content_job) }}
@@ -271,27 +272,6 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
-  {% elif result.restore and result.restore.approval %}
-  {# Task 23 step 8B: pick a backup, then a read-only check shows what would be deleted, then a typed phrase. #}
-  {% set card = result.restore %}
-  {% if not card.restore_job %}
-  <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/restore/check"
-        hx-post="{{ assistant_url }}/{{ content_job.id }}/restore/check" hx-target="#restore-status-{{ content_job.id }}"
-        hx-swap="outerHTML" hx-disabled-elt="find button" hx-sync="this:drop" hx-history="false" data-restore-pick>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <fieldset>
-      <legend>{{ t('Backups of your courses') }}</legend>
-      {% for archive in card.archives %}
-      <label><input type="radio" name="file" value="{{ archive.file }}" required {% if archive.file == (card.chosen or card.suggested) %}checked{% endif %}>
-        <strong>{{ archive.group or archive.moodle_name }}</strong>{% if archive.subject %} · {{ archive.subject }}{% endif %}{% if archive.semester %} · {{ archive.semester }}{% endif %}
-        · {{ archive.made_at }} · {{ t('{count} activities', count=archive.activities or 0) }} · {{ archive.mb }} MB{% if archive.this_course %} · {{ t('this course') }}{% endif %}
-      </label>
-      {% endfor %}
-    </fieldset>
-    <button class="btn btn-accent" type="submit">{{ t('Check this backup (read-only)') }}</button>
-  </form>
-  {% endif %}
-  <div id="restore-status-{{ content_job.id }}" {% if card.check_job or card.restore_job %}hx-get="{{ assistant_url }}/{{ content_job.id }}/restore/status" hx-trigger="load" hx-swap="outerHTML"{% endif %}></div>
   {% elif result.mapping and result.mapping.declined %}
   <p class="mt-2 text-sm text-muted" data-mapping-declined>{{ msg('Declined. Nothing was saved.') }}</p>
   {% elif result.mapping and not result.mapping.saved %}

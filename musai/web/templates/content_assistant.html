@@ -442,9 +442,70 @@
       const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
       const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
       const backupRequests = '[data-backup-start],[data-backup-started] > [hx-trigger="load"]';
-      const cardRequests = [approvals, segaCheck, segaSave, backupRequests, '[data-dates-apply]'].join(',');
+      const restoreRequests = '[data-restore-status],[data-restore-status="started"] > [hx-trigger="load"]';
+      const cardRequests = [approvals, segaCheck, segaSave, backupRequests, restoreRequests, '[data-dates-apply]'].join(',');
+      root.addEventListener('click', event => {
+        const change = event.target.closest('[data-restore-change]');
+        if (!change) return;
+        const status = change.closest('[data-restore-status]');
+        const picker = status.closest('.chat-restore').querySelector('[data-restore-pick]');
+        status.replaceChildren();
+        status.dataset.restoreStatus = 'none';
+        (picker.querySelector(':checked') || picker.querySelector('[type=radio]')).focus();
+      });
+      root.addEventListener('input', event => {
+        const input = event.target;
+        if (input.matches('[data-restore-confirm] [name=phrase]')) {
+          const phrase = input.value.trim().replace(/\s+/g, ' ').toUpperCase();
+          input.setCustomValidity(phrase === input.dataset.phrase.toUpperCase() ? '' : input.dataset.error);
+        }
+      });
+      // Another tab can check a different archive on the same turn. Refresh the
+      // read-only status before posting and send the reviewed check id as well.
+      root.addEventListener('htmx:confirm', async event => {
+        const form = event.detail.elt;
+        if (!form.matches('[data-restore-confirm]')) return;
+        event.preventDefault();
+        if (!form.reportValidity() || form.hasAttribute('aria-busy')) return;
+        form.setAttribute('aria-busy', 'true');
+        const status = form.closest('[data-restore-status]');
+        const controls = status.querySelectorAll('button, [name=phrase], [name=safety]');
+        controls.forEach(el => el.disabled = true);
+        let current;
+        try {
+          const response = await fetch(form.dataset.statusUrl, {
+            headers: {'HX-Request': 'true'}, cache: 'no-store', redirect: 'error',
+            signal: AbortSignal.timeout(10000)
+          });
+          if (response.ok) {
+            const fragment = document.createElement('template');
+            fragment.innerHTML = await response.text();
+            current = fragment.content.querySelector('[data-restore-confirm] [name=check_job]')?.value;
+          }
+        } catch { /* An uncertain check must never start a restore. */ }
+        if (!form.isConnected) return;
+        if (!current || current !== form.elements.check_job.value) {
+          const warning = document.createElement('p');
+          warning.setAttribute('role', 'alert');
+          warning.setAttribute('data-restore-refused', '');
+          warning.textContent = {{ t('Could not verify the selected backup. Reload the chat and check the backup again.') | tojson }};
+          status.replaceChildren(warning);
+          status.focus();
+          return;
+        }
+        controls.forEach(el => el.disabled = false);
+        form.removeAttribute('aria-busy');
+        event.detail.issueRequest(true);
+      });
       root.addEventListener('htmx:beforeRequest', event => {
         const card = event.detail.elt;
+        if (card.matches('[data-restore-pick],[data-restore-confirm]')) {
+          const section = card.closest('.chat-restore');
+          if (section.hasAttribute('aria-busy')) return event.preventDefault();
+          section.setAttribute('aria-busy', 'true');
+          section.querySelectorAll('[type=radio],[data-restore-change]').forEach(el => el.disabled = true);
+          return;
+        }
         if (card.hasAttribute('data-backup-start')) {
           const pending = card.querySelector('[role=status]');
           if (!pending.hidden) return event.preventDefault();
@@ -507,6 +568,8 @@
         if (!event.detail.shouldSwap || !target.matches(cardRequests)) return;
         const dates = target.hasAttribute('data-dates-apply');
         const expected = dates ? '#dates-progress,[data-dates-refused]' :
+          target.hasAttribute('data-restore-status') ? '[data-restore-status]' :
+          target.matches(restoreRequests) ? '[data-job-state]' :
           target.hasAttribute('data-backup-start') ? '[data-backup-started],[data-backup-refused]' :
           target.matches(backupRequests) ? '[data-job-state]' :
           target.matches(segaSave) ? '[data-sega-save-result]' :
@@ -532,6 +595,17 @@
         }
         if (typeof reason !== 'string' || !reason.trim()) reason = '';
         if (xhr.status === 403) reason = {{ t('Reload Course Assistant and try again.') | tojson }};
+        if (target.matches(restoreRequests)) {
+          const section = target.closest('.chat-restore');
+          section.removeAttribute('aria-busy');
+          section.querySelector('[data-restore-pick]')?.remove();
+          const warning = document.createElement('p');
+          warning.className = 'chat-grading-warning';
+          warning.setAttribute('role', 'alert');
+          warning.textContent = reason || {{ t('Check the restore status in Management before trying again.') | tojson }};
+          target.replaceWith(warning);
+          return;
+        }
         if (target.matches(backupRequests)) {
           const warning = document.createElement('p');
           warning.className = 'chat-grading-warning';
@@ -606,6 +680,16 @@
         note.focus();
       });
       root.addEventListener('htmx:afterSwap', event => {
+        if (event.target.matches('[data-restore-status]')) {
+          const section = event.target.closest('.chat-restore');
+          section.removeAttribute('aria-busy');
+          section.querySelectorAll('[type=radio]').forEach(el => el.disabled = false);
+          if (event.detail.target?.getAttribute('hx-trigger') !== 'load') {
+            event.target.focus({preventScroll: true});
+            event.target.scrollIntoView({block: 'nearest'});
+          }
+          return;
+        }
         // The first progress card can be taller than its loading line. Leave history and later polls alone.
         if (event.target.matches('[data-backup-started] > [data-job-state]') &&
             event.detail.target?.getAttribute('hx-trigger') === 'load' &&
@@ -750,7 +834,7 @@
             showMessageTimes(batch);
             thread.prepend(...turns);
             for (const turn of turns) {
-              const receipt = turn.querySelector('[data-backup-started]');
+              const receipt = turn.querySelector('[data-backup-started],[data-restore-status="started"]');
               if (receipt) window.htmx?.process(receipt);
             }
             if (anchor) scroll.scrollTop += anchor.getBoundingClientRect().top - top;

@@ -1,0 +1,47 @@
+{% from "content_restore_archive.html" import describe with context %}
+{% set card = result.restore %}
+<section class="chat-backup chat-restore" hx-history="false" aria-label="{{ t('Restore a backup') }}">
+  <div class="backup-course" data-answer-text>
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/>
+    </svg>
+    <div>
+      <p class="eyebrow">{{ t('Restore destination') }}{% if course.level %} · {{ t('Level {n}', n=course.level) }}{% endif %}</p>
+      <h4><bdi>{{ card.subject }}</bdi> <span>{{ card.group }}</span></h4>
+      <p class="backup-note">{{ card.target.host }}</p>
+    </div>
+  </div>
+  {% if card.restore_job %}
+    {% with state={'state':'started', 'job':card.restore_job}, error='' %}{% include "content_restore_status.html" %}{% endwith %}
+  {% elif history or not card.approval %}
+    <p class="backup-note">{{ t('Not restored') }}</p>
+  {% else %}
+  <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/restore/check"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/restore/check" hx-target="#restore-status-{{ content_job.id }}"
+        hx-swap="outerHTML" hx-disabled-elt="find button" hx-sync="this:drop" data-restore-pick>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>{{ t('Restoring replaces all content in this course. Check a backup first to see what would be deleted. The check changes nothing.') }}</p>
+    {# The offer carries the exact truncation count only in its final paragraph. #}
+    {% set notes = result.answer.text.split('\n\n')[1 + (1 if card.suggested else 0):] %}
+    {% for note in notes %}<p class="backup-note">{{ note }}</p>{% endfor %}
+    <fieldset>
+      <legend>{{ t('Backups of your courses') }}</legend>
+      <div class="restore-list">
+        {% for archive in card.archives %}
+        <label>
+          <input type="radio" name="file" value="{{ archive.file }}" required {% if archive.file == (card.chosen or card.suggested) %}checked{% endif %}>
+          <span>
+            {% if archive.file == card.suggested %}<span class="restore-suggestion">{{ t('Suggested by MUS+AI') }}</span>{% endif %}
+            {{ describe(archive) }}
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <button class="btn btn-accent" type="submit">{{ t('Check this backup (read-only)') }}</button>
+  </form>
+  <div id="restore-status-{{ content_job.id }}" data-restore-status="none"
+       {% if card.check_job %}hx-get="{{ assistant_url }}/{{ content_job.id }}/restore/status" hx-trigger="load" hx-swap="outerHTML"{% endif %}></div>
+  {% endif %}
+  <a class="partial-link" data-answer-review href="/courses/{{ course.id }}/transfer">{{ t('See the backups') }} →</a>
+</section>

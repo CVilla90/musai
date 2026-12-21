@@ -1,40 +1,59 @@
-{# Task 23 step 8B: the restore card after the pick. It polls while the read-only safety check runs; then it shows
-   what would be deleted, the safety-backup option and the typed phrase; then the restore job's own card. A refusal
-   arrives already in the professor's language. Minimal: Codex styles it. #}
-<div class="restore-status" id="restore-status-{{ content_job.id }}" data-restore-status="{{ state.state }}" hx-history="false"
-     {% if state.state == 'checking' %}hx-get="{{ assistant_url }}/{{ content_job.id }}/restore/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
-  {% if error %}<p class="partial-result" role="alert" data-restore-refused tabindex="-1">{{ error }}</p>{% endif %}
-  {% if state.state == 'checking' %}
+{% from "content_restore_archive.html" import describe with context %}
+<div class="restore-status" id="restore-status-{{ content_job.id }}" data-restore-status="{{ state.state }}" hx-history="false" tabindex="-1"
+     {% if not error and state.state == 'checking' %}hx-get="{{ assistant_url }}/{{ content_job.id }}/restore/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if error %}
+  <p class="partial-result" role="alert" data-restore-refused tabindex="-1">
+    {% if error.startswith('The safety check is ') and ' minutes old.' in error %}
+    {{ t('The safety check is {minutes} minutes old. Check the backup again.', minutes=error.split()[4]) }}
+    {% elif error == t('A restore into this course is already running. Its progress is below.') %}
+    {{ t('A restore is already running. Check its progress in Management.') }}
+    {% else %}{{ error }}{% endif %}
+  </p>
+  {% elif state.state == 'checking' %}
   <p role="status"><span class="spin" aria-hidden="true"></span> {{ t('Checking {group} in Moodle (read-only)…', group=course.group_code) }}</p>
   {% elif state.state == 'refused' %}
   <div class="partial-result" role="alert" data-restore-refused tabindex="-1">
-    <p>{{ msg(state.error) }}</p>
+    <p>{{ t('Moodle returned a different course.') if state.error == 'Moodle shows a different course.' else msg(state.error) }}</p>
     <p>{{ t('Nothing was changed. Choose another backup or ask again.') }}</p>
   </div>
   {% elif state.state == 'ready' %}
   {% set pf, chosen = state.preflight, state.archive %}
-  <div class="chat-grading-warning" data-restore-deletes>
+  <div class="restore-source">
+    <p class="eyebrow">{{ t('Selected backup') }}</p>
+    {{ describe(chosen) }}
+    <button class="partial-link" type="button" data-restore-change>{{ t('Choose another backup') }}</button>
+  </div>
+  <div data-restore-deletes>
     <p><span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
       <strong>{{ t('This deletes everything in {name} in Moodle: {activities} activities in {sections} sections.',
                    name=pf.target_name, activities=pf.target_activities, sections=pf.target_sections) }}</strong></p>
+    <p>{{ t('Enrolled students keep their enrollment. Their submissions and grades are deleted.') }}</p>
     {% if pf.grades_held %}
     <p><strong>{{ t('MUS+AI holds {count} grades for this course. The restore wipes them.', count=pf.grades_held) }}</strong></p>
     {% endif %}
-    <p>{{ t('It is replaced by the backup of') }} <strong>{{ chosen.group or chosen.moodle_name }}</strong>{% if chosen.subject %} · {{ chosen.subject }}{% endif %}
-      · {{ chosen.made_at }} · {{ t('{count} activities', count=chosen.activities or 0) }}</p>
   </div>
-  <form class="schedule-confirm" method="post" action="{{ assistant_url }}/{{ content_job.id }}/restore/run"
+  <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/restore/run"
+        data-status-url="{{ assistant_url }}/{{ content_job.id }}/restore/status"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/restore/run" hx-target="#restore-status-{{ content_job.id }}"
         hx-swap="outerHTML" hx-disabled-elt="find button" hx-sync="this:drop" data-restore-confirm>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label><input type="checkbox" name="safety" value="yes" checked>
-      {{ t('Back up this course first, so the restore can be undone') }}</label>
+    <input type="hidden" name="check_job" value="{{ card.check_job }}">
+    <label class="restore-safety"><input type="checkbox" name="safety" value="yes" checked>
+      {{ t('Back up the current course content before replacing it') }}</label>
     <label for="restore-phrase-{{ content_job.id }}">{{ t('Type {phrase} to restore.', phrase=phrase) }}</label>
-    <input id="restore-phrase-{{ content_job.id }}" name="phrase" autocomplete="off" spellcheck="false" required>
+    <input id="restore-phrase-{{ content_job.id }}" name="phrase" autocomplete="off" spellcheck="false" required
+           data-phrase="{{ phrase }}" data-error="{{ t('Type {phrase} exactly to restore.', phrase=phrase) }}">
     <button class="btn btn-danger" type="submit">{{ t('Restore into {group}', group=course.group_code) }}</button>
   </form>
   {% elif state.state == 'started' %}
-  <div hx-get="/work/{{ state.job }}" hx-trigger="load" hx-swap="outerHTML"></div>
-  <a class="partial-link" href="/courses/{{ course.id }}/transfer">{{ t('See the backups') }} →</a>
+  {% for archive in card.archives if archive.file == card.chosen %}
+  <div class="restore-source">
+    <p class="eyebrow">{{ t('Selected backup') }}</p>
+    {{ describe(archive) }}
+  </div>
+  {% endfor %}
+  <div hx-get="/work/{{ state.job }}" hx-trigger="load" hx-swap="outerHTML">
+    <p role="status">{{ t('Loading job details…') }}</p>
+  </div>
   {% endif %}
 </div>

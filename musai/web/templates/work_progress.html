@@ -110,7 +110,10 @@
     {{ quick_log(steps, state) }}
   {% endif %}
 
-  {% if kind == 'restore_check' and state == 'done' and pf.ok and r.confirm_url %}
+  {% if kind == 'restore_check' and state == 'done' and pf.ok and job.params and job.params.via == 'course_assistant' %}
+  {# Recent jobs must not offer the Management action in place of the chat's typed approval. #}
+  <p class="job-hint">{{ t('This check came from the Course Assistant. Return to the chat to review the backup and confirm the restore.') }}</p>
+  {% elif kind == 'restore_check' and state == 'done' and pf.ok and r.confirm_url %}
   <div class="job-restore">
     <div class="job-warning">
       <strong>{{ t('Read this before continuing.') }}</strong>
@@ -165,8 +168,11 @@
   {% endif %}
 
   {% if state in ('done', 'failed') %}
-    {% if r.download or r.course_url or (state == 'done' and kind in ('map_courses', 'course_restore')) %}
+    {% if r.download or r.course_url or (r.safety_backup and r.safety_backup.download) or (state == 'done' and kind in ('map_courses', 'course_restore')) %}
     <div class="job-footer">
+      {% if r.safety_backup and r.safety_backup.download %}
+      <a href="{{ r.safety_backup.download }}" class="job-link">{{ t('Download the safety backup') }}</a>
+      {% endif %}
       {% if r.download %}
       {% if r.file and '?file=' in r.download %}
       <p class="font-semibold">{{ r.file.split('\\')[-1].split('/')[-1] }}</p>

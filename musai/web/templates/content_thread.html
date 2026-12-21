@@ -187,6 +187,8 @@
       {{ inbox_review(result, history=true) }}
       {% elif result.message %}
       {% with history=true %}{% include "content_message_review.html" %}{% endwith %}
+      {% elif result.restore %}
+      {% with history=true, content_job=job %}{% include "content_restore_review.html" %}{% endwith %}
       {% elif result.backup %}
       {% with history=true %}{% include "content_backup_review.html" %}{% endwith %}
       {% elif result.partials %}
@@ -201,11 +203,6 @@
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}
-      {% endif %}
-      {% if result.restore and result.restore.restore_job %}
-      <div hx-get="/work/{{ result.restore.restore_job }}" hx-trigger="load" hx-swap="outerHTML"></div>
-      {% elif result.restore and result.restore.approval %}
-      <p class="chat-local-outcome">{{ t('Not restored') }}</p>
       {% endif %}
       {% if local and (local.saved or local.declined) %}
       <p class="chat-local-outcome">{{ msg('Declined. Nothing was saved.') if local.declined else msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}</p>

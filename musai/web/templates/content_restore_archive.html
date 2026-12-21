@@ -1,0 +1,9 @@
+{% macro describe(archive) %}
+<strong><bdi>{{ archive.subject or archive.moodle_name or archive.file }}</bdi>{% if archive.group %} · {{ archive.group }}{% endif %}</strong>
+{% if archive.this_course %}<span class="restore-here">{{ t('this course') }}</span>{% endif %}
+<span class="backup-note">
+  {% if archive.level %}{{ t('Level {n}', n=archive.level) }} · {% endif %}
+  {% if archive.semester %}{{ archive.semester }} · {% endif %}{{ archive.moodle_space or '' }}
+</span>
+<span>{{ archive.made_at }}{% if archive.activities is number %} · {{ t('{count} activities', count=archive.activities) }}{% endif %} · {{ archive.mb }} MB</span>
+{% endmacro %}

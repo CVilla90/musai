@@ -385,16 +385,42 @@
     })();
     const chat = (() => {
       const root = document.getElementById('content-chat');
-      // Reviewing a schedule is local. Only the second button authorizes automatic SEGA saves.
+      // Keep UTC as the readable fallback until the course time can be shown.
+      function showMessageTimes(scope) {
+        for (const node of scope.querySelectorAll('[data-message-read]')) {
+          try {
+            node.textContent = new Date(node.dateTime).toLocaleString(document.documentElement.lang, {
+              timeZone: {{ content_timezone | default('UTC') | tojson }}, dateStyle: 'medium', timeStyle: 'short',
+            });
+          } catch { /* Browser lacks the configured time zone. Leave the UTC label. */ }
+        }
+      }
+      showMessageTimes(root);
+      const messageApprovals = new WeakMap();
       let lastReview;
       root.addEventListener('click', event => {
         const button = event.target.closest('button');
-        if (!button?.form?.hasAttribute('data-dates-apply')) return;
+        const form = button?.form;
+        if (!form?.matches('[data-dates-apply],[data-message-apply],[data-message-confirm]')) return;
         // Scrolling the new panel into view can put Apply under a second tap at the same spot.
-        if (button.name === 'confirm_sega_schedule' && event.detail && lastReview?.action === button.form.action &&
+        if (['confirm_sega_schedule','confirm_send'].includes(button.name) && event.detail && lastReview?.action === form.action &&
             event.timeStamp - lastReview.time < 600 &&
             Math.hypot(event.clientX - lastReview.x, event.clientY - lastReview.y) < 24) {
           return event.preventDefault();
+        }
+        if (button.matches('[data-message-cancel]')) {
+          const review = form.closest('[data-answer]').querySelector('.chat-message');
+          const approval = messageApprovals.get(review);
+          if (!approval || button.matches(':disabled')) return;
+          messageApprovals.delete(review);
+          form.replaceWith(approval);
+          window.htmx.process(approval);
+          approval.querySelector('button').focus();
+          return;
+        }
+        if (form.hasAttribute('data-message-apply')) {
+          lastReview = event.detail ? {action: form.action, time: event.timeStamp, x: event.clientX, y: event.clientY} : null;
+          return;
         }
         if (!button.matches('[data-schedule-review],[data-schedule-cancel]')) return;
         const review = button.form.querySelector('[data-schedule-review]');
@@ -409,10 +435,10 @@
       });
       root.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
-        event.target.closest('.schedule-confirm')?.querySelector('[data-schedule-cancel]').click();
+        event.target.closest('.schedule-confirm')?.querySelector('[data-schedule-cancel],[data-message-cancel]')?.click();
       });
       // Keep each approval single-use, including when the reply is lost.
-      const approvals = '[data-grading-apply],[data-partials-apply],[data-weights-apply]';
+      const approvals = '[data-grading-apply],[data-partials-apply],[data-weights-apply],[data-message-apply],[data-message-confirm]';
       const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
       const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
       const cardRequests = [approvals, segaCheck, segaSave, '[data-dates-apply]'].join(',');
@@ -443,6 +469,21 @@
         }
         if (!card.matches(approvals)) return;
         const controls = card.querySelector('fieldset');
+        if (card.matches('[data-message-apply],[data-message-confirm]')) {
+          const review = card.closest('[data-answer]')?.querySelector('.chat-message[open]');
+          const confirm = card.hasAttribute('data-message-confirm');
+          if (!review || controls.disabled || (confirm &&
+              event.detail.requestConfig.triggeringEvent?.submitter !== card.elements.confirm_send)) return event.preventDefault();
+          // Not now restores the original approval locally, without losing any new text in the composer.
+          if (!confirm) messageApprovals.set(review, card.cloneNode(true));
+          else messageApprovals.delete(review);
+          controls.disabled = true;
+          const pending = card.querySelector('[role=status]');
+          if (!confirm) pending.textContent = {{ t('Checking recipients…') | tojson }};
+          pending.hidden = false;
+          pending.scrollIntoView({block: 'nearest'});
+          return;
+        }
         const grading = card.hasAttribute('data-grading-apply');
         const ready = grading ? card.elements.confirm_grading.checked :
           card.closest('[data-answer]')?.querySelector('.chat-local-proposal[open]');
@@ -460,6 +501,8 @@
         const expected = dates ? '#dates-progress,[data-dates-refused]' :
           target.matches(segaSave) ? '[data-sega-save-result]' :
           target.matches(segaCheck) ? '[data-sega-check-result]' :
+          target.hasAttribute('data-message-apply') ? '[data-message-confirm],[data-message-refused]' :
+          target.hasAttribute('data-message-confirm') ? '[data-message-sent],[data-message-refused]' :
           target.hasAttribute('data-weights-apply') ? '[data-weights-saved],[data-weights-refused]' :
           target.hasAttribute('data-partials-apply') ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
         const fragment = document.createElement('template');
@@ -506,6 +549,18 @@
           return;
         }
         const note = target.querySelector('[role=status]');
+        if (target.matches('[data-message-apply],[data-message-confirm]')) {
+          const review = target.closest('[data-answer]').querySelector('.chat-message');
+          review.open = true;
+          messageApprovals.delete(review);
+          note.textContent = target.hasAttribute('data-message-confirm') ?
+            {{ t('Delivery could not be verified. Check Messages before trying again.') | tojson }} :
+            {{ t('Could not check the recipients. Nothing was sent. Reload the chat and try again.') | tojson }};
+          note.className = 'chat-grading-warning';
+          target.replaceWith(note);
+          note.focus();
+          return;
+        }
         if (target.hasAttribute('data-dates-apply')) {
           note.textContent = reason || {{ t('MUS+AI could not verify the update. Check the Dates page before trying again.') | tojson }};
           note.className = 'chat-grading-warning';
@@ -531,6 +586,16 @@
         note.focus();
       });
       root.addEventListener('htmx:afterSwap', event => {
+        if (event.target.matches('[data-message-confirm],[data-message-refused],[data-message-sent]')) {
+          const review = event.target.closest('[data-answer]').querySelector('.chat-message');
+          if (!event.target.hasAttribute('data-message-confirm')) messageApprovals.delete(review);
+          review.open = !event.target.hasAttribute('data-message-sent');
+          if (!review.open) review.querySelector('[data-answer-review]')?.remove();
+          // Focus the panel, never the live Send button.
+          event.target.focus({preventScroll: true});
+          event.target.scrollIntoView({block: 'nearest'});
+          return;
+        }
         if (event.detail.target?.hasAttribute('data-dates-apply')) {
           if (event.target.id === 'dates-progress') {
             const plan = event.target.closest('[data-answer]')?.querySelector('.chat-dates');
@@ -650,6 +715,7 @@
             (anchor || turns.length ? history.dataset.end : history.dataset.empty);
           if (turns.length) {
             if (!anchor) setTalking(true);
+            showMessageTimes(batch);
             thread.prepend(...turns);
             if (anchor) scroll.scrollTop += anchor.getBoundingClientRect().top - top;
             else reveal(thread.lastElementChild);
@@ -762,6 +828,22 @@
       };
       const announceCard = (card) => {
         if (!card || card.querySelector('[role=alert]')) return;
+        showMessageTimes(card);
+        // A follow-up draft replaces the preceding draft. Keep its text, never its Send button.
+        if (card.querySelector('[data-message-apply]')) {
+          const turn = card.closest('.chat-turn');
+          const previous = turn.previousElementSibling?.querySelector('[data-message-apply],[data-message-confirm]');
+          if (previous && !turn.hasAttribute('data-new-conversation') &&
+              !previous.matches('[data-message-confirm]:has(fieldset:disabled)')) {
+            const review = previous.closest('[data-answer]').querySelector('.chat-message');
+            review.open = false;
+            messageApprovals.delete(review);
+            const outcome = document.createElement('p');
+            outcome.className = 'chat-local-outcome';
+            outcome.textContent = {{ t('Not sent') | tojson }};
+            previous.replaceWith(outcome);
+          }
+        }
         announce(card.hasAttribute('data-answer') ? root.querySelector('[data-answer-ready]').textContent :
           card.querySelector('h3')?.textContent.trim());
       };

@@ -146,6 +146,21 @@ def test_computed_grades_that_would_go_out_of_date_are_counted(weights_chat):
     assert job["result"]["weights"]["periods"][0]["stale"] >= 1
 
 
+def test_grades_computed_after_the_card_are_counted_again_at_approval(weights_chat):
+    """Codex's review of 7B: the card said nothing would go out of date; grades computed before Approve change that."""
+    client, course_id, period, _, answers = weights_chat
+    job = _ask(client, course_id, answers, _set(period, ("general", "40"), ("exam", "40")))
+    assert job["result"]["weights"]["periods"][0]["stale"] == 0
+    assert client.post(f"/courses/{course_id}/partial/{period}/compute", follow_redirects=False).status_code == 303
+    refused = _approve(client, course_id, job["id"])
+    assert "data-weights-refused" in refused.text and "Computed grades changed since this proposal" in refused.text
+    assert str(period) not in (_setup(course_id).periods if _setup(course_id) else {})
+    # A fresh card counts them, and that one saves.
+    fresh = _ask(client, course_id, answers, _set(period, ("general", "40"), ("exam", "40")))
+    assert fresh["result"]["weights"]["periods"][0]["stale"] >= 1
+    assert "data-weights-saved" in _approve(client, course_id, fresh["id"]).text
+
+
 @pytest.mark.parametrize("answer, said", [
     ({"intent": "set", "periods": ["{period}"], "changes": [{"category": "general", "percent": "70"},
                                                             {"category": "exam", "percent": "40"}]},

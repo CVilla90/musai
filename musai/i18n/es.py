@@ -2474,6 +2474,7 @@ CATALOGUE: dict[str, str] = {
     'Say which grading period, and the percentage for each category.': 'Indica qué periodo de evaluación y el porcentaje de cada categoría.',
     'See the weights': 'Ver la ponderación',
     'The weights changed since this proposal. Ask the Course Assistant again.': 'La ponderación cambió desde esta propuesta. Vuelve a pedírselo al Asistente del curso.',
+    'Computed grades changed since this proposal, so the number that would go out of date is different. Ask the Course Assistant again.': 'Las calificaciones calculadas cambiaron desde esta propuesta, así que cambió cuántas quedarían desactualizadas. Vuelve a pedírselo al Asistente del curso.',
     'Those weights are already set. Nothing would change.': 'Esa ponderación ya está definida. No cambiaría nada.',
     "Weights aren't available for this course yet.": 'La ponderación aún no está disponible para este curso.',
     'See the partial': 'Ver el parcial',

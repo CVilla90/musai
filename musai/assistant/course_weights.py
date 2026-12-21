@@ -27,6 +27,9 @@ MAX_CHANGES = 12
 SAVED = course_mapping.SAVED
 GONE = course_mapping.GONE
 CHANGED = "The weights changed since this proposal. Ask the Course Assistant again."
+#: Codex's review of 7B: grades computed after the card would go out of date without the card saying so.
+RECOMPUTED = ("Computed grades changed since this proposal, so the number that would go out of date is "
+              "different. Ask the Course Assistant again.")
 UNAVAILABLE = "Weights aren't available for this course yet."
 NO_PERIODS = "This course has no grading periods yet. Set them up on the Weights page."
 ASK = "Say which grading period, and the percentage for each category."
@@ -41,7 +44,7 @@ _SETTLED_MEMO = "Weight changes saved:"
 _RESERVED = {"default", "sin categoría", "predeterminada", "unassigned", "sin asignar"}
 
 WORDS = (
-    CHANGED, UNAVAILABLE, NO_PERIODS, ASK, PERCENT, OVER, NAME, HAND, NOTHING,
+    CHANGED, RECOMPUTED, UNAVAILABLE, NO_PERIODS, ASK, PERCENT, OVER, NAME, HAND, NOTHING,
     "**{period}** · category weights.", "- {category}: {before} → **{after}**", "- {category} (new): **{after}**",
     "- Default, the rest: {before} → **{after}**", "not set",
     "{count} computed grades in {period} would be out of date until you recompute them (ask “Compute {period}”). "
@@ -152,7 +155,7 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
     from sqlmodel import select
 
     from musai.grading import weights
-    from musai.models import CourseGradeWeights, PartialGrade
+    from musai.models import CourseGradeWeights
 
     chosen = [str(key) for key in answer.get("periods") or []]
     changes = (answer.get("changes") or [])[:MAX_CHANGES]
@@ -197,11 +200,7 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
         trial.periods = {**trial.periods, key: after}
         if weights.for_period(trial, partial, mapped, sess).has_overallocated_category(mapped):
             raise Question(HAND, period=partial.name)
-        old = weights.current_binding(sess, partial)
-        new = weights.for_period(trial, partial, mapped, sess).binding(mapped) if (mapped or after) else None
-        grades = list(sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id)))
-        stale = sum(1 for grade in grades if weights.matches_computation(grade, old)
-                    and not weights.matches_computation(grade, new)) if old != new else 0
+        stale = _stale(sess, partial, trial, mapped, after)
         rows = [{"key": category, "label": names.get(category, category), "before": before.get(category),
                  "after": after.get(category), "new": category in new_categories}
                 for category in [*before, *[c for c in after if c not in before]]
@@ -213,6 +212,23 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
     if not card["changed"] and not new_categories:
         raise Question(NOTHING)
     return card
+
+
+def _stale(sess, partial, trial, mapped, after) -> int:
+    """How many of the period's computed grades `trial`'s shares would put out of date. `trial` must not be
+    the saved row itself: the current binding is read from it."""
+    from sqlmodel import select
+
+    from musai.grading import weights
+    from musai.models import PartialGrade
+
+    old = weights.current_binding(sess, partial)
+    new = weights.for_period(trial, partial, mapped, sess).binding(mapped) if (mapped or after) else None
+    if old == new:
+        return 0
+    grades = sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id))
+    return sum(1 for grade in grades if weights.matches_computation(grade, old)
+               and not weights.matches_computation(grade, new))
 
 
 def _seal(course_id: int, professor_id: int, chat_job: int, card: dict) -> str:
@@ -345,7 +361,7 @@ def apply(sess, professor, course, card: dict) -> str:
 
     from musai.audit import log as audit_log
     from musai.grading import weights
-    from musai.models import Course, Partial
+    from musai.models import Course, CourseGradeWeights, Partial
 
     sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
     setup = weights.settings_for(sess, course.id)
@@ -355,6 +371,16 @@ def apply(sess, professor, course, card: dict) -> str:
     taken = {name.casefold() for name in weights.labels_for(setup).values()} | _RESERVED
     if any(key in setup.categories or name.casefold() in taken for key, name in card["new_categories"].items()):
         return CHANGED
+    # Grades computed since the card change how many would go out of date: the card must say so first.
+    trial = CourseGradeWeights(course_id=course.id, categories={**setup.categories, **card["new_categories"]},
+                               periods=dict(setup.periods))
+    for period in card["periods"]:
+        partial = sess.get(Partial, period["id"])
+        if partial is None or partial.course_id != course.id:
+            return GONE
+        trial.periods = {**trial.periods, period["key"]: dict(period["shares"])}
+        if _stale(sess, partial, trial, _mapped(sess, course, partial), period["shares"]) != period.get("stale"):
+            return RECOMPUTED
     if card["new_categories"]:
         setup.categories = {**setup.categories, **card["new_categories"]}
         audit_log(sess, "grade_category_created", actor=professor.email, target=f"course:{course.id}",

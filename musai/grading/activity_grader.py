@@ -25,7 +25,9 @@ from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.automation.moodle_direct import open_course
 from musai.coursebuild.publish import enter_course
+from musai.moodle_spaces import PORTAL, course_host
 
 
 class InventoryRefused(RuntimeError):
@@ -301,6 +303,20 @@ def read_rows_on_page(page, *, host: str, activity,
     return rows
 
 
+def open_mapped_course(context, course, identity):
+    """`(page, host)`: the course open in a new page, signed in directly to the course's own Moodle.
+
+    The Campus Virtual portal is only the fallback for a course whose Moodle host is not known. The portal
+    was down on December 20, 2026 while every direct sign-in worked, so every grading road (the Grades page,
+    grading from the chat, scheduled grading, zeros and quizzes) opens the course this way."""
+    page = context.new_page()
+    expected = course_host(course)
+    if expected and expected != PORTAL:
+        open_course(page, host=expected, idc=str(course.moodle_course_id), identity=identity)
+        return page, expected
+    return enter_course(context, page, str(course.moodle_course_id), identity=identity)
+
+
 def read_assignment(
     *,
     course,
@@ -330,9 +346,7 @@ def read_assignment(
         browser = pw.chromium.launch(headless=headless)
         try:
             context = browser.new_context(accept_downloads=False)
-            portal = context.new_page()
-            page, host = enter_course(
-                context, portal, str(course.moodle_course_id), identity=identity)
+            page, host = open_mapped_course(context, course, identity)
 
             expected_host = (course.moodle_server or "").strip().lower()
             if expected_host:

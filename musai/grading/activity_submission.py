@@ -21,15 +21,13 @@ from urllib.parse import unquote, urlparse
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.automation.moodle_direct import open_course
-from musai.coursebuild.publish import enter_course
 from musai.grading.activity_grader import (
     InventoryRefused,
+    open_mapped_course,
     read_meta_on_page,
     read_rows_on_page,
 )
 from musai.sega_periods import normalized
-from musai.moodle_spaces import PORTAL, course_host
 
 
 MAX_ARTIFACT_BYTES = 20 * 1024 * 1024
@@ -53,15 +51,6 @@ SUPPORTED_ARTIFACT_TYPES = {
 def _expected_host(course) -> str:
     expected = (course.moodle_server or "").strip().lower()
     return expected if not expected or "." in expected else f"{expected}.uach.mx"
-
-
-def open_mapped_course(context, course, identity):
-    page = context.new_page()
-    expected = course_host(course)
-    if expected and expected != PORTAL:
-        open_course(page, host=expected, idc=str(course.moodle_course_id), identity=identity)
-        return page, expected
-    return enter_course(context, page, str(course.moodle_course_id), identity=identity)
 
 
 def matricula_from_identity(value):
@@ -437,9 +426,7 @@ def download_submission(
         browser = pw.chromium.launch(headless=headless)
         try:
             context = browser.new_context(accept_downloads=False)
-            portal = context.new_page()
-            page, host = enter_course(
-                context, portal, str(course.moodle_course_id), identity=identity)
+            page, host = open_mapped_course(context, course, identity)
             expected = _expected_host(course)
             if expected and host != expected:
                 raise InventoryRefused(

@@ -24,9 +24,9 @@ from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.coursebuild.publish import enter_course
 from musai.grading.activity_grader import (
     InventoryRefused,
+    open_mapped_course,
     read_meta_on_page,
     read_rows_on_page,
 )
@@ -199,9 +199,7 @@ def write_zero_plan(
         browser = pw.chromium.launch(headless=headless)
         try:
             context = browser.new_context(accept_downloads=False)
-            portal = context.new_page()
-            page, host = enter_course(
-                context, portal, str(course.moodle_course_id), identity=identity)
+            page, host = open_mapped_course(context, course, identity)
             expected_host = (course.moodle_server or "").strip().lower()
             if expected_host:
                 expected_host = (expected_host if "." in expected_host

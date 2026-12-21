@@ -1,0 +1,29 @@
+/* The same recipient list and exact text appear in chat and in a plain form submission. */
+.chat-message, .message-confirm { overflow-wrap: anywhere; }
+.message-meta { color: var(--ink-soft); font-size: .875rem; }
+.message-recipients { border-block: 1px solid var(--line); margin-bottom: .8rem; }
+.message-meta + .message-recipients { margin-top: .75rem; }
+.message-recipients summary { color: var(--accent-deep); min-height: 2.75rem; cursor: pointer; padding-block: .7rem; font-weight: 620; }
+.message-recipients ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .4rem 1rem; padding-bottom: .85rem;
+}
+.message-body {
+  white-space: break-spaces; margin-block: .4rem .65rem; padding: .85rem 1rem; border-radius: .75rem;
+  color: var(--ink); background: var(--line-soft); font-size: 1rem; line-height: 1.55;
+}
+.message-confirm { margin-top: .75rem; }
+.message-confirm .schedule-actions { min-width: 0; }
+.message-confirm .btn { min-height: 2.75rem; }
+
+@media (scripting: none) {
+  .workspace-preferences .theme-toggle, .chat--talking .chat-head { display: none; }
+}
+/* Without the menu script the full navigation precedes the chat on phones, leaving no room to approve. */
+@media (scripting: none) and (max-width: 65rem) {
+  body:has(.course-page .chat), body:has(.course-page .content-message-page) { height: auto; min-height: 100dvh; }
+  body > #workspace-menu { order: 1; flex: none; }
+  body > .site-footer { order: 2; }
+  .chat--talking .chat-scroll { overflow: visible; flex: auto; }
+  .chat-thread { height: auto; }
+}

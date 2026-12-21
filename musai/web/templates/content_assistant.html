@@ -590,7 +590,7 @@
           const review = event.target.closest('[data-answer]').querySelector('.chat-message');
           if (!event.target.hasAttribute('data-message-confirm')) messageApprovals.delete(review);
           review.open = !event.target.hasAttribute('data-message-sent');
-          if (!review.open) review.querySelector('[data-answer-review]')?.remove();
+          if (!review.open || event.target.hasAttribute('data-message-replaced')) review.querySelector('[data-answer-review]')?.remove();
           // Focus the panel, never the live Send button.
           event.target.focus({preventScroll: true});
           event.target.scrollIntoView({block: 'nearest'});
@@ -840,7 +840,14 @@
             messageApprovals.delete(review);
             const outcome = document.createElement('p');
             outcome.className = 'chat-local-outcome';
-            outcome.textContent = {{ t('Not sent') | tojson }};
+            outcome.dataset.messageReplaced = '';
+            outcome.textContent = {{ t('A newer draft replaced this one.') | tojson }};
+            const newer = document.createElement('a');
+            newer.className = 'partial-link';
+            newer.href = '/courses/{{ course.id }}/workspace/content?proposal=' + card.dataset.jobId + '#content-proposal';
+            newer.textContent = {{ t('View newer draft') | tojson }} + ' →';
+            outcome.append(newer);
+            review.querySelector('[data-answer-review]')?.remove();
             previous.replaceWith(outcome);
           }
         }

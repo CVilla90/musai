@@ -232,22 +232,13 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   color: var(--ink-soft); font-size: .875rem;
 }
 .inbox-source p { flex: 1 1 16rem; }
-.chat-message, .message-confirm { overflow-wrap: anywhere; }
-.message-meta { color: var(--ink-soft); font-size: .875rem; }
-.message-recipients { border-block: 1px solid var(--line); margin-bottom: .8rem; }
-.message-meta + .message-recipients { margin-top: .75rem; }
-.message-recipients summary { color: var(--accent-deep); min-height: 2.75rem; }
-.message-recipients ul {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: .4rem 1rem; padding-bottom: .85rem;
+{% include "content_message.css" %}
+.message-confirm [role=status]:not([hidden]) {
+  display: flex; align-items: baseline; gap: .65rem; margin-bottom: 0; scroll-margin-block: .9rem;
 }
-.message-body {
-  white-space: break-spaces; margin-block: .4rem .65rem; padding: .85rem 1rem; border-radius: .75rem;
-  color: var(--ink); background: var(--line-soft); font-size: 1rem; line-height: 1.55;
-}
-.message-confirm { margin-top: .75rem; }
-.message-confirm .schedule-actions { min-width: 0; }
-.message-confirm .btn { min-height: 2.75rem; }
+.message-confirm .spin { align-self: flex-start; flex: none; margin-top: .15rem; border-top-color: var(--warning); }
+.message-confirm [role=status] strong { display: block; font-weight: 640; }
+.chat [data-message-replaced] { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
 .chat-message + .chat-grading-warning { margin-top: .75rem; }
 .partial-result[data-message-sent] { background: var(--line-soft); color: var(--ink); }
 .chat [data-message-sent] .partial-link { color: var(--accent-deep); }

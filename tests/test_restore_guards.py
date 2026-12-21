@@ -327,11 +327,37 @@ def test_a_zero_count_is_retried_before_it_is_called_a_failure():
     A false FAILED is the dangerous direction here, because the obvious response is to run the
     restore again, and a restore DELETES the target's contents first. So the zero must be
     re-counted, not reported."""
-    src = inspect.getsource(R.restore_course)
-    tail = src[src.index("mods, per_section = _count_activities"):]
-    assert "while mods == 0" in tail
-    assert "SETTLE_TIMEOUT_S" in tail
+    counts = iter([(set(), {}), (set(), {}), ({"module-9"}, {1: 1})])
+    told = []
+    assert R._settle(lambda: next(counts), {"module-1"}, told.append, lambda: None) == ({"module-9"}, {1: 1}, 40.0)
+    assert len(told) == 2 and "Re-counting" in told[0]
     assert R.SETTLE_TIMEOUT_S >= 60
+
+
+def test_the_earlier_activities_are_never_counted_as_the_restored_ones(monkeypatch):
+    """Moodle can queue a restore and answer at once: the course still holds its old content for a while."""
+    counts = iter([({"module-1", "module-2"}, {1: 2}), ({"module-2", "module-8"}, {1: 2}), ({"module-8", "module-9"}, {1: 2})])
+    ids, _, waited = R._settle(lambda: next(counts), {"module-1", "module-2"}, lambda _text: None, lambda: None)
+    assert ids == {"module-8", "module-9"} and waited == 40.0
+    monkeypatch.setattr(R, "SETTLE_TIMEOUT_S", 0)
+    old = {"module-1"}
+    assert R._settle(lambda: (old, {1: 1}), old, lambda _text: None, lambda: None)[0] & old
+    src = inspect.getsource(R.restore_course)
+    assert 'out["ok"] = mods > 0 and not ids & old_ids' in src and "STILL_RUNNING" in src
+
+
+def test_the_wizard_is_left_when_its_review_form_is_gone_even_at_the_same_address():
+    class Page:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def evaluate(self, _js):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    assert R._left_review(Page(False)) and not R._left_review(Page(True))
+    assert not R._left_review(Page(R.PWError("Execution context was destroyed")))
 
 
 def test_the_failure_message_tells_you_to_count_before_re_running():

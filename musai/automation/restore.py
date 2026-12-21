@@ -33,7 +33,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
+from playwright.sync_api import Error as PWError, TimeoutError as PWTimeout, sync_playwright
 
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
@@ -50,6 +50,10 @@ SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
 # must stay open for ALL of it, because closing it mid-restore leaves the course wiped and
 # unpopulated (observed 2026-08-07).
 RESTORE_TIMEOUT_MS = 900_000  # 15 minutes
+
+#: Moodle took the restore but the course still holds its earlier content.
+STILL_RUNNING = ("Moodle is still working on the restore. Don't start it again: open the course in Moodle in a few "
+                 "minutes to see the restored content.")
 
 #: How long a post-restore count of ZERO is treated as *"Moodle has not finished writing"*
 #: rather than as a failure. Leaving the review page means the request completed, not that the
@@ -333,7 +337,8 @@ def restore_course(
             # 🔴 Say out loud what is about to be destroyed. `keep_roles_enrolments` saves the
             # students; it saves nothing they submitted. At semester start this is 0 and costs
             # nothing to print; a week in, it is the number that should stop the run.
-            existing, _ = _count_activities(vpage, host, idc)
+            old_ids, _ = _module_ids(vpage, host, idc)
+            existing = len(old_ids)
             out["target_activities_before"] = existing
             step(f"Target currently holds {existing} activities — the restore DELETES them")
 
@@ -408,11 +413,13 @@ def restore_course(
 
             # 🔴 `no_wait_after` returns BEFORE the POST is even issued, so waiting on
             # `networkidle` here can settle on the review page and report a restore that never
-            # ran. Poll the URL until Moodle actually moves us off it.
+            # ran. Poll until Moodle actually moves us off it: a new address, or the same address
+            # without the review form. Capacitación keeps the address (measured December 21, 2026: the
+            # course was restored within minutes while this waited its full 15 for a new one).
             deadline = time.monotonic() + RESTORE_TIMEOUT_MS / 1000
             last_note = 0.0
             while time.monotonic() < deadline:
-                if vpage.url != review_url:
+                if vpage.url != review_url or _left_review(vpage):
                     break
                 elapsed = time.monotonic() - (deadline - RESTORE_TIMEOUT_MS / 1000)
                 if elapsed - last_note >= 30:
@@ -447,21 +454,23 @@ def restore_course(
             # response is to run the restore again — and a restore DELETES the target's contents
             # first. The authoritative check is `scratchpad/verify_english_ii.py`, which logs in
             # from scratch as the owning professor and counts every section.
-            mods, per_section = _count_activities(vpage, host, idc)
-            settle_deadline = time.monotonic() + SETTLE_TIMEOUT_S
-            waited = 0.0
-            while mods == 0 and time.monotonic() < settle_deadline:
-                step(f"Count is still 0 after {int(waited)}s — Moodle may not have finished "
-                     "writing. Re-counting rather than reporting a failure.")
-                vpage.wait_for_timeout(SETTLE_POLL_MS)
-                waited += SETTLE_POLL_MS / 1000
-                mods, per_section = _count_activities(vpage, host, idc)
+            #
+            # A restore deletes the old activities and gives the new ones new ids. An old id still there means
+            # Moodle has not replaced the course yet (it can queue a restore and answer at once), so the old
+            # content is never counted as the restored one.
+            ids, per_section, waited = _settle(lambda: _module_ids(vpage, host, idc), old_ids, step,
+                                               lambda: vpage.wait_for_timeout(SETTLE_POLL_MS))
+            mods = len(ids)
             out["modules"] = mods
             out["sections"] = per_section
             out["settle_seconds"] = round(waited, 1)
-            out["ok"] = mods > 0
+            out["ok"] = mods > 0 and not ids & old_ids
             out["course_url"] = f"https://{host}/course/view.php?id={idc}"
-            if mods:
+            if ids & old_ids:
+                out["error"] = STILL_RUNNING
+                step(f"⚠ After {int(waited)}s Moodle still shows the course's earlier activities. Do NOT re-run: "
+                     "the restore may still be in its queue. Open the course in a few minutes.")
+            elif mods:
                 step(f"Course now holds {mods} activities"
                      + (f" (appeared after {int(waited)}s of settling)" if waited else ""))
             else:
@@ -496,8 +505,36 @@ _MODULE_IDS_JS = """() => [...document.querySelectorAll('[id^=module-]')].map(el
     .filter(id => /^module-\\d+$/.test(id))"""
 
 
+def _settle(read, old_ids: set, step, pause) -> tuple[set, dict, float]:
+    """Re-count until the course holds only new activities. Returns (ids, {section: n}, seconds waited)."""
+    ids, per_section = read()
+    deadline, waited = time.monotonic() + SETTLE_TIMEOUT_S, 0.0
+    while (not ids or ids & old_ids) and time.monotonic() < deadline:
+        step((f"Moodle still shows the course's earlier activities after {int(waited)}s."
+              if ids else f"Count is still 0 after {int(waited)}s — Moodle may not have finished writing.")
+             + " Re-counting rather than reporting a failure.")
+        pause()
+        waited += SETTLE_POLL_MS / 1000
+        ids, per_section = read()
+    return ids, per_section, waited
+
+
+def _left_review(page) -> bool:
+    """Whether the wizard's review form is gone. False while the page is changing: the next poll asks again."""
+    try:
+        return not page.evaluate("""() => Boolean(document.querySelector('input[name="_qf__restore_review_form"]'))""")
+    except PWError:
+        return False
+
+
 def _count_activities(page, host: str, idc: str, *, max_sections: int = 24) -> tuple[int, dict]:
-    """Count the course's activities across ALL sections. Returns (total, {section: n}).
+    """How many activities the course holds, and `{section: n}`: `_module_ids`, which says why it scans them all."""
+    ids, per_section = _module_ids(page, host, idc, max_sections=max_sections)
+    return len(ids), per_section
+
+
+def _module_ids(page, host: str, idc: str, *, max_sections: int = 24) -> tuple[set, dict]:
+    """The course's activities across ALL sections, by module id. Returns (ids, {section: n}).
 
     🔴 Counting `[id^=module-]` on `course/view.php` alone reports **0** for this course, and
     that is not a failure — the restored format shows one section at a time, and section 0
@@ -525,7 +562,7 @@ def _count_activities(page, host: str, idc: str, *, max_sections: int = 24) -> t
         if new:
             seen |= new
             per_section[n] = len(new)
-    return len(seen), per_section
+    return seen, per_section
 
 
 def _upload_backup(page, path: Path, step) -> None:

@@ -194,7 +194,8 @@ def python_strings() -> set[str]:
     from musai.coursedates import current as current_dates
     out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
     out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)
-    out |= set(course_backups.WORDS) | set(course_restores.WORDS)
+    from musai.automation.restore import STILL_RUNNING
+    out |= set(course_backups.WORDS) | set(course_restores.WORDS) | {STILL_RUNNING}
     from musai.assistant import course_hub
     from musai.grading import forum_drafts
     from musai.automation import sega as _sega

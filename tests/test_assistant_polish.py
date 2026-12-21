@@ -137,32 +137,32 @@ def test_a_label_banner_with_a_gradient_and_a_picture():
 QUIZ = {"kind": "quiz", "name": "Check", "section": "abc"}
 
 
-def test_true_false_becomes_a_two_choice_question_outside_the_test_tab():
+def test_every_question_type_works_outside_the_test_tab():
+    """The owner's pilot core (December 21, 2026): a professor's quiz mixes every type in any tab."""
     quiz = validate({**QUIZ, "questions": [
         {"type": "multichoice", "text": "Which is a greeting?", "choices": ["Hello", "Chair"], "correct": 0},
         {"type": "truefalse", "text": "Hello is a greeting.", "truth": True},
-        {"type": "truefalse", "text": "¿Adiós es un saludo?", "truth": False},
+        {"type": "essay", "text": "Write a short introduction."},
+        {"type": "ddwtos", "text": "I [[1]] from Chihuahua and she [[2]] from Juárez.", "choices": ["am", "is", "are"]},
     ]}, snap=snapshot(pilot=False)).actions[0]
-    assert [q.type for q in quiz.questions] == ["multichoice"] * 3
-    assert (quiz.questions[1].choices, quiz.questions[1].correct) == (["True", "False"], 0)
-    assert (quiz.questions[2].choices, quiz.questions[2].correct) == (["Verdadero", "Falso"], 1)
-    assert all(q.truth is None for q in quiz.questions)
-    # The converted quiz validates the same way at approval.
+    assert [q.type for q in quiz.questions] == ["multichoice", "truefalse", "essay", "ddwtos"]
     again = content_agent.validated(json.dumps({"message": "Ready", "actions": [quiz.model_dump(mode="json")]}),
                                     snapshot(pilot=False), hidden=True)
     assert again.actions[0].questions == quiz.questions
 
 
-def test_other_question_types_go_back_to_gemini_with_the_reason():
-    with pytest.raises(content_agent.InvalidProposal) as caught:
-        validate({**QUIZ, "questions": [
-            {"type": "multichoice", "text": "Which is a greeting?", "choices": ["Hello", "Chair"], "correct": 0},
-            {"type": "essay", "text": "Write a short introduction."},
-        ]}, snap=snapshot(pilot=False))
-    assert caught.value.issues == [{"field": "actions.0.questions", "type": "question_type", "message":
-                                    "This tab takes only multiple-choice questions; rewrite the essay questions as "
-                                    "multichoice with 2 to 5 choices and one correct answer"}]
-    assert str(caught.value).startswith("Quizzes that mix question types")
+@pytest.mark.parametrize("question", [
+    {"text": "No gaps here.", "choices": ["am"]},                          # a drag-and-drop text needs gaps
+    {"text": "I [[2]] here.", "choices": ["am", "is"]},                    # gaps start at 1, in order
+    {"text": "I [[1]] and [[1]].", "choices": ["am", "is"]},               # each gap once
+    {"text": "I [[1]] and [[2]].", "choices": ["am"]},                     # a word for every gap
+    {"text": "I [[1]].", "choices": ["am", "is", "are", "be", "was", "were"]},  # at most 4 extra words
+    {"text": "I [[1]].", "choices": ["am", "AM"]},                         # distinct words
+    {"text": "I [[1]].", "choices": ["am"], "correct": 0},                 # no other type's fields
+])
+def test_a_drag_and_drop_question_must_be_well_formed(question):
+    with pytest.raises(ValueError):
+        content_agent.Question(type="ddwtos", **question)
 
 
 def test_the_test_tab_keeps_every_question_type():

@@ -35,7 +35,8 @@
 {% macro questions(items, action_url, csrf, revision, anchor) %}
 {% from "content_questions.html" import question_answers with context %}
 {% set types = {'multichoice': t('Multiple choice'), 'truefalse': t('True or false'),
-    'match': t('Matching'), 'shortanswer': t('Short answer'), 'essay': t('Written response')} %}
+    'match': t('Matching'), 'shortanswer': t('Short answer'), 'essay': t('Written response'),
+    'ddwtos': t('Drag and drop')} %}
 <ol class="syllabus-questions">
   {% for question in items %}
   {% set index = loop.index0 %}

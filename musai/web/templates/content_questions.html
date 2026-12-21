@@ -9,6 +9,12 @@
     <p>{{ t('Correct answer') }} · {{ t('True') if question.truth else t('False') }}</p>
     {% elif question.type == 'match' %}
     <ul class="list-disc pl-5">{% for pair in question.pairs %}<li>{{ pair.left }} → {{ pair.right }}</li>{% endfor %}</ul>
+    {% elif question.type == 'ddwtos' %}
+    {% set gaps = question.text | gap_count %}
+    <ul class="list-disc pl-5">
+      {% for choice in question.choices[:gaps] %}<li>[[{{ loop.index }}]] → {{ choice }}</li>{% endfor %}
+    </ul>
+    {% if question.choices | length > gaps %}<p>{{ t('Extra words') }} · {{ question.choices[gaps:] | join(', ') }}</p>{% endif %}
     {% elif question.type == 'shortanswer' %}
     <p>{{ t('Accepted answers') }} · {{ question.choices | join(', ') }}</p>
     {% else %}
@@ -18,7 +24,8 @@
 
 {% macro review_questions(questions) %}
 {% set question_types = {'multichoice': t('Multiple choice'), 'truefalse': t('True or false'),
-    'match': t('Matching'), 'shortanswer': t('Short answer'), 'essay': t('Written response')} %}
+    'match': t('Matching'), 'shortanswer': t('Short answer'), 'essay': t('Written response'),
+    'ddwtos': t('Drag and drop')} %}
 <ol class="review-questions mt-2 list-decimal space-y-2 pl-5">
   {% for question in questions %}
   <li><span class="chip chip-quiet">{{ question_types[question.type | default('multichoice')] }}</span>

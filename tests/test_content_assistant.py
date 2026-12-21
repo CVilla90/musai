@@ -699,6 +699,7 @@ def test_mixed_quiz_produces_type_specific_moodle_fields():
         {"type": "shortanswer", "text": "Give one informal greeting.", "choices": ["Hi", "Hey"]},
         {"type": "essay", "text": "Write a short introduction."},
         {"type": "multichoice", **QUIZ["questions"][0]},
+        {"type": "ddwtos", "text": "I [[1]] a student and they [[2]] teachers.", "choices": ["am", "are", "is"]},
     ]
     action = {"kind": "quiz", "name": "Mixed quiz", "section": "section:8901", "questions": questions}
     plan = parse(action)
@@ -709,8 +710,14 @@ def test_mixed_quiz_produces_type_specific_moodle_fields():
     assert fields[2]["answer[1]"] == "Hey" and fields[2]["fraction[1]"] == "1.0"
     assert fields[3]["responseformat"] == "plain" and fields[3]["attachments"] == "0"
     assert fields[4]["shuffleanswers"] == "1" and fields[4]["fraction[0]"] == "1.0"
-    with pytest.raises(content_agent.ReviewError, match="test tab for now"):
-        parse({**action, "section": "section:8902"})
+    # Drag and drop into text: one group, the gap's number names its word, extra words after them.
+    assert fields[5]["name"] == "6. I ___ a student and they ___ teachers."
+    assert fields[5]["questiontext[text]"] == "<p>I [[1]] a student and they [[2]] teachers.</p>"
+    assert [fields[5][f"choices[{i}][answer]"] for i in range(3)] == ["am", "are", "is"]
+    assert {fields[5][f"choices[{i}][choicegroup]"] for i in range(3)} == {"1"} and fields[5]["shuffleanswers"] == "1"
+    # The owner's pilot core (December 21, 2026): the same mixed quiz in any tab, not only the test tab.
+    assert [q.type for q in parse({**action, "section": "section:8902"}).actions[0].questions] == [
+        "truefalse", "match", "shortanswer", "essay", "multichoice", "ddwtos"]
 
 
 @pytest.mark.parametrize(("refreshed_id", "allowed"), [("0", True), ("900001", False)])
@@ -737,6 +744,32 @@ def test_matching_form_can_add_rows_only_to_an_unsaved_question(monkeypatch, ref
     else:
         with pytest.raises(RuntimeError, match="new question"):
             moodle.question_form("9", "match", need_rows=4)
+
+
+def test_a_drag_and_drop_form_gets_a_row_for_every_word(monkeypatch):
+    """Moodle's `ddwtos` form names its rows `choices[n][answer]`: more rows are added when the words need them."""
+    base = "https://capacitacion.uach.mx"
+    chooser_path = content_moodle.QUESTION_CHOOSER + "?cmid=9"
+    page = SimpleNamespace(evaluate=lambda *_: {"links": [chooser_path], "classes": ["cmid-9", "course-162", "context-19"]})
+    moodle = content_moodle.ContentMoodle(page, base, 162, "session-key")
+    response = SimpleNamespace(text=lambda: "page")
+    monkeypatch.setattr(moodle, "request", lambda *_: response)
+    asked = []
+
+    def form(path, expected, *, response=None):
+        if path == chooser_path:
+            return {"data": expected, "url": base + content_moodle.QUESTION_FORM, "method": "get"}
+        rows = {f"choices[{i}][answer]": None for i in range(9 if response else 6)}
+        return {"data": {"id": "0" if response else ""}, "buttons": {"addanswers": "Blanks for 3 more choices"},
+                "controls": {"category": ["21,19"], **rows}}
+
+    monkeypatch.setattr(moodle, "form", form)
+    monkeypatch.setattr(moodle, "submit", lambda *args, **kwargs: asked.append(args[-1]) or response)
+    refreshed, _ = moodle.question_form("9", "ddwtos", need_rows=8)
+    assert asked == ["addanswers"] and "choices[7][answer]" in refreshed["controls"]
+    asked.clear()
+    moodle.question_form("9", "ddwtos", need_rows=6)  # six rows are there already
+    assert asked == []
 
 
 def test_move_edit_and_dates_bind_exact_moodle_targets():

@@ -48,6 +48,16 @@ templates.env.globals["current_user"] = auth_mod.current_user
 templates.env.globals["is_panel_owner"] = auth_mod.is_panel_owner
 templates.env.filters["assistant_markdown"] = render_markdown
 templates.env.filters["recovery_deadline"] = recovery_deadline
+
+
+def _gap_count(text) -> int:
+    """How many numbered gaps a drag-and-drop question's text has ([[1]], [[2]]…)."""
+    from musai.coursebuild.content_agent import GAP
+
+    return len(GAP.findall(str(text or "")))
+
+
+templates.env.filters["gap_count"] = _gap_count
 templates.env.globals["moodle_course_host"] = course_host
 templates.env.globals["period_name"] = semester_label
 COCKPIT_FILTERS = ("space", "subject", "level", "faculty")

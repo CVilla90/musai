@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_direct import MoodleSourceError, open_course
-from musai.coursebuild.content_agent import FORMATS, PILOT_COURSE, PILOT_SECTION, clean, fingerprint
+from musai.coursebuild.content_agent import FORMATS, GAP, PILOT_COURSE, PILOT_SECTION, clean, fingerprint
 from musai.moodle_spaces import CAPACITACION
 
 COURSE_FORM = "/course/edit.php"
@@ -79,7 +79,8 @@ def _require_controls(form, changes):
 
 
 def question_fields(question, index, shuffle):
-    fields = {"name": f"{index}. {question.text}"[:200],
+    # A drag-and-drop question's name shows its gaps as blanks.
+    fields = {"name": f"{index}. {GAP.sub('___', question.text)}"[:200],
               "questiontext[text]": f"<p>{escape(question.text)}</p>", "questiontext[format]": "1",
               "status": "ready", "defaultmark": "1"}
     if question.type == "multichoice":
@@ -96,6 +97,12 @@ def question_fields(question, index, shuffle):
             fields[f"subquestions[{i}][text]"] = f"<p>{escape(pair.left)}</p>"
             fields[f"subquestions[{i}][format]"] = "1"
             fields[f"subanswers[{i}]"] = pair.right
+    elif question.type == "ddwtos":
+        # Every choice in one group, each used once: a gap's number names its word (Moodle's `ddwtos`).
+        fields.update(shuffleanswers=str(int(shuffle)), penalty="0")
+        for i, choice in enumerate(question.choices):
+            fields[f"choices[{i}][answer]"] = choice
+            fields[f"choices[{i}][choicegroup]"] = "1"
     elif question.type == "shortanswer":
         fields.update(usecase="0", penalty="0")
         for i, answer in enumerate(question.choices):
@@ -420,8 +427,6 @@ class ContentMoodle:
         require(len(sections) == 1 and (hidden or sections[0]["visible"]),
                 "The quiz's Moodle tab changed. Request a new proposal.")
         section = sections[0]
-        if any(q.type != "multichoice" for q in action.questions):
-            self.pilot_tab(section["id"])
         require(not any(q["section"] == section["id"] and q["name"].casefold() == action.name.casefold()
                         for q in snapshot["quizzes"]), "This tab already has a quiz with that name.")
         number = str(section["number"])
@@ -500,7 +505,8 @@ class ContentMoodle:
         create = self.form(QUESTION_FORM + "?" + urlencode(params), {**target, "id": ""})
         categories = [c for c in create["controls"].get("category", []) if c.endswith("," + context_id)]
         require(len(categories) == 1, "Moodle did not provide a question category for this quiz.")
-        last_row = f"{'subanswers' if kind == 'match' else 'answer'}[{need_rows - 1}]"
+        last_row = ({"match": f"subanswers[{need_rows - 1}]", "ddwtos": f"choices[{need_rows - 1}][answer]"}
+                    .get(kind, f"answer[{need_rows - 1}]"))
         if need_rows and last_row not in create["controls"]:
             require("addanswers" in create["buttons"], "Moodle did not offer enough answer fields.")
             refreshed = self.submit(QUESTION_FORM, create, {"category": categories[0]}, "addanswers", status=(200,))
@@ -511,7 +517,7 @@ class ContentMoodle:
 
     def question(self, cmid, question, *, index, shuffle):
         self.event("question_started", quiz_id=cmid, question_index=index, question_type=question.type)
-        need_rows = len(question.choices) if question.type == "shortanswer" else len(question.pairs)
+        need_rows = len(question.choices) if question.type in ("shortanswer", "ddwtos") else len(question.pairs)
         create, category = self.question_form(cmid, question.type, need_rows=need_rows)
         fields = question_fields(question, index, shuffle)
         response = self.submit(QUESTION_FORM, create, {**fields, "category": category}, "submitbutton")
@@ -545,7 +551,8 @@ class ContentMoodle:
             elif actual != expected:
                 normalized.append(field)
         extra_answers = sorted(field for field, value in check.items()
-                               if re.fullmatch(r"(?:answer\[\d+\](?:\[text\])?|subanswers\[\d+\])", field) and value.strip()
+                               if re.fullmatch(r"(?:answer\[\d+\](?:\[text\])?|subanswers\[\d+\]|choices\[\d+\]\[answer\])", field)
+                               and value.strip()
                                and field not in fields)
         mismatches.extend(extra_answers)
         details = {"quiz_id": cmid, "question_id": question_id, "question_index": index}

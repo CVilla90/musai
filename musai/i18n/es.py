@@ -1990,7 +1990,6 @@ CATALOGUE: dict[str, str] = {
     "Changes to existing content go one at a time, so each one can be checked. Ask for the first change, then the next.": "Los cambios al contenido existente van de uno en uno, para revisar cada uno. Pide el primer cambio y luego el siguiente.",
     "Several quizzes at once can only be created hidden from students. Turn on “Hide new content from students” in Draft settings, or ask for one quiz at a time.": "Varios cuestionarios a la vez solo pueden crearse ocultos a estudiantes. Activa “Ocultar el contenido nuevo a estudiantes” en Opciones del borrador, o pide un cuestionario a la vez.",
     "This course format has no tabs or sections to add to. Ask to switch it to Custom sections or One topic per tab first.": "Este formato de curso no tiene pestañas ni secciones donde agregar. Primero pide cambiarlo a Secciones personalizadas o a Un tema por pestaña.",
-    "Quizzes that mix question types can be created only in the Capacitación test tab for now. Use multiple-choice questions here, or ask for the quiz in that tab.": "Por ahora, los cuestionarios con tipos de pregunta mezclados solo pueden crearse en la pestaña de prueba de Capacitación. Usa preguntas de opción múltiple aquí, o pide el cuestionario en esa pestaña.",
     "I couldn't turn that into a complete plan. Try again, naming the tab and what to create or change.": "No pude convertir eso en un plan completo. Inténtalo de nuevo indicando la pestaña y qué crear o cambiar.",
     "This Moodle site doesn't offer that activity type, so it can't be added here. Choose another type, or ask your Moodle administrator to turn it on.": "Este sitio de Moodle no ofrece ese tipo de actividad, así que no puede agregarse aquí. Elige otro tipo o pide a quien administra Moodle que lo active.",
     "Only a tab named “Introduction” can be moved to the front. Rename the tab to Introduction first, or put the introduction in the first tab instead.": "Solo una pestaña llamada “Introduction” puede moverse al principio. Primero cámbiale el nombre a Introduction, o pon la introducción en la primera pestaña.",
@@ -2835,4 +2834,7 @@ CATALOGUE: dict[str, str] = {
     "That backup file changed after the card was made. Nothing was changed. Ask the Course Assistant again.": "Ese archivo de respaldo cambió después de crear la tarjeta. No se cambió nada. Vuelve a pedírselo al Asistente del curso.",
     "The backup file changed after the safety check. Nothing was changed. Run the check again.": "El archivo de respaldo cambió después de la revisión de seguridad. No se cambió nada. Vuelve a hacer la revisión.",
     "This safety check was made in the Course Assistant. Finish the restore there, where you choose the safety backup and type the confirmation.": "Esta revisión de seguridad se hizo en el Asistente del curso. Termina la restauración ahí, donde eliges el respaldo de seguridad y escribes la confirmación.",
+    # Pilot core: drag-and-drop questions in the chat (December 21).
+    "Drag and drop": "Arrastrar y soltar",
+    "Extra words": "Palabras de más",
 }

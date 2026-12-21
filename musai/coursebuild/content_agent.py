@@ -33,7 +33,12 @@ EXISTING_ACTIONS = ("move_quiz", "edit_quiz", "rename_tab", "remove_quiz", "move
 TONES = {"hide": "change", "show": "change", "move_quiz": "change", "edit_quiz": "change", "rename_tab": "change",
          "move_tab": "change", "format": "change", "backup_activity": "read", "remove_quiz": "remove", "remove": "remove"}
 REMOVALS = ("remove_quiz", "remove")
-QUESTION_TYPES = ("multichoice", "truefalse", "match", "shortanswer", "essay")
+QUESTION_TYPES = ("multichoice", "truefalse", "match", "shortanswer", "essay", "ddwtos")
+#: Drag and drop into text (Moodle's `ddwtos`): numbered gaps [[1]], [[2]]… in the text, each filled by the choice
+#: with the same number; the choices after the last gap's are extra words that fit nowhere (December 21, 2026).
+GAP = re.compile(r"\[\[(\d+)\]\]")
+MAX_GAPS = 8
+MAX_DRAG_CHOICES = 10
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 DescriptionStyle = dict[Literal["background", "text", "accent"], HexColor]
 #: Gemini fills the colors as flat strings. Offered as a nested description_style object, it
@@ -288,8 +293,8 @@ The only actions are:
   previews the destination, and requires manual approval. It restores the quiz hidden.
   Ask for clarification if the tab or the open course does not match the destination.
 If only_quiz_settings is true, offer only edit_quiz with timing or attempts for
-one existing quiz. Quiz moves, renames, question additions and mixed question types are supported only in
-the pilot tab identified in the data; other quiz questions are multiple choice.
+one existing quiz. Quiz moves, renames and question additions are supported only in the pilot tab
+identified in the data. A new quiz may mix every question type below, in any tab.
 Backups can target any entry in activities_for_backup.
 Ask if the request does not identify a unique target.
 Every action has a name field. For restore_activity follow the rule above. Use the
@@ -298,14 +303,16 @@ quiz title for a quiz (or the title explicitly requested), the new title for a r
 and an empty name otherwise. Use action.section for a quiz's destination and action.format for
 a format change. Omit the other fields when they do not apply. Generate the real
 quiz questions and choices.
-Default to 5 questions, multiple choice with 4 distinct choices, and shuffled answers.
-Outside the pilot tab every question is multichoice: write a true/false item as multichoice
-with the two choices True and False.
+Default to 5 questions, multiple choice with 4 distinct choices, and shuffled answers, unless the
+professor asks for other types.
 Honor requested counts from 1 to 20. For multichoice use choices (2 to 5) and correct
 (zero-based index). For truefalse use truth (boolean). For match use pairs (3 distinct
 left/right pairs unless the professor requests 4 to 6). For shortanswer use choices as
 accepted exact text variants (1 to 5, case-insensitive, no wildcard). For essay use only
-type and text, with manual grading. Every question must contain type, text, choices,
+type and text, with manual grading. For ddwtos (drag and drop words into a text) write the text with
+numbered gaps [[1]], [[2]], … in order, each used once (1 to 8 gaps), and choices: the word for gap 1, the
+word for gap 2, and so on, then 0 to 4 extra words that fit no gap (at most 10 choices, all distinct).
+Every question must contain type, text, choices,
 correct, truth, and pairs. For unused fields use choices:[], correct:null, truth:null,
 and pairs:[]. A multiple-choice question must always have a non-null correct index.
 Match the course level and requested language and verify the answer key.
@@ -361,9 +368,9 @@ class Criterion(BaseModel):
 
 
 class Question(BaseModel):
-    type: Literal["multichoice", "truefalse", "match", "shortanswer", "essay"] = "multichoice"
+    type: Literal["multichoice", "truefalse", "match", "shortanswer", "essay", "ddwtos"] = "multichoice"
     text: str = Field(min_length=1, max_length=1000)
-    choices: list[str] = Field(default_factory=list, max_length=5)
+    choices: list[str] = Field(default_factory=list, max_length=MAX_DRAG_CHOICES)
     correct: int | None = Field(default=None, ge=0, le=4)
     truth: bool | None = None
     pairs: list[Pair] = Field(default_factory=list, max_length=6)
@@ -375,7 +382,15 @@ class Question(BaseModel):
         if (not self.text or any(not choice or len(choice) > 400 for choice in self.choices)
                 or len({choice.casefold() for choice in self.choices}) != len(self.choices)):
             raise ValueError("Invalid choices or answer key")
-        if self.type == "multichoice":
+        if self.type != "ddwtos" and len(self.choices) > 5:
+            raise ValueError("Too many choices")
+        if self.type == "ddwtos":
+            gaps = [int(number) for number in GAP.findall(self.text)]
+            if (gaps and gaps == list(range(1, len(gaps) + 1)) and len(gaps) <= MAX_GAPS
+                    and len(gaps) <= len(self.choices) <= len(gaps) + 4 and self.correct is None
+                    and self.truth is None and not self.pairs and all(len(choice) <= 100 for choice in self.choices)):
+                return self
+        elif self.type == "multichoice":
             if len(self.choices) >= 2 and self.correct is not None and self.correct < len(self.choices) and self.truth is None and not self.pairs:
                 return self
         elif self.correct is None and self.truth is None and not self.choices:
@@ -983,39 +998,12 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
             elif action.kind in LESSON_ACTIONS and action.kind not in activity_branches:
                 if not snapshot.get("introduction_authoring"):
                     raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
-            if action.questions and (not snapshot.get("pilot") or action.section_id != PILOT_SECTION):
-                _multiple_choice_only(action, index=proposal.actions.index(action))
         finished.append(action)
     proposal.actions = finished
     _first_tab_tip(proposal, snapshot)
     if kinds and not finished:
         proposal.message = "The course already uses that format."
     return proposal
-
-
-_SPANISH = re.compile(r"[¿¡ñáéíóú]|\b(?:el|la|los|las|es|son|del|una?|qué|cuál|verdadero|falso)\b", re.I)
-
-
-def _multiple_choice_only(action, *, index):
-    """Outside the Capacitación test tab a quiz holds multiple-choice questions only.
-
-    Gemini still writes a true/false question now and then (2 of about 14 live runs, December 15).
-    That one converts without loss: a multiple-choice question with the two choices. Any other
-    type goes back to Gemini once with the reason, then reaches the professor as a plain refusal.
-    """
-    for question in action.questions:
-        if question.type == "truefalse":
-            yes, no = ("Verdadero", "Falso") if _SPANISH.search(question.text) else ("True", "False")
-            question.type, question.choices, question.correct = "multichoice", [yes, no], 0 if question.truth else 1
-            question.truth = None
-    other = sorted({question.type for question in action.questions if question.type != "multichoice"})
-    if other:
-        raise InvalidProposal(
-            issues=[{"field": f"actions.{index}.questions", "type": "question_type",
-                     "message": f"This tab takes only multiple-choice questions; rewrite the {', '.join(other)} "
-                                "questions as multichoice with 2 to 5 choices and one correct answer"}],
-            message="Quizzes that mix question types can be created only in the Capacitación test tab for now. "
-                    "Use multiple-choice questions here, or ask for the quiz in that tab.")
 
 
 def _place_picture(proposal, picture):

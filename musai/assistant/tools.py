@@ -557,27 +557,13 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         never opens a window, grades submissions or uploads to SEGA. No proposal means
         grading was not requested, not that there are no submissions. Defaults to current semester.
         """
-        import json
-        from datetime import datetime, timezone
-        from musai.models import RecoveryWindow
+        from musai.grading import recovery
+
         with Session(ro_engine) as sess:
             course = _my_course(sess, professor_id, group_code, semester)
             if not course:
                 return {"error": "You have no group with that code in this semester."}
-            rows = sess.exec(select(RecoveryWindow).where(RecoveryWindow.course_id == course.id)).all()
-            windows = []
-            for row in rows:
-                baseline = json.loads(row.baseline_json)
-                inspection = json.loads(row.inspection_json)
-                closes = inspection.get("closes_at")
-                status = row.status
-                if status == "open" and closes and datetime.fromisoformat(closes) < datetime.now(timezone.utc):
-                    status = "awaiting_manual_grading"
-                windows.append({"partial": baseline["partial"]["name"], "status": status,
-                                "closes_at": closes, "late_multiplier": baseline["multiplier"],
-                                "preserved_students": len(baseline["students"]),
-                                "activities": len(baseline["activities"]),
-                                "has_manual_proposal": bool(json.loads(row.proposal_json))})
+            windows = recovery.windows(sess, course.id)
             return {"group": course.group_code, "windows": windows,
                     "manual_grading": True, "automatic_upload": False,
                     "live_submission_count": None}

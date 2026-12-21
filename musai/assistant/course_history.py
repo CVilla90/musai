@@ -62,6 +62,12 @@ def _tell(sess, course, row, detail, partials, starts) -> str | None:
         names = [str(change.get("name")) for change in detail.get("changes") or []]
         return "Changed the period or category of " + ", ".join(f"“{name}”" for name in names[:8]) + (
             f" and {len(names) - 8} more" if len(names) > 8 else "")
+    if action in ("recovery.prepare", "recovery.open"):
+        if row.target != str(course.id) or (action == "recovery.open" and not detail.get("ok")):
+            return None
+        partial = partials.get(detail.get("partial_id"), "a period")
+        return (f"Prepared a recovery window for {partial}, keeping its original grades" if action == "recovery.prepare"
+                else "Opened the recovery window in Moodle")
     if action in ("curve_override", "extra_credit"):
         partial = partials.get(_partial_id(row))
         found = re.match(r"student:(\d+)", row.target or "")
@@ -114,7 +120,7 @@ def _same_job_course(sess, detail, course) -> bool:
 ACTIONS = ("content_apply_verified", "activity_mapping_changed", "curve_override", "extra_credit", "sega_save_verified",
            "sega_save_unknown", "compute_partial", "curve_auto", "curve_clear", "grade_weights_saved",
            "moodle_auto_grade_verified", "moodle_assignment_zero_batch", "course_message_sent",
-           "coursebuild_publish_section", *_FIXED)
+           "coursebuild_publish_section", "recovery.prepare", "recovery.open", *_FIXED)
 
 
 def _restores_and_jobs(sess, course, since) -> list[tuple[datetime, str]]:

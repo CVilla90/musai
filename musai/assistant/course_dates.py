@@ -82,6 +82,7 @@ base ("late work until Friday worth 80%", "acepta tareas tarde 3 días al 70%", 
 `course_late` for every regular period (a period's own `late` in the same request wins): `enabled` false turns
 it off; otherwise give `days` after the close, or `closes` exact, or `until_course_end` true, and `base`, the
 percent a late submission is worth (0–100). Give only what the professor said; the rest stays as it is.
+A recovery or second chance for a period ("recuperación", "otra oportunidad") is late work too.
 Special exams take no late work.
 Use `opens` and `closes` ("YYYY-MM-DD HH:MM") or `course_starts` and `course_ends` ("YYYY-MM-DD") only when
 the professor names an exact date or time. "today" is given for words like "next Friday".

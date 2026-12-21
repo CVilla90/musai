@@ -157,6 +157,22 @@ def test_recovery_page_distinguishes_no_grading_from_no_submissions(session, sav
     assert "this is not a live submission count" in body
 
 
+def test_the_chat_reads_a_recovery_windows_status(session, saved_window, monkeypatch):
+    from musai.assistant import course_history, course_reader
+    course, _, _, _, window = saved_window
+    monkeypatch.setattr("musai.db.ro_engine", session.bind)
+    tool = {t.__name__: t for t in course_reader.course_tools(course.id, lambda: ({}, 0))}["recovery_windows"]
+    told = tool()
+    assert [(w["partial"], w["status"], w["late_multiplier"], w["preserved_students"]) for w in told["windows"]] == [
+        ("Parcial 1", "prepared", 0.8, 1)]
+    assert "late work" in told["note"]
+    window.status, window.inspection_json = "open", json.dumps({"closes_at": "2026-01-01T00:00:00-06:00"})
+    session.add(window); session.commit()
+    assert tool()["windows"][0]["status"] == "awaiting_manual_grading"
+    assert "Prepared a recovery window for Parcial 1, keeping its original grades" in [
+        what for _when, what in course_history.changes(session, course, 7)]
+
+
 def test_empty_workbook_recovery_spends_no_ai(session, saved_window, monkeypatch, tmp_path):
     from musai.grading import workbook_workflow
     from musai.grading.recovery import draft_workbook

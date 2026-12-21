@@ -83,7 +83,7 @@ _DATE_WORDS = re.compile(
     r"\b(?:dates?|fechas?|deadlines?|due|vence|vencimientos?|plazos?|prorrogas?|calendar|calendario|"
     r"cronograma|schedule|parcial(?:es)?|partials?|periods?|periodos?|exams?|examen(?:es)?|final|"
     r"ordinario|extraordinario|semester|semestre|course|curso|weeks?|semanas?|days?|dias?|hours?|horas?|"
-    r"later|earlier|sooner|late|tarde|tardias?|tardios?|extemporane\w*|antes|despues|opens?|closes?|ends?|starts?|abre|cierra|termina|empieza|inicia|"
+    r"later|earlier|sooner|late|tarde|tardias?|tardios?|extemporane\w*|recover\w*|recupera\w*|oportunidad\w*|antes|despues|opens?|closes?|ends?|starts?|abre|cierra|termina|empieza|inicia|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes|"
     r"sabado|domingo|tomorrow|manana|\d{4}-\d{2}-\d{2})\b")
 
@@ -191,7 +191,9 @@ those windows, sliding the whole calendar, or the course's start or end. It is "
 set LATE WORK for a period or the whole course: whether work sent after the close is accepted, for how
 long, or how much it is worth ("accept late work in Parcial 2 for 2 days at 70%", "acepta tareas tarde en
 el parcial 1 hasta el viernes, valen 80%", "no late work in Parcial 1"; the percentage there is what late
-work is worth, never "weights"), when they
+work is worth, never "weights"), or give a SECOND CHANCE or recovery for a period ("open a recovery for Parcial 1 until
+the end of the course at 80%", "dales otra oportunidad en el parcial 1"; asking whether a recovery is open or when it
+closes is a question), when they
 want every activity of a period or of the course given the same dates ("every activity of the course
 from May 3 to May 14", "todas las actividades del parcial 1 del 18 al 26 de enero"), and when they want
 MUS+AI to grade a period ON ITS OWN, later, when it closes, with or without saving it to SEGA
@@ -321,7 +323,7 @@ what students can see), call course_contents. For when each grading period opens
 MUS+AI's date plan, call date_plan. For grading runs and late-submission checks MUS+AI will run on
 its own, call scheduled_work. For who is registered for a special exam (Extraordinario, Título de
 Suficiencia) and their exam grades, call special_exams. For what was changed, saved or sent in this course and
-when, call course_changes, and say it covers only what was done through MUS+AI. For the backups of their courses MUS+AI keeps, call course_backups, and
+when, call course_changes, and say it covers only what was done through MUS+AI. For a recovery window (ventana de recuperación), call recovery_windows. For the backups of their courses MUS+AI keeps, call course_backups, and
 name each backup by its group, subject and date. In this turn you only read: never say that something was created,
 changed, graded or sent. If the professor asks for a change, say in one sentence that you can
 prepare it as a proposal for their approval, and suggest the exact request to send. When no help
@@ -454,6 +456,18 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
                    if len(told) > course_history.LISTED else {}),
                 "note": "Only changes made through MUS+AI. A change made by hand in Moodle or SEGA is not recorded here."}
 
+    def recovery_windows() -> dict:
+        """This course's prepared recovery windows (a second chance for a whole partial with the original grades
+        kept): status, when each closes, what late work is worth. Use for 'is the Parcial 1 recovery open?',
+        'when does the recovery close?'. It changes nothing."""
+        from musai.grading import recovery
+
+        with Session(ro_engine) as sess:
+            told = recovery.windows(sess, course_id)
+        return {"windows": told, "page": f"/courses/{course_id}/recovery",
+                "note": "To give a second chance, the professor asks this chat for late work: until when, and what it "
+                        "is worth, for example \"accept late work in Parcial 1 until the end of the course worth 80%\"."}
+
     def special_exams() -> dict:
         """This course's special exams (Extraordinario, Título de Suficiencia): for each, who is registered
         for it in SEGA, by name and student ID, from the latest registration list MUS+AI checked (with when it
@@ -524,7 +538,7 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
         return {"count": len(rows), "this_course": len(ours), "listed": len(listed),
                 "truncated": len(rows) > len(listed), "backups": listed, "note": note}
 
-    return [course_contents, date_plan, scheduled_work, special_exams, course_changes] + ([course_backups] if professor is not None else [])
+    return [course_contents, date_plan, scheduled_work, special_exams, course_changes, recovery_windows] + ([course_backups] if professor is not None else [])
 
 
 def _with_sources(tools: list[Callable], sources: list[dict]) -> list[Callable]:

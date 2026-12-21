@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlmodel import Session, select
@@ -94,6 +94,21 @@ def prepare(sess: Session, course, partial, *, actor: str) -> RecoveryWindow:
     sess.commit()
     sess.refresh(window)
     return window
+
+
+def windows(sess: Session, course_id: int) -> list[dict]:
+    """Each prepared window's status for the assistants. "closed" once its close passed; read-only."""
+    told = []
+    for row in sess.exec(select(RecoveryWindow).where(RecoveryWindow.course_id == course_id)).all():
+        baseline, inspection = json.loads(row.baseline_json), json.loads(row.inspection_json)
+        closes, status = inspection.get("closes_at"), row.status
+        if status == "open" and closes and datetime.fromisoformat(closes) < datetime.now(timezone.utc):
+            status = "awaiting_manual_grading"
+        told.append({"partial": baseline["partial"]["name"], "status": status, "closes_at": closes,
+                     "late_multiplier": baseline["multiplier"], "preserved_students": len(baseline["students"]),
+                     "activities": len(baseline["activities"]),
+                     "has_manual_proposal": bool(json.loads(row.proposal_json))})
+    return told
 
 
 def preview(window: RecoveryWindow, evidence: list[dict]) -> dict:

@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import re
+import threading
 import time
 import unicodedata
 from datetime import datetime, timedelta
@@ -61,6 +62,11 @@ MOVED = ("Moodle changed since this draft: the students missing it are not the o
 UNCONFIRMED = "Confirm the recipients before sending."
 SENDING = "Sending to {count} students. The receipts are on the Messages page."
 SENDING_ONE = "Sending to 1 student. The receipt is on the Messages page."
+#: Replacing a draft and sending one are exclusive (Codex's review, December 21, 2026). The send re-reads the
+#: card under this lock right before it hands it to the sender, and `_retire` marks a draft replaced under it,
+#: so only the current draft can start. Production is one process (jobs are threads of the web app). Never
+#: held across a Moodle read.
+_DISPATCH = threading.Lock()
 
 WORDS = (PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, ALL_IN, NO_IDS, READ_FAILED, MOVED, EMPTY,
          LONG, NOT_KEPT, OLD, CHANGED, GONE, UNCONFIRMED, SENDING, SENDING_ONE,
@@ -375,9 +381,10 @@ def follows_draft(owner: str, course_id: int, chat_job: int) -> bool:
     return _last_draft(owner, course_id, chat_job)[0] is not None
 
 
-def _previous(owner: str, course_id: int, chat_job: int):
-    """The last turn's draft, when the last turn was a message card: a follow-up edits it."""
-    card = _last_draft(owner, course_id, chat_job)[1]
+def _previous(owner: str, course_id: int, chat_job: int, *, new_conversation: bool = False):
+    """The last turn's draft, when the last turn was a message card: a follow-up edits it. A new conversation
+    starts without it (Codex's review, December 21, 2026), as the router and the chat do."""
+    card = {} if new_conversation else _last_draft(owner, course_id, chat_job)[1]
     if not card:
         return None
     return {"text": card["text"], "who": card.get("who"), "activity": card.get("activity"),
@@ -386,7 +393,7 @@ def _previous(owner: str, course_id: int, chat_job: int):
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int, on_step,
-            read_missing=None) -> dict:
+            read_missing=None, new_conversation: bool = False) -> dict:
     """One message turn: a card to approve and then confirm, or a question. Nothing is sent here."""
     from sqlmodel import Session
 
@@ -414,7 +421,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         "request": prompt[:4000], "language": "Spanish" if lang == "es" else "English",
         "activities": [{"id": cmid, "name": activity.name, "kind": activity.moodle_modname}
                        for cmid, activity in activities.items()],
-        "previous": _previous(actor, course.id, chat_job), "conversation": (conversation or [])[-4:]},
+        "previous": _previous(actor, course.id, chat_job, new_conversation=new_conversation),
+        "conversation": (conversation or [])[-4:]},
         ensure_ascii=False)
     result = generate(system=SYSTEM, profile=PROFILE, response_schema=_schema(list(activities)), contents=contents)
     with Session(engine) as sess:
@@ -438,7 +446,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return turn(i18n.translate(exc.template, lang, **exc.params), "Asked to clarify a message: " + prompt)
     card["approval"] = _seal(course.id, professor.id, chat_job, card)
     card["sent"] = None
-    _retire(actor, course.id, chat_job)
+    if not new_conversation:
+        _retire(actor, course.id, chat_job)
     count = len(card["recipients"])
     memo = f"Drafted a message to {count} student{'s' if count != 1 else ''}, not sent: {card['text']}"
     return turn(describe(card, lang), memo, message=card,
@@ -447,12 +456,13 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
 
 def _retire(owner: str, course_id: int, chat_job: int) -> None:
     """A new draft replaces the last turn's unsent one on the server, so its Approve stops working in every
-    tab (Codex's review, December 20, 2026)."""
+    tab (Codex's review, December 20, 2026). Under `_DISPATCH`: a draft already handed to the sender stays sent."""
     from musai import jobs
 
-    previous, card = _last_draft(owner, course_id, chat_job)
-    if previous is not None and not card.get("sent") and not card.get("replaced"):
-        jobs.update(previous, result={"message": {**card, "replaced": chat_job}})
+    with _DISPATCH:
+        previous, card = _last_draft(owner, course_id, chat_job)
+        if previous is not None and not card.get("sent") and not card.get("replaced"):
+            jobs.update(previous, result={"message": {**card, "replaced": chat_job}})
 
 
 def check(professor, course, chat_job: int, card: dict) -> str:
@@ -499,6 +509,27 @@ def recheck(professor, course, card: dict, lang: str) -> str:
     if set(missing) != {item["matricula"] for item in card.get("recipients") or []}:
         return i18n.translate(MOVED, lang)
     return ""
+
+
+def dispatch(professor, course, chat_job: int, card: dict) -> tuple[str, int | None, dict]:
+    """Send the card that was checked, if it is still the current one: `(error, send job, card as stored now)`.
+
+    The checks before this (and the Moodle re-read, 10–17 s) looked at a copy. Under `_DISPATCH` the turn is
+    read again and checked again, so a draft replaced or sent meanwhile, in any tab, never starts (Codex's
+    review, December 21, 2026). Raises `MessagingRefused` from the sender."""
+    from musai import jobs
+
+    with _DISPATCH:
+        job = jobs.get(chat_job, owner=professor.email) or {}
+        stored = (job.get("result") or {}).get("message") or {}
+        error = check(professor, course, chat_job, stored)
+        if not error and stored.get("approval") != card.get("approval"):
+            error = GONE
+        if error:
+            return error, None, stored
+        send_job = send(professor, course, chat_job, stored)
+        settle(chat_job, owner=professor.email, send_job=send_job)
+        return "", send_job, {**stored, "sent": send_job}
 
 
 def send(professor, course, chat_job: int, card: dict) -> int:

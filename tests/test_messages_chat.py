@@ -298,6 +298,85 @@ def test_a_replaced_draft_cannot_be_sent_from_any_tab(message_chat):
     assert "data-message-sent" in _send(client, course_id, second["id"], confirm_send="yes").text
 
 
+def test_a_draft_replaced_during_the_moodle_re_read_is_not_sent(message_chat, monkeypatch):
+    """Codex's reproduction (December 20, 2026): "Make it shorter" arrives while the send re-reads Moodle. The
+    send checks the stored turn again after the read, so the replaced draft never reaches the sender."""
+    client, course_id, numbers, state = message_chat
+    job = _missing_homework(client, course_id, numbers, state, monkeypatch)
+    rows = [{"moodle_user_id": str(900 + index), "email": f"a{number}@uach.mx", "status": status}
+            for index, (number, status) in enumerate(zip(numbers, ["submitted", "missing", "other"]))]
+    newer = {}
+
+    def read_while_replaced(professor, course, activity):
+        if not newer:  # the replacement's own Moodle read returns the same rows
+            newer["job"] = {}
+            shorter = {"intent": "send", "who": "missing", "activity": "801", "mode": "written",
+                       "text": "Hola, envía tu Homework 2 antes del viernes."}
+            newer["job"] = _ask(client, course_id, state, shorter, "Make it shorter")
+        return rows
+
+    monkeypatch.setattr(course_messages, "_read_rows", read_while_replaced)
+    refused = _send(client, course_id, job["id"], confirm_send="yes")
+    assert "already sent or replaced" in refused.text and state["starts"] == []
+    # The refusal links the draft that replaced it.
+    assert "data-message-replaced" in refused.text and f"proposal={newer['job']['id']}" in refused.text
+    stored = routes_content._job(OWNER, course_id, job["id"])["result"]["message"]
+    assert stored["replaced"] == newer["job"]["id"] and not stored["sent"]
+    assert "data-message-sent" in _send(client, course_id, newer["job"]["id"], confirm_send="yes").text
+    (_, kwargs), = state["starts"]
+    assert kwargs["body"] == "Hola, envía tu Homework 2 antes del viernes."
+
+
+def test_replacing_a_draft_waits_while_one_is_being_handed_to_the_sender(message_chat):
+    """Replacement and dispatch are exclusive: the sender is called under the lock `_retire` takes."""
+    import threading
+
+    client, course_id, _, state = message_chat
+    first = _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    held = []
+
+    def start_selected(course_id, **kwargs):
+        held.append(course_messages._DISPATCH.locked())
+        state["starts"].append((course_id, kwargs))
+        return 4242
+
+    message_jobs.start_selected, original = start_selected, message_jobs.start_selected
+    try:
+        assert "data-message-sent" in _send(client, course_id, first["id"], confirm_send="yes").text
+    finally:
+        message_jobs.start_selected = original
+    assert held == [True]
+    # A retire started while the lock is held waits for it, then leaves the sent draft as sent.
+    with course_messages._DISPATCH:
+        retire = threading.Thread(target=course_messages._retire, args=(OWNER, course_id, first["id"] + 1))
+        retire.start()
+        retire.join(0.2)
+        assert retire.is_alive()
+    retire.join(2)
+    assert not retire.is_alive()
+    stored = routes_content._job(OWNER, course_id, first["id"])["result"]["message"]
+    assert stored["sent"] == 4242 and not stored.get("replaced")
+
+
+def test_a_new_conversation_leaves_the_previous_draft_alone(message_chat):
+    """Codex's reproduction (December 20, 2026): a new conversation neither edits nor retires the last draft."""
+    client, course_id, numbers, state = message_chat
+    first = _ask(client, course_id, state, _everyone(), "avísales a todos que mañana no hay clase")
+    state["kind"], state["next"] = "message", _everyone("Hola, el examen es el viernes.")
+    posted = client.post(f"/courses/{course_id}/content-assistant/propose",
+                         data={"csrf": _csrf(course_id), "prompt": "avísales a todos que el examen es el viernes",
+                               "new_conversation": "yes"})
+    assert posted.status_code == 200
+    second = wait(OWNER)
+    assert second["params"].get("new_conversation") and second["result"]["message"]["text"] == "Hola, el examen es el viernes."
+    assert state["sent"][-1]["previous"] is None
+    stored = routes_content._job(OWNER, course_id, first["id"])["result"]["message"]
+    assert not stored.get("replaced")
+    # Both drafts stand on their own: each is sent only from its own card.
+    assert "data-message-sent" in _send(client, course_id, first["id"], confirm_send="yes").text
+    assert state["starts"][-1][1]["body"] == "Hola, mañana no hay clase. Nos vemos el lunes."
+
+
 def test_a_short_follow_up_to_a_draft_reaches_the_router(message_chat):
     client, course_id, _, state = message_chat
     assert not course_reader.needs_router("Make it shorter")

@@ -533,13 +533,12 @@ def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form
     elif not error:
         error = course_messages.recheck(professor, course, card, current(request))
     if not error and not confirm:
+        # Checked again on the stored turn, right before sending: the copy above is from before the re-read.
         try:
-            send_job = course_messages.send(professor, course, job_id, card)
+            error, send_job, card = course_messages.dispatch(professor, course, job_id, card)
         except MessagingRefused as exc:
             error = str(exc)
-        else:
-            course_messages.settle(job_id, owner=professor.email, send_job=send_job)
-    url = f"/courses/{course_id}/mensajes" + (f"#message-{send_job}" if send_job else "")
+    url =f"/courses/{course_id}/mensajes" + (f"#message-{send_job}" if send_job else "")
     # Without JavaScript the same two steps and any refusal render as a page (Codex's review, December 20, 2026).
     page = request.headers.get("HX-Request") != "true"
     return templates.TemplateResponse(request, "content_message_page.html" if page else "content_message_result.html",
@@ -1213,7 +1212,8 @@ def _message(job_id, professor, course, params, memory):
           message=course_messages.PREPARING)
     result = course_messages.propose(professor=professor, course=course, prompt=params["prompt"],
                                      lang=params.get("language") or "en", conversation=memory, chat_job=job_id,
-                                     on_step=lambda message: trace(job_id, "message_step", message=message))
+                                     on_step=lambda message: trace(job_id, "message_step", message=message),
+                                     new_conversation=bool(params.get("new_conversation")))
     trace(job_id, "message_finished", ok=result["ok"],
           recipients=len((result.get("message") or {}).get("recipients") or []),
           elapsed_ms=round((monotonic() - started) * 1000))

@@ -687,6 +687,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
             env=operation["env"],
             dry_run=False,
             detail={
+                "course_id": operation.get("course_id"),
                 "save_attempted": save_attempted,
                 "save_timed_out": save_timed_out,
                 "save_response_status": save_response_status,

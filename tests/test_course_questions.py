@@ -206,6 +206,8 @@ def test_course_tools_read_this_course_only():
     tools = {tool.__name__: tool for tool in course_reader.course_tools(mine_id, broken)}
     work = tools["scheduled_work"]()
     assert len(work["grading_runs"]) == 1 and work["grading_runs"][0]["period"] == "Parcial 2"
+    # The time was always empty until December 21, 2026: a text time went to a helper for datetimes.
+    assert work["grading_runs"][0]["starts"].startswith("2027-")
     assert work["scheduled_work_switched_on"] is False
     assert tools["date_plan"]()["saved"] is False
     assert "error" in tools["course_contents"]()

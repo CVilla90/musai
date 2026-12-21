@@ -1,0 +1,101 @@
+""" "What did I change last week?" (the finish-line plan's item E): the course's own verified changes, and only those."""
+from datetime import datetime, timedelta
+
+import pytest
+from sqlmodel import Session
+
+from musai import audit
+from musai.assistant import course_history, course_reader
+from musai.db import engine
+from musai.models import Course, JobRequest, Partial
+from tests.test_course_weights import weighted_course  # noqa: F401  (fixture)
+
+NOW = datetime.utcnow()
+
+
+@pytest.fixture
+def history(weighted_course):  # noqa: F811
+    _client, course_id, period, activities, _token = weighted_course
+    with Session(engine, expire_on_commit=False) as sess:
+        course = sess.get(Course, course_id)
+        course.group_code = f"HIST-{course_id}"
+        sess.add(course)
+        sess.commit()
+
+        def add(action, target, detail=None, *, dry_run=False, days_ago=0):
+            row = audit.log(sess, action, actor="professor@uach.mx", target=target, dry_run=dry_run, detail=detail)
+            row.created_at = NOW - timedelta(days=days_ago, seconds=1)
+            sess.add(row)
+            sess.commit()
+
+        yield sess, course, period, activities, add
+
+
+def _told(sess, course, days=7):
+    return [what for _when, what in course_history.changes(sess, course, days)]
+
+
+def test_changes_are_told_in_plain_words(history):
+    sess, course, period, activities, add = history
+    add("content_apply_verified", "162", {"course_id": course.id, "operation": "quiz", "verified": {"name": "Quiz 1"}})
+    add("content_apply_verified", "162", {"course_id": course.id, "operation": "remove_quiz", "verified": {"name": "Old quiz"}})
+    add("content_apply_verified", "162", {"course_id": course.id, "operation": "edit_quiz",
+                                          "verified": {"name": "Quiz 1", "added_questions": 2}})
+    add("compute_partial", f"course:{course.id} partial:{period}", {"students": 3})
+    add("moodle_auto_grade_verified", f"course:{course.id} activity:{activities[0]}", {"saved": 4})
+    add("sega_save_verified", f"group:{course.group_code} eval:PARCIAL 1", {"course_id": course.id})
+    add("course_message_sent", f"course:{course.id}", {"recipients": 12})
+    assert set(_told(sess, course)) == {
+        "Created the quiz “Quiz 1”", "Removed the quiz “Old quiz”", "Edited the quiz “Quiz 1”, adding 2 question(s)",
+        "Computed Partial 1", "Saved 4 grade(s) in Moodle for “Project”", "Saved PARCIAL 1 grades to SEGA, verified",
+        "Sent a Moodle message to 12 student(s)"}
+
+
+def test_checks_attempts_and_other_courses_are_never_told(history):
+    sess, course, period, _activities, add = history
+    other = course.id * 10 + 1  # "course:18" must not match "course:181"
+    add("content_apply_attempt", "162", {"course_id": course.id, "operation": "quiz", "name": "Not verified"})
+    add("sega_dryrun_live", f"group:{course.group_code} eval:PARCIAL 1", {}, dry_run=True)
+    add("course_restore", f"course:{course.id} idc:162", {"ok": True}, dry_run=True)
+    add("content_apply_verified", "162", {"course_id": other, "operation": "quiz", "verified": {"name": "Theirs"}})
+    add("compute_partial", f"course:{other} partial:{period}", {})
+    add("sega_save_verified", f"group:{course.group_code} eval:PARCIAL 1", {"course_id": other})
+    add("curve_override", "student:1 partial:99999999", {"final": 9})
+    add("moodle_auto_grade_verified", f"course:{course.id} activity:1", {"saved": 0})
+    assert _told(sess, course) == []
+
+
+def test_a_result_that_was_not_confirmed_is_never_told_as_done(history):
+    sess, course, _period, _activities, add = history
+    add("course_restore", f"course:{course.id} idc:162", {"ok": False})
+    add("sega_save_unknown", f"group:{course.group_code} eval:PARCIAL 1", {"course_id": course.id})
+    assert sorted(_told(sess, course)) == [
+        "Tried to restore a backup into the course; it did not finish",
+        "Tried to save PARCIAL 1 grades to SEGA; MUS+AI could not verify the result"]
+
+
+def test_the_window_the_order_and_finished_date_jobs(history):
+    sess, course, _period, _activities, add = history
+    add("course_hub_saved", f"course:{course.id}", days_ago=2)
+    add("course_backup", f"course:{course.id} idc:162", {"ok": True}, days_ago=20)
+    for target, result in ((course.id, '{"ok": true, "written": 5, "dry_run": false}'),
+                           (course.id, '{"ok": true, "written": 3, "dry_run": true}'),
+                           (course.id + 5000, '{"ok": true, "written": 9}')):
+        sess.add(JobRequest(kind="course_dates", status="done", requested_by="professor@uach.mx", created_at=NOW,
+                            finished_at=NOW, params_json=f'{{"target": {target}}}', result_json=result))
+    sess.commit()
+    assert _told(sess, course) == ["Changed the dates of 5 activity(ies) in Moodle", "Changed the home page"]
+    assert _told(sess, course, 30)[-1] == "Backed up the course"
+
+
+def test_the_chat_tool_gives_campus_times_and_its_limits(history):
+    sess, course, _period, _activities, add = history
+    for _ in range(course_history.LISTED + 3):
+        add("course_hub_saved", f"course:{course.id}")
+    tool = {t.__name__: t for t in course_reader.course_tools(course.id, lambda: ({}, 0))}["course_changes"]
+    told = tool(days=7)
+    assert told["count"] == course_history.LISTED + 3 and len(told["changes"]) == course_history.LISTED
+    assert "truncated" in told and "by hand" in told["note"]
+    assert told["changes"][0]["when"].rsplit(" ", 1)[0] in {
+        (NOW - timedelta(hours=h)).strftime("%A %Y-%m-%d") for h in (6, 7)}
+    assert tool(days=100000)["days"] == course_history.MAX_DAYS

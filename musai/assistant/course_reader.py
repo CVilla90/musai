@@ -23,7 +23,7 @@ import json
 import re
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Optional
 
 from musai.ai.gemini import Profile
@@ -320,7 +320,8 @@ other groups; then use the group they name. For what is in the course in Moodle 
 what students can see), call course_contents. For when each grading period opens and closes in
 MUS+AI's date plan, call date_plan. For grading runs and late-submission checks MUS+AI will run on
 its own, call scheduled_work. For who is registered for a special exam (Extraordinario, Título de
-Suficiencia) and their exam grades, call special_exams. For the backups of their courses MUS+AI keeps, call course_backups, and
+Suficiencia) and their exam grades, call special_exams. For what was changed, saved or sent in this course and
+when, call course_changes, and say it covers only what was done through MUS+AI. For the backups of their courses MUS+AI keeps, call course_backups, and
 name each backup by its group, subject and date. In this turn you only read: never say that something was created,
 changed, graded or sent. If the professor asks for a change, say in one sentence that you can
 prepare it as a proposal for their approval, and suggest the exact request to send. When no help
@@ -421,12 +422,37 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
                               "phase": "activity" if run.phase.startswith("activity:") else run.phase,
                               **({"activity": names.get(run.scope["activities"][0][0])}
                                  if run.phase.startswith("activity:") and run.scope.get("activities") else {}),
-                              "starts": _local(local_time(run.due_at)), "saves_to_sega": run.auto_sega,
+                              "starts": local_time(run.due_at), "saves_to_sega": run.auto_sega,
                               "state": run.state} for run in runs],
-            "late_submission_checks": [{"activity": names.get(window.activity_id), "due": _local(local_time(window.due_at)),
-                                        "late_window_closes": _local(local_time(window.closes_at)),
+            "late_submission_checks": [{"activity": names.get(window.activity_id), "due": local_time(window.due_at),
+                                        "late_window_closes": local_time(window.closes_at) if window.closes_at else None,
                                         "state": window.state} for window in windows],
         }
+
+    def course_changes(days: int = 14) -> dict:
+        """What MUS+AI changed in this course in the last `days` days (up to 200), newest first, with the campus
+        time of each: content created, edited, moved, hidden or removed, dates, home page, grades saved in Moodle
+        or SEGA, partials computed or curved, weights, messages, backups and restores. Use for 'what did I change
+        last week?', 'did I send Parcial 1 to SEGA?', 'when did I last change the dates?'. Ask for 14 days for "last
+        week" (the week before `this_week_began`) and for 200 days when no time is given ("did I…?", "when did I
+        last…?"). In the answer give the day of each change and name every quiz, activity, tab and period it lists;
+        never sum them up without names. When the asked days have none but others do, say when the nearest ones
+        were. A change made by hand in Moodle or SEGA is not recorded here."""
+        from musai.assistant import course_history
+
+        with Session(ro_engine) as sess:
+            told = course_history.changes(sess, sess.get(Course, course_id), days)
+        def campus(when):  # with its weekday: a model left to work it out got it wrong
+            return datetime.fromisoformat(local_time(when)).strftime("%A %Y-%m-%d %H:%M")
+
+        today = datetime.fromisoformat(local_time(datetime.utcnow()))
+        return {"today": today.strftime("%A %Y-%m-%d"),
+                "this_week_began": (today - timedelta(days=today.weekday())).strftime("%A %Y-%m-%d"), "days": max(1, min(int(days), course_history.MAX_DAYS)),
+                "count": len(told), "changes": [{"when": campus(when), "what": what}
+                                                 for when, what in told[:course_history.LISTED]],
+                **({"truncated": f"Only the newest {course_history.LISTED} of {len(told)} are listed; say so."}
+                   if len(told) > course_history.LISTED else {}),
+                "note": "Only changes made through MUS+AI. A change made by hand in Moodle or SEGA is not recorded here."}
 
     def special_exams() -> dict:
         """This course's special exams (Extraordinario, Título de Suficiencia): for each, who is registered
@@ -498,7 +524,7 @@ def course_tools(course_id: int, load_contents: Callable[[], tuple[dict, int]], 
         return {"count": len(rows), "this_course": len(ours), "listed": len(listed),
                 "truncated": len(rows) > len(listed), "backups": listed, "note": note}
 
-    return [course_contents, date_plan, scheduled_work, special_exams] + ([course_backups] if professor is not None else [])
+    return [course_contents, date_plan, scheduled_work, special_exams, course_changes] + ([course_backups] if professor is not None else [])
 
 
 def _with_sources(tools: list[Callable], sources: list[dict]) -> list[Callable]:

@@ -143,8 +143,14 @@ def publish_section_summary(
     overwrite_foreign: bool = False,
     as_user: Optional[str] = None,
     on_step=None,
+    identity=None,
+    direct_host: str = "",
 ) -> dict:
     """Replace one section's summary with `html`. Returns a result dict.
+
+    `identity` and `direct_host`: sign in to that Moodle space directly with the professor's own login, as the
+    grading and date writes do (December 21, 2026: the Campus Virtual portal was down while Capacitación
+    answered, and the portal path signed in with the account in `.env`, not the course's professor).
 
     A dry run always proceeds to the preview, even when it would overwrite foreign content —
     seeing what *would* happen is the whole point of a dry run. Only the save refuses.
@@ -180,7 +186,15 @@ def publish_section_summary(
             browser = p.chromium.launch(headless=headless)
             ctx = browser.new_context()
             page = ctx.new_page()
-            vpage, host = enter_course(ctx, page, idc, as_user=as_user)
+            if direct_host:
+                from musai.automation.moodle_direct import open_course
+
+                if identity is None or as_user:
+                    raise RuntimeError("A direct Moodle write needs the professor's own identity.")
+                open_course(page, host=direct_host, idc=idc, identity=identity)
+                vpage, host = page, direct_host
+            else:
+                vpage, host = enter_course(ctx, page, idc, as_user=as_user)
 
             # 1 ── editing on, with the target section displayed
             editing_on(vpage, host, idc, section=section)
@@ -294,6 +308,26 @@ def publish_section_summary(
                         pass
 
 
+def _direct(course) -> dict:
+    """`{identity, direct_host}` for a course whose Moodle space is known: its professor's own login, signed in
+    directly. `{}` (the portal road) only for a course without a known space."""
+    from sqlmodel import Session
+
+    from musai.automation.credentials import resolve_for_professor
+    from musai.db import engine
+    from musai.models import Professor
+    from musai.moodle_spaces import PORTAL, course_host
+
+    host = course_host(course)
+    if not host or host == PORTAL or not course.professor_id:
+        return {}
+    with Session(engine) as sess:
+        professor = sess.get(Professor, course.professor_id)
+    if professor is None:
+        return {}
+    return {"identity": resolve_for_professor(professor), "direct_host": host}
+
+
 def publish_summary_for_course(course, html: str, *, section: int = 0, dry_run: bool = True,
                                headless: bool = True, overwrite_foreign: bool = False,
                                on_step=None) -> dict:
@@ -309,10 +343,11 @@ def publish_summary_for_course(course, html: str, *, section: int = 0, dry_run: 
 
     if not course.moodle_course_id:
         raise RuntimeError(f"Course {course.group_code} has no moodle_course_id.")
+    direct = _direct(course)
     result = publish_section_summary(
         idc=str(course.moodle_course_id), html=html, section=section,
         group_label=course.group_code, dry_run=dry_run, headless=headless,
-        overwrite_foreign=overwrite_foreign, on_step=on_step,
+        overwrite_foreign=overwrite_foreign, on_step=on_step, **direct,
     )
     with Session(engine) as sess:
         audit_log(sess, "coursebuild_publish_section", actor=current_actor(),

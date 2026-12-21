@@ -520,7 +520,7 @@ def apply_home(request: Request, course_id: int, job_id: int, csrf: str = Form(.
 
     publish = None
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
         job = _job(professor.email, course.id, job_id)

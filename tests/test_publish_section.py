@@ -360,3 +360,41 @@ def test_the_setter_reports_which_editor_it_used():
     'filled' — the difference between them is the difference between a save and a no-op."""
     src = inspect.getsource(publish_section.publish_section_summary)
     assert "Summary filled via {how}" in src
+
+
+def test_a_known_space_is_opened_directly_with_its_professors_own_login(fake_browser, monkeypatch):
+    """December 21, 2026: the portal was down while Capacitación answered, and the portal road signed in with
+    the account in `.env`. A course whose Moodle space is known now opens there, as its professor."""
+    from musai.automation import moodle_direct
+
+    opened, entered = [], []
+    monkeypatch.setattr(moodle_direct, "open_course", lambda page, **kw: opened.append(kw))
+    monkeypatch.setattr(publish_section, "enter_course", lambda *a, **kw: entered.append(kw))
+    me = object()
+    fake_browser["page"] = FakePage("")
+    run_direct = publish_section_summary(idc="9023", html=NEW_HTML, section=0, dry_run=True, identity=me,
+                                         direct_host="capacitacion.uach.mx")
+    assert opened == [{"host": "capacitacion.uach.mx", "idc": "9023", "identity": me}] and not entered
+    assert run_direct["dry_run"]
+    refused = publish_section_summary(idc="9023", html=NEW_HTML, section=0, dry_run=True,
+                                      direct_host="capacitacion.uach.mx")
+    assert not refused["ok"] and "own identity" in str(refused) and len(opened) == 1
+
+
+def test_the_course_publish_resolves_its_professors_login_and_space(monkeypatch, session):
+    from musai.automation import credentials
+    from musai.models import Professor
+
+    professor = Professor(email="direct-publish@uach.mx", full_name="Synthetic Professor")
+    session.add(professor)
+    session.commit()
+    course = Course(group_code="CAP-1", subject="INGLES I", level=1, moodle_course_id="162",
+                    moodle_server="capacitacion", professor_id=professor.id)
+    import musai.db
+
+    monkeypatch.setattr(musai.db, "engine", session.get_bind())
+    monkeypatch.setattr(credentials, "resolve_for_professor", lambda p: ("login-of", p.email))
+    assert publish_section._direct(course) == {"identity": ("login-of", "direct-publish@uach.mx"),
+                                               "direct_host": "capacitacion.uach.mx"}
+    course.moodle_server = None
+    assert publish_section._direct(course) == {}

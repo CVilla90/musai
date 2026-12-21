@@ -29,6 +29,10 @@ GONE = "This home page proposal can't be used any more. Ask again in the chat."
 CHANGED = "The home page changed since this proposal. Ask the Course Assistant again."
 UNSAFE = "The new home page isn't safe to publish in Moodle. Change it on the Home page."
 NO_MOODLE = "This course has no Moodle course to publish its home page to."
+# The Home page opens where the Dates page does (`owned_course(..., allow_testing=True)`): every mapped course, and
+# the owner's Capacitación courses for testing. Found live on December 21, 2026: the chat offered a card that its
+# Approve then refused for a Capacitación course.
+UNAVAILABLE = "The home page isn't available for this course."
 NOTHING = "The home page already says that. Nothing would change."
 ASK = "Say which part of the home page to change, and what it should say."
 CHOICE = "Choose {field} from: {choices}."
@@ -36,7 +40,7 @@ LINK = "{field} needs an https:// link."
 _PENDING_MEMO = "Proposed home page changes, not saved:"
 _SETTLED_MEMO = "Home page changes saved and published:"
 
-WORDS = (GONE, CHANGED, UNSAFE, NO_MOODLE, NOTHING, ASK, CHOICE, LINK,
+WORDS = (GONE, CHANGED, UNSAFE, NO_MOODLE, UNAVAILABLE, NOTHING, ASK, CHOICE, LINK,
          "**Course home page** · proposed changes.", "- {field}: {before} → **{after}**", "(blank)",
          "{fields}: part of your profile, so every course's home page shows it the next time that page is published.",
          "Approve saves these changes and publishes this course's home page in Moodle, at the top of the course.",
@@ -154,6 +158,13 @@ def _memo(card: dict) -> str:
     return "; ".join(f"{row['key']}: {row['before'][:40]!r}→{row['after'][:40]!r}" for row in card["changes"])
 
 
+def available(professor, course) -> bool:
+    """Whether the Home page (and so its Approve) is open for this course: the rule `owned_course` applies."""
+    from musai.moodle_spaces import capacitacion_testing
+
+    return not course.catalog_only or capacitacion_testing(professor, course)
+
+
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int) -> dict:
     """One home page turn: a card to approve, or a question. Nothing is saved here."""
     from sqlmodel import Session
@@ -169,6 +180,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
 
     if not course.moodle_course_id:
         return turn(i18n.translate(NO_MOODLE, lang), "Said the course has no Moodle course: " + prompt)
+    if not available(professor, course):
+        return turn(i18n.translate(UNAVAILABLE, lang), "Said the home page is unavailable here: " + prompt)
     with Session(engine, expire_on_commit=False) as sess:
         owner, profile, own = _stored(sess, course)
         merged = hub_store.load_merged(sess, course, owner)

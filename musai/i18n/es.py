@@ -2807,6 +2807,7 @@ CATALOGUE: dict[str, str] = {
     "This home page proposal can't be used any more. Ask again in the chat.": "Esta propuesta de la portada ya no se puede usar. Pídela de nuevo en el chat.",
     "The home page changed since this proposal. Ask the Course Assistant again.": "La portada cambió desde esta propuesta. Pídelo de nuevo al Asistente del curso.",
     "The new home page isn't safe to publish in Moodle. Change it on the Home page.": "La nueva portada no es segura para publicarla en Moodle. Cámbiala en la página Portada.",
+    "The home page isn't available for this course.": 'La página de inicio no está disponible para este curso.',
     "This course has no Moodle course to publish its home page to.": "Este curso no tiene un curso de Moodle donde publicar su portada.",
     "The home page already says that. Nothing would change.": "La portada ya dice eso. No cambiaría nada.",
     "Say which part of the home page to change, and what it should say.": "Di qué parte de la portada cambiar y qué debe decir.",

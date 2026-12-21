@@ -84,7 +84,7 @@ async def _submitted(request: Request) -> dict:
 @router.get("/courses/{course_id}/hub", response_class=HTMLResponse)
 def hub_page(request: Request, course_id: int, example: str = ""):
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         owner = hub_store.profile_owner_for(course)
         data = hub_store.load_merged(sess, course, owner)
     if example:
@@ -101,7 +101,7 @@ async def hub_save(request: Request, course_id: int):
     """Save both scopes and hand back the preview. One button, one mental model."""
     submitted = await _submitted(request)
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         owner = hub_store.profile_owner_for(course)
         hub_store.save_profile(sess, submitted, owner)
         hub_store.save_course(sess, course_id, submitted)
@@ -125,7 +125,7 @@ def hub_publish(request: Request, course_id: int, action: str = Form(""),
     replacements and returns the backup path.
     """
     with Session(engine, expire_on_commit=False) as sess:
-        course = my_course(request, sess, course_id)
+        course = my_course(request, sess, course_id, allow_testing=True)
         owner = current_professor(request, sess).email
         data = hub_store.load_merged(sess, course, hub_store.profile_owner_for(course))
 

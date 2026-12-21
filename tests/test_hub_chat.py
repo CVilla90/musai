@@ -180,3 +180,29 @@ def test_a_mexican_number_without_its_country_code_still_links():
     assert hub._wa_me("614 555 1234") == "https://wa.me/526145551234"
     assert hub._wa_me("+52 614 555 1234") == "https://wa.me/526145551234"
     assert hub._wa_me("+1 415 555 0100") == "https://wa.me/14155550100"
+
+
+@pytest.mark.parametrize("testing", [True, False])
+def test_a_capacitacion_course_gets_the_home_page_only_where_the_home_page_opens(hub_chat, monkeypatch, testing):
+    """Found live (December 21, 2026): the chat offered a card for a Capacitación course whose Approve then
+    answered 409. The Home page and its chat card now open where Dates does: the owner's testing courses."""
+    from musai import moodle_spaces
+    from musai.web import deps
+
+    client, course_id, answers, published = hub_chat
+    with Session(engine, expire_on_commit=False) as sess:
+        course = sess.get(Course, course_id)
+        course.moodle_env, course.moodle_server = "staging", "capacitacion"
+        sess.add(course)
+        sess.commit()
+    monkeypatch.setattr(deps, "capacitacion_access", lambda professor, sess=None: True)
+    for module in (deps, moodle_spaces):
+        monkeypatch.setattr(module, "capacitacion_testing", lambda professor, course: testing)
+    job = _ask(client, course_id, answers, _set(("theme", "green")), prompt="Make the home page green")
+    if not testing:
+        assert "home" not in job["result"]
+        assert course_hub.UNAVAILABLE in job["result"]["answer"]["text"] and not published
+        return
+    done = _approve(client, course_id, job["id"])
+    assert done.status_code == 200 and "data-home-saved" in done.text, done.text[:300]
+    assert len(published) == 1 and client.get(f"/courses/{course_id}/hub").status_code == 200

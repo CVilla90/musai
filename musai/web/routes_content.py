@@ -532,6 +532,10 @@ def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form
         confirm = True
     elif not error:
         error = course_messages.recheck(professor, course, card, current(request))
+        if error:
+            # A newer draft may have replaced it during the re-read: show the stored card, with its link
+            # (Codex's review, December 21, 2026).
+            card = (_job(professor.email, course.id, job_id).get("result") or {}).get("message") or card
     if not error and not confirm:
         # Checked again on the stored turn, right before sending: the copy above is from before the re-read.
         try:

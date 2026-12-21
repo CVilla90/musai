@@ -327,6 +327,33 @@ def test_a_draft_replaced_during_the_moodle_re_read_is_not_sent(message_chat, mo
     assert kwargs["body"] == "Hola, envía tu Homework 2 antes del viernes."
 
 
+def test_a_draft_replaced_while_moodle_changed_still_links_the_newer_one(message_chat, monkeypatch):
+    """Codex's reproduction (December 21, 2026): the edit and the pending send both see Moodle changed, so the
+    re-read refuses before `dispatch`. The refusal still shows the stored card, with its link."""
+    client, course_id, numbers, state = message_chat
+    job = _missing_homework(client, course_id, numbers, state, monkeypatch)
+    rows = [{"moodle_user_id": str(900 + index), "email": f"a{number}@uach.mx", "status": status}
+            for index, (number, status) in enumerate(zip(numbers, ["submitted", "submitted", "missing"]))]
+    newer = {}
+
+    def read_while_replaced(professor, course, activity):
+        if not newer:
+            newer["job"] = {}
+            shorter = {"intent": "send", "who": "missing", "activity": "801", "mode": "written",
+                       "text": "Hola, envía tu Homework 2 antes del viernes."}
+            newer["job"] = _ask(client, course_id, state, shorter, "Make it shorter")
+        return rows
+
+    monkeypatch.setattr(course_messages, "_read_rows", read_while_replaced)
+    refused = _send(client, course_id, job["id"], confirm_send="yes")
+    assert len(newer["job"]["result"]["message"]["recipients"]) == 1 and state["starts"] == []
+    assert "data-message-replaced" in refused.text and f"proposal={newer['job']['id']}" in refused.text
+    # Moodle changed with no replacement: the changed-list warning, as before.
+    _rows(monkeypatch, numbers, ["submitted"] * 3)
+    moved = _send(client, course_id, newer["job"]["id"], confirm_send="yes")
+    assert "Moodle changed since this draft" in moved.text and "data-message-replaced" not in moved.text
+
+
 def test_replacing_a_draft_waits_while_one_is_being_handed_to_the_sender(message_chat):
     """Replacement and dispatch are exclusive: the sender is called under the lock `_retire` takes."""
     import threading

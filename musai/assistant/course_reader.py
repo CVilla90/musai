@@ -83,7 +83,7 @@ _DATE_WORDS = re.compile(
     r"\b(?:dates?|fechas?|deadlines?|due|vence|vencimientos?|plazos?|prorrogas?|calendar|calendario|"
     r"cronograma|schedule|parcial(?:es)?|partials?|periods?|periodos?|exams?|examen(?:es)?|final|"
     r"ordinario|extraordinario|semester|semestre|course|curso|weeks?|semanas?|days?|dias?|hours?|horas?|"
-    r"later|earlier|sooner|antes|despues|opens?|closes?|ends?|starts?|abre|cierra|termina|empieza|inicia|"
+    r"later|earlier|sooner|late|tarde|tardias?|tardios?|extemporane\w*|antes|despues|opens?|closes?|ends?|starts?|abre|cierra|termina|empieza|inicia|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes|"
     r"sabado|domingo|tomorrow|manana|\d{4}-\d{2}-\d{2})\b")
 
@@ -188,6 +188,10 @@ empieza el parcial?") is a question too. Answer "dates" only when they want the 
 CHANGED: when a grading period
 (Parcial 1, Parcial 2, the final, a special exam) opens or closes, moving, extending or shortening
 those windows, sliding the whole calendar, or the course's start or end. It is "dates" too when they
+set LATE WORK for a period or the whole course: whether work sent after the close is accepted, for how
+long, or how much it is worth ("accept late work in Parcial 2 for 2 days at 70%", "acepta tareas tarde en
+el parcial 1 hasta el viernes, valen 80%", "no late work in Parcial 1"; the percentage there is what late
+work is worth, never "weights"), when they
 want every activity of a period or of the course given the same dates ("every activity of the course
 from May 3 to May 14", "todas las actividades del parcial 1 del 18 al 26 de enero"), and when they want
 MUS+AI to grade a period ON ITS OWN, later, when it closes, with or without saving it to SEGA

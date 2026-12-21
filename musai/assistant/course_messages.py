@@ -39,6 +39,7 @@ MAX_TEXT = 2000
 FRESH = timedelta(minutes=15)
 NAMES_SHOWN = 30
 
+UNAVAILABLE = "Messages to students aren't available for this course."
 PREPARING = "Writing the message…"
 READING = "Reading who has submitted it in Moodle…"
 ASK = "Say who should get the message and what it should say."
@@ -68,7 +69,7 @@ SENDING_ONE = "Sending to 1 student. The receipt is on the Messages page."
 #: held across a Moodle read.
 _DISPATCH = threading.Lock()
 
-WORDS = (PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, ALL_IN, NO_IDS, READ_FAILED, MOVED, EMPTY,
+WORDS = (UNAVAILABLE, PREPARING, READING, ASK, NO_ADDRESS, NO_ROSTER, NAMED, WHICH, ALL_IN, NO_IDS, READ_FAILED, MOVED, EMPTY,
          LONG, NOT_KEPT, OLD, CHANGED, GONE, UNCONFIRMED, SENDING, SENDING_ONE,
          "**Message to {count} students.** Nothing is sent until you approve it and then confirm.",
          "**Message to 1 student.** Nothing is sent until you approve it and then confirm.",
@@ -405,6 +406,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     def turn(text: str, memo: str, **extra) -> dict:
         return {**_turn(text, memo, lang, **extra), "route": "message"}
 
+    if course.catalog_only:  # sending is closed there (`messaging.jobs`), so no card that could only be refused
+        return turn(i18n.translate(UNAVAILABLE, lang), "Said messages are unavailable for this course.")
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine) as sess:
         allowed, why = bud.check(sess, actor, is_admin=is_admin)

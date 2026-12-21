@@ -454,3 +454,12 @@ def test_a_late_window_asked_in_the_chat_is_confirmed_and_saved(my_course, sign_
         terms, _ = editor.definitions(sess, course)
         late = editor.load(sess, course, terms).windows["PARCIAL 1"].late
     assert (late.enabled, late.minutes, late.base) == (True, 3 * 1440, 70)
+
+
+@pytest.mark.parametrize("prompt", ["Accept late work in Parcial 2 for 2 days at 70%", "No late work", "acepta tareas tarde",
+                                    "ya no aceptes trabajos tardíos"])
+def test_late_work_requests_reach_the_router_which_knows_them(prompt):
+    """Found live (December 21, 2026): the router had never heard of late work and sent it to content changes."""
+    from musai.assistant import course_reader
+
+    assert course_reader.needs_router(prompt) and "LATE WORK" in course_reader.ROUTER_SYSTEM

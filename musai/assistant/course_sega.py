@@ -35,6 +35,7 @@ SHOWN = 12
 GONE = course_mapping.GONE
 NOT_ACTIVE = "SEGA only takes grades for a course in the active semester."
 NO_GROUP = "This course has no SEGA group yet."
+TEST_COURSE = "Grades from this Moodle space don't go to SEGA."
 NO_EVALUATION = "{period} has no SEGA evaluation."
 RECOMPUTE = "Recompute {period} with the current weights and activities first."
 NO_LOGIN = "Save your SEGA login in Settings first."
@@ -63,7 +64,7 @@ CHECK_ERRORS = (
 )
 
 WORDS = (
-    NOT_ACTIVE, NO_GROUP, NO_EVALUATION, RECOMPUTE, NO_LOGIN, CHANGED, BUSY, FAILED, BAD_DATE, *CHECK_ERRORS,
+    TEST_COURSE, NOT_ACTIVE, NO_GROUP, NO_EVALUATION, RECOMPUTE, NO_LOGIN, CHANGED, BUSY, FAILED, BAD_DATE, *CHECK_ERRORS,
     NOT_LISTED, "- {name}", "1 registered student's exam grade would go to SEGA:",
     "{count} registered students' exam grades would go to SEGA:",
     NOT_CHECKED, CONFIRM, NO_DATE, DATE_MOVED, RECHECK, SAVE_BUSY, REFUSED, SAVE_FAILED, SAVING,
@@ -151,6 +152,8 @@ def review(sess, professor, course, partial) -> dict:
     semester = active_semester(sess)
     if semester is None or course.semester_id != semester.id:
         problems.append((NOT_ACTIVE, {}))
+    if course.catalog_only:  # a Capacitación (test) course's grades never go to SEGA
+        problems.append((TEST_COURSE, {}))
     evaluation = evaluation_label(partial.sega_evaluacion)
     if evaluation not in PERIODS:
         problems.append((NO_EVALUATION, {"period": partial.name}))

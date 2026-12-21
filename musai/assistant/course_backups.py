@@ -24,6 +24,7 @@ from musai.config import settings
 
 NO_IDC = "{group} has no Moodle course id. Map your courses again from the dashboard, then ask again."
 NO_LOGIN = "MUS+AI has no Moodle password saved for you. Save it in Settings, then ask again."
+UNAVAILABLE = "Backups and restores aren't available for this course yet."
 NO_SPACE = "MUS+AI does not know which Moodle space {group} is on. Map your courses again from the dashboard, then ask again."
 MOVED = ("This course's Moodle mapping changed after the card was offered. Nothing was started. "
          "Ask the Course Assistant again.")
@@ -32,7 +33,7 @@ RUNNING = "A backup of this course is already running. Its progress is below."
 OFFER = ("**Back up {group} · {subject}.** Moodle makes a copy of the course's content, without student data, "
          "and MUS+AI keeps it for you to download or restore later. Nothing in the course changes.")
 
-WORDS = (NO_IDC, NO_LOGIN, NO_SPACE, MOVED, GONE, RUNNING, OFFER, "See the backups", "Start the backup")
+WORDS = (UNAVAILABLE, NO_IDC, NO_LOGIN, NO_SPACE, MOVED, GONE, RUNNING, OFFER, "See the backups", "Start the backup")
 
 #: Approving the card and starting its job happen once, even from two tabs.
 _START = threading.Lock()
@@ -52,12 +53,15 @@ def _seal(course_id: int, professor_id: int, chat_job: int, target: dict) -> str
 def propose(*, professor, course, lang: str, chat_job: int) -> dict:
     """The card for a backup of this whole course. Nothing starts here."""
     from musai import i18n, transfer
+    from musai.moodle_spaces import dates_and_gradebook
 
     def turn(text: str, memo: str, **extra) -> dict:
         return {**_turn(text, memo, lang, **extra), "route": "backup"}
 
     if not str(course.moodle_course_id or "").strip().isdigit():
         return turn(i18n.translate(NO_IDC, lang, group=course.group_code), "Could not offer a backup: no Moodle id.")
+    if not dates_and_gradebook(professor, course):  # the Management page's own rule, so Approve never refuses it
+        return turn(i18n.translate(UNAVAILABLE, lang), "Said backups are unavailable for this course.")
     try:
         transfer.identity_for(professor)
     except transfer.TransferRefused:

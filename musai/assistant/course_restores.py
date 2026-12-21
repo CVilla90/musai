@@ -123,12 +123,15 @@ def propose(*, professor, course, prompt: str, lang: str, chat_job: int) -> dict
     """The card: the backups to pick from, one preselected when the request names it. Nothing runs here."""
     from musai import i18n, transfer
     from musai.assistant import course_backups
+    from musai.moodle_spaces import dates_and_gradebook
 
     def turn(text: str, memo: str, **extra) -> dict:
         return {**_turn(text, memo, lang, **extra), "route": "restore"}
 
     if not str(course.moodle_course_id or "").strip().isdigit():
         return turn(i18n.translate(NO_IDC, lang, group=course.group_code), "Could not offer a restore: no Moodle id.")
+    if not dates_and_gradebook(professor, course):
+        return turn(i18n.translate(course_backups.UNAVAILABLE, lang), "Said restores are unavailable for this course.")
     try:
         transfer.identity_for(professor)
     except transfer.TransferRefused:

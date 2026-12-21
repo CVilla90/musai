@@ -272,7 +272,7 @@ def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: s
 @router.get("/courses/{course_id}/transfer", response_class=HTMLResponse)
 def transfer_page(request: Request, course_id: int, notice: str = "", error: str = ""):
     with Session(engine) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         email = prof.email
         archive = transfer.last_backup_for(prof, course)
         info = transfer.describe_archive(archive) if archive else None
@@ -298,7 +298,7 @@ def transfer_page(request: Request, course_id: int, notice: str = "", error: str
 @router.post("/courses/{course_id}/backup", response_class=HTMLResponse)
 def start_backup(request: Request, course_id: int):
     with Session(engine) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         prof_id, email, cid = prof.id, prof.email, course.id
 
     already = jobs.running_for(email, jobs.COURSE_BACKUP, target=cid)
@@ -348,7 +348,7 @@ def download_backup(request: Request, course_id: int, file: str = ""):
     from fastapi.responses import FileResponse
 
     with Session(engine) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         path = transfer.backup_named(prof, course, file) if file else transfer.last_backup_for(prof, course)
     if path is None or not path.is_file():
         return RedirectResponse(
@@ -369,7 +369,7 @@ async def restore_check(request: Request, course_id: int, archive: UploadFile = 
     file that turns out not to be a backup should cost a second, not ten minutes.
     """
     with Session(engine) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         prof_id, email, cid = prof.id, prof.email, course.id
 
         try:
@@ -427,7 +427,7 @@ def start_restore(request: Request, course_id: int,
                   force: str = Form("")):
     """🔴 The live one. Deletes the course's contents, then restores the archive into it."""
     with Session(engine) as sess:
-        prof, course = owned_course(request, sess, course_id)
+        prof, course = owned_course(request, sess, course_id, allow_testing=True)
         prof_id, email, cid = prof.id, prof.email, course.id
 
     # The archive is the one the safety check read, and a check made in the Course Assistant is finished there,

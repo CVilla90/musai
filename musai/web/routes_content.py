@@ -314,7 +314,7 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
     if date_request:
         from musai.web.routes_dates import assistant_dates
         with Session(engine, expire_on_commit=False) as sess:
-            professor, course = owned_course(request, sess, course_id)
+            professor, course = owned_course(request, sess, course_id, allow_testing=True)
             if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
                 raise HTTPException(403, "Reload Course Assistant and try again.")
             return assistant_dates(request, sess, professor, course, date_request)
@@ -419,7 +419,7 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
     from musai.web.app import templates
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
         job = _job(professor.email, course.id, job_id)
@@ -489,7 +489,7 @@ def apply_weights(request: Request, course_id: int, job_id: int, csrf: str = For
     from musai.web.app import templates
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
         job = _job(professor.email, course.id, job_id)
@@ -591,7 +591,7 @@ def start_backup(request: Request, course_id: int, job_id: int, csrf: str = Form
     from musai.web.app import templates
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
     _job(professor.email, course.id, job_id)  # 404 for a turn that is not this course's
@@ -615,7 +615,7 @@ def start_backup(request: Request, course_id: int, job_id: int, csrf: str = Form
 
 def _restore_owner(request: Request, course_id: int, job_id: int, csrf: str | None):
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if csrf is not None and not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
     _job(professor.email, course.id, job_id)  # 404 for a turn that is not this course's
@@ -698,7 +698,7 @@ def apply_partials(request: Request, course_id: int, job_id: int, csrf: str = Fo
     from musai.web.app import templates
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
         job = _job(professor.email, course.id, job_id)

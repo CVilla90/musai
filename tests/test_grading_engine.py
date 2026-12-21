@@ -145,7 +145,7 @@ class TestAuditLog:
                   detail={"foo": "bar"})
         session.commit()
 
-        entries = session.exec(select(AuditLog)).all()
+        entries = session.exec(select(AuditLog).where(AuditLog.action == "test_action")).all()
         assert len(entries) == 1
         assert entries[0].action == "test_action"
         assert entries[0].dry_run is True

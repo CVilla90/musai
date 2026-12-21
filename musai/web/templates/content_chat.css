@@ -176,12 +176,12 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 }
 .chat [data-answer-review].btn-ghost { border-color: var(--line-strong); }
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
-.chat-partials, .chat-sega, .sega-status, .chat-dates {
+.chat-partials, .chat-weights, .chat-sega, .sega-status, .chat-dates {
   padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);
   border-radius: 1rem; font-size: .92rem; font-variant-numeric: tabular-nums;
 }
-.chat-partials > summary { padding-block: .95rem; font-size: 1rem; color: var(--ink); }
-.chat-partials summary::marker { color: var(--accent-deep); }
+:is(.chat-partials,.chat-weights) > summary { padding-block: .95rem; font-size: 1rem; color: var(--ink); }
+:is(.chat-partials,.chat-weights) summary::marker { color: var(--accent-deep); }
 .chat-partials [data-answer-text] > p { color: var(--ink-soft); margin-bottom: .65rem; }
 .chat-partials [data-answer-text] > .partial-caution { color: var(--danger-deep); font-weight: 570; }
 .partial-counts { display: flex; gap: .8rem 1.5rem; flex-wrap: wrap; margin-bottom: .75rem; }
@@ -197,7 +197,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .partial-marks strong { display: inline-block; padding: .2rem .5rem; border-radius: .5rem; color: var(--ink); background: var(--line-soft); }
 .partial-more summary { color: var(--accent-deep); }
 .chat .partial-link { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .18em; font-weight: 600; color: var(--accent-deep); }
-.chat-partials:not([open]) + .partial-approval:not(:has(fieldset:disabled)) { display: none; }
+:is(.chat-partials,.chat-weights):not([open]) + .partial-approval:not(:has(fieldset:disabled)) { display: none; }
 .partial-approval, .partial-result { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .75rem; font-size: .9rem; }
 .partial-scope, .partial-result > span { flex: 1 1 15rem; }
 .partial-scope { color: var(--ink-soft); }
@@ -205,10 +205,27 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .partial-approval button { min-height: 2.75rem; border-radius: 2rem; }
 .partial-approval [role=status] { flex-basis: 100%; }
 .partial-approval .chat-grading-warning, .partial-result { padding: .8rem 1rem; border-radius: .9rem; }
-.partial-result[data-partials-saved] { background: var(--success-tint); color: var(--success); }
-.partial-result[data-partials-refused] { background: var(--danger-tint); color: var(--danger-deep); }
+.partial-result:is([data-partials-saved],[data-weights-saved]) { background: var(--success-tint); color: var(--success); }
+.partial-result:is([data-partials-refused],[data-weights-refused]) { background: var(--danger-tint); color: var(--danger-deep); }
 .chat .partial-result a { color: inherit; }
 .partial-result:focus-visible, .partial-approval [role=status]:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+/* Compare changed categories and the share left for Default. */
+.chat-weights summary span {
+  display: inline-block; max-width: 100%; padding: .15rem .5rem; border-radius: .5rem;
+  font-size: .85rem; color: var(--ink-soft); background: var(--line-soft); vertical-align: middle;
+}
+.chat-weights [data-answer-text] { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; margin-bottom: .5rem; }
+.weights-changes { width: 100%; border-collapse: collapse; text-align: left; }
+.weights-changes caption:not(.sr-only) { text-align: left; font-weight: 680; padding-bottom: .35rem; }
+.weights-changes :is(th,td) { padding-block: .45rem; font-weight: 500; }
+.weights-changes :is(th,td):not(:first-child) { text-align: right; white-space: nowrap; width: 23%; padding-left: .5rem; }
+.weights-changes thead, .weights-changes tfoot span { color: var(--muted); font-size: .83rem; }
+.weights-changes tfoot span { display: block; }
+.weights-changes tr { border-bottom: 1px solid var(--line); }
+.weights-changes tfoot tr { border-bottom: 0; }
+.weights-changes td:nth-child(2) { color: var(--ink-soft); }
+.weights-changes strong { font-weight: 700; color: var(--accent-deep); }
+.chat-weights .chat-grading-warning p + p { margin-top: .3rem; }
 .chat-grading {
   margin-block: .9rem; border: 1px solid var(--line); background: var(--surface);
   border-radius: 1rem; padding: 1rem; font-size: .94rem; color: var(--ink); overflow-wrap: anywhere;
@@ -479,6 +496,12 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .schedule-confirm p { margin-block: .4rem; line-height: 1.4; }
 }
 @media (max-width: 45rem) {
+  .chat-weights { padding-inline: .7rem; }
+  .weights-changes { font-size: .875rem; }
+  .weights-changes :is(th,td):not(:first-child) { padding-left: .35rem; }
+  .weights-changes tfoot th { white-space: nowrap; }
+  .weights-changes tfoot span { white-space: normal; }
+  .weights-changes td:not(:first-child) { white-space: normal; overflow-wrap: normal; }
   .schedule-confirm { padding: .75rem; }
   .schedule-actions .btn { flex: 1 1 auto; }
   .chat { padding-inline: .35rem; }

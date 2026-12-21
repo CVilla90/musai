@@ -153,9 +153,10 @@
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
   {% if result.partials %}{% include "content_partials_review.html" %}
+  {% elif result.weights %}{% include "content_weights_review.html" %}
   {% elif result.sega %}{{ sega_review(content_job) }}
   {% elif result.dates %}{{ dates_review(content_job) }}
-  {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading or result.weights) }}{% endif %}
+  {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/dates/apply" hx-swap="outerHTML" hx-sync="this:drop" hx-history="false" data-dates-apply>
@@ -242,14 +243,11 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
-  {% elif result.weights and result.weights.saved %}
-  {% with error='', url='/courses/' ~ course.id ~ '/weights?period=' ~ result.weights.periods[0].key %}
-    {% include "content_weights_result.html" %}
-  {% endwith %}
-  {% elif result.weights and result.weights.approval %}
+  {% elif result.weights and result.weights.approval and not result.weights.saved %}
   {# Task 23 step 7B: category weights, saved in MUS+AI only, so the card's Approve is enough. #}
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/weights/apply"
-        hx-post="{{ assistant_url }}/{{ content_job.id }}/weights/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-weights-apply>
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/weights/apply" hx-swap="outerHTML" hx-disabled-elt="find button"
+        hx-sync="this:drop" hx-history="false" data-weights-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <p class="partial-scope">{{ t('Saved in MUS+AI only when you approve. Moodle and SEGA stay as they are.') }}</p>
     <fieldset>

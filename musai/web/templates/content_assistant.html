@@ -412,7 +412,7 @@
         event.target.closest('.schedule-confirm')?.querySelector('[data-schedule-cancel]').click();
       });
       // Keep each approval single-use, including when the reply is lost.
-      const approvals = '[data-grading-apply],[data-partials-apply]';
+      const approvals = '[data-grading-apply],[data-partials-apply],[data-weights-apply]';
       const segaCheck = '[data-sega-check],[data-sega-check-load],[data-sega-check-result="running"]';
       const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
       const cardRequests = [approvals, segaCheck, segaSave, '[data-dates-apply]'].join(',');
@@ -443,12 +443,14 @@
         }
         if (!card.matches(approvals)) return;
         const controls = card.querySelector('fieldset');
-        const partials = card.hasAttribute('data-partials-apply');
-        if (partials && !card.closest('[data-answer]')?.querySelector('.chat-partials[open]')) return event.preventDefault();
-        if (controls.disabled || (!partials && !card.elements.confirm_grading.checked)) return event.preventDefault();
+        const grading = card.hasAttribute('data-grading-apply');
+        const ready = grading ? card.elements.confirm_grading.checked :
+          card.closest('[data-answer]')?.querySelector('.chat-local-proposal[open]');
+        if (controls.disabled || !ready) return event.preventDefault();
         controls.disabled = true;
         const note = card.querySelector('[role=status]');
-        note.textContent = partials ? {{ t('Saving partial grades…') | tojson }} : {{ t('Starting live grading…') | tojson }};
+        note.textContent = grading ? {{ t('Starting live grading…') | tojson }} :
+          card.hasAttribute('data-weights-apply') ? {{ t('Saving weights…') | tojson }} : {{ t('Saving partial grades…') | tojson }};
         note.hidden = false;
       });
       root.addEventListener('htmx:beforeSwap', event => {
@@ -458,6 +460,7 @@
         const expected = dates ? '#dates-progress,[data-dates-refused]' :
           target.matches(segaSave) ? '[data-sega-save-result]' :
           target.matches(segaCheck) ? '[data-sega-check-result]' :
+          target.hasAttribute('data-weights-apply') ? '[data-weights-saved],[data-weights-refused]' :
           target.hasAttribute('data-partials-apply') ? '[data-partials-saved],[data-partials-refused]' : '[data-grading-started]';
         const fragment = document.createElement('template');
         fragment.innerHTML = xhr.responseText;
@@ -510,10 +513,11 @@
           note.focus();
           return;
         }
-        if (target.hasAttribute('data-partials-apply')) {
-          const review = target.closest('[data-answer]')?.querySelector('.chat-partials');
+        if (target.matches('[data-partials-apply],[data-weights-apply]')) {
+          const review = target.closest('[data-answer]')?.querySelector('.chat-local-proposal');
           if (review) review.open = true;
-          note.textContent = xhr.status === 403 ? {{ t('Reload Course Assistant and try again.') | tojson }} :
+          note.textContent = xhr.status === 403 ? reason : target.hasAttribute('data-weights-apply') ?
+            {{ t('MUS+AI could not confirm the save. Check the weights before asking again.') | tojson }} :
             {{ t('MUS+AI could not confirm the save. Check the partial before asking again.') | tojson }};
           note.className = 'chat-grading-warning';
           note.focus();
@@ -562,16 +566,17 @@
           return;
         }
         // Keep the original instructions available as history after a local save.
-        if (event.target.hasAttribute('data-partials-refused')) {
-          const review = event.target.closest('[data-answer]')?.querySelector('.chat-partials');
+        if (event.target.matches('[data-partials-refused],[data-weights-refused]')) {
+          const review = event.target.closest('[data-answer]')?.querySelector('.chat-local-proposal');
           if (review) review.open = true;
           return event.target.focus();
         }
-        if (!event.target.matches('[data-gradebook-saved],[data-mapping-saved],[data-grading-started],[data-partials-saved]')) return;
+        const saved = event.target.matches('[data-partials-saved],[data-weights-saved]');
+        if (!saved && !event.target.matches('[data-gradebook-saved],[data-mapping-saved],[data-grading-started]')) return;
         const proposal = event.target.closest('[data-answer]')?.querySelector('.chat-local-proposal');
         if (proposal) proposal.open = false;
-        if (event.target.hasAttribute('data-partials-saved')) proposal?.querySelector('[data-answer-review]')?.remove();
-        if (event.target.matches('[data-grading-started],[data-partials-saved]')) event.target.focus();
+        if (saved) proposal?.querySelector('[data-answer-review]')?.remove();
+        if (saved || event.target.hasAttribute('data-grading-started')) event.target.focus();
       });
       const thread = document.getElementById('content-thread');
       const empty = root.querySelector('[data-chat-empty]');

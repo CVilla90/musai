@@ -1,0 +1,69 @@
+{# The card stores hundredths of a percentage point. An unset share differs from 0%. #}
+{% set card = result.weights %}
+{% macro share(points) -%}
+  {% if points is none %}{{ t('not set') }}{% else %}{{ ('%.2f'|format(points / 100)).rstrip('0').rstrip('.') }}%{% endif %}
+{%- endmacro %}
+{% macro change(name, before, after, new) -%}
+  <tr>
+    <th scope="row">{{ name }}</th>
+    <td>{{ t('New') if new else share(before) }}</td>
+    <td><strong>{{ share(after) }}</strong></td>
+  </tr>
+{%- endmacro %}
+
+<details class="chat-local-proposal chat-weights" hx-history="false" {% if not card.saved %}open{% endif %}>
+  <summary>{{ t('Category weights') }}
+    <span>{{ msg(card.periods[0].name) if card.periods|length == 1 else t('{count} periods', count=card.periods|length) }}</span>
+  </summary>
+  <div data-answer-text>
+    {% for period in card.periods %}
+    <table class="weights-changes">
+      <caption {% if card.periods|length == 1 %}class="sr-only"{% endif %}>{{ msg(period.name) }}</caption>
+      <thead>
+        <tr><th scope="col">{{ t('Category') }}</th><th scope="col">{{ t('Before') }}</th><th scope="col">{{ t('Proposed') }}</th></tr>
+      </thead>
+      <tbody>
+        {% for row in period.rows %}
+        {{ change(row.label if row.key.startswith('category-') else msg(row.label), row.before, row.after, row.new) }}
+        {% endfor %}
+        {# An added category without a percentage has no changed share in rows. #}
+        {% for key, name in card.new_categories.items() if key not in period.shares %}
+        {{ change(name, none, none, true) }}
+        {% endfor %}
+        {% if not period.rows and not card.new_categories %}
+        <tr><td colspan="3">{{ t('No weight changes in this period.') }}</td></tr>
+        {% endif %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">{{ t('Default') }} <span>{{ t('Remaining share') }}</span></th>
+          <td>{{ share(period.default[0]) }}</td>
+          <td>{% if period.default[0] == period.default[1] %}{{ share(period.default[1]) }}
+              {% else %}<strong>{{ share(period.default[1]) }}</strong>{% endif %}</td>
+        </tr>
+      </tfoot>
+    </table>
+    {% endfor %}
+    {% set affected = card.periods|selectattr('stale')|list %}
+    {% if affected %}
+    <div class="chat-grading-warning">
+      {% for period in affected %}
+      <p><strong>{% if period.stale == 1 %}{{ t('1 grade in {period} would need recalculation.', period=msg(period.name)) }}
+        {% else %}{{ t('{count} grades in {period} would need recalculation.', count=period.stale, period=msg(period.name)) }}{% endif %}</strong>
+        {{ t('After saving, ask “Compute {period}”.', period=msg(period.name)) }}</p>
+      {% endfor %}
+      <p>{{ t('SEGA refuses out-of-date grades.') }}</p>
+    </div>
+    {% endif %}
+  </div>
+  {% if not card.saved and result.answer.review_url %}
+  <a class="partial-link" data-answer-review href="{{ result.answer.review_url }}">{{ t('See the weights') }} →</a>
+  {% endif %}
+</details>
+{% if card.saved %}
+  {% with error='', url=result.answer.review_url %}
+    {% include "content_weights_result.html" %}
+  {% endwith %}
+{% elif history %}
+<p class="chat-local-outcome">{{ t('Not approved yet') }}</p>
+{% endif %}

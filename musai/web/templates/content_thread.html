@@ -162,6 +162,8 @@
       {{ sega_review(job, history=true) }}
       {% elif result.dates %}
       {{ dates_review(job) }}
+      {% elif result.weights %}
+      {% with history=true %}{% include "content_weights_review.html" %}{% endwith %}
       {% elif result.partials %}
       {% include "content_partials_review.html" %}
       {% if result.partials.saved %}
@@ -170,7 +172,7 @@
         {% endwith %}
       {% endif %}
       {% else %}
-      {% set local = result.gradebook or result.mapping or result.weights %}
+      {% set local = result.gradebook or result.mapping %}
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}

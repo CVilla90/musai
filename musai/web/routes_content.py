@@ -584,6 +584,84 @@ def start_backup(request: Request, course_id: int, job_id: int, csrf: str = Form
                                       headers={"Cache-Control": "no-store"})
 
 
+def _restore_owner(request: Request, course_id: int, job_id: int, csrf: str | None):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if csrf is not None and not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    _job(professor.email, course.id, job_id)  # 404 for a turn that is not this course's
+    return professor, course
+
+
+def _restore_status(request: Request, professor, course, job_id: int, error: str = ""):
+    """The restore card after the pick: the check's progress, then what would be deleted and the typed phrase,
+    then the restore job's own card; or a refusal, in the professor's language (task 23 step 8B)."""
+    from musai import i18n
+    from musai.assistant import course_restores
+    from musai.web.app import templates
+
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course.id}/workspace/content?proposal={job_id}#content-proposal",
+                                status_code=303)
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get("restore") or {}
+    lang = current(request)
+    typed = course_restores.phrase(card, lang) if card.get("group") else ""
+    message = i18n.translate(error, lang, phrase=typed, group=course.group_code) if error else ""
+    return templates.TemplateResponse(request, "content_restore_status.html", {
+        "course": course, "card": card, "state": course_restores.check_state(professor, course, card) if card else
+        {"state": "none"}, "error": message, "phrase": typed, "csrf": _csrf(professor.id, course.id),
+        "assistant_url": f"/courses/{course.id}/content-assistant", "content_job": {"id": job_id}},
+        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/restore/check")
+def check_restore(request: Request, course_id: int, job_id: int, csrf: str = Form(...), file: str = Form("")):
+    """The professor picked a backup on the restore card: the Management page's read-only safety check runs on it."""
+    from musai.assistant import course_restores
+    from musai.web import routes_transfer
+
+    professor, course = _restore_owner(request, course_id, job_id, csrf)
+
+    def begin_check(path: str) -> int:
+        professor_id, target = professor.id, course.id
+        return jobs.start(jobs.COURSE_RESTORE + ":check", owner=professor.email,
+                          params={"target": target, "archive": path, "group": course.group_code,
+                                  "via": "course_assistant"},
+                          work=lambda check_job: routes_transfer._check_work(check_job, professor_id, target, path))
+
+    error, _ = course_restores.choose(professor, course, job_id, file, begin_check)
+    return _restore_status(request, professor, course, job_id, error)
+
+
+@router.get("/{job_id}/restore/status")
+def restore_status(request: Request, course_id: int, job_id: int):
+    professor, course = _restore_owner(request, course_id, job_id, None)
+    return _restore_status(request, professor, course, job_id)
+
+
+@router.post("/{job_id}/restore/run")
+def run_restore(request: Request, course_id: int, job_id: int, csrf: str = Form(...), phrase: str = Form(""),
+                safety: str = Form("")):
+    """🔴 The live one: after the check, the typed RESTORE {group} starts the restore job, which deletes the
+    course's contents and restores the backup (with the safety backup first unless switched off)."""
+    from musai.assistant import course_restores
+    from musai.web import routes_transfer
+
+    professor, course = _restore_owner(request, course_id, job_id, csrf)
+
+    def begin_restore(path: str, check_job: int, keep_safety: bool, force: bool, offered: dict) -> int:
+        professor_id, target = professor.id, course.id
+        return jobs.start(jobs.COURSE_RESTORE, owner=professor.email,
+                          params={"target": target, "group": course.group_code, "archive": path,
+                                  "via": "course_assistant", "safety_backup": keep_safety, "moodle": offered},
+                          work=lambda restore_job: course_restores.work(
+                              restore_job, professor_id, target, path, check_job, safety=keep_safety, force=force,
+                              restore_work=routes_transfer._restore_work, expect=offered))
+
+    error, _ = course_restores.restore(professor, course, job_id, phrase, safety == "yes", begin_restore)
+    return _restore_status(request, professor, course, job_id, error)
+
+
 @router.post("/{job_id}/partials/apply")
 def apply_partials(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
     """Approve the chat's partials card: saved in MUS+AI through the partial page's functions (task 23 step 5)."""
@@ -1247,6 +1325,16 @@ def _backup(job_id, professor, course, params):
                                   chat_job=job_id)
 
 
+def _restore(job_id, professor, course, params):
+    """A backup of a whole course put into this one: a card to pick the backup, a read-only check, then a typed
+    phrase (task 23 step 8B)."""
+    from musai.assistant import course_restores
+
+    trace(job_id, "restore_offered", course_id=course.id, result={"route": "restore"}, message="Reading your backups…")
+    return course_restores.propose(professor=professor, course=course, prompt=params["prompt"],
+                                   lang=params.get("language") or "en", chat_job=job_id)
+
+
 def _message(job_id, professor, course, params, memory):
     """A message to students: a card to approve and then confirm; sent live from the card (task 23 step 7A)."""
     from musai.assistant import course_messages
@@ -1402,6 +1490,8 @@ def _propose(job_id, professor_id, params):
                 return _message(job_id, professor, course, params, memory)
             if kind == course_reader.BACKUP:
                 return _backup(job_id, professor, course, params)
+            if kind == course_reader.RESTORE:
+                return _restore(job_id, professor, course, params)
             if kind == course_reader.GRADING:
                 # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
                 return _grading(job_id, professor, course, params, memory)

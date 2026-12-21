@@ -12,7 +12,7 @@ second copy of the page.
 """
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlmodel import Session
 
 from musai.coursebuild import hub, hub_store, jobs
@@ -20,13 +20,41 @@ from musai.coursebuild.render import lint
 from musai.db import engine
 from musai.models import Course
 from musai.web.app import templates
-from musai.web.deps import current_professor, my_course
+from musai.web.deps import current_professor, my_course, owned_job
 from musai.web.language import current
 
 router = APIRouter()
 
 # The hub belongs at the very top of the course, which is Moodle's section 0.
 HUB_SECTION = 0
+
+
+@router.get("/jobs/{job_id}", response_class=HTMLResponse)
+def job_progress(request: Request, job_id: int):
+    """Poll fragment for a publish job: the real steps the browser job has reached so far.
+
+    The Home page's publish, from the page or from the chat card, is the one publish left (the Course
+    Builder that also used it was retired on December 21, 2026: the chat writes content now)."""
+    return templates.TemplateResponse(request, "job_progress.html", {
+        "request": request, "job": owned_job(request, jobs.get_job(job_id)),
+        "job_id": job_id, "course": None,
+    })
+
+
+# ── retired pages (December 21, 2026): the Course Assistant chat in each course does what they did ──
+
+@router.get("/assistant")
+def retired_assistant():
+    """The side assistant: its questions are answered by each course's chat."""
+    return RedirectResponse("/", status_code=303)
+
+
+@router.get("/courses/{course_id}/build")
+def retired_builder(request: Request, course_id: int):
+    """The Course Builder: the chat creates and changes content, reviewed on its card."""
+    with Session(engine) as sess:
+        my_course(request, sess, course_id)  # another professor's course is a 404, as everywhere
+    return RedirectResponse(f"/courses/{course_id}", status_code=303)
 
 
 def _context(request: Request, course: Course, data: dict, **extra) -> dict:

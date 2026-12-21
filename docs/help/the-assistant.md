@@ -6,7 +6,9 @@ applies_to: musai
 keywords: assistant, ai, chat, ask, analyst, questions, help, what can you do, participation, desertion, dropout, disengagement, exam, deserción
 ---
 
-At `/assistant`. Ask about your groups in English or Spanish.
+In each course's **Course Assistant**, the prompt box on the course's first tab. Ask about your groups in
+English or Spanish. (The separate assistant page was retired on December 21, 2026: the course chat answers
+the same questions, and it can also make changes, each one on a card you approve.)
 
 ## What it can answer
 

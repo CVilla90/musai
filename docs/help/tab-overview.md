@@ -34,8 +34,6 @@ it can help. Typically that is one of
 - no gradebook imported — go to **Grading** to refresh it;
 - activities read but not assigned to a partial — the grade engine cannot run until they are.
 
-It also links to the **Course Builder**, the AI writing surface described in
-`build-content-with-ai`.
 
 ## The student count is a date, not a fact
 

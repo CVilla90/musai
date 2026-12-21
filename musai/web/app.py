@@ -429,7 +429,7 @@ def _search_key(value: str) -> str:
     return normalize("NFKD", value.casefold()).encode("ascii", "ignore").decode("ascii")
 
 
-from musai.web import (routes_admin, routes_assistant, routes_build, routes_content, routes_course,  # noqa: E402
+from musai.web import (routes_admin, routes_content, routes_course,  # noqa: E402
                        routes_dates, routes_gradebook, routes_grader, routes_hub, routes_messages,
                        routes_partial, routes_settings, routes_special_exams, routes_syllabus, routes_transfer,
                        routes_weights)
@@ -446,8 +446,6 @@ app.include_router(routes_weights.router)
 app.include_router(routes_content.router)
 app.include_router(routes_syllabus.router)
 app.include_router(routes_partial.router)
-app.include_router(routes_assistant.router)
-app.include_router(routes_build.router)
 app.include_router(routes_hub.router)
 app.include_router(routes_dates.router)
 app.include_router(routes_grader.router)

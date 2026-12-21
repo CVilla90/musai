@@ -44,28 +44,15 @@ def test_history_uses_native_roles():
     assert contents[0]['parts'][0]['text'] == 'student 123456'
 
 
-def test_route_passes_history_and_rejects_bad_context_before_ai(monkeypatch, sign_in):
-    import re
+def test_the_retired_side_assistant_and_builder_send_old_links_to_the_courses(sign_in):
+    """Retired December 21, 2026 (the owner): each course's chat answers and writes. No AI runs here."""
     from fastapi.testclient import TestClient
     from musai.web.app import app
-    from musai.web import routes_assistant as routes
-    client = sign_in(TestClient(app))
-    monkeypatch.setattr(routes, '_me', lambda request: ('owner', False, 'en'))
-    calls = []
-    def fake_ask(q, **kwargs):
-        calls.append((q, kwargs))
-        return {'answer': 'Partial 1: 8', 'tools': [], 'ok': True}
-    monkeypatch.setattr(routes, 'ask', fake_ask)
-    first = client.post('/assistant/ask', data={'q': 'Student 123456?'})
-    assert first.status_code == 200
-    assert first.headers['cache-control'] == 'no-store'
-    token = re.search('data-history="([^"]+)"', first.text).group(1)
-    second = client.post('/assistant/ask', data={'q': 'And the second?', 'history': token})
-    assert second.status_code == 200
-    assert calls[1][1]['history'] == [['Student 123456?', 'Partial 1: 8']]
-    assert client.post('/assistant/ask', data={'q': 'x', 'history': 'bad'}).status_code == 400
-    assert client.post('/assistant/ask', data={'q': 'x' * 2001}).status_code == 422
-    assert len(calls) == 2
+    client = sign_in(TestClient(app, follow_redirects=False))
+    assert client.get('/assistant').headers['location'] == '/'
+    assert client.post('/assistant/ask', data={'q': 'x'}).status_code in (404, 405)
+    assert client.get('/courses/987654321/build').status_code == 404  # not this professor's course
+    assert client.post('/courses/987654321/build/publish', data={}).status_code in (404, 405)
 
 
 def test_new_tool_schema_is_accepted_by_installed_sdk():

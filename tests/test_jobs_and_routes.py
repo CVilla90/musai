@@ -20,8 +20,7 @@ from musai.models import JobRequest
 
 
 @pytest.mark.parametrize("page, data", [
-    ("build", {"html": "<p>Welcome</p>", "section": "1"}),
-    ("hub", {}),
+    ("hub", {}),  # the Course Builder's publish was retired on December 21, 2026
 ])
 def test_publish_forms_require_explicit_publish_intent(sign_in, my_course, monkeypatch, page, data):
     from musai.web.app import app

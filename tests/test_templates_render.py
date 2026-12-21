@@ -27,7 +27,7 @@ COURSE_PAGES = [
     "course_grader.html", "course_grader_activity.html",
     "course_transfer.html", "course_dates.html", "course_hub.html",
     "course_messages.html", "partial_grades.html", "sega_dryrun.html",
-    "course_build.html", "course_weights.html",
+    "course_weights.html",
 ]
 
 #: Accent keys `base.html` defines a `[data-feature]` block for. A page declaring anything else

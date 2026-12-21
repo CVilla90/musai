@@ -424,27 +424,9 @@ CATALOGUE: dict[str, str] = {
     "Review existing adjustment": "Revisar ajuste existente",
     "No recovery window prepared": "No hay una ventana de recuperación preparada",
     "Prepare recovery with the local runner to preserve grades and check live deadlines first.": "Prepara la recuperación con el ejecutor local para conservar las calificaciones y verificar primero las fechas en Moodle.",
-    "Scrollable table": "Tabla con desplazamiento",
-    "Ask about students, grades, or MUS+AI. Pick a starter and make it yours.": "Pregunta sobre estudiantes, calificaciones o MUS+AI. Elige una idea y adáptala.",
-    "Student grades": "Calificaciones de un estudiante",
-    "Group overview": "Resumen de un grupo",
-    "Who's at risk?": "¿Quién está en riesgo?",
-    "Compare partials": "Comparar parciales",
-    "How do I…?": "¿Cómo puedo…?",
-    "Show activity grades for [student name or ID] in Parcial 1.": "Muéstrame las calificaciones por actividad de [nombre o matrícula] en Parcial 1.",
-    "How is [group] doing?": "¿Cómo va [grupo]?",
-    "Who is at risk in [group]?": "¿Quién está en riesgo en [grupo]?",
-    "Compare partials for [group].": "Compara los parciales de [grupo].",
-    "How do I [task] in MUS+AI?": "¿Cómo puedo [tarea] en MUS+AI?",
-    "Conversation expired. Refresh the page to start again.": "La conversación expiró. Recarga la página para empezar de nuevo.",
-    "Remembers up to 6 recent exchanges. Refresh to start fresh.": "Recuerda hasta 6 intercambios recientes. Recarga para empezar de nuevo.",
     "Queued": "En espera",
-    "Response unavailable. Copy your message to try again; queued messages were not sent.": "No se pudo completar la respuesta. Copia tu mensaje para intentarlo de nuevo; los mensajes en espera no se enviaron.",
-    "Queue is full. Wait for a response before sending more.": "La cola está llena. Espera una respuesta antes de enviar más mensajes.",
-    "Older context was dropped to keep this conversation lightweight.": "Se omitió el contexto más antiguo para mantener ligera esta conversación.",
     # ── the shell: nav, badges, the meter, the loader ────────────────────────────────────
     "Courses": "Cursos",
-    "Assistant": "Asistente",
     "Settings": "Ajustes",
     "Sign out": "Cerrar sesión",
     "Working…": "Trabajando…",
@@ -550,7 +532,6 @@ CATALOGUE: dict[str, str] = {
     "Imported course sections": "Secciones importadas del curso",
     "Import the course outline": "Importar la estructura del curso",
     "Course Hub": "Página de inicio del curso",
-    "Course Builder": "Creador de contenido",
     "Set the original dates": "Fijar las fechas originales",
     "Choose when activities open and when on-time work is due.":
         "Elige cuándo se abren las actividades y cuál es la fecha límite de entrega.",
@@ -710,28 +691,8 @@ CATALOGUE: dict[str, str] = {
     "Message and recipients": "Mensaje y destinatarios",
 
     # ── the assistant ────────────────────────────────────────────────────────────────────
-    "← Cockpit": "← Panel",
-    "read-only": "sólo lectura",
-    "No <code>GEMINI_API_KEY</code> set in <code>MUSAI/.env</code> — the assistant is offline.":
-        "No hay <code>GEMINI_API_KEY</code> en <code>MUSAI/.env</code> — el asistente está "
-        "fuera de servicio.",
     # ⚠️ The group code and the partial's name stay exactly as they are: they are what the
     # course is called in Moodle and in SEGA, and a translated example would not match anything.
-    "Ask the assistant…": "Pregúntale al asistente…",
-    "Ask": "Preguntar",
-    "looking it up…": "buscándolo…",
-    "The assistant reads through read-only tools only — your own groups' grades, and MUS+AI's "
-    "help topics. It can never change anything, and it sees no course but yours. For a "
-    "question about the app it answers from a help topic and cites it; if none covers your "
-    "question it says so rather than guessing.":
-        "El asistente lee únicamente con herramientas de sólo lectura — las calificaciones de "
-        "tus propios grupos y los temas de ayuda de MUS+AI. Nunca puede cambiar nada, y no ve "
-        "ningún curso más que los tuyos. Si le preguntas por la aplicación, responde a partir "
-        "de un tema de ayuda y lo cita; si ninguno cubre tu pregunta, lo dice en lugar de "
-        "inventar.",
-    "Today: {req}/{req_cap} requests, {tok}/{tok_cap} tokens":
-        "Hoy: {req}/{req_cap} peticiones, {tok}/{tok_cap} tokens",
-    "{tok} tok · {pct}% of today": "{tok} tok · {pct}% de hoy",
 
     # 🔴 A refusal, and it says what did NOT happen rather than that something went wrong.
     # "No se pudo enviar" would read as a failure worth retrying; the retry is the problem.
@@ -1390,8 +1351,6 @@ CATALOGUE: dict[str, str] = {
         "Revisa las calificaciones guardadas en SEGA antes de volver a guardar.",
     "Marks saved in Moodle": "Puntos guardados en Moodle",
     "Grading selected activities…": "Calificando las actividades seleccionadas…",
-    "Generate preview": "Generar vista previa",
-    "Generate and publish to Moodle": "Generar y publicar en Moodle",
     "Review proposed zero grades": "Revisar calificaciones de cero propuestas",
     "Saves marks in Moodle and refreshes Gradebook.": "Guarda los puntos en Moodle y actualiza el libro de calificaciones.",
     "Grade {count} selected activities?": "¿Calificar {count} actividades seleccionadas?",
@@ -1601,7 +1560,6 @@ CATALOGUE: dict[str, str] = {
     "A few seconds.": "Unos segundos.",
     "A fresh Moodle read verified <strong>{verified} of {total}</strong> intended grades as zero.": "Una nueva consulta de Moodle verificó <strong>{verified} de {total}</strong> calificaciones previstas en 0.",
     "A second or two per activity, so a minute or three for a full course.": "Uno o dos segundos por actividad. El curso completo tarda de uno a tres minutos.",
-    "AI today: {used}/{limit} tok": "IA hoy: {used}/{limit} tok",
     "About fifteen minutes for a 50 MB backup, longer for a big one. Keep this page open until it finishes.": "Unos quince minutos para un respaldo de 50 MB. Si es más grande, tardará más. Mantén esta página abierta hasta que termine.",
     "About thirty seconds. Nothing is written.": "Alrededor de treinta segundos. Esta revisión no guarda cambios.",
     "About you": "Sobre ti",
@@ -1660,7 +1618,6 @@ CATALOGUE: dict[str, str] = {
     "Creating the backup": "Creando el respaldo",
     "Curve": "Ajuste",
     "Dates written": "Fechas guardadas",
-    "Describe the content you want. MUS+AI drafts it, shows you a preview, and can publish it to Moodle.": "Describe el contenido que quieres. MUS+AI prepara un borrador, te muestra una vista previa y puede publicarlo en Moodle.",
     "Do not retry a live save from this message; refresh Moodle first.": "Actualiza Moodle antes de volver a intentar guardar.",
     "Done": "Listo",
     "Download the .mbz": "Descargar el archivo .mbz",
@@ -1760,7 +1717,6 @@ CATALOGUE: dict[str, str] = {
     "Period {period} · exam": "Parcial {period} · examen",
     "Photo link": "Foto (enlace)",
     "Planned changes": "Qué se va a escribir",
-    "Preview — this is what Moodle will show": "Vista previa de cómo se verá en Moodle",
     "Publish failed": "No se pudo publicar",
     "Publish to Moodle": "Publicar en Moodle",
     "Publishing to Moodle…": "Publicando en Moodle…",
@@ -1864,18 +1820,15 @@ CATALOGUE: dict[str, str] = {
     "Usually under a minute.": "Por lo general tarda menos de un minuto.",
     "Usually under a minute. Nothing in the course changes — it downloads the gradebook and reads it.": "Por lo general tarda menos de un minuto. Solo descarga y lee el libro de calificaciones de Moodle.",
     "Waiting for the browser…": "Esperando al navegador…",
-    "What do you want to add?": "¿Qué quieres agregar?",
     "What students can expect from you": "Qué pueden esperar de ti",
     "What students should include so you can respond quickly.": "Qué debe incluir el mensaje para que puedas responder rápido.",
     "What the course is about": "De qué trata el curso",
     "WhatsApp group link": "Grupo de WhatsApp de este grupo",
-    "Where": "Ubicación",
     "Where to find things": "Dónde encontrar las cosas",
     "Wine red": "Vino",
     "Work out what has to change": "Identificar las fechas que deben cambiar",
     "Working": "En curso",
     "Write each activity's dates": "Guardar las fechas de cada actividad",
-    "Writing the content…|Rendering it|Checking it is Moodle-safe": "Redactando el contenido…|Preparando la vista previa|Revisando la compatibilidad con Moodle",
     "Writing the dates": "Guardando las fechas",
     "Yes — back up {course} now": "Sí, respaldar {course} ahora",
     "Your WhatsApp number": "Tu WhatsApp",
@@ -1893,7 +1846,6 @@ CATALOGUE: dict[str, str] = {
     "carries user data": "Contiene datos de usuarios",
     "date unknown": "fecha desconocida",
     "day(s)": "día(s)",
-    "e.g. a welcome banner for the August–December 2026 semester": "p. ej., un banner de bienvenida para el semestre agosto–diciembre de 2026",
     "e.g. cultural event": "p. ej., evento cultural",
     "enter once": "se escribe una vez",
     "grading scheme": "esquema de evaluación",
@@ -1903,7 +1855,6 @@ CATALOGUE: dict[str, str] = {
     "no activities assigned →": "sin actividades asignadas →",
     "no curve applied": "sin ajuste de calificaciones",
     "only {course}": "solo {course}",
-    "or edit your description above and generate again": "o edita la descripción y vuelve a generar el contenido",
     "partial grades stored": "calificaciones parciales guardadas",
     "pts": "pts",
     "reading exact grades|grade' = √(grade/10)×10|preserving manual overrides|writing finals + audit": "leyendo calificaciones exactas|nota ajustada = √(nota/10)×10|conservando ajustes manuales|guardando calificaciones finales y registro",
@@ -1947,7 +1898,6 @@ CATALOGUE: dict[str, str] = {
     "{count} wk": "{count} sem",
     "{field} = (disabled)": "{field} = (desactivado)",
     "{suggested} of {total} unassigned activities have suggestions below.": "Las sugerencias de abajo cubren {suggested} de {total} actividades sin asignar.",
-    "{used}/{limit} requests today": "{used}/{limit} solicitudes hoy",
     "{written} saved · {unchanged} unchanged": "{written} guardadas · {unchanged} sin cambios",
     "· hidden": "· oculta",
     "↷ Shift dates": "↷ Recorrer",
@@ -2716,13 +2666,6 @@ CATALOGUE: dict[str, str] = {
     "Refresh backups and recent jobs": "Actualizar respaldos y trabajos recientes",
 
     # Workspace · Authoring
-    "Topic {number}": "Tema {number}",
-    "Publish without reviewing a preview": "Publicar sin revisar una vista previa",
-    "MUS+AI will generate new content and publish it immediately. This skips review and any earlier preview.": "MUS+AI generará contenido nuevo y lo publicará de inmediato, sin revisión y sin usar la vista previa anterior.",
-    "Writing the content…": "Redactando el contenido…",
-    "The preview did not arrive. Check the description and generate it again.": "No se recibió la vista previa. Revisa la descripción y vuelve a generarla.",
-    "MUS+AI could not generate the content.": "MUS+AI no pudo generar el contenido.",
-    "The description or destination changed. Generate a new preview before publishing.": "Cambió la descripción o el destino. Genera una nueva vista previa antes de publicar.",
     "Return to the unsaved edit": "Volver a la edición sin guardar",
     "MUS+AI lost track of the draft. Reload the course to check for a plan before requesting another one.": "MUS+AI perdió el seguimiento del borrador. Recarga el curso para ver si ya hay un plan antes de pedir otro.",
     "By default, MUS+AI drafts the plan locally. You can review it before anything is created in Moodle.": "De forma predeterminada, MUS+AI prepara el plan localmente. Puedes revisarlo antes de crear contenido en Moodle.",

@@ -45,11 +45,13 @@ and did not save, that edit is not in what goes out.
 **Publicar en Moodle** saves the page to Moodle. Republishing updates the same page in place.
 MUS+AI asks for explicit approval before replacing a page written outside MUS+AI.
 
-## The Hub is not the Builder
+## Change it from the Course Assistant too
 
-The Content tab is a document you own and come back to. The **Course Builder**
-(`build-content-with-ai`) is generative: you describe something, an AI writes it, you publish it
-once. Different jobs, deliberately separate surfaces.
+Ask in the course's chat, for example *change the WhatsApp group link to https://chat.whatsapp.com/…* or
+*cambia el color de la portada a verde*. The card shows each field before and after, and says when a field is
+part of your profile (your name, photo, WhatsApp number: every course's home page shares them). **Approve and
+publish** saves the change here and publishes this course's home page in Moodle. A top section written outside
+MUS+AI is never replaced from the chat: publish it from this page, which asks for that approval.
 
 ## After publishing, look at the course
 

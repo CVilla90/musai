@@ -34,6 +34,8 @@
   </div>
 </header>
 
+{% if desktop_app %}{% include "desktop_waiting.html" %}{% endif %}
+
 <details class="course-filters">
   <summary class="course-filter-toggle">
     {{ icon("weights") }} {{ t("Filters") }}

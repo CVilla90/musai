@@ -1,0 +1,32 @@
+{% set working = job and job.running and not job.stale %}
+<div id="check-{{ name }}" class="py-3"
+     {% if working %}hx-get="/desktop/browser/{{ job.id }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  <div class="account-row">
+    <strong>{% if name == 'browser' %}{{ t("Browser") }}{% elif name == 'internet' %}{{ t("Moodle") }}{% else %}{{ t("Disk space") }}{% endif %}</strong>
+    {% if not working %}
+    <span class="chip {{ 'chip-ok' if result.ok else 'chip-warning' }}">{% if result.ok %}{{ t("Ready") }}{% else %}{{ t("Needs attention") }}{% endif %}</span>
+    {% endif %}
+  </div>
+  {% if name == 'browser' %}
+    {% if working %}
+    <p class="account-hint">{{ t("Downloading a browser for MUS+AI. This can take a few minutes.") }}</p>
+    {% elif result.ok %}
+    <p class="account-hint">{% if result.edge %}{{ t("MUS+AI will use the Microsoft Edge on this computer, in the background.") }}{% else %}{{ t("MUS+AI will use its own browser, in the background.") }}{% endif %}</p>
+    {% else %}
+    <p class="account-hint">{% if result.error %}{{ msg(result.error) }}{% else %}{{ t("MUS+AI could not use Microsoft Edge on this computer. It can download its own browser instead (about 120 MB).") }}{% endif %}</p>
+    <button type="button" class="btn btn-ghost mt-2" hx-post="/desktop/browser" hx-target="#check-browser" hx-swap="outerHTML">{{ t("Download the browser") }}</button>
+    {% endif %}
+  {% elif name == 'internet' %}
+    {% if result.ok %}
+    <p class="account-hint">{{ t("Your Moodle spaces answer.") }}</p>
+    {% elif result.all %}
+    <p class="account-hint">{{ t("None of your Moodle spaces answer. Check your internet connection.") }}</p>
+    {% else %}
+    <p class="account-hint">{{ t("These spaces don't answer right now: {hosts}. The others work.", hosts=result.silent|join(', ')) }}</p>
+    {% endif %}
+  {% elif result.ok %}
+    <p class="account-hint">{{ t("{n} GB free.", n=result.free_gb) }}</p>
+  {% else %}
+    <p class="account-hint">{{ t("Only {n} GB free. Free at least 1 GB so MUS+AI can save its data.", n=result.free_gb) }}</p>
+  {% endif %}
+</div>

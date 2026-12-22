@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from musai import i18n, jobs, metering, professors as prof_store
+from musai import i18n, jobs, metering, paths, professors as prof_store
 from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
@@ -50,7 +50,7 @@ _browser_log = logging.getLogger("uvicorn.error")
 #: they stay English forever; the labels have to be translated, and a label translated here
 #: would have to go through `t(variable)` in the template — which the translation audit cannot
 #: see, so it would render English on a Spanish page with every check still green.
-TABS = ("passwords", "moodle", "usage", "language", "install")
+TABS = ("passwords", "moodle", "usage", "language", "computer" if paths.MODE == paths.DESKTOP else "install")
 
 
 def _templates():
@@ -86,6 +86,11 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
         # 🔴 Scoped to `prof.email`, not to a shared constant. The whole point of the Usage tab
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
         spend = metering.credit(sess, prof.email, is_admin=prof.is_admin) if tab == "usage" else None
+    computer = None
+    if tab == "computer":
+        from musai.web.routes_desktop import computer_settings
+
+        computer = computer_settings()
     mode, checked = moodle_selection or ("portal" if not sources or PORTAL in sources else "direct", sources)
     return _templates().TemplateResponse(
         request, "settings.html",
@@ -114,6 +119,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "tab": tab,
             "tabs": TABS,
             "spend": spend,
+            "computer": computer,
             "usage_enforced": settings.usage_enforce,
             # 🔴 The RAW column, not the resolved language. The Language tab has to be able to
             # say "you have never chosen" — which is a different state from "you chose

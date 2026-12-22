@@ -13,6 +13,9 @@ While it is off:
 When it is turned on again, grading runs that came due while it was off go to "needs review"
 instead of running late (`scheduled_grading.tick`). Late windows that already closed expire on
 their own.
+
+In the desktop app there is no owner's switch and it is always on: work runs on the professor's own
+computer, catches up when the computer was off, and asks first (`musai/desktop/scheduler.py`).
 """
 
 import json
@@ -21,7 +24,7 @@ from typing import Optional
 
 from sqlmodel import Session
 
-from musai import audit
+from musai import audit, paths
 from musai.db import engine
 from musai.models import AppSetting
 
@@ -30,6 +33,8 @@ KEY = "scheduled_work"
 
 def status(sess: Optional[Session] = None) -> dict:
     """`{"enabled": bool, "since": datetime | None}`. No row, or an unreadable one, means off."""
+    if paths.MODE == paths.DESKTOP:
+        return {"enabled": True, "since": None}
     if sess is None:
         with Session(engine) as own:
             return status(own)

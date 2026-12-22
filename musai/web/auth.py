@@ -67,6 +67,8 @@ oauth.register(
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+#: The trip to Google. Left out of the desktop app, which signs in through the cloud.
+google_router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +321,7 @@ def authorize_kwargs(*, any_account: bool) -> dict:
     return {"hd": settings.allowed_email_domain or None}
 
 
-@router.get("/login")
+@google_router.get("/login")
 async def login(request: Request):
     if not settings.auth_configured:
         raise HTTPException(503, f"Sign-in is not configured: {', '.join(missing_config())}")
@@ -336,7 +338,7 @@ async def login(request: Request):
     return resp
 
 
-@router.get("/google/callback")
+@google_router.get("/google/callback")
 async def callback(request: Request):
     t_cb = time.monotonic()
     t_login = request.session.pop("_t_login", None)

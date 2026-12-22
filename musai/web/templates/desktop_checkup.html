@@ -1,0 +1,24 @@
+{% extends "account_base.html" %}
+{% set nav_section = 'settings' %}
+{% block title %}{{ t("Checkup") }} · {% endblock %}
+
+{% block account_content %}
+<header class="account-header">
+  <div>
+    <h1>{{ t("Is this computer ready?") }}</h1>
+    <p class="account-hint">{{ t("MUS+AI checks what it needs to work on your computer. It takes a few seconds.") }}</p>
+  </div>
+</header>
+<div class="card-flat account-panel max-w-2xl" aria-live="polite">
+  {% for name in checks %}
+  <div id="check-{{ name }}" hx-get="/desktop/checkup/{{ name }}" hx-trigger="load" hx-swap="outerHTML" class="py-3">
+    <strong>{% if name == 'browser' %}{{ t("Browser") }}{% elif name == 'internet' %}{{ t("Moodle") }}{% else %}{{ t("Disk space") }}{% endif %}</strong>
+    <p class="account-hint">{{ t("Checking…") }}</p>
+  </div>
+  {% endfor %}
+</div>
+<div class="account-actions mt-5">
+  <a href="/" class="btn btn-accent">{{ t("Continue") }}</a>
+  <a href="/desktop/checkup" class="btn btn-ghost">{{ t("Check again") }}</a>
+</div>
+{% endblock %}

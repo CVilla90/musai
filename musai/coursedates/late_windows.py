@@ -13,7 +13,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from musai import jobs
+from musai import jobs, paths
 from musai.config import settings
 from musai.db import engine
 from musai.grading.recovery import score
@@ -22,7 +22,8 @@ from musai.moodle_spaces import PORTAL, course_host
 from musai.sega_periods import normalized
 
 LOG = logging.getLogger(__name__)
-RETRY = timedelta(minutes=10)
+#: A professor's own computer checks less often: each check opens a browser for about 30 seconds.
+RETRY = timedelta(minutes=30 if paths.MODE == paths.DESKTOP else 10)
 MONTHS = {name: index for index, tokens in enumerate((
     "jan january ene enero", "feb february febrero", "mar march marzo", "apr april abr abril",
     "may mayo", "jun june junio", "jul july julio", "aug august ago agosto", "sep sept september septiembre",
@@ -173,29 +174,42 @@ def _open(activity_id):
             sess.commit()
 
 
-def tick():
+def due_windows(*, professor_id=None):
+    """Expire the windows whose time has passed, and return the activities to check now, oldest first."""
     now = datetime.utcnow()
     with Session(engine) as sess:
         sess.execute(update(LateActivityWindow).where(LateActivityWindow.state == "waiting",
                      LateActivityWindow.closes_at <= now).values(state="expired"))
-        activity_ids = list(sess.exec(select(LateActivityWindow.activity_id).where(
-            LateActivityWindow.state == "waiting", LateActivityWindow.due_at < now,
-            LateActivityWindow.check_at <= now).order_by(LateActivityWindow.check_at).limit(10)))
+        query = select(LateActivityWindow.activity_id).where(
+            LateActivityWindow.state == "waiting", LateActivityWindow.due_at < now, LateActivityWindow.check_at <= now)
+        if professor_id is not None:
+            query = query.where(LateActivityWindow.professor_id == professor_id)
+        activity_ids = list(sess.exec(query.order_by(LateActivityWindow.check_at).limit(10)))
         sess.commit()
-    for activity_id in activity_ids:
-        now = datetime.utcnow()
-        with Session(engine) as sess:
-            lease = sess.execute(update(LateActivityWindow).where(
-                LateActivityWindow.activity_id == activity_id, LateActivityWindow.state == "waiting",
-                LateActivityWindow.check_at <= now, LateActivityWindow.closes_at > now
-            ).values(check_at=now + RETRY))
-            sess.commit()
-            if lease.rowcount != 1:
-                continue
-        try:
-            _open(activity_id)
-        except Exception as exc:
-            LOG.warning("Late window check for activity %s could not complete (%s)", activity_id, type(exc).__name__)
+    return activity_ids
+
+
+def check(activity_id):
+    """Check one due activity in Moodle and open its late window if its on-time marks are captured.
+    Never raises. Nobody else checks it again until RETRY has passed."""
+    now = datetime.utcnow()
+    with Session(engine) as sess:
+        lease = sess.execute(update(LateActivityWindow).where(
+            LateActivityWindow.activity_id == activity_id, LateActivityWindow.state == "waiting",
+            LateActivityWindow.check_at <= now, LateActivityWindow.closes_at > now
+        ).values(check_at=now + RETRY))
+        sess.commit()
+        if lease.rowcount != 1:
+            return
+    try:
+        _open(activity_id)
+    except Exception as exc:
+        LOG.warning("Late window check for activity %s could not complete (%s)", activity_id, type(exc).__name__)
+
+
+def tick():
+    for activity_id in due_windows():
+        check(activity_id)
 
 
 #: Minimum seconds between request-driven checks in one process.

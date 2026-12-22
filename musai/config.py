@@ -89,10 +89,12 @@ class Settings(BaseSettings):
     # cushion draws it down. At zero, AI actions are refused; courses and grades never are.
     credit_user_micro_usd: int = 1_000_000     # $1.00
     credit_admin_micro_usd: int = 10_000_000   # $10.00
-    usage_enforce: bool = True
+    # On the desktop the cloud keeps the credit; the daily token limits above still apply there.
+    usage_enforce: bool = not _DESKTOP
     # New professors wait for the owner's approval before they can use the cockpit
     # (musai/access.py). Turning this off lets every verified professor in, as before.
-    access_review: bool = True
+    # On the desktop the cloud reviews who may sign in.
+    access_review: bool = not _DESKTOP
 
     # The once-a-minute loop for scheduled grading and late windows kept the database awake
     # between visits. Off by default: the checks run after signed-in requests instead
@@ -139,7 +141,7 @@ class Settings(BaseSettings):
     # and no bypass list — a permissive rail is worse than none. Google's `hd` parameter only
     # hints the account chooser; this value is what actually refuses, server-side.
     allowed_email_domain: str = "uach.mx"
-    admin_email: str = "professor@uach.mx"
+    admin_email: str = "" if _DESKTOP else "professor@uach.mx"
     admin_panel_password_hash: str = ""
 
     # 🔴 Recovery addresses — the answer to "the university owns my admin account, not me".
@@ -174,6 +176,8 @@ class Settings(BaseSettings):
 
     @property
     def auth_configured(self) -> bool:
+        if _DESKTOP:  # signing in happens through the cloud, which holds the Google credentials
+            return bool(self.session_secret)
         return bool(self.google_client_id and self.google_client_secret and self.session_secret)
 
     @property

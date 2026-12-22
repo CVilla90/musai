@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 
 from musai import jobs
+from musai.automation import browser_flags
 from musai.coursedates.late_windows import _local, _utc
 from musai.db import engine
 from musai.grading import automatic, queue, sega_preview
@@ -309,7 +310,8 @@ def _work(job_id, run_id):
     from musai.automation.sega_writer import SaveRefused
 
     try:
-        result = _result_for_run(job_id, run_id)
+        with browser_flags.gently():
+            result = _result_for_run(job_id, run_id)
     except (ValueError, SaveRefused) as exc:
         result = {"ok": False, "error": str(exc)}
     except Exception as exc:
@@ -346,12 +348,18 @@ def _settle_interrupted(sess) -> int:
     return settled
 
 
-def tick():
-    from musai import scheduled_work
-
+def settle():
+    """Send runs that a restart cut off to review."""
     with Session(engine) as sess:
         if _settle_interrupted(sess):
             sess.commit()
+
+
+def tick():
+    from musai import scheduled_work
+
+    settle()
+    with Session(engine) as sess:
         since = scheduled_work.status(sess)["since"]
         if since is not None:
             # Came due while scheduled work was off: never run late, ask the professor instead.

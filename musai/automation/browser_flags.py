@@ -11,15 +11,45 @@ including ones written later. ``install()`` wraps Playwright's ``BrowserType.lau
   launch is tried once with Playwright's browser, so a job never fails for that alone.
 
 With both empty (the default, and the owner's PC) nothing is wrapped.
+
+On the desktop, scheduled work also runs its browser at a lower priority (``gently``), so a
+professor using the computer for something else doesn't feel it.
 """
 
 from __future__ import annotations
 
 import logging
 import shlex
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+from musai import paths
 
 _MARK = "_musai_extra_args"
 _log = logging.getLogger("uvicorn.error")
+
+
+_gently: ContextVar[bool] = ContextVar("musai_gently", default=False)
+
+
+@contextmanager
+def gently():
+    """Browsers launched inside this block give way to the professor's own programs."""
+    token = _gently.set(True)
+    try:
+        yield
+    finally:
+        _gently.reset(token)
+
+
+def _give_way() -> None:
+    """Lower Playwright's helper program just before it starts the browser, which inherits it."""
+    from musai.desktop import win
+
+    try:
+        win.lower_children("node.exe")
+    except OSError:  # only a courtesy: never a reason to fail the work
+        _log.info("the browser runs at normal priority")
 
 
 def flags(raw: str) -> list[str]:
@@ -45,6 +75,8 @@ def install(raw: str | None = None, channel: str | None = None) -> list[str]:
         return []
 
     def launch(self, *args, **kwargs):
+        if _gently.get() and paths.MODE == paths.DESKTOP:
+            _give_way()
         if extra:
             kwargs["args"] = [*(kwargs.get("args") or []), *extra]
         if not channel or kwargs.get("channel") or kwargs.get("executable_path"):

@@ -1,0 +1,15 @@
+{% set tasks = desktop_waiting() %}
+{% if tasks %}
+<style>
+.desktop-tasks li { padding: .4rem 0; }
+.desktop-tasks span { display: block; color: var(--muted); font-size: .9rem; }
+</style>
+<section class="card-flat p-4 mb-5" aria-labelledby="desktop-waiting-title">
+  <h2 id="desktop-waiting-title" class="font-semibold text-ink">{{ t('Scheduled work is ready to start') }}</h2>
+  <form method="post" action="/desktop/ask" class="mt-2">
+    <input type="hidden" name="back" value="home">
+    {% include "desktop_tasks.html" %}
+    <button type="submit" name="intent" value="start" class="btn btn-accent mt-3">{{ t('Start now') }}</button>
+  </form>
+</section>
+{% endif %}

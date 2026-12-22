@@ -298,9 +298,28 @@ def job_messages() -> set[str]:
     return out
 
 
+def desktop_messages() -> set[str]:
+    """What the desktop app says from Python: `say(…)`, `both(…)`, a Settings notice, a job's `error`
+    and the reason its database can't be opened."""
+    out: set[str] = set()
+    package = Path(__file__).resolve().parents[1]
+    for path in (*sorted((package / "desktop").glob("*.py")), package / "web" / "routes_desktop.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            values = []
+            if isinstance(node, ast.Call):
+                name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+                if name in ("say", "_settings", "both") or name.startswith("Database"):
+                    values = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in ("notice", "error"))]
+            elif isinstance(node, ast.Dict):
+                values = [value for key, value in zip(node.keys, node.values)
+                          if isinstance(key, ast.Constant) and key.value == "error"]
+            out |= {value.value for value in values if isinstance(value, ast.Constant) and value.value}
+    return out
+
+
 def all_calls() -> set[str]:
     """Every translatable string in the app: template literals plus the Python-side tables."""
-    used: set[str] = set(python_strings())
+    used: set[str] = set(python_strings()) | desktop_messages()
     for path in templates():
         used |= calls(path.read_text(encoding="utf-8"))
     return used

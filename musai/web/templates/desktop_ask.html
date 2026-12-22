@@ -1,0 +1,53 @@
+<!doctype html>
+{% from "chrome.html" import load_theme with context %}
+<html lang="{{ lang() }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ brand_name }}</title>
+{{ load_theme() }}
+<style>
+{% include "theme_palette.css" %}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+       font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+main { flex: 1; overflow: auto; padding: 1.1rem 1.25rem .5rem; }
+h1 { font-size: 1.1rem; margin: 0 0 .5rem; }
+p { margin: 0 0 .6rem; }
+.desktop-tasks { list-style: none; margin: 0; padding: 0; }
+.desktop-tasks li { padding: .55rem 0; border-top: 1px solid var(--line); }
+.desktop-tasks span { display: block; color: var(--muted); font-size: .9rem; }
+footer { display: flex; gap: .6rem; padding: .8rem 1.25rem 1rem; border-top: 1px solid var(--line); }
+button { flex: 1; min-height: 2.75rem; border-radius: 2rem; border: 1px solid var(--muted); font: inherit; font-weight: 600;
+         background: transparent; color: var(--ink); cursor: pointer; }
+button.start { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+button:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+form { display: contents; }
+</style>
+</head>
+<body>
+{% if deleted %}
+<main>
+  <h1>{{ t('Your data is being deleted') }}</h1>
+  <p>{{ t('MUS+AI closes in a moment. Nothing changed in Moodle or SEGA.') }}</p>
+</main>
+{% elif tasks %}
+<form method="post" action="/desktop/ask">
+  <main>
+    <h1>{{ t('Scheduled work is ready to start') }}</h1>
+    <p>{{ t('You can keep using your computer while it runs.') }}</p>
+    {% include "desktop_tasks.html" %}
+  </main>
+  <footer>
+    <button type="submit" name="intent" value="later">{{ t('Later') }}</button>
+    <button type="submit" name="intent" value="start" class="start">{{ t('Start now') }}</button>
+  </footer>
+</form>
+{% else %}
+<main>
+  <h1>{% if done %}{{ t('Done') }}{% else %}{{ t('Nothing is waiting') }}{% endif %}</h1>
+  <p>{{ t('You can close this window.') }}</p>
+</main>
+{% endif %}
+</body>
+</html>

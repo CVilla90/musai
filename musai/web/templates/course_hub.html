@@ -91,7 +91,7 @@
   <p id="hub-feedback" role="status" tabindex="-1" hidden></p>
   <div id="hub-conflict" class="manage-warning" role="alert" tabindex="-1" hidden>
     <p>{{ t('The home page changed since your preview. Preview it again before publishing.') }}</p>
-    <a class="manage-link" href="/courses/{{ course.id }}/hub" target="_blank" rel="noopener">{{ t('Open the latest preview in a new tab') }} ↗</a>
+    <a class="manage-link" href="/courses/{{ course.id }}/hub" {% if not desktop_app %} target="_blank" rel="noopener">{{ t('Open the latest preview in a new tab') }} ↗{% else %}>{{ t('Open the latest preview') }}{% endif %}</a>
   </div>
   <p id="hub-outdated" class="manage-warning" role="status" hidden>
     {{ t('Save and preview your changes before publishing.') }}

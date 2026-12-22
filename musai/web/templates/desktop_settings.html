@@ -1,0 +1,64 @@
+<form method="post" action="/desktop/settings" class="card-flat account-panel max-w-2xl mb-5">
+  <h2 class="font-semibold text-ink">{{ t("Scheduled work") }}</h2>
+  <p class="text-sm text-muted mt-1 mb-3">{{ t("It runs on this computer while MUS+AI is open, and catches up when you open it later. Closing the window leaves MUS+AI running next to the clock.") }}</p>
+  <label class="flex items-start gap-3 py-2 text-sm text-ink">
+    <input class="mt-1" type="checkbox" name="dont_ask" value="yes"{% if not computer.ask %} checked{% endif %}>
+    <span>
+      <strong>{{ t("Don't ask for confirmation on scheduled tasks") }}</strong>
+      <span class="block text-muted">{{ t("Unticked, MUS+AI asks before it starts. Opening late work is quick and light, so it only asks when your computer is short of memory.") }}</span>
+    </span>
+  </label>
+  <label class="flex items-start gap-3 py-2 text-sm text-ink">
+    <input class="mt-1" type="checkbox" name="startup" value="yes"{% if computer.startup %} checked{% endif %}{% if not computer.startup_available %} disabled{% endif %}>
+    <span>
+      <strong>{{ t("Open MUS+AI when I turn on the computer") }}</strong>
+      <span class="block text-muted">{% if computer.startup_available %}{{ t("It opens quietly next to the clock, so scheduled work isn't missed.") }}{% else %}{{ t("Available in the installed app.") }}{% endif %}</span>
+    </span>
+  </label>
+  <button type="submit" class="btn btn-accent mt-3">{{ t("Save") }}</button>
+</form>
+
+<section class="card-flat account-panel max-w-2xl mb-5">
+  <div class="account-row">
+    <h2 class="font-semibold text-ink">{{ t("Your own Gemini key") }}</h2>
+    <span class="chip {{ 'chip-ok' if computer.own_key else 'chip-quiet' }}">{% if computer.own_key %}{{ t("Saved") }}{% else %}{{ t("Not stored") }}{% endif %}</span>
+  </div>
+  <p class="text-sm text-muted mt-1">{{ t("Optional. With your own key, the AI features use your Google account and Google charges you.") }}</p>
+  <p class="text-sm text-muted mt-1">{{ t("Use a key from a Google project with billing turned on. On the free plan, Google may use what you send to improve its products, and that can include your students' work.") }}</p>
+  <form method="post" action="/desktop/gemini-key" class="account-save mt-3">
+    <label class="block">
+      <span class="text-sm text-muted block mb-1">{{ t("Gemini key") }}</span>
+      <input type="password" name="key" required autocomplete="off" class="w-full">
+    </label>
+    <button type="submit" class="btn btn-accent">{% if computer.own_key %}{{ t("Replace") }}{% else %}{{ t("Save") }}{% endif %}</button>
+  </form>
+  {% if computer.own_key %}
+  <form method="post" action="/desktop/gemini-key" class="mt-2">
+    <button type="submit" name="intent" value="delete" class="btn btn-ghost account-remove">{{ t("Delete the key") }}</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card-flat account-panel max-w-2xl mb-5">
+  <h2 class="font-semibold text-ink">{{ t("Your data") }}</h2>
+  <p class="text-sm text-muted mt-1">{{ t("Your courses, students, grades and backups are saved on this computer, under your Windows account. Your passwords are encrypted. Anyone who uses your Windows account could read the rest, so lock your computer when you leave it.") }}</p>
+  <p class="text-sm text-muted mt-1">{{ t("AI features send Google only what each request needs.") }}</p>
+  <div class="account-actions mt-3">
+    <a href="/desktop/checkup" class="btn btn-ghost">{{ t("Check this computer") }}</a>
+    <button type="button" class="btn btn-ghost account-remove" aria-haspopup="dialog" onclick="document.getElementById('delete-data').showModal()">{{ t("Delete my data from this computer") }}</button>
+  </div>
+  <dialog class="musai-dialog" id="delete-data" aria-labelledby="delete-data-title">
+    <form method="post" action="/desktop/delete">
+      <h3 id="delete-data-title">{{ t("Delete everything MUS+AI saved here?") }}</h3>
+      <p class="my-3">{{ t("This removes your courses, grades, passwords, scheduled work and the course backups saved in MUS+AI. Download first any backup you want to keep. Moodle and SEGA don't change.") }}</p>
+      <label class="flex items-start gap-3 py-2 text-sm">
+        <input class="mt-1" type="checkbox" name="confirm" value="yes" required>
+        <span>{{ t("I understand that this can't be undone.") }}</span>
+      </label>
+      <div class="account-actions justify-end">
+        <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t("Cancel") }}</button>
+        <button type="submit" class="btn btn-danger">{{ t("Delete everything") }}</button>
+      </div>
+    </form>
+  </dialog>
+</section>

@@ -11,7 +11,7 @@
 {# The label lives here, next to a literal `t()` the audit can see. The route owns which tabs
    EXIST; this owns what they are called. #}
 {% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'usage': t('Usage'),
-                     'language': t('Language'), 'install': t('Install app')} %}
+                     'language': t('Language'), 'install': t('Install app'), 'computer': t('This computer')} %}
 <nav class="account-tabs" aria-label="{{ t('Settings') }}">
   {% for key in tabs %}
   <a href="/settings?tab={{ key }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
@@ -325,4 +325,5 @@
   {% include "pwa_install.html" %}
 </section>
 {% endif %}
+{% if tab == 'computer' %}{% include "desktop_settings.html" %}{% endif %}
 {% endblock %}

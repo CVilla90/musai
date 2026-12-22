@@ -216,6 +216,14 @@
 
     <section class="card-flat dates-panel" data-late-scope aria-labelledby="scheduled-grading-title">
       <h3 id="scheduled-grading-title">{{ t('Scheduled grading') }}</h3>
+      {% if desktop_app %}
+      <p class="dates-hint">
+        {% if desktop_choices().ask %}{{ t('MUS+AI will ask you before it starts.') }}{% else %}{{ t('It starts without asking, as you chose in Settings.') }}{% endif %}
+        {{ t('It runs on this computer while MUS+AI is open, and catches up when you open it later.') }}
+        {% if desktop_startup_off() %}{{ t('MUS+AI can also open by itself when you turn on the computer.') }}{% endif %}
+        <a href="/settings?tab=computer">{{ t('Change this in Settings') }}</a>
+      </p>
+      {% endif %}
       {% if not scheduled_work %}
       <p class="dates-hint">{{ t('Late extensions and scheduled grading run on their own later, so they are currently unavailable. Dates are saved to Moodle as usual.') }}</p>
       {% endif %}

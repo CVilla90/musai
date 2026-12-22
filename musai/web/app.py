@@ -154,6 +154,13 @@ def usage_meter(request: Request):
 
 
 templates.env.globals["usage_meter"] = usage_meter
+templates.env.globals["desktop_app"] = paths.MODE == paths.DESKTOP
+if paths.MODE == paths.DESKTOP:
+    from musai.desktop import control as desktop_control, preferences as desktop_preferences, win
+
+    templates.env.globals["desktop_waiting"] = desktop_control.waiting
+    templates.env.globals["desktop_choices"] = desktop_preferences.read
+    templates.env.globals["desktop_startup_off"] = lambda: win.startup_command() is not None and not win.starts_with_windows()
 templates.env.globals["app_version"] = VERSION_LABEL
 
 
@@ -247,7 +254,8 @@ async def capture_http_errors(request: Request, call_next):
         # Scheduled grading and late windows are checked after a signed-in request, at most once
         # a minute, while the database is already awake for that visit. The session is read
         # after the inner middleware has decoded it.
-        if paths.MODE != paths.CLOUD and not settings.background_loop and (request.scope.get("session") or {}).get("user"):
+        # The desktop app has its own scheduler, which asks first.
+        if paths.MODE == paths.DEV and not settings.background_loop and (request.scope.get("session") or {}).get("user"):
             from musai.coursedates.late_windows import maybe_check_on_request
             maybe_check_on_request()
         return response
@@ -288,6 +296,8 @@ def home(request: Request, semester: str | None = None):
         )
     if paths.MODE == paths.CLOUD:  # it has no courses to show
         return RedirectResponse("/admin" if auth_mod.is_panel_owner(request) else "/about", status_code=303)
+    if paths.MODE == paths.DESKTOP and not desktop_preferences.read()["checked"]:
+        return RedirectResponse("/desktop/checkup", status_code=303)
     return _cockpit(request, semester)
 
 
@@ -445,6 +455,8 @@ def _search_key(value: str) -> str:
 # Each mode imports only the pages it serves (musai/paths.py): the cloud app has no Playwright or
 # pandas installed, and the desktop app has no admin panel or WhatsApp webhook of its own.
 app.include_router(auth_mod.router)
+if paths.MODE != paths.DESKTOP:
+    app.include_router(auth_mod.google_router)
 app.include_router(lang_mod.router)
 app.include_router(pwa.router)
 
@@ -463,6 +475,11 @@ if paths.MODE != paths.CLOUD:
                   routes_content, routes_syllabus, routes_partial, routes_hub, routes_dates, routes_grader,
                   routes_recovery, routes_messages, routes_special_exams):
         app.include_router(pages.router)
+
+if paths.MODE == paths.DESKTOP:
+    from musai.web import routes_desktop
+
+    app.include_router(routes_desktop.router)
 
 if paths.MODE == paths.DEV:
     from musai.susai import webhook as susai_webhook

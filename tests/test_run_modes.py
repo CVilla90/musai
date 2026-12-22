@@ -91,7 +91,7 @@ def test_every_folder_the_desktop_app_writes_to_is_in_its_data_folder(tmp_path):
     outside = {name for name, value in found.items() if data not in (Path(value), *Path(value).parents)}
     assert outside == {"musai.paths.PROGRAM", "musai.assistant.help.HELP_DIR", "musai.i18n.audit.TEMPLATES",
                        "musai.seed.SAMPLE_ODS", "musai.web.app.TEMPLATES_DIR", "musai.web.app.FOUNDER_PORTRAIT",
-                       "musai.web.pwa.ASSETS", "musai.web.pwa.UI_ASSETS"} & set(found) | {"musai.paths.PROGRAM"}
+                       "musai.desktop.window.ICON", "musai.web.pwa.ASSETS", "musai.web.pwa.UI_ASSETS"} & set(found) | {"musai.paths.PROGRAM"}
     assert len(found) > 25
 
 

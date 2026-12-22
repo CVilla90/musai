@@ -1,0 +1,7 @@
+# The Windows desktop app, on top of the web app's own packages. The full test suite needs it too.
+-r requirements.txt
+
+# The window (Microsoft Edge WebView2), the icon next to the clock, and Windows Credential Manager.
+pywebview==6.2.1
+pystray==0.19.5
+keyring==25.7.0

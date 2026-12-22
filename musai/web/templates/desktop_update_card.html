@@ -1,0 +1,20 @@
+{# An update is often ready a little after the page opened, so the page looks for it by itself.
+   A plain fetch: an htmx request would close the "Working…" message of another one. #}
+<div role="status">
+<section id="desktop-update" class="card-flat p-4 mb-5 max-w-2xl" aria-labelledby="desktop-update-title"{% if desktop_update().step != 'ready' %} hidden{% endif %}>
+  <h2 id="desktop-update-title" class="font-semibold text-ink">{{ t('A new version of MUS+AI is ready') }}</h2>
+  <p class="text-sm text-muted mt-1">{{ t('MUS+AI closes for a moment and opens again. Your data stays on this computer.') }}</p>
+  <form method="post" action="/desktop/signin/update" class="mt-3"><button class="btn btn-accent">{{ t('Restart to update') }}</button></form>
+</section>
+</div>
+<script>
+(function () {
+  const card = document.getElementById("desktop-update");
+  const look = setInterval(async () => {
+    try {
+      if ((await (await fetch("/desktop/signin/update", {cache: "no-store"})).json()).step === "ready") card.hidden = false;
+    } catch (e) { /* the app is closing: nothing to show */ }
+    if (!card.hidden) clearInterval(look);
+  }, 5000);
+})();
+</script>

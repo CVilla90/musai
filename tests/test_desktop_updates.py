@@ -142,9 +142,11 @@ closed, out = [], {}
 control.quit_app = lambda **k: closed.append(1)
 with TestClient(server.Lock(app, "k", 5000), base_url="http://127.0.0.1:5000", follow_redirects=True) as c:
     known(); c.get("/desktop/open?k=k")
-    out["nothing"] = "Restart to update" in c.get("/lang/en").text + c.get("/").text
+    shown = lambda path: 'aria-labelledby="desktop-update-title" hidden' not in (page := c.get(path).text) and "Restart to update" in page
+    both = ("/", "/settings?tab=computer"); c.get("/lang/en")
+    out["nothing"] = [shown(path) for path in both]
     updates._step, updates._version = "ready", "9.0.0"; updates.restart = lambda *a: True
-    out["ready"] = "Restart to update" in c.get("/").text
+    out["ready"] = [shown(path) for path in both]
     out["version"] = "MUS+AI version 0." in c.get("/settings?tab=computer").text
     jobs.has_live_job = lambda email: True
     out["working"] = ["working on something now" in c.post("/desktop/signin/update").text, len(closed)]
@@ -159,7 +161,7 @@ print(json.dumps(out))
 
 def test_the_pages_offer_it_and_never_close_the_app_during_work(tmp_path):
     seen = start("desktop", PAGES, tmp_path, MUSAI_DATA_DIR=str(tmp_path / "data"))
-    assert seen == {"nothing": False, "ready": True, "version": True, "working": [True, 0],
+    assert seen == {"nothing": [False, False], "ready": [True, True], "version": True, "working": [True, 0],
                     "outdated": [True, True, False], "closed": 1, "by_hand": True}
 
 

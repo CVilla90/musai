@@ -116,7 +116,7 @@ def test_a_course_opens_on_course_assistant(pilot, monkeypatch):
     assert '<title>FCCF_Eng_I · Course Assistant · MUS+AI</title>' in opened.text
     assert "MUS+AI Course Assistant" in opened.text
     assert 'id="content-prompt-form"' in opened.text
-    assert f'href="{home}/overview"' in opened.text
+    assert f'href="{home}/scheduled"' in opened.text and f'href="{home}/history"' in opened.text
     assert client.get(f"{home}/workspace/content").status_code == 200
 
     overview = client.get(f"{home}/overview")

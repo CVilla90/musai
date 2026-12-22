@@ -196,7 +196,11 @@ def python_strings() -> set[str]:
     out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)
     from musai.automation.restore import STILL_RUNNING
     out |= set(course_backups.WORDS) | set(course_restores.WORDS) | {STILL_RUNNING}
-    from musai.assistant import course_hub
+    from musai.assistant import course_history, course_hub
+    from musai.coursedates import upcoming
+    from musai.web import routes_work
+    out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
+    out |= set(upcoming.WORDS) | set(routes_work.WORDS)  # the Scheduled tab
     from musai.grading import forum_drafts
     from musai.automation import sega as _sega
     out |= set(_sega.SPECIAL_WORDS)  # why a special exam can't go to SEGA yet, on the chat's SEGA card

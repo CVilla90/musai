@@ -32,6 +32,15 @@
 }
 .account-tabs .tone:hover { background: color-mix(in srgb, var(--tone) 10%, transparent); }
 .account-tabs .tone[aria-current] { background: color-mix(in srgb, var(--tone) 17%, var(--paper)); color: var(--tone); }
+.tab-choices { display: grid; gap: .5rem; }
+.tab-choices label {
+  display: grid; grid-template-columns: auto auto minmax(0,1fr); gap: .85rem; align-items: center;
+  padding: .6rem .9rem; min-height: 3.25rem; border-radius: .9rem; cursor: pointer; border: 1px solid var(--line);
+}
+.tab-choices label:hover, .tab-choices label:has(:checked) { background: color-mix(in srgb, var(--tone) 8%, var(--surface)); border-color: color-mix(in srgb, var(--tone) 30%, var(--line)); }
+.tab-choices .nav-icon { color: var(--tone); }
+.tab-choices strong { font-weight: 640; }
+.tab-choices small { display: block; color: var(--muted); font-size: .86rem; }
 .account-warning, .account-success {
   padding: .85rem 1rem; margin-bottom: 1rem; font-size: .92rem; border-radius: .85rem;
 }

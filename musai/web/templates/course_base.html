@@ -1,8 +1,11 @@
 {% extends "workspace_shell.html" %}
 
-{# Stable keys shared by course pages and the help corpus. #}
+{# Stable keys shared by course pages and the help corpus. The first three are always in the menu; the others
+   are there once the professor turns them on in Settings, or while one of them is open (musai/workspace_tabs.py). #}
 {% set TABS = [
   ('content',    t('Course Assistant'), '/courses/' ~ course.id,                'content'),
+  ('scheduled',  t('Scheduled'),  '/courses/' ~ course.id ~ '/scheduled', 'dates'),
+  ('history',    t('History'),    '/courses/' ~ course.id ~ '/history',  'courses'),
   ('overview',   t('Overview'),   '/courses/' ~ course.id ~ '/overview', 'courses'),
   ('activities', t('Activities'), '/courses/' ~ course.id ~ '/activities','activities'),
   ('weights',    t('Weights'),    '/courses/' ~ course.id ~ '/weights', 'grades'),
@@ -12,19 +15,23 @@
   ('messages',   t('Messages'),   '/courses/' ~ course.id ~ '/mensajes',  'messages'),
 ] %}
 
-{# The hue of each link in the menu, close to the color of the screen it opens. #}
-{% set HUES = {'content': 35, 'overview': 255, 'activities': 185, 'weights': 100, 'dates': 295,
-               'grades': 140, 'transfer': 65, 'messages': 0} %}
-
 {% block title %}{{ course.group_code }}{% if tab_title %} · {{ tab_title }}{% endif %} · {% endblock %}
 {% block main_classes %}{{ ' course-page' }}{% endblock %}
 
 {% block course_links %}
 {% set gradebook = not course.catalog_only and request.url.path.startswith('/courses/' ~ course.id ~ '/grades') %}
+{% set shown = shown_tabs() %}
+{% set open_tab = 'gradebook' if gradebook else active_tab %}
+{% set caption = namespace(due=true) %}
 <nav class="course-tools" aria-label="{{ t('Course sections') }}">
   {% for key, label, href, accent in TABS if not course.catalog_only or key != 'messages' %}
-  {% if key == 'overview' %}<p class="menu-caption">{{ t('Course tools') }}</p>{% endif %}
-  <a href="{{ href }}" class="menu-link tone" style="--h:{{ HUES[key] }}" data-feature="{{ accent }}"
+  {% set core = key in ('content', 'scheduled', 'history') %}
+  {% set extra = key == 'grades' and not course.catalog_only and ('gradebook' in shown or gradebook) %}
+  {% if caption.due and not core and (key in shown or key == open_tab or extra) %}
+  {% set caption.due = false %}<p class="menu-caption">{{ t('Course tools') }}</p>
+  {% endif %}
+  {% if core or key in shown or key == open_tab %}
+  <a href="{{ href }}" class="menu-link tone" style="--h:{{ tab_hues[key] }}" data-feature="{{ accent }}"
      {% if key == active_tab and not gradebook %}aria-current="page"{% endif %}>
     {{ icon(key) }} {{ label }}
     {% if tab_badges and tab_badges.get(key) %}
@@ -37,13 +44,15 @@
     <span class="tab-dot" title="{{ badge }}"><span class="sr-only">{{ badge }}</span></span>
     {% endif %}
   </a>
-  {% if key == 'grades' and not course.catalog_only %}
-  <a href="/courses/{{ course.id }}/grades" class="menu-link tone" style="--h:220" data-feature="grades"
+  {% endif %}
+  {% if extra %}
+  <a href="/courses/{{ course.id }}/grades" class="menu-link tone" style="--h:{{ tab_hues.gradebook }}" data-feature="grades"
      {% if gradebook %}aria-current="page"{% endif %}>
     {{ icon('gradebook') }} {{ t('Gradebook') }}
   </a>
   {% endif %}
   {% endfor %}
+  {% if shown | length < 8 %}<a href="/settings?tab=tabs" class="menu-more">{{ icon('tabs') }} {{ t('More tabs') }}</a>{% endif %}
 </nav>
 {% endblock %}
 

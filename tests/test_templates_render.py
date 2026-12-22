@@ -36,7 +36,7 @@ FEATURES = {"courses", "activities", "dates", "grades", "content", "transfer", "
 
 #: Tab keys `course_base.html` renders. An `active_tab` outside this lights nothing at all.
 TABS = {"overview", "activities", "weights", "dates", "grades", "content", "transfer",
-        "messages"}
+        "messages", "scheduled", "history"}
 
 
 def _env():
@@ -98,6 +98,10 @@ def test_the_tab_strip_lists_exactly_the_known_tabs():
     # against. The label beside it goes through `t()` and changes with the reader's language.
     listed = set(re.findall(r"\(\s*'(\w+)',\s*t\('[^']+'\),", source))
     assert listed == TABS, f"course_base.html renders {sorted(listed)}, expected {sorted(TABS)}"
+    # The Gradebook link is written apart from TABS. Every tab has a color, and Settings offers the optional ones.
+    from musai import workspace_tabs
+
+    assert TABS | {"gradebook"} == set(workspace_tabs.HUES) == {*workspace_tabs.CORE, *workspace_tabs.OPTIONAL}
 
 
 def test_every_btn_class_a_template_uses_is_defined_in_the_css():

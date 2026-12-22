@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 import hmac
 import json
+import logging
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -11,7 +12,7 @@ from sqlmodel import Session, select
 
 from musai import checklists, i18n, jobs, scheduled_work
 from musai.config import settings
-from musai.coursedates import editor, periods, scheduled_grading, store, tabmap
+from musai.coursedates import editor, periods, scheduled_grading, store, tabmap, upcoming
 from musai.db import engine
 from musai.models import Activity, Course, JobRequest, Partial, Professor, ScheduledGradingRun
 from musai.moodle_spaces import PORTAL, course_host
@@ -23,6 +24,7 @@ from musai.web.language import current
 router = APIRouter()
 
 COURSE_DATES = "course_dates"
+_log = logging.getLogger("uvicorn.error")
 _PRIVATE = {"Cache-Control": "private, no-store"}
 
 # Value encoding for the per-tab dropdown. A single string keeps the form trivial, and the
@@ -279,8 +281,8 @@ def _launch(sess, professor, course, schedule, plan, late, planned):
     params = {"target": course.id, "action": "schedule", "total": len(plan.writable)}
     run = JobRequest(kind=COURSE_DATES, requested_by=professor.email, params_json=json.dumps(params))
     sess.add(run)
-    cancelled = list(sess.exec(select(ScheduledGradingRun.id).where(
-        ScheduledGradingRun.course_id == course.id, ScheduledGradingRun.state == "scheduled")))
+    cancelled = dict(sess.exec(select(ScheduledGradingRun.id, ScheduledGradingRun.auto_sega).where(
+        ScheduledGradingRun.course_id == course.id, ScheduledGradingRun.state == "scheduled")).all())
     scheduled_grading.cancel_pending(sess, course.id)
     previous = store.load(sess, course).get("date_editor")
     store.save_settings(sess, course.id, date_editor=schedule.model_dump(mode="json"))
@@ -424,10 +426,22 @@ def _apply_editor(job_id, professor_id, course_id, scope, plan, late, scheduled=
         # The rollback decision uses the activities outside the failures; the writer's own read-back
         # count (`verified`) goes to the receipt untouched (Codex, December 19).
         finished = result.get("_saved", 0) > 0 or (not plan.writable and bool(result.get("ok")))
+        if finished:
+            _record_schedule(job_id, professor_id, course_id, cancelled)
         return {key: value for key, value in result.items() if key != "_saved"}
     finally:
         if not finished and previous_plan is not False:
             _put_back(course_id, previous_plan, cancelled)
+
+
+def _record_schedule(job_id, professor_id, course_id, before):
+    """What this change put on the schedule, or took off it, for the History tab. Never fails the job."""
+    try:
+        with Session(engine) as sess:
+            upcoming.record_changes(sess, course_id, job_id, dict(before), actor=sess.get(Professor, professor_id).email)
+            sess.commit()
+    except Exception as exc:                                     # noqa: BLE001
+        _log.warning("The schedule change of job %s could not be recorded (%s)", job_id, type(exc).__name__)
 
 
 def _put_back(course_id, previous_plan, cancelled):

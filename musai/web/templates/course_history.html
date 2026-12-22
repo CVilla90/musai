@@ -1,0 +1,69 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'history' %}
+{% set tab_title = t('History') %}
+{% block feature %}courses{% endblock %}
+
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ ui_asset('work.css') }}">
+{% endblock %}
+
+{% set PICTURES = {'content': 'content', 'schedule': 'scheduled', 'grades': 'grades', 'sega': 'gradebook',
+                   'dates': 'dates', 'messages': 'messages', 'backups': 'transfer'} %}
+{% set STATES = {'review': t('Check it'), 'failed': t('Did not finish')} %}
+
+{% block course_content %}
+<div class="work-page" hx-history="false">
+  <header class="work-head">
+    <div>
+      <h2>{{ tab_title }}</h2>
+      <p class="work-hint">{{ t('What MUS+AI did, newest first. Changes made by hand in Moodle or SEGA are not listed.') }}</p>
+    </div>
+  </header>
+
+  <details class="work-filters"{% if kind or everywhere or days != 30 %} open{% endif %}>
+    <summary>{{ t('Filter') }} {{ icon('down') }}</summary>
+    <form method="get">
+      <label>{{ t('Courses') }}
+        <select name="everywhere"><option value="">{{ t('Only this course') }}</option>
+          <option value="1"{% if everywhere %} selected{% endif %}>{{ t('All my courses') }}</option></select></label>
+      <label>{{ t('Kind') }}
+        <select name="kind"><option value="">{{ t('All') }}</option>
+          {% for key, label in labels.items() %}<option value="{{ key }}"{% if kind == key %} selected{% endif %}>{{ t(label) }}</option>{% endfor %}</select></label>
+      <label>{{ t('When') }}
+        <select name="days">{% for span in spans %}<option value="{{ span }}"{% if days == span %} selected{% endif %}>{{ t('Last {n} days', n=span) }}</option>{% endfor %}</select></label>
+      <button class="btn btn-ghost">{{ t('Apply') }}</button>
+    </form>
+  </details>
+
+  {% for day, lines in by_day %}
+  <section class="history-day">
+    <h3>{% if day == today %}{{ t('Today') }}{% elif day == yesterday %}{{ t('Yesterday') }}{% else %}{{ day_name(day) }}{% endif %}</h3>
+    <ul>
+      {% for line in lines %}{% set event = line.event %}
+      <li class="history-line tone" style="--h:{{ hues[event.kind] }}" data-state="{{ event.state }}">
+        <span class="history-mark" title="{{ t(labels[event.kind]) }}">{{ icon(PICTURES[event.kind]) }}<span class="sr-only">{{ t(labels[event.kind]) }}</span></span>
+        <time>{{ line.time }}</time>
+        <div>
+          <p>{{ event.text(lang()) }}{% if everywhere %} <span class="work-hint">· {{ line.course.group_code }}</span>{% endif %}</p>
+          {% if event.inside %}
+          <details class="task-more"><summary>{{ t('See each one') }} {{ icon('down') }}</summary>
+            <ul>{% for one in event.inside %}<li>{{ one.text(lang()) }}</li>{% endfor %}</ul></details>
+          {% endif %}
+        </div>
+        {% if event.state in STATES %}<span class="work-state" data-state="{{ event.state }}">{{ STATES[event.state] }}</span>{% endif %}
+        {% if event.href %}<a class="work-link" href="/courses/{{ line.course.id }}{{ event.href }}">{{ t('Open') }}<span class="sr-only"> · {{ event.text(lang()) }}</span></a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% else %}
+  <section class="work-empty">
+    <span class="task-mark tone" style="--h:{{ tab_hues.history }}">{{ icon('history') }}</span>
+    <h3>{{ t('Nothing here with these filters') if kind else t('Nothing in the last {n} days', n=days) }}</h3>
+    <p>{{ t('Everything you approve in the Course Assistant, and everything MUS+AI does on schedule, is written down here.') }}</p>
+  </section>
+  {% endfor %}
+  {% if more %}<p class="work-hint">{{ t('{n} older ones are not shown. Choose fewer days or one kind to see them.', n=more) }}</p>{% endif %}
+</div>
+{% endblock %}

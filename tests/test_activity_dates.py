@@ -362,7 +362,7 @@ def test_a_dates_job_that_fails_early_puts_the_plan_and_scheduled_runs_back(my_c
 
     monkeypatch.setattr(credentials, "resolve_for_professor", missing)
     result = routes_dates._apply_editor(1, professor.id, course.id, ("117", course_host(course)), plan, {},
-                                        previous_plan=None, cancelled=[run_id])
+                                        previous_plan=None, cancelled={run_id: False})
     assert not result["ok"] and "Moodle login" in result["error"]
     with Session(engine) as sess:
         assert store.load(sess, course)["date_editor"] is None
@@ -382,7 +382,7 @@ def test_a_dates_job_that_fails_early_puts_the_plan_and_scheduled_runs_back(my_c
         sess.commit()
     with pytest.raises(RuntimeError):
         routes_dates._apply_editor(1, professor.id, course.id, ("117", course_host(course)), plan, {},
-                                   previous_plan=None, cancelled=[run_id])
+                                   previous_plan=None, cancelled={run_id: False})
     with Session(engine) as sess:
         assert store.load(sess, course)["date_editor"] is None
         assert sess.get(ScheduledGradingRun, run_id).state == "scheduled"

@@ -11,7 +11,20 @@ Soft/creamy palette: muted saturation, light tints — never neon.
 from __future__ import annotations
 
 import colorsys
-from datetime import datetime
+from datetime import date, datetime
+
+_DAYS = {"en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(),
+         "es": "lunes martes miércoles jueves viernes sábado domingo".split()}
+_MONTHS = {"en": "January February March April May June July August September October November December".split(),
+           "es": "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()}
+
+
+def long_day(day: date, lang: str = "en") -> str:
+    """"Friday, January 12" or "viernes 12 de enero", with the year when it isn't this one."""
+    lang = lang if lang in _DAYS else "en"
+    name, month = _DAYS[lang][day.weekday()], _MONTHS[lang][day.month - 1]
+    year = "" if day.year == date.today().year else f" de {day.year}" if lang == "es" else f", {day.year}"
+    return f"{name} {day.day} de {month}{year}" if lang == "es" else f"{name}, {month} {day.day}{year}"
 
 
 def recovery_deadline(value: str) -> str:

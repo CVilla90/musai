@@ -90,6 +90,19 @@ body:has(> .workspace-bar) {
   letter-spacing: .12em;
   text-transform: uppercase;
 }
+.menu-more {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2.75rem;
+  margin-top: .35rem;
+  padding-inline: .9rem;
+  font-size: .82rem;
+  font-weight: 560;
+  color: var(--muted);
+}
+.menu-more svg { width: 1rem; height: 1rem; }
+.menu-more:hover { color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
 .tab-dot { width: .45rem; height: .45rem; border-radius: 50%; margin-left: auto; background: currentColor; }
 .menu-bottom { margin-top: auto; }
 .course-tools + .menu-global, .menu-bottom, #workspace-menu .workspace-preferences {

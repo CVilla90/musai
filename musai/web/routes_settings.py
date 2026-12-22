@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from musai import i18n, jobs, metering, paths, professors as prof_store
+from musai import i18n, jobs, metering, paths, professors as prof_store, workspace_tabs
 from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
@@ -50,7 +50,7 @@ _browser_log = logging.getLogger("uvicorn.error")
 #: they stay English forever; the labels have to be translated, and a label translated here
 #: would have to go through `t(variable)` in the template — which the translation audit cannot
 #: see, so it would render English on a Spanish page with every check still green.
-TABS = ("passwords", "moodle", "usage", "language", "computer" if paths.MODE == paths.DESKTOP else "install")
+TABS = ("passwords", "moodle", "tabs", "usage", "language", "computer" if paths.MODE == paths.DESKTOP else "install")
 
 
 def _templates():
@@ -85,6 +85,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
                 work = _work_context(request, job, job_id=job["id"])
         # 🔴 Scoped to `prof.email`, not to a shared constant. The whole point of the Usage tab
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
+        shown = workspace_tabs.shown(sess, prof.id) if tab == "tabs" else ()
         spend = metering.credit(sess, prof.email, is_admin=prof.is_admin) if tab == "usage" else None
     computer = None
     if tab == "computer":
@@ -118,6 +119,8 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "error": error,
             "tab": tab,
             "tabs": TABS,
+            "course_tabs": workspace_tabs.OPTIONAL,
+            "shown": shown,
             "spend": spend,
             "computer": computer,
             "computer_key": bool(settings.gemini_api_key),
@@ -134,6 +137,17 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
 def settings_page(request: Request, notice: str = "", error: str = "", tab: str = "passwords",
                   semester: str = "", refresh_job: int | None = None):
     return _page(request, notice=notice, error=error, tab=tab, semester=semester, refresh_job=refresh_job)
+
+
+@router.post("/settings/tabs")
+def save_tabs(request: Request, shown: list[str] = Form([])):
+    """Which course tabs are in the menu besides the three that always are."""
+    with Session(engine) as sess:
+        professor = current_professor(request, sess)
+        workspace_tabs.save(sess, professor.id, shown, actor=professor.email)
+        sess.commit()
+    notice = i18n.translate("Tabs saved.", current_language(request))
+    return RedirectResponse(f"/settings?tab=tabs&notice={_q(notice)}", status_code=303)
 
 
 @router.post("/settings/moodle")

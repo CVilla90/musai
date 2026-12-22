@@ -9,6 +9,7 @@ screen, with Capacitación only for a professor who has access to it. Never anyo
 from jinja2 import pass_context
 from sqlmodel import Session
 
+from musai import workspace_tabs
 from musai.db import engine
 from musai.models import Course, Professor, Semester
 from musai.moodle_spaces import capacitacion_access, course_host
@@ -43,3 +44,17 @@ def course_choices(context, course: Course | None = None) -> list[dict]:
         return []
     with Session(engine, expire_on_commit=False) as sess:
         return choices_for(sess, by_email(sess, user["email"]), course)
+
+
+@pass_context
+def shown_tabs(context) -> tuple[str, ...]:
+    """The optional course tabs the signed-in professor turned on (`musai/workspace_tabs.py`)."""
+    from musai.web import auth
+
+    request = context.get("request")
+    user = auth.current_user(request) if request is not None else None
+    if not user:
+        return ()
+    with Session(engine) as sess:
+        professor = by_email(sess, user["email"])
+        return workspace_tabs.shown(sess, professor.id) if professor else ()

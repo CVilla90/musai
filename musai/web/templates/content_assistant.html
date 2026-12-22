@@ -1194,6 +1194,12 @@
       if (!submit.disabled) form.requestSubmit(submit);
     });
     syncSubmit();
+    // "Change" on the Scheduled tab opens the chat with its request started after the #. It is never sent by itself.
+    const asked = new URLSearchParams(location.hash.slice(1)).get('ask');
+    if (asked) {
+      history.replaceState(history.state, '', location.pathname + location.search);
+      if (!prompt.value) fillPrompt(asked);
+    }
 
     document.addEventListener('change', (event) => {
       const picker = event.target.closest('.activity-restore-picker');

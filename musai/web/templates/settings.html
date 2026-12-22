@@ -10,11 +10,11 @@
 
 {# The label lives here, next to a literal `t()` the audit can see. The route owns which tabs
    EXIST; this owns what they are called. #}
-{% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'usage': t('Usage'),
+{% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'tabs': t('Tabs'), 'usage': t('Usage'),
                      'language': t('Language'), 'install': t('Install app'), 'computer': t('This computer')} %}
 <nav class="account-tabs" aria-label="{{ t('Settings') }}">
   {% for key in tabs %}
-  <a href="/settings?tab={{ key }}" class="tone" style="--h:{{ {'passwords': 35, 'moodle': 250, 'usage': 140, 'language': 325, 'install': 85, 'computer': 190}[key] }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
+  <a href="/settings?tab={{ key }}" class="tone" style="--h:{{ {'passwords': 35, 'moodle': 250, 'tabs': 295, 'usage': 140, 'language': 325, 'install': 85, 'computer': 190}[key] }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
   {% endfor %}
 </nav>
 
@@ -263,6 +263,32 @@
 {% endif %}
 
 {# ═══ USAGE ═══════════════════════════════════════════════════════════════════════════════ #}
+{% if tab == 'tabs' %}
+{% set COURSE_TABS = {
+  'overview': (t('Overview'), t('The course at a glance, and what is missing.')),
+  'activities': (t('Activities'), t('Every Moodle activity and the period it counts in.')),
+  'weights': (t('Weights'), t('How much each category counts in each period.')),
+  'dates': (t('Dates'), t('When each period opens and closes.')),
+  'grades': (t('Grades'), t('Grade activities and review the drafts.')),
+  'gradebook': (t('Gradebook'), t('Every student’s marks in one table, and the Excel file.')),
+  'transfer': (t('Management'), t('Back up the course or restore a backup.')),
+  'messages': (t('Messages'), t('Read and send Moodle messages.')),
+} %}
+<form method="post" action="/settings/tabs" class="card-flat account-panel max-w-2xl">
+  <h2>{{ t('Tabs in each course') }}</h2>
+  <p class="account-hint mt-1 mb-4">{{ t('Course Assistant, Scheduled and History are always there, and the Course Assistant does what the other tabs do. Turn on the ones you also want in the menu.') }}</p>
+  <ul class="tab-choices">
+    {% for key in course_tabs %}
+    <li><label class="tone" style="--h:{{ tab_hues[key] }}">
+      <input type="checkbox" name="shown" value="{{ key }}"{% if key in shown %} checked{% endif %}>
+      {{ icon('transfer' if key == 'transfer' else key) }}
+      <span><strong>{{ COURSE_TABS[key][0] }}</strong><small>{{ COURSE_TABS[key][1] }}</small></span>
+    </label></li>
+    {% endfor %}
+  </ul>
+  <button class="btn btn-accent mt-4">{{ t('Save') }}</button>
+</form>
+{% endif %}
 {% if tab == 'usage' %}
 <section class="card-flat account-panel max-w-2xl">
   <h2 class="text-xl font-semibold">{{ t("Your usage") }}</h2>

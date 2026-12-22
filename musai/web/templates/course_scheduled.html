@@ -1,0 +1,114 @@
+{% extends "course_base.html" %}
+{% set active_tab = 'scheduled' %}
+{% set tab_title = t('Scheduled') %}
+{% block feature %}dates{% endblock %}
+
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ ui_asset('work.css') }}">
+{% endblock %}
+
+{% set KINDS = {'period': t('Grade a period'), 'activity': t('Grade one activity'),
+                'late_grades': t('Grade late work'), 'late': t('Late work')} %}
+{% set PICTURES = {'period': 'grades', 'activity': 'activities', 'late_grades': 'exams', 'late': 'dates'} %}
+
+{% macro distance(day) %}
+{%- set days = (day - today).days -%}
+{%- if days == 0 %}{{ t('Today') }}{% elif days == 1 %}{{ t('Tomorrow') }}{% elif days > 1 %}{{ t('In {n} days', n=days) }}
+{%- elif days == -1 %}{{ t('Yesterday') }}{% else %}{{ t('{n} days ago', n=-days) }}{% endif -%}
+{% endmacro %}
+
+{% macro moment(when) %}{{ day_name(when) }} · {{ when.strftime('%H:%M') }}{% endmacro %}
+
+{% block course_content %}
+<div class="work-page" hx-history="false">
+  <header class="work-head">
+    <div>
+      <h2>{{ tab_title }}</h2>
+      <p class="work-hint">{% if desktop_app %}{{ t('What MUS+AI will do on its own. It asks you first, and if the computer is off at that time, it asks when you open MUS+AI.') }}
+        {% else %}{{ t('What MUS+AI will do on its own, soonest first.') }}{% endif %}</p>
+    </div>
+    <a class="btn btn-accent" href="{{ ask('') }}">{{ icon('content') }} {{ t('Schedule something') }}</a>
+  </header>
+
+  {% if removed %}<p class="work-note" data-state="done" role="status">{{ t('Canceled: {name}', name=removed) }}</p>{% endif %}
+  {% if error %}<p class="work-note" data-state="failed" role="alert">{{ msg(error) }}</p>{% endif %}
+  {% if not on %}<p class="work-note" data-state="review" role="status">{{ t('Scheduled work is off right now. Nothing on this page runs until it is turned on again.') }}</p>{% endif %}
+
+  <details class="work-filters"{% if kind or everywhere or sort %} open{% endif %}>
+    <summary>{{ t('Filter and sort') }} {{ icon('down') }}</summary>
+    <form method="get">
+      <label>{{ t('Courses') }}
+        <select name="everywhere"><option value="">{{ t('Only this course') }}</option>
+          <option value="1"{% if everywhere %} selected{% endif %}>{{ t('All my courses') }}</option></select></label>
+      <label>{{ t('Kind') }}
+        <select name="kind"><option value="">{{ t('All') }}</option>
+          {% for key, label in KINDS.items() %}<option value="{{ key }}"{% if kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>{{ t('Order') }}
+        <select name="sort"><option value="">{{ t('Soonest first') }}</option>
+          <option value="last"{% if sort == 'last' %} selected{% endif %}>{{ t('Latest first') }}</option></select></label>
+      <button class="btn btn-ghost">{{ t('Apply') }}</button>
+    </form>
+  </details>
+
+  {% if tasks %}
+  <ul class="task-list">
+    {% for task in tasks %}
+    <li class="task tone" style="--h:{{ hues[task.kind] }}" data-kind="{{ task.kind }}" data-state="{{ 'overdue' if task.overdue else task.state }}">
+      <span class="task-mark">{{ icon(PICTURES[task.kind]) }}</span>
+      <div class="task-body">
+        <p class="task-kind">{{ KINDS[task.kind] }}{% if everywhere %} · {{ task.course.group_code }}{% endif %}</p>
+        <h3>{{ task.name }}</h3>
+        <p class="task-when">
+          {% if task.kind == 'late' and task.state == 'open' %}{{ t('Open now, until {when}', when=moment(task.closes)) }}
+          {% else %}<strong>{{ moment(task.due) }}</strong> <span>{{ distance(task.due.date()) }}</span>{% endif %}
+        </p>
+        <p class="task-note">
+          {% if task.kind == 'late' %}{% if task.state != 'open' %}{{ t('Opens again until {when}', when=moment(task.closes)) }} · {% endif %}{{ t('Worth {base}%', base=task.base) }}
+          {% elif task.state == 'running' %}{{ t('MUS+AI is grading it now.') }}
+          {% elif task.state == 'review' %}{{ t('It stopped before finishing. Look at what happened before you grade again.') }}
+          {% elif task.overdue %}{{ t('Its time came. MUS+AI starts it when you say so.') if desktop_app else t('Its time came. It starts soon.') }}
+          {% elif task.sega %}{{ t('Then saves the grades in SEGA') }}
+          {% else %}{{ t('Saves the grades in Moodle') }}{% endif %}
+        </p>
+        {% if task.activities and task.kind != 'activity' %}
+        <details class="task-more">
+          <summary>{{ t('1 activity') if task.activities | length == 1 else t('{n} activities', n=task.activities | length) }} {{ icon('down') }}</summary>
+          <ul>{% for name in task.activities %}<li>{{ name }}</li>{% endfor %}</ul>
+        </details>
+        {% endif %}
+      </div>
+      <div class="task-actions">
+        {% if task.state == 'scheduled' %}
+        <a class="work-link" href="{{ change(task) }}">{{ t('Change it') }}<span class="sr-only"> · {{ task.name }}</span></a>
+        <details class="task-remove">
+          <summary class="work-link"><span class="when-closed">{{ t('Cancel it') }}<span class="sr-only"> · {{ task.name }}</span></span><span class="when-open">{{ t('Keep it') }}</span></summary>
+          <form method="post" action="/courses/{{ task.course.id }}/scheduled/remove">
+            <p>{% if task.kind == 'late' %}{{ t('No late work in {name}? Its activities stay closed after their date.', name=task.name) }}
+               {% elif task.kind == 'activity' %}{{ t('MUS+AI won’t grade “{name}” on its own. You can still grade it any time.', name=task.name) }}
+               {% else %}{{ t('MUS+AI won’t grade {name} on its own, late work included. You can still grade it any time.', name=task.name) }}{% endif %}</p>
+            <input type="hidden" name="csrf" value="{{ csrfs[task.course.id] }}">
+            <input type="hidden" name="task" value="{{ task.key }}">
+            <button class="btn btn-danger" name="confirmed" value="yes">{{ t('Yes, cancel it') }}</button>
+          </form>
+        </details>
+        {% elif task.job_id %}
+        <a class="work-link" href="/courses/{{ task.course.id }}/grader?job_id={{ task.job_id }}">{{ t('See what happened') if task.state == 'review' else t('Watch it') }}</a>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <section class="work-empty">
+    <span class="task-mark tone" style="--h:{{ tab_hues.scheduled }}">{{ icon('scheduled') }}</span>
+    <h3>{{ t('Nothing here with these filters') if hidden_tasks else t('Nothing scheduled yet') }}</h3>
+    {% if not hidden_tasks %}
+    <p>{{ t('Ask the Course Assistant. You see a card with everything it will do, and nothing is scheduled until you approve it.') }}</p>
+    <ul>{% for text in examples %}<li><a class="work-idea" href="{{ ask(text) }}">{{ text }}</a></li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if hidden_tasks %}<p class="work-hint">{{ t('{n} more with other filters.', n=hidden_tasks) }} <a class="work-link" href="/courses/{{ course.id }}/scheduled">{{ t('Show everything') }}</a></p>{% endif %}
+</div>
+{% endblock %}

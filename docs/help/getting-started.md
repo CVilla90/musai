@@ -47,9 +47,10 @@ works except SEGA.
 
 ## 4. Open one course
 
-Click a course card to open **Course Assistant**. Use **Overview** to see the course inventory.
-The course tabs also include **Activities**, **Dates**, **Grading**, and **Management**. See
-`tab-overview` for the available course tools.
+Click a course card to open **Course Assistant** and ask for what you need. **Scheduled** shows
+what MUS+AI will do on its own, and **History** what it did. Pages with buttons, such as
+**Overview**, **Dates** and **Gradebook**, are hidden until you turn them on in
+**Settings → Tabs**. See `tab-overview`.
 
 ## What you do NOT need to do first
 

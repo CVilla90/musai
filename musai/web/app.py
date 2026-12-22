@@ -16,7 +16,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from musai import access, i18n, metering, observability, paths
+from musai import access, i18n, metering, observability, paths, workspace_tabs
 from musai.config import settings
 from musai.db import init_db, engine
 from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
@@ -29,9 +29,9 @@ from musai.semesters import campus_time, ensure_current_semester, resolve_semest
 from musai.web import auth as auth_mod
 from musai.web import language as lang_mod
 from musai.web import pwa
-from musai.web.navigation import course_choices
+from musai.web.navigation import course_choices, shown_tabs
 from musai.web.deps import current_professor
-from musai.web.format import grade_pill_style, grade_colors, recovery_deadline
+from musai.web.format import grade_pill_style, grade_colors, long_day, recovery_deadline
 from musai.web.markdown import render_markdown
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -41,6 +41,8 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.globals["brand_name"] = BRAND_NAME
 templates.env.globals["ui_asset"] = pwa.ui_asset
 templates.env.globals["course_choices"] = course_choices
+templates.env.globals["shown_tabs"] = shown_tabs
+templates.env.globals["tab_hues"] = workspace_tabs.HUES
 templates.env.globals["grade_pill_style"] = grade_pill_style
 templates.env.globals["grade_colors"] = grade_colors
 # Every template can ask who is signed in without each route passing it down.
@@ -115,6 +117,14 @@ def lang(ctx) -> str:
     return lang_mod.current(request) if request is not None else i18n.DEFAULT
 
 
+@pass_context
+def day_name(ctx, day) -> str:
+    """`{{ day_name(when) }}`: "Friday, January 12", or "viernes 12 de enero"."""
+    request = ctx.get("request")
+    return long_day(day, lang_mod.current(request) if request is not None else i18n.DEFAULT)
+
+
+templates.env.globals["day_name"] = day_name
 templates.env.globals["t"] = t
 templates.env.globals["msg"] = msg
 templates.env.globals["lang"] = lang
@@ -496,12 +506,12 @@ if paths.MODE != paths.DESKTOP:
 if paths.MODE != paths.CLOUD:
     from musai.web import (routes_content, routes_course, routes_dates, routes_gradebook, routes_grader,
                            routes_hub, routes_messages, routes_partial, routes_recovery, routes_settings,
-                           routes_special_exams, routes_syllabus, routes_transfer, routes_weights)
+                           routes_special_exams, routes_syllabus, routes_transfer, routes_weights, routes_work)
 
     app.include_router(cockpit)
     for pages in (routes_settings, routes_transfer, routes_course, routes_gradebook, routes_weights,
                   routes_content, routes_syllabus, routes_partial, routes_hub, routes_dates, routes_grader,
-                  routes_recovery, routes_messages, routes_special_exams):
+                  routes_recovery, routes_messages, routes_special_exams, routes_work):
         app.include_router(pages.router)
 
 if paths.MODE == paths.CLOUD:

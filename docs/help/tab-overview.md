@@ -1,28 +1,47 @@
 ---
 id: tab-overview
-title: The course workspace and its seven tabs
-summary: Every course page has the same seven tabs and the same header, so you always know which course a button belongs to.
+title: The course workspace and its tabs
+summary: Every course has three tabs — Course Assistant, Scheduled and History. The other tabs are hidden until you turn them on in Settings.
 applies_to: musai
 tab: Overview
-keywords: tabs, workspace, course page, navigation, sections, where is
+keywords: tabs, workspace, course page, navigation, sections, where is, hidden tab, missing tab, show tabs, scheduled, history
 ---
 
 Open a course from the Cockpit to land on **Course Assistant**. The workspace header shows
 the group code and the course name Moodle uses.
 
-Use the course tabs under the header.
+Three tabs are always in the menu.
 
 | tab | address | what it is for |
 |---|---|---|
-| **Course Assistant** | `/courses/{course_id}` | course plans, activity creation, and links to authoring tools |
+| **Course Assistant** | `/courses/{course_id}` | ask for anything: content, dates, grades, messages, backups, questions |
+| **Scheduled** | `/courses/{course_id}/scheduled` | what MUS+AI will do on its own; change or cancel it here |
+| **History** | `/courses/{course_id}/history` | what MUS+AI did in this course, day by day |
+
+The Course Assistant does what the other tabs do. If you prefer a page with buttons, choose
+**More tabs** in the menu, or go to **Settings → Tabs** (`/settings`), check the ones you want
+and press **Save**. They then appear in every course. Unchecking one only hides it: nothing is
+deleted. A link in the chat can still open a hidden tab.
+
+| tab | address | what it is for |
+|---|---|---|
 | **Overview** | `/courses/{course_id}/overview` | what MUS+AI holds for this course, and what is missing |
 | **Activities** | `/courses/{course_id}/activities` | which partial each activity counts towards |
+| **Weights** | `/courses/{course_id}/weights` | how much each category counts in each period |
 | **Dates** | `/courses/{course_id}/cronograma` | set availability dates on everything at once |
-| **Grading** | `/courses/{course_id}/grades` | partials, Activity grader, and SEGA grade review |
+| **Grades** | `/courses/{course_id}/grader` | grade activities and review the drafts |
+| **Gradebook** | `/courses/{course_id}/grades` | every mark in one table, partials, and SEGA grade review |
 | **Management** | `/courses/{course_id}/transfer` | back this course up, restore an archive into it |
 | **Messages** | `/courses/{course_id}/mensajes` | send a Moodle message to selected students or the whole group |
 
-Each tab uses a distinct accent. Depending on the Moodle space, a tab may show either the available tools or a preview of the planned workflow.
+Each tab keeps its own color. Depending on the Moodle space, a tab may show either the available tools or a preview of the planned workflow.
+
+## Canceling something scheduled
+
+Open **Scheduled**, choose **Cancel it** on the card, read what will not happen, and choose
+**Yes, cancel it**. It also leaves the course's date plan, so it does not come back the next time
+a date changes. To move it or change it, choose **Change it**: the Course Assistant opens with
+the request started, and shows a card to approve. Work that already started can't be canceled.
 
 ## What the Overview tab tells you
 

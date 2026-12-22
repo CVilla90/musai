@@ -46,8 +46,8 @@ def test_changes_are_told_in_plain_words(history):
     add("moodle_auto_grade_verified", f"course:{course.id} activity:{activities[0]}", {"saved": 4})
     add("sega_save_verified", f"group:{course.group_code} eval:PARCIAL 1", {"course_id": course.id})
     assert set(_told(sess, course)) == {
-        "Created the quiz “Quiz 1”", "Removed the quiz “Old quiz”", "Edited the quiz “Quiz 1”, adding 2 question(s)",
-        "Computed Partial 1", "Saved 4 grade(s) in Moodle for “Project”", "Saved PARCIAL 1 grades to SEGA, verified"}
+        "Created the quiz “Quiz 1”", "Removed the quiz “Old quiz”", "Edited the quiz “Quiz 1” and added 2 questions",
+        "Calculated the grades of Partial 1", "Saved 4 grades in Moodle for “Project”", "Saved the PARCIAL 1 grades in SEGA, verified"}
 
 
 def test_checks_attempts_and_other_courses_are_never_told(history):
@@ -70,7 +70,7 @@ def test_a_result_that_was_not_confirmed_is_never_told_as_done(history):
     add("sega_save_unknown", f"group:{course.group_code} eval:PARCIAL 1", {"course_id": course.id})
     assert sorted(_told(sess, course)) == [
         "Tried to restore a backup into the course; it did not finish",
-        "Tried to save PARCIAL 1 grades to SEGA; MUS+AI could not verify the result"]
+        "Tried to save the PARCIAL 1 grades in SEGA; MUS+AI could not verify the result"]
 
 
 def test_the_window_the_order_and_finished_date_jobs(history):
@@ -83,7 +83,7 @@ def test_the_window_the_order_and_finished_date_jobs(history):
         sess.add(JobRequest(kind="course_dates", status="done", requested_by="professor@uach.mx", created_at=NOW,
                             finished_at=NOW, params_json=f'{{"target": {target}}}', result_json=result))
     sess.commit()
-    assert _told(sess, course) == ["Changed the dates of 5 activity(ies) in Moodle", "Changed the home page"]
+    assert _told(sess, course) == ["Changed the dates of 5 activities in Moodle", "Changed the home page"]
     assert _told(sess, course, 30)[-1] == "Backed up the course"
 
 
@@ -94,11 +94,11 @@ def _job(sess, kind, status, params, result):
 
 
 @pytest.mark.parametrize(("status", "result", "told"), [
-    ("done", {"receipts": {"1": 5, "2": 6}}, "Sent a Moodle message to 2 student(s)"),
-    ("failed", {"receipts": {"1": 5}}, "Sent a Moodle message to 1 of 2 student(s)"),
-    ("failed", {"error": "Sign-in failed.", "delivery_unknown": False}, "A Moodle message to 2 student(s) was not sent"),
+    ("done", {"receipts": {"1": 5, "2": 6}}, "Sent a Moodle message to 2 students"),
+    ("failed", {"receipts": {"1": 5}}, "Sent a Moodle message to 1 of 2 students"),
+    ("failed", {"error": "Sign-in failed.", "delivery_unknown": False}, "A Moodle message was not sent (students: 2)"),
     ("failed", {"delivery_unknown": True},
-     "Tried to send a Moodle message to 2 student(s); Moodle confirmed 0, the rest are unknown")])
+     "Tried to send a Moodle message (students: 2); Moodle confirmed 0, the rest are unknown")])
 def test_a_message_says_what_moodle_confirmed_not_what_was_approved(history, status, result, told):
     sess, course, _period, _activities, add = history
     add("course_message_sent", f"course:{course.id}", {"recipients": 2})  # written when the send starts
@@ -111,7 +111,7 @@ def test_a_date_change_with_one_refused_activity_is_still_told(history):
     _job(sess, "course_dates", "failed", {"target": course.id}, {"ok": False, "written": 19, "failed": 1})
     _job(sess, "course_dates", "failed", {"target": course.id}, {"ok": False, "written": 0, "failed": 20})
     _job(sess, "gradebook_import", "failed", {"target": course.id}, {"ok": False})
-    assert _told(sess, course) == ["Changed the dates of 19 activity(ies) in Moodle; 1 could not be changed"]
+    assert _told(sess, course) == ["Changed the dates of 19 activities in Moodle; 1 could not be changed"]
 
 
 def test_the_chat_tool_gives_campus_times_and_its_limits(history):

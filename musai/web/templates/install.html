@@ -1,0 +1,63 @@
+{% extends "landing.html" %}
+{# The cloud's install guide and privacy note. Pictures of the Windows warnings come with the installer.
+   Keep "Where your data goes" true: it describes routes_app.py (check-in) and routes_relay.py (AI). #}
+{% block title %}{{ t("Install MUS+AI") }}{% endblock %}
+{% block main_classes %}{{ "guide" }}{% endblock %}
+{% block head_extra %}
+<style>
+  .guide { flex: 1; width: min(100%, 46rem); margin-inline: auto; padding-block: clamp(1.5rem, 4svh, 3rem); }
+  .guide h1 { font: 680 clamp(2.3rem, 5.5vw, 3.6rem)/1.05 var(--sans); letter-spacing: -.055em; margin: 0 0 1.4rem; }
+  .guide h2 { font: 660 1.5rem/1.2 var(--sans); letter-spacing: -.025em; margin: 3rem 0 .9rem; }
+  .guide h3 { font-size: 1.04rem; font-weight: 650; margin: 0 0 .2rem; }
+  .guide p { margin: 0; color: var(--ink-soft); line-height: 1.55; text-wrap: pretty; }
+  .guide .signin { margin: 0; }
+  .guide ol { list-style: none; margin: 2.2rem 0 0; padding: 0; counter-reset: step; }
+  .guide ol li { counter-increment: step; position: relative; padding: 0 0 1.6rem 3.4rem; }
+  .guide ol li::before {
+    content: counter(step); position: absolute; left: 0; top: -.2rem; width: 2.2rem; height: 2.2rem; border-radius: 50%;
+    display: grid; place-items: center; background: var(--line-soft); color: var(--brand-ink); font-weight: 680;
+  }
+  .guide dl { margin: 0; border-top: 1px solid var(--line); }
+  .guide dl > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: .3rem 1.4rem; padding: 1rem 0; border-bottom: 1px solid var(--line); }
+  .guide dt { font-weight: 650; }
+  .guide dd { margin: 0; color: var(--ink-soft); line-height: 1.55; }
+  @media (max-width: 640px) { .guide dl > div { grid-template-columns: minmax(0, 1fr); } }
+</style>
+{% endblock %}
+{% block content %}
+<article aria-labelledby="guide-title">
+  <h1 id="guide-title">{{ t("Install MUS+AI") }}</h1>
+  <div class="signin">
+    {% if desktop_download %}
+    <a class="gbtn gbtn-plain" href="{{ desktop_download }}">{{ t("Download for Windows") }}</a>
+    {% else %}
+    <span class="gbtn" aria-disabled="true">{{ t("Coming soon for Windows") }}</span>
+    {% endif %}
+  </div>
+  <ol>
+    <li><h3>{{ t("Download the installer") }}</h3>
+      <p>{{ t("You need Windows 10 or 11 and about 300 MB of free space. You don't need administrator rights.") }}</p></li>
+    <li><h3>{{ t("Open the file") }}</h3>
+      <p>{{ t("If you see “Windows protected your PC”, choose “More info” and then “Run anyway”. Windows shows this for new apps that few people have downloaded.") }}</p></li>
+    <li><h3>{{ t("Sign in with Google") }}</h3>
+      <p>{{ t("Your browser opens. Choose your <b>@{domain}</b> account. The first time, your access has to be approved.", domain=allowed_domain) }}</p></li>
+    <li><h3>{{ t("Add your Moodle and SEGA passwords") }}</h3>
+      <p>{{ t("They are saved encrypted on your computer. MUS+AI uses them only to sign in to Moodle and SEGA as you.") }}</p></li>
+  </ol>
+  <h2>{{ t("If Windows won't open it") }}</h2>
+  <p>{{ t("Some Windows 11 computers have Smart App Control, which blocks new apps, and some university computers block them too. Please don't turn off your computer's protection: try another computer for now.") }}</p>
+
+  <h2 id="data">{{ t("Where your data goes") }}</h2>
+  <dl>
+    <div><dt>{{ t("Your computer") }}</dt>
+      <dd>{{ t("Your courses, students, grades, files and passwords are saved here. You can delete them all in Settings.") }}</dd></div>
+    <div><dt>{{ t("Moodle and SEGA") }}</dt>
+      <dd>{{ t("MUS+AI signs in as you, from your computer. You review every change.") }}</dd></div>
+    <div><dt>{{ t("AI features") }}</dt>
+      <dd>{{ t("What you ask, and the course or student information it needs, passes through MUS+AI's server to Google's Gemini. The server doesn't save it. If you add your own Gemini key, it goes straight to Google.") }}</dd></div>
+    <div><dt>{{ t("MUS+AI's server") }}</dt>
+      <dd>{{ t("It keeps your name, email and picture, your app version, how much AI you use, which tasks finished or failed, and error codes. It doesn't keep your students, grades, files or messages.") }}</dd></div>
+  </dl>
+  <p style="margin-top: 1rem">{{ t("MUS+AI is a beta pilot. This information is used only to run the app and improve it.") }}</p>
+</article>
+{% endblock %}

@@ -61,7 +61,8 @@ from musai.web import auth
 from musai.web.app import app, templates
 def links(html): return sorted(set(re.findall(r'(?:href|action)="(/[^"#?]*)', html)))
 with TestClient(app, base_url="http://localhost") as client:
-    out = {"public": client.get("/").text, "about": client.get("/about").text}
+    out = {"public": client.get("/").text, "about": client.get("/about").text,
+           "install": client.get("/install").text}
     templates.env.globals["desktop_download"] = "https://example.com/MUSAI-Setup.exe"
     out["ready"] = client.get("/").text
     me = {"email": settings.owner_email, "name": "Owner", "via": "google"}
@@ -73,7 +74,7 @@ with TestClient(app, base_url="http://localhost") as client:
     page = client.get("/admin", follow_redirects=False)
     out["status"], out["admin"] = page.status_code, page.text
     served = [route.path_regex for route in app.routes if hasattr(route, "path_regex")]
-    out["dead"] = [link for name in ("public", "about", "admin") for link in links(out[name])
+    out["dead"] = [link for name in ("public", "about", "install", "admin") for link in links(out[name])
                    if not any(route.match(link) for route in served)]
 print(json.dumps(out))
 """
@@ -87,6 +88,8 @@ def test_the_cloud_offers_the_download_and_only_the_owners_admin(tmp_path):
         assert "Install MUS+AI" not in seen[page] and 'href="/auth/login?next=/admin"' in seen[page]
     assert "Coming soon" in seen["public"] and 'href="https://example.com/MUSAI-Setup.exe"' in seen["ready"]
     assert seen["status"] == 200 and 'href="/admin"' in seen["admin"]
+    assert 'href="/install"' in seen["public"] and "Windows protected your PC" in seen["install"]
+    assert "passes through MUS+AI's server" in seen["install"].replace("&#39;", "'")  # the AI relay, said plainly
     assert seen["dead"] == []  # the sidebar once led to pages the cloud doesn't have
     assert not [link for link in ("/settings", "/special-exams") if link in seen["admin"]]
 

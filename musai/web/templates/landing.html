@@ -22,8 +22,8 @@
 <body>
 <div class="wrap">
   <header class="topbar">
-    <a href="/" class="wordmark-link" aria-label="{{ t('Back to Home') if request.url.path == '/about' else brand_name }}">
-      {% if request.url.path == '/about' %}
+    <a href="/" class="wordmark-link" aria-label="{{ t('Back to Home') if request.url.path in ('/about', '/install') else brand_name }}">
+      {% if request.url.path in ('/about', '/install') %}
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <path d="M21 12H4m7-7-7 7 7 7"/>
       </svg>
@@ -133,6 +133,7 @@
         <span class="gbtn" aria-disabled="true">{{ t("Coming soon for Windows") }}</span>
         {% endif %}
         <p class="gate" id="gate"><span>{{ t("Windows 10 or 11. You sign in inside the app with your <b>@{domain}</b> account.", domain=allowed_domain) }}</span></p>
+        <p class="gate"><a href="/install">{{ t("How to install it, and where your data goes") }}</a></p>
         {% elif auth_configured %}
         <a class="gbtn" href="/auth/login?next={{ next|urlencode }}" aria-describedby="gate">
           <svg class="google-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">

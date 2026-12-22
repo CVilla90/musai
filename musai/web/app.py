@@ -321,6 +321,14 @@ def about(request: Request):
     )
 
 
+if paths.MODE == paths.CLOUD:
+    @app.get("/install", response_class=HTMLResponse)
+    def install(request: Request):
+        """How to install the desktop app, and where a professor's data goes."""
+        return templates.TemplateResponse(request=request, name="install.html",
+                                          context={"allowed_domain": settings.allowed_email_domain})
+
+
 @app.get(auth_mod.PENDING_PATH, response_class=HTMLResponse)
 def pending(request: Request):
     """The "request sent" page for a professor awaiting review, or whose access was removed.

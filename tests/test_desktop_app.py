@@ -247,7 +247,7 @@ def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
         name = "admin" if "Admin" in title else "main"
         made.append((name, address))
         return types.SimpleNamespace(
-            events=types.SimpleNamespace(closing=Closed(), closed=Closed()), show=lambda: did.append(f"show {name}"),
+            events=types.SimpleNamespace(closing=Closed(), closed=Closed(), before_show=Closed()), show=lambda: did.append(f"show {name}"),
             restore=lambda: None, load_url=lambda url: did.append(f"load {url}"), destroy=lambda: did.append(f"close {name}"))
 
     monkeypatch.setattr(window.webview, "create_window", create)
@@ -264,6 +264,29 @@ def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
     monkeypatch.setattr(window.threading, "Thread", lambda target, **_: types.SimpleNamespace(start=target))
     app.quit()
     assert did == ["close admin", "close main"]
+
+
+def test_an_open_app_lets_windows_shut_down(monkeypatch):
+    window = pytest.importorskip("musai.desktop.window")
+    app, handlers = object.__new__(window.App), []
+
+    class Form:
+        @property
+        def FormClosing(self):
+            return self
+
+        @FormClosing.setter
+        def FormClosing(self, _): ...
+
+        def __iadd__(self, handler):
+            handlers.append(handler)
+            return self
+    app.main = types.SimpleNamespace(native=Form())
+    app._let_windows_shut_down()
+    for reason, stays_open in (("WindowsShutDown", False), ("UserClosing", True)):
+        event = types.SimpleNamespace(CloseReason=reason, Cancel=True)  # the app hides its window instead of closing it
+        handlers[0](None, event)
+        assert event.Cancel is stays_open
 
 
 def test_problems_before_the_language_is_known_are_said_in_both(monkeypatch):
@@ -283,6 +306,7 @@ from datetime import datetime
 kept = {}
 sys.modules["keyring"] = types.SimpleNamespace(get_password=lambda s, n: kept.get(n),
     set_password=lambda s, n, v: kept.__setitem__(n, v), delete_password=lambda s, n: kept.pop(n))
+from musai.config import settings
 from musai.desktop import checkup, control, keys, preferences, server
 keys.load()
 from fastapi.testclient import TestClient
@@ -329,7 +353,7 @@ with TestClient(server.Lock(app, "key", 80), base_url="http://127.0.0.1:80", hea
     out["saved"] = [post("/desktop/settings", dont_ask="yes"), preferences.read()["ask"],
                     post("/desktop/settings"), preferences.read()["ask"]]
     out["bad_keys"] = [post("/desktop/gemini-key", key=bad)[1] for bad in ("short", "x" * 30 + " y", "ñ" * 30)]
-    out["key"] = [post("/desktop/gemini-key", key="A" * 39)[1], kept.get(keys.GEMINI)]
+    out["key"] = [post("/desktop/gemini-key", key="A" * 39)[1], settings.gemini_api_key, "A" * 39 in kept.get(keys.GEMINI)]
     out["key_hidden"] = "A" * 39 not in get("/settings?tab=computer").text
     out["key_deleted"] = [post("/desktop/gemini-key", intent="delete")[1], keys.GEMINI in kept]
     control.quit_app = lambda **how: calls.append(how)

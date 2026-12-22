@@ -7,5 +7,7 @@ pywebview==6.2.1
 bottle==0.13.5
 pystray==0.19.5
 keyring==25.7.0
+# HTTPS with the authorities Windows trusts, for computers whose antivirus inspects connections.
+truststore==0.10.5
 # The installer and its updates.
 velopack==1.2.161

@@ -12,9 +12,11 @@ import html
 import json
 import logging
 import secrets
+import ssl
 import threading
 import time
 import webbrowser
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -25,7 +27,10 @@ from musai.version import VERSION
 
 GRACE = 7 * 24 * 3600
 CHECK_EVERY = 6 * 3600
-WAIT_FOR_BROWSER = 10 * 60
+#: While the professor waits to get in: often at first, then every hour, so the cloud can sleep.
+WAITING_EVERY, WAITING_FOR = 5 * 60, 3600
+#: A little longer than the cloud's own limit (`routes_app.SIGN_IN_LIMIT`): past it, the browser explains.
+WAIT_FOR_BROWSER = 11 * 60
 _log = logging.getLogger("uvicorn.error")
 _guard = threading.RLock()
 _saved: dict | None = None
@@ -40,7 +45,9 @@ def _read() -> dict | None:
     with _guard:
         if not _loaded:
             try:
-                _saved = json.loads(keys.read(keys.ACCOUNT) or "null")
+                _saved = json.loads(keys.ask(keys.ACCOUNT) or "null")
+            except keys.Refused:
+                return None  # Windows did not answer: the next look asks again
             except ValueError:
                 _saved = None
             _loaded = True
@@ -84,8 +91,40 @@ def told() -> dict:
 
 # ── talking to the cloud ─────────────────────────────────────────────────────
 
+INTERNET, SERVER, CERTIFICATE = "internet", "server", "certificate"
+
+
 class Unreachable(RuntimeError):
-    pass
+    """`why`: nothing answered (`INTERNET`), our server has a problem (`SERVER`), or Windows did not trust who
+    answered (`CERTIFICATE`)."""
+
+    def __init__(self, text: str, why: str = INTERNET):
+        super().__init__(text)
+        self.why = why
+
+
+#: What the professor reads for each.
+WHY = {INTERNET: "MUS+AI's server didn't answer. Check your internet connection and try again.",
+       SERVER: "MUS+AI's server has a problem now. It isn't your internet or your account. Try again in a few minutes.",
+       CERTIFICATE: "Windows didn't trust the connection to MUS+AI's server. Check this computer's date and time, and that "
+                    "its antivirus or network isn't blocking MUS+AI."}
+_trouble = ""
+_checking = 0
+
+
+def _untrusted(error: BaseException | None) -> bool:
+    while error is not None and not isinstance(error, ssl.SSLCertVerificationError):
+        error = error.__cause__ or error.__context__
+    return error is not None
+
+
+def trouble() -> str:
+    """Why the last check-in failed, in the words the professor reads. "" when it worked."""
+    return WHY.get(_trouble, "")
+
+
+def checking() -> bool:
+    return _checking > 0
 
 
 def call(path: str, body: dict, *, key: str = "", timeout: float = 30) -> tuple[int, dict]:
@@ -94,12 +133,17 @@ def call(path: str, body: dict, *, key: str = "", timeout: float = 30) -> tuple[
 
     try:
         with httpx.Client(base_url=settings.cloud_url, timeout=30) as client:
-            client.get("/health").raise_for_status()
+            awake = client.get("/health")
+            awake.raise_for_status()
+            if not isinstance(awake.json(), dict):  # a hotel's or a school's own page, not our server
+                raise ValueError
             answer = client.post(path, json=body, timeout=timeout,
                                  headers={"Authorization": f"Bearer {key}"} if key else {})
         return answer.status_code, answer.json() if answer.status_code == 200 else {}
     except (httpx.HTTPError, ValueError) as error:
-        raise Unreachable(type(error).__name__) from None
+        why = (SERVER if isinstance(error, httpx.HTTPStatusError) else
+               CERTIFICATE if _untrusted(error) else INTERNET)
+        raise Unreachable(type(error).__name__, why) from None
 
 
 _heard_at = float("-inf")
@@ -131,7 +175,31 @@ def heard(answer) -> None:
     if saved and len(told) == 3 and told[1].isdecimal() and told[2].isdecimal():
         saved["credit"] = [told[0], int(told[1]), int(told[2])]  # written down at the next check-in
     if answer.status_code in (401, 403):
+        check_soon()
+
+
+_asked_at = float("-inf")
+
+
+def check_soon(*, every: float = 0) -> None:
+    """A check-in without making anyone wait; with `every`, at most one in that many seconds."""
+    if _due(every):
         threading.Thread(target=check_in, name="musai-recheck", daemon=True).start()
+
+
+def check_now(*, every: float) -> None:
+    """The same, waiting for the answer: for someone about to be told no."""
+    if _due(every):
+        check_in()
+
+
+def _due(every: float) -> bool:
+    global _asked_at
+    with _guard:
+        due = time.monotonic() - _asked_at >= every
+        if due:
+            _asked_at = time.monotonic()
+        return due
 
 
 def credit() -> dict:
@@ -139,9 +207,10 @@ def credit() -> dict:
     return {"state": state, "pct_left": pct, "grant_micro_usd": grant}
 
 
-def _accept(answer: dict, key: str) -> None:
+def _accept(answer: dict, key: str, *, since: int | None = None) -> None:
+    """`since`: when this sign-in happened. What this computer did before is not its to report."""
     _keep({"key": key, "checked": time.time(), "access": answer["access"],
-           "credit": answer.get("credit"),
+           "credit": answer.get("credit"), "since": since or (_read() or {}).get("since"),
            **{name: answer.get(name) for name in ("off", "minimum", "release", "owner", "read")}, "email": answer["email"],
            "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
 
@@ -153,7 +222,8 @@ def _report(saved: dict) -> dict:
     try:
         from musai.desktop import report
 
-        return report.batch(*saved["read"])
+        since = datetime.utcfromtimestamp(saved["since"]) if saved.get("since") else None
+        return report.batch(*saved["read"], email=saved["email"], since=since)
     except Exception as error:
         _log.warning("the report could not be prepared (%s)", type(error).__name__)
         return {}
@@ -161,31 +231,51 @@ def _report(saved: dict) -> dict:
 
 def check_in() -> str:
     """Ask the cloud again. Without internet nothing changes. Returns `status()`."""
+    global _trouble, _checking
     saved = _read()
     if saved:
+        with _guard:
+            _checking += 1
         try:
-            code, answer = call("/app/checkin", {"version": VERSION, **_report(saved)}, key=saved["key"])
+            report = _report(saved)
+            code, answer = call("/app/checkin", {"version": VERSION, **report}, key=saved["key"])
+            if report and code not in (200, 401):  # a report the cloud can't take never costs the professor the app
+                _log.warning("check-in: the cloud refused the report (%s)", code)
+                code, answer = call("/app/checkin", {"version": VERSION}, key=saved["key"])
         except Unreachable as error:
             _log.info("check-in: the cloud did not answer (%s)", error)
+            _trouble = error.why
         else:
+            _trouble = "" if code in (200, 401) else SERVER
             with _guard:
                 if (_read() or {}).get("key") == saved["key"]:  # not signed out or in again meanwhile
                     if code == 200:
                         _accept(answer, saved["key"])
                     elif code == 401:
                         _keep(None)
+        finally:
+            with _guard:
+                _checking -= 1
     return status()
+
+
+def _next_look(waiting: float) -> float:
+    """Seconds until the next check-in, after waiting this long to get in."""
+    if status() not in ("pending", "offline"):
+        return CHECK_EVERY
+    return WAITING_EVERY if waiting < WAITING_FOR else 3600
 
 
 def keep_checking(stopped) -> None:
     """While the app is open. `stopped` is an Event."""
+    begun = time.monotonic()
     while True:
         try:
             check_in()
             updates.begin()
         except Exception as error:
             _log.warning("check-in failed (%s)", type(error).__name__)
-        if stopped.wait(CHECK_EVERY):
+        if stopped.wait(_next_look(time.monotonic() - begun)):
             return
 
 
@@ -198,6 +288,7 @@ def admin_address() -> str:
 def sign_out() -> None:
     saved = _read()
     _keep(None)
+    keys.use_gemini_of("")
     if saved:
         def tell():
             try:
@@ -212,7 +303,7 @@ def sign_out() -> None:
 class Attempt:
     """One trip to the browser and back."""
 
-    def __init__(self, finished=None):
+    def __init__(self, finished=None, lang: str = ""):
         self.state, self.verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         self.step, self.error = "browser", ""
         self.finished = finished
@@ -246,7 +337,7 @@ class Attempt:
         self._door.timeout = 1
         challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
         self.address = f"{settings.cloud_url}/app/signin?" + urlencode(
-            {"port": self._door.server_port, "state": self.state, "challenge": challenge})
+            {"port": self._door.server_port, "state": self.state, "challenge": challenge, "lang": lang})
 
     def run(self) -> None:
         until = time.monotonic() + WAIT_FOR_BROWSER
@@ -263,15 +354,16 @@ class Attempt:
         self.step = "cloud"
         try:
             code, answer = call("/app/token", {"code": self._code, "verifier": self.verifier, "version": VERSION})
-        except Unreachable:
-            self._fail("MUS+AI's server didn't answer. Check your internet connection and try again.")
+        except Unreachable as error:
+            self._fail(WHY[error.why])
             return
         if self.step != "cloud":
             return
         if code != 200:
-            self._fail("This sign-in expired. Try again.")
+            self._fail("This sign-in expired. Try again." if code == 401 else WHY[SERVER])
             return
-        _accept(answer, answer["key"])
+        _accept(answer, answer["key"], since=int(time.time()))
+        _settle(answer["email"])
         self.step = "done"
         if self.finished is not None:
             self.finished()
@@ -284,12 +376,23 @@ class Attempt:
             self.step = "cancelled"
 
 
-def begin(finished=None) -> bool:
+def _settle(email: str) -> None:
+    """What belongs to the professor and not to the computer: their own Gemini key, and being asked first."""
+    from musai.desktop import preferences
+
+    keys.use_gemini_of(email)
+    try:
+        preferences.belong_to(email)
+    except Exception as error:  # the sign-in counts even if this can't be written down
+        _log.warning("the choices of this computer could not be read (%s)", type(error).__name__)
+
+
+def begin(finished=None, lang: str = "") -> bool:
     """Open the browser. A second press starts over. False when Windows has no browser to open."""
     global _attempt
     if _attempt is not None:
         _attempt.cancel()
-    _attempt = Attempt(finished)
+    _attempt = Attempt(finished, lang)
     threading.Thread(target=_attempt.run, name="musai-signin", daemon=True).start()
     if not webbrowser.open(_attempt.address):
         _attempt._fail("Windows couldn't open your browser. Open one and try again.")

@@ -71,6 +71,12 @@ def is_alive(job_id: int) -> bool:
         return job_id in _alive
 
 
+def any_alive() -> bool:
+    """True while this process is running a job, whoever started it."""
+    with _alive_lock:
+        return bool(_alive)
+
+
 def interrupted(job: dict) -> bool:
     """True for a job a restart (or a crash) cut off. See the comment above `_alive`."""
     if job.get("status") not in ("pending", "running") or is_alive(job["id"]):

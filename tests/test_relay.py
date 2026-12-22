@@ -158,6 +158,13 @@ def test_every_model_the_app_uses_is_offered():
     assert max(limits) <= routes_relay.MAX_OUTPUT
 
 
+def test_a_model_without_a_price_counts_as_the_dearest():
+    from musai import metering
+
+    assert gemini.prices_for("gemini-9-new-lite") == max(gemini.PRICES.values(), key=sum)
+    assert metering.price_micro_usd(tokens_in=1_000_000, model="gemini-9-new-lite") >= 1_500_000
+
+
 def raw(cloud, body=None, key="k" * 43, model="gemini-3.5-flash-lite", **more):
     import httpx
 
@@ -217,6 +224,40 @@ def test_a_ban_and_an_empty_credit_stop_the_next_call(app):
     assert account.credit()["state"] == "empty" and account.credit()["pct_left"] == 0
     app("spend(-2_000_000)")
     assert ask().ok and account.credit()["state"] == "ok"
+
+
+def test_the_reason_arrives_even_when_a_big_file_was_on_its_way(app):
+    from google.genai import types
+
+    photo = types.Part.from_bytes(data=os.urandom(6 * 2**20), mime_type="image/png")
+    app("spend(2_000_000)")
+    assert ask([photo, "Count"]).reason == "credit_used_up"
+    app("spend(-2_000_000)")
+    app('google.update(seen=[])')
+    assert ask([photo, "Count"]).ok
+
+
+def test_who_may_not_ask_is_never_read(app):
+    """Nobody's 24 MB reach memory: the answer comes before the body."""
+    import socket
+
+    address = app.address.split("//")[1].split(":")
+    app('person("ban")')
+    with socket.create_connection((address[0], int(address[1])), timeout=10) as line:
+        line.sendall(b"POST /app/gemini/v1beta/models/gemini-3.5-flash-lite:generateContent HTTP/1.1\r\nHost: x\r\n"
+                     b"Authorization: Bearer " + b"k" * 43 + b"\r\nContent-Length: 20000000\r\n\r\n{")
+        assert line.recv(200).startswith(b"HTTP/1.1 403")
+    app('person("unban")')
+    assert account.check_in() == "ok"
+
+
+def test_an_answer_already_paid_for_always_arrives(app):
+    before = len(app("booked()"))
+    app('[setattr(routes_relay.budget, "record", None), setattr(routes_relay, "_credit", None)] and 1')
+    assert ask().ok  # the receipt was written, and what came after it broke
+    assert len(app("booked()")) == before + 1
+    app('__import__("importlib").reload(routes_relay.budget) and 1')
+    app('__import__("importlib").reload(routes_relay) and 1')
 
 
 def test_too_many_at_once(app):

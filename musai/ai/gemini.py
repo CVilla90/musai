@@ -28,13 +28,17 @@ RETRY POLICY (the owner's rule: clear re-attempt numbers, clear fail status, no 
 Never more than 2 attempts, ever. `AiResult.calls` reports what was actually billed.
 """
 
+import logging
 from dataclasses import dataclass, field
+from functools import lru_cache
 from time import monotonic
 from typing import Any, Callable, Optional, Sequence
 
 from musai import paths
 from musai.ai import refusals
 from musai.config import settings
+
+_log = logging.getLogger("uvicorn.error")
 
 # ── failure classification ────────────────────────────────────────────────────
 # Substrings matched against the exception text. Terminal wins over transient.
@@ -116,17 +120,28 @@ PRICES: dict[str, tuple[float, float]] = {
 
 
 #: The models the relay forwards: every one MUS+AI uses, and no other.
-RELAY_MODELS = frozenset({"gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite", FLASH})
+RELAY_MODELS = frozenset({"gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"})
 #: Seconds the app waits beyond the relay's own wait for Google, so the relay answers first.
 RELAY_MARGIN = 10
 GOOGLE = "https://generativelanguage.googleapis.com"
 
 
+@lru_cache(maxsize=32)
+def _unpriced(model: str) -> None:
+    """Said once for each name."""
+    _log.warning("Gemini answered with a model that has no price here, counted as the dearest: %s", model)
+
+
 def prices_for(model: str) -> tuple[float, float]:
-    """(input, output) USD per 1M tokens for `model`, falling back to configured values."""
+    """(input, output) USD per 1M tokens for `model`. For a name that is not listed: the configured price,
+    or the dearest one here. Google moves `-latest` to new models by itself, and one must never count as free."""
     if model in PRICES:
         return PRICES[model]
-    return settings.gemini_price_in_per_mtok, settings.gemini_price_out_per_mtok
+    if settings.gemini_price_in_per_mtok or settings.gemini_price_out_per_mtok:
+        return settings.gemini_price_in_per_mtok, settings.gemini_price_out_per_mtok
+    if model:
+        _unpriced(model)
+    return max(PRICES.values(), key=sum)
 
 # Tuned for what each surface actually needs. Deliberately tight — raise them on evidence,
 # not on a hunch.
@@ -258,7 +273,12 @@ def _client(genai, types, profile: Profile):
     from musai import switches
 
     if not switches.on(switches.AI):
-        return None, "paused"
+        if paths.MODE == paths.DESKTOP:  # it may be on again: ask, so the owner's change is not hours away
+            from musai.desktop import account
+
+            account.check_now(every=60)
+        if not switches.on(switches.AI):
+            return None, "paused"
     if settings.gemini_api_key:
         return genai.Client(api_key=settings.gemini_api_key), ""
     if paths.MODE != paths.DESKTOP:

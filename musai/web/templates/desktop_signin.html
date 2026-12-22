@@ -34,10 +34,16 @@
   </script>
   {% elif error %}
   <div class="notice" role="alert"><h2>{{ t("Sign-in did not complete") }}</h2><p>{{ msg(error) }}</p></div>
+  {% elif checking and status in ('pending', 'offline') %}
+  <div class="notice is-quiet" role="status">
+    <h2>{{ t("Checking your account…") }}</h2>
+    <p>{{ t("It can take a few seconds.") }}</p>
+  </div>
   {% elif status == 'pending' %}
   <div class="notice is-quiet" role="status">
     <h2>{{ t("Your request is in review") }}</h2>
     <p>{{ t("You signed in as {email}. MUS+AI opens here once your access is approved.", email=email) }}</p>
+    {% if trouble %}<p>{{ msg(trouble) }}</p>{% endif %}
   </div>
   {% elif status == 'outdated' %}
   <div class="notice" role="alert">
@@ -59,18 +65,34 @@
   {% endif %}
   {% elif status == 'offline' %}
   <div class="notice" role="alert">
-    <h2>{{ t("Connect to the internet") }}</h2>
-    <p>{{ t("MUS+AI hasn't been able to check your account for a week. Your data is safe on this computer.") }}</p>
+    <h2>{{ t("MUS+AI could not check your account") }}</h2>
+    <p>{{ t("It has been more than a week since the last time. Your data is safe on this computer.") }}</p>
+    {% if trouble %}<p>{{ msg(trouble) }}</p>{% endif %}
   </div>
   {% else %}
   <p class="lede">{{ t("Plan lessons, update Moodle and prepare grades for SEGA from your own computer. You review every change.") }}</p>
+  {% endif %}
+  {% if status in ('pending', 'offline') and step not in ('browser', 'cloud') and not error %}
+  <script>
+    {# Approved, or the internet back: the page moves without a click. #}
+    (function look() {
+      setTimeout(async () => {
+        try {
+          const seen = await (await fetch('/desktop/signin/status', {cache: 'no-store'})).json();
+          if (seen.status !== {{ status|tojson }} || seen.checking !== {{ checking|tojson }}
+              || seen.trouble !== {{ trouble|tojson }}) return location.replace('/');
+        } catch (e) { /* the next look tries again */ }
+        look();
+      }, 1500);
+    })();
+  </script>
   {% endif %}
   <div class="signin">
     {% if status in ('pending', 'offline', 'outdated') and step not in ('browser', 'cloud') and not error %}
     {% if status == 'outdated' and desktop_update().step == 'ready' %}
     <form method="post" action="/desktop/signin/update"><button class="gbtn gbtn-plain">{{ t("Restart to update") }}</button></form>
     {% else %}
-    <form method="post" action="/desktop/signin/check"><button class="gbtn gbtn-plain">{{ t("Check again") }}</button></form>
+    <form method="post" action="/desktop/signin/check"><button class="gbtn gbtn-plain"{% if checking %} disabled{% endif %}>{% if checking %}{{ t("Checking…") }}{% else %}{{ t("Check again") }}{% endif %}</button></form>
     {% endif %}
     <form method="post" action="/desktop/signin"><button class="gate-link">{{ t("Use another account") }}</button></form>
     {% else %}

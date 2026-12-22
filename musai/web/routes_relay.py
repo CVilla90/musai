@@ -38,8 +38,8 @@ _guard = threading.Lock()
 
 
 class Refused(Exception):
-    def __init__(self, status: int, reason: str):
-        self.status, self.reason = status, reason
+    def __init__(self, status: int, reason: str, headers: dict | None = None):
+        self.status, self.reason, self.headers = status, reason, headers
 
 
 def _error(status: int, message: str, headers=None) -> JSONResponse:
@@ -67,53 +67,76 @@ def _credit(sess: Session, email: str) -> dict[str, str]:
     return {"X-MUSAI-Credit": f"{left['state']}:{left['pct_left']}:{left['grant_micro_usd']}"}
 
 
-def _relay(request: Request, model: str, body: bytes) -> Response:
+def _enter(request: Request, model: str) -> str:
+    """Everything that can be refused without reading what was sent, and a place in the line. Returns who asks."""
     with Session(engine) as sess:
         try:
             device, professor = device_of(sess, request)
         except HTTPException:
-            return _error(401, refusals.mark("signed_out"))
+            raise Refused(401, refusals.mark("signed_out")) from None
         email = professor.email
         if access.status_of(professor) != access.APPROVED:
-            return _error(403, refusals.mark("not_approved"))
+            raise Refused(403, refusals.mark("not_approved"))
         told = switches.read(sess)
         if switches.AI in told["off"]:
-            return _error(403, refusals.mark("paused"))
+            raise Refused(403, refusals.mark("paused"))
         if switches.too_old(device.app_version, told["minimum"]):
-            return _error(403, refusals.mark("outdated"))
+            raise Refused(403, refusals.mark("outdated"))
         allowed, reason = budget.check(sess, email, is_admin=access.is_owner(email),
                                        max_requests=settings.ai_daily_relay_calls)
         sess.commit()
         if not allowed:
-            return _error(429, refusals.mark(reason), _credit(sess, email))
+            raise Refused(429, refusals.mark(reason), _credit(sess, email))
+    if model not in gemini.RELAY_MODELS:
+        raise Refused(403, "PERMISSION_DENIED: this model is not offered.")
+    with _guard:
+        if _running[email] >= AT_ONCE:
+            raise Refused(503, refusals.mark("crowded"))
+        _running[email] += 1
+    return email
+
+
+def _leave(email: str) -> None:
+    with _guard:
+        _running[email] -= 1
+        if not _running[email]:
+            del _running[email]
+
+
+def _book(email: str, kind: str, result, *, status: int, seconds: float) -> dict[str, str]:
+    """The answer is already paid for, so nothing here may lose it: without it the app would ask, and pay, again.
+    The receipt goes first and by itself. Returns the credit left, or nothing when it can't be read."""
+    def receipt(sess):
+        metering.record(sess, email, kind, detail="ok" if result.ok else f"error:{status}", seconds=seconds,
+                        tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
+
+    for write in (receipt, lambda sess: budget.record(sess, email, result)):
+        for last in (False, True):
+            try:
+                with Session(engine) as sess:
+                    write(sess)
+                    sess.commit()
+                break
+            except Exception as error:  # the database was waking up or busy: once more, and then the answer goes out
+                _log.error("relay: an AI call could not be written down%s (%s)", " at all" if last else "", type(error).__name__)
     try:
-        if model not in gemini.RELAY_MODELS:
-            raise Refused(403, "PERMISSION_DENIED: this model is not offered.")
+        with Session(engine) as sess:
+            return _credit(sess, email)
+    except Exception:
+        return {}
+
+
+def _relay(request: Request, model: str, body: bytes, email: str) -> Response:
+    try:
         _checked(body)
-        with _guard:
-            if _running[email] >= AT_ONCE:
-                raise Refused(503, refusals.mark("crowded"))
-            _running[email] += 1
     except Refused as refused:
         return _error(refused.status, refused.reason)
-
     started = time.monotonic()
-    try:
-        asked = request.headers.get("x-server-timeout", "")
-        wait = min(max(int(asked) - gemini.RELAY_MARGIN, 10), 120) if asked.isdecimal() else 60
-        status, answer, result = gemini.forward(model, body, timeout=wait)
-    finally:
-        with _guard:
-            _running[email] -= 1
-            if not _running[email]:
-                del _running[email]
-    with Session(engine) as sess:
-        budget.record(sess, email, result)
-        metering.record(sess, email, identifier(request.headers.get("x-musai-feature"), "assistant"),
-                        detail="ok" if result.ok else f"error:{status}", seconds=time.monotonic() - started,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
-        sess.commit()
-        credit = _credit(sess, email)
+    asked = request.headers.get("x-server-timeout", "")
+    wait = min(max(int(asked) - gemini.RELAY_MARGIN, 10), 120) if asked.isdecimal() else 60
+    status, answer, result = gemini.forward(model, body, timeout=wait)
+    credit = _book(email, identifier(request.headers.get("x-musai-feature"), "assistant"), result,
+                   status=status, seconds=time.monotonic() - started)
     if status == 200:
         return Response(answer, media_type="application/json", headers=credit)
     _log.error("relay: Gemini answered %s to %s", status, model)
@@ -124,18 +147,18 @@ def _relay(request: Request, model: str, body: bytes) -> Response:
 
 @router.post("/v1beta/models/{model}:generateContent")
 async def generate_content(request: Request, model: str):
-    # Who asks comes first: a stranger's 24 MB are never read.
-    def known():
-        with Session(engine) as sess:
-            device_of(sess, request)
-
+    # Who asks, and whether they may, comes first: nobody else's 24 MB are ever read, nor more than
+    # `AT_ONCE` of theirs at the same time.
     try:
-        await run_in_threadpool(known)
-    except HTTPException:
-        return _error(401, refusals.mark("signed_out"))
-    body = bytearray()
-    async for piece in request.stream():
-        body += piece
-        if len(body) > MAX_BYTES:
-            return _error(413, refusals.mark("too_big"))
-    return await run_in_threadpool(_relay, request, model, bytes(body))
+        email = await run_in_threadpool(_enter, request, model)
+    except Refused as refused:
+        return _error(refused.status, refused.reason, refused.headers)
+    try:
+        body = bytearray()
+        async for piece in request.stream():
+            body += piece
+            if len(body) > MAX_BYTES:
+                return _error(413, refusals.mark("too_big"))
+        return await run_in_threadpool(_relay, request, model, bytes(body), email)
+    finally:
+        _leave(email)

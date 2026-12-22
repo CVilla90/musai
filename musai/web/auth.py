@@ -367,10 +367,10 @@ async def callback(request: Request):
     info = token.get("userinfo") or {}
     email, refusal = _gate(info)
     if refusal:
-        # Carry the address back so the page can name it. Nothing is stored for a refusal.
-        attempted = (info.get("email") or "").strip()
-        suffix = f"&attempted={quote(attempted)}" if attempted else ""
-        return RedirectResponse(url=f"/?auth_error={refusal}{suffix}")
+        # The page names the address once, from the browser's own session. In the web address it would stay in the
+        # hosting's log, with a student's matrícula.
+        request.session["attempted"] = (info.get("email") or "").strip()[:200]
+        return RedirectResponse(url=f"/?auth_error={refusal}")
 
     if settings.is_recovery_address(email):
         _log.warning("sign-in ▸ RECOVERY ALIAS %s signed in as %s", email, settings.owner_email)

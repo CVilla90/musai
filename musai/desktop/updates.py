@@ -56,11 +56,13 @@ def look(line: str | None = None, address: str = releases.ADDRESS) -> str:
     """Leave the published version ready to install. Returns the step it ended in."""
     global _step, _version, _ready
     if line is None:
-        from musai.desktop import account
-
-        line = account.told().get("release")
+        line = _published()
     newest = releases.parse(line)
-    if not installed() or newest is None:
+    if not installed():
+        return _step
+    if newest is None:
+        with _guard:
+            _step, _version, _ready = "", "", None  # the owner took it back: nothing is offered any more
         return _step
     with _guard:
         version, sha256 = newest
@@ -105,6 +107,12 @@ def look(line: str | None = None, address: str = releases.ADDRESS) -> str:
         return _step
 
 
+def _published() -> str | None:
+    from musai.desktop import account
+
+    return account.told().get("release")
+
+
 def begin() -> None:
     """`look` without making a page wait."""
     if installed() and not _guard.locked():
@@ -122,14 +130,15 @@ def restart(arguments: list[str] | None = None) -> bool:
 
 def install_waiting(arguments: list[str]) -> None:
     """At the start, before anything opens: install a version that was left ready. Does not return
-    when there is one. Each version is tried once, so one that won't install can't stop the app."""
+    when there is one. Each version is tried once, so one that won't install can't stop the app. Only the version
+    the owner publishes now: one that was downloaded and then taken back stays out."""
     if not installed():
         return
     try:
         manager = _manager()
         waiting = manager.get_update_pending_restart()
         tried = paths.UPDATES / "tried.txt"
-        if waiting is None or (tried.exists() and tried.read_text("utf-8") == waiting.Version):
+        if waiting is None or waiting.Version != (releases.parse(_published()) or ("",))[0] or (tried.exists() and tried.read_text("utf-8") == waiting.Version):
             return
         tried.write_text(waiting.Version, "utf-8")
         manager.apply_updates_and_restart_with_args(waiting, arguments)

@@ -18,12 +18,15 @@ AT_ONCE = 200
 ABANDONED = timedelta(days=1)
 
 
-def batch(jobs_after: int, events_after: int) -> dict:
+def batch(jobs_after: int, events_after: int, *, email: str, since: datetime | None = None) -> dict:
+    """`since`: when this professor signed in here. What came before was another sign-in's to tell."""
     now, jobs, last_job = datetime.utcnow(), [], jobs_after
     with Session(engine) as sess:
         rows = sess.exec(select(
             JobRequest.id, JobRequest.kind, JobRequest.status, JobRequest.created_at, JobRequest.finished_at,
-            JobRequest.result_json).where(JobRequest.id > jobs_after).order_by(JobRequest.id).limit(AT_ONCE)).all()
+            JobRequest.result_json).where(
+            JobRequest.id > jobs_after, JobRequest.requested_by == email,
+            *([JobRequest.created_at >= since] if since else [])).order_by(JobRequest.id).limit(AT_ONCE)).all()
         for row in rows:
             if row[2] in ("done", "failed"):
                 seen = diagnostics._job_event(row, now)
@@ -36,6 +39,7 @@ def batch(jobs_after: int, events_after: int) -> dict:
             last_job = row[0]
         events = sess.exec(select(AuditLog.id, AuditLog.action, AuditLog.created_at, AuditLog.detail_json).where(
             AuditLog.id > events_after, AuditLog.action.in_((observability.HTTP_ERROR, observability.AI_TURN)),
+            *([AuditLog.created_at >= since] if since else []),
         ).order_by(AuditLog.id).limit(AT_ONCE)).all()
     return {"jobs": jobs, "jobs_to": last_job, "events_to": events[-1][0] if events else events_after,
             "events": [{"action": action, "at": at.isoformat(), "detail": observability.shareable(json.loads(raw or "{}"))}

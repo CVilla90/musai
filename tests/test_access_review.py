@@ -160,6 +160,21 @@ def _unlocked_owner(sign_in, monkeypatch):
     return client, csrf
 
 
+def test_too_many_wrong_passwords_get_an_answer_at_once(sign_in, monkeypatch):
+    import time
+
+    from musai.web import routes_admin
+
+    monkeypatch.setattr(routes_admin, "_FAILED_UNLOCK", "admin.unlock_failed_in_this_test")  # other tests unlock too
+    client, csrf = _unlocked_owner(sign_in, monkeypatch)
+    started = time.monotonic()
+    said = [client.post("/admin/unlock", data={"csrf": csrf, "password": "wrong"}).status_code
+            for _ in range(routes_admin._FAILURE_LIMIT + 1)]
+    assert said == [403] * routes_admin._FAILURE_LIMIT + [429] and time.monotonic() - started < 15
+    monkeypatch.setattr(settings, "admin_panel_password_hash", "")
+    assert client.post("/admin/unlock", data={"csrf": csrf, "password": "x"}).status_code == 503
+
+
 def test_the_owner_accepts_a_request_from_the_requests_tab(sign_in, monkeypatch):
     email = _address()
     _client(sign_in, email).get("/pending")

@@ -311,6 +311,7 @@ def home(request: Request, semester: str | None = None):
     if paths.MODE == paths.DESKTOP and not auth_mod.current_user(request):
         return routes_desktop.sign_in_page(request)
     if not auth_mod.current_user(request):
+        refused = request.query_params.get("auth_error") in ("domain", "student")
         return templates.TemplateResponse(
             request, "landing.html",
             {
@@ -319,7 +320,7 @@ def home(request: Request, semester: str | None = None):
                 "missing_config": auth_mod.missing_config(),
                 "allowed_domain": settings.allowed_email_domain,
                 "auth_error": request.query_params.get("auth_error"),
-                "attempted": request.query_params.get("attempted"),
+                "attempted": (request.scope.get("session") or {}).pop("attempted", None) if refused else None,
                 "signed_out": request.query_params.get("signed_out"),
                 "next": auth_mod._safe_next(request.query_params.get("next")),
             },
@@ -515,8 +516,9 @@ if paths.MODE != paths.CLOUD:
         app.include_router(pages.router)
 
 if paths.MODE == paths.CLOUD:
-    from musai.web import routes_app, routes_relay
+    from musai.web import limits, routes_app, routes_relay
 
+    app.add_middleware(limits.BodyLimit)  # the last one added is the first to see a request
     app.include_router(routes_app.router)
     app.include_router(routes_relay.router)
 

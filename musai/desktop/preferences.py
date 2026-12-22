@@ -13,6 +13,7 @@ DEFAULTS = {
     "ask": True,       # ask before scheduled work starts
     "checked": False,  # the first-start checkup was shown
     "tray_told": False,  # told once that closing the window leaves MUS+AI running
+    "who": "",         # who chose `ask`
 }
 
 
@@ -27,6 +28,13 @@ def read() -> dict:
         saved = {}
     return {name: saved[name] if type(saved.get(name)) is type(default) else default
             for name, default in DEFAULTS.items()}
+
+
+def belong_to(email: str) -> None:
+    """Another professor signed in on this computer: they are asked before scheduled work until they say otherwise."""
+    before = read()["who"]
+    if before != email:
+        save(who=email, **({"ask": True} if before else {}))
 
 
 def save(**changes) -> dict:

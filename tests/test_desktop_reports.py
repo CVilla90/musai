@@ -27,24 +27,41 @@ def test_a_report_has_codes_and_no_words(computer):
                             params_json='{"prompt": "SECRET"}', result_json=json.dumps({
                                 "error": "SECRET Ana Núñez 8.5", "traceback": "SECRET", "diagnostics_error_code": "TimeoutError",
                                 "steps": [{"msg": "SECRET"}]})))
-        sess.add(JobRequest(kind="old", status="running", created_at=now - timedelta(days=3)))  # cut off long ago
-        sess.add(JobRequest(kind="course_backup", status="done", created_at=now, finished_at=now, result_json='{"ok": true}'))
-        sess.add(JobRequest(kind="messages", status="running", created_at=now))
-        sess.add(JobRequest(kind="after", status="done", created_at=now, finished_at=now))
+        sess.add(JobRequest(kind="old", requested_by="ana@uach.mx", status="running", created_at=now - timedelta(days=3)))  # cut off long ago
+        sess.add(JobRequest(kind="course_backup", requested_by="ana@uach.mx", status="done", created_at=now, finished_at=now, result_json='{"ok": true}'))
+        sess.add(JobRequest(kind="messages", requested_by="ana@uach.mx", status="running", created_at=now))
+        sess.add(JobRequest(kind="after", requested_by="ana@uach.mx", status="done", created_at=now, finished_at=now))
         sess.add(AuditLog(action="sega.saved", detail_json='{"SECRET": 1}'))
         sess.add(AuditLog(action=observability.HTTP_ERROR, detail_json=json.dumps({
             "route": "/courses/{course_id}", "status_code": 500, "error_code": "KeyError", "job_id": 4, "note": "SECRET", "release": "has a space"})))
         sess.commit()
-    sent = report.batch(0, 0)
+    sent = report.batch(0, 0, email="ana@uach.mx")
     assert "SECRET" not in json.dumps(sent) and "ana@" not in json.dumps(sent)
     assert [(job["kind"], job["status"], job["code"]) for job in sent["jobs"]] == [("content_apply", "failed", "TimeoutError"), ("course_backup", "done", "")]
     assert sent["jobs_to"] == 3  # the one still running, and the ones after it, wait for the next check-in
     assert [event["detail"] for event in sent["events"]] == [{"route": "/courses/{course_id}", "status_code": 500, "error_code": "KeyError"}]
-    again = report.batch(sent["jobs_to"], sent["events_to"])
+    again = report.batch(sent["jobs_to"], sent["events_to"], email="ana@uach.mx")
     assert again["jobs"] == again["events"] == [] and again["jobs_to"] == 3 and again["events_to"] == sent["events_to"]
 
 
+def test_a_report_never_counts_the_work_of_another_professor(computer):
+    now = datetime.utcnow()
+    with Session(computer) as sess:
+        for who, hours in (("ana@uach.mx", 5), ("ana@uach.mx", 1), ("mark@uach.mx", 0)):
+            sess.add(JobRequest(kind=f"by_{who[:3]}", status="done", requested_by=who, created_at=now - timedelta(hours=hours),
+                                finished_at=now))
+        sess.add(AuditLog(action=observability.HTTP_ERROR, detail_json="{}", created_at=now - timedelta(hours=1)))
+        sess.commit()
+    mark = report.batch(0, 0, email="mark@uach.mx", since=now - timedelta(minutes=5))
+    assert [job["kind"] for job in mark["jobs"]] == ["by_mar"] and mark["events"] == []
+    assert len(report.batch(0, 0, email="ana@uach.mx", since=now - timedelta(hours=2))["jobs"]) == 1
+
+
 def test_versions():
+    assert switches.too_old("0.1.0-beta.4", "0.1.0-beta.5") and switches.too_old("0.1.0-beta.9", "0.1.0-beta.10")
+    assert switches.too_old("0.1.0-beta.10", "0.1.0") and not switches.too_old("0.1.0", "0.1.0-beta.10")
+    assert not switches.too_old("0.1.0-beta.5", "0.1.0-beta.5") and not switches.too_old(f"0.1.0-beta.5 {'a' * 64}", "0.1.0-beta.5")
+    assert switches.too_old("0.1.0-alpha.3", "0.1.0-beta") and switches.too_old("0.1.0-beta", "0.1.0-beta.1")
     assert switches.too_old("0.1.0-beta", "0.2.0") and switches.too_old("0.9.9", "0.10.0")
     assert not switches.too_old("0.2.0", "0.2.0") and not switches.too_old("0.1.0", "") and not switches.too_old("", "9.9.9")
 
@@ -60,7 +77,13 @@ def test_the_apps_side_of_the_switches(monkeypatch):
     monkeypatch.setattr(account, "_loaded", True)
     monkeypatch.setattr(account, "_saved", saved)
     assert scheduled_work.enabled() is False
-    assert gemini.generate(system="", contents="").reason == "paused"
+    asked = []
+    monkeypatch.setattr(account, "check_now", lambda every: asked.append(every))
+    assert gemini.generate(system="", contents="").reason == "paused" and asked == [60]
+    monkeypatch.setattr(account, "check_now", lambda every: saved.update(off=[]))  # on again since the last check-in
+    monkeypatch.setattr(account, "for_ai", lambda: ("", "offline"))
+    assert gemini.generate(system="", contents="").reason == "offline"
+    saved["off"] = list(switches.NAMES)
     monkeypatch.setattr(sega_writer, "_browser_scope", lambda *a: pytest.fail("SEGA was opened"))
     with pytest.raises(sega_writer.SaveRefused, match="paused for everyone"):
         sega_writer._save_operation({}, "", "", actor="", headless=True, session=None, replacement_baseline=None, preserve_date=False)

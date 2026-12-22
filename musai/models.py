@@ -1,7 +1,7 @@
 from datetime import date, datetime
 import json
 from typing import List, Optional
-from sqlalchemy import JSON, UniqueConstraint
+from sqlalchemy import JSON, Index, UniqueConstraint
 from sqlmodel import Field, SQLModel, Relationship
 
 
@@ -630,6 +630,8 @@ class AiUsage(SQLModel, table=True):
     ``actor`` is a namespaced key, e.g. ``web:carlos``, ``wa:526140000000``.
     """
     __tablename__ = "ai_usage"
+    #: One row per person and day: what makes `budget._row` safe with several requests at once.
+    __table_args__ = (Index("ix_ai_usage_actor_day", "actor", "day", unique=True),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     actor: str = Field(index=True)

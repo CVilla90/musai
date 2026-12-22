@@ -54,6 +54,8 @@ os.environ["DATABASE_URL_READONLY"] = os.environ["DATABASE_URL"]
 # 🔴 And never Windows Credential Manager: once the desktop app is signed in on this computer, its real
 # account and vault key are there. Test processes started from here inherit this.
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
+# Nor the real cloud: nobody answers here.
+os.environ["CLOUD_URL"] = "http://127.0.0.1:9"
 
 import pytest  # noqa: E402
 from itsdangerous import TimestampSigner  # noqa: E402

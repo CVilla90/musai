@@ -51,9 +51,14 @@ def save(sess: Session, *, actor: str, off=None, minimum: str | None = None, rel
     audit.log(sess, "settings.desktop_switches", actor=actor, env="prod", target=KEY, dry_run=False, detail=value)
 
 
-def number(version: str) -> tuple[int, ...] | None:
-    found = re.match(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})", version or "")
-    return tuple(map(int, found.groups())) if found else None
+def number(version: str) -> tuple | None:
+    """Something to compare versions by, "0.1.0-beta.5" included: before 0.1.0, after beta.4. A release line works too."""
+    found = re.match(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-([0-9A-Za-z.]{1,30}))?", version or "")
+    if not found:
+        return None
+    *numbers, before = found.groups()
+    return (*map(int, numbers), before is None,
+            tuple((0, int(part), "") if part.isdecimal() else (1, 0, part) for part in (before or "").split(".")))
 
 
 def too_old(version: str, minimum: str) -> bool:

@@ -9,6 +9,7 @@ Only the key's hash is kept, and every call looks it up, so a ban or a sign-out 
 import base64
 import hashlib
 import json
+import logging
 import re
 import secrets
 import time
@@ -21,15 +22,18 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select, update
 
-from musai import access, audit, metering, observability, switches
+from musai import access, audit, i18n, metering, observability, switches
 from musai.config import settings
 from musai.db import engine
 from musai.models import AuditLog, DesktopDevice, JobRequest, Professor
 from musai.professors import get_or_create
-from musai.web import auth
+from musai.web import auth, language
 
+_log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/app", tags=["desktop app"], include_in_schema=False)
 CODE_LIFE = timedelta(minutes=2)
+#: Seconds to choose the account in the browser. The app waits a little longer (`account.WAIT_FOR_BROWSER`).
+SIGN_IN_LIMIT = 10 * 60
 #: A computer unused this long signs in again.
 IDLE = timedelta(days=90)
 _WORD = re.compile(r"[A-Za-z0-9_-]{43,128}")
@@ -44,20 +48,25 @@ def challenge_of(verifier: str) -> str:
 
 
 @router.get("/signin")
-def sign_in(request: Request, port: int = 0, state: str = "", challenge: str = ""):
+def sign_in(request: Request, port: int = 0, state: str = "", challenge: str = "", lang: str = ""):
     """Opened by the app in the professor's normal browser. Google always asks which account."""
     if not (1024 <= port <= 65535 and _WORD.fullmatch(state) and _WORD.fullmatch(challenge)):
         raise HTTPException(400, "Open MUS+AI on your computer and sign in from there.")
     request.session["app_signin"] = {"port": port, "state": state, "challenge": challenge, "at": int(time.time())}
-    return RedirectResponse("/auth/login?next=/app/signin/finish", status_code=303)
+    answer = RedirectResponse("/auth/login?next=/app/signin/finish", status_code=303)
+    if spoken := i18n.normalize(lang):  # what the browser may have to explain, in the app's language
+        language.set_cookie(answer, spoken)
+    return answer
 
 
 @router.get("/signin/finish")
 def finish(request: Request):
     asked = request.session.pop("app_signin", None)
     user = auth.current_user(request)
-    if not asked or not user or time.time() - asked["at"] > 900:
-        return RedirectResponse("/?auth_error=oauth", status_code=303)
+    if not asked or not user or time.time() - asked["at"] > SIGN_IN_LIMIT:
+        if not auth.is_panel_owner(request):
+            request.session.pop("user", None)
+        return RedirectResponse(f"/?auth_error={'late' if asked and user else 'oauth'}", status_code=303)
     code = secrets.token_urlsafe(32)
     with Session(engine) as sess:
         professor = get_or_create(sess, email=user["email"], full_name=user.get("name") or "",
@@ -170,7 +179,14 @@ def check_in(request: Request, body: CheckIn):
     with Session(engine) as sess:
         device, professor = device_of(sess, request)
         if access.status_of(professor) == access.APPROVED:
-            _write_down(sess, professor, device, body)
+            try:
+                with sess.begin_nested():
+                    _write_down(sess, professor, device, body)
+            except Exception as error:  # a report is never worth a professor's access: skip it and answer
+                _log.error("check-in: a report could not be saved (%s)", type(error).__name__)
+                sess.refresh(device)
+                device.jobs_read = max(device.jobs_read, body.jobs_to)
+                device.events_read = max(device.events_read, body.events_to)
         device.last_seen_at, device.app_version = datetime.utcnow(), body.version
         sess.add(device)
         sess.commit()

@@ -16,6 +16,8 @@ trade: we cannot know a request's cost until it has run.
 from datetime import date, datetime
 from typing import Optional
 
+from sqlalchemy import update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlmodel import Session, select
 
 from musai.ai.gemini import prices_for
@@ -37,13 +39,21 @@ class Budget:
 
 def _row(sess: Session, actor: str, day: Optional[date] = None) -> AiUsage:
     day = day or today_local()
-    row = sess.exec(
-        select(AiUsage).where(AiUsage.actor == actor, AiUsage.day == day)
-    ).first()
-    if row is None:
-        row = AiUsage(actor=actor, day=day)
-        sess.add(row)
-        sess.flush()
+    find = select(AiUsage).where(AiUsage.actor == actor, AiUsage.day == day)
+    row = sess.exec(find).first()
+    if row is None:  # two first requests of the day can arrive together: one creates it, both use it
+        insert = postgresql.insert if sess.get_bind().dialect.name == "postgresql" else sqlite.insert
+        sess.execute(insert(AiUsage).values(actor=actor, day=day).on_conflict_do_nothing())
+        row = sess.exec(find).one()
+    return row
+
+
+def _add(sess: Session, row: AiUsage, **more: int) -> AiUsage:
+    """Add to what the database has now, not to what was read: requests that run together all count."""
+    sess.execute(update(AiUsage).where(AiUsage.id == row.id).values(
+        updated_at=datetime.utcnow(), **{name: getattr(AiUsage, name) + n for name, n in more.items()}
+    ).execution_options(synchronize_session=False))
+    sess.refresh(row)
     return row
 
 
@@ -56,38 +66,26 @@ def check(sess: Session, actor: str, *, is_admin: bool = False, max_requests: in
     budget = Budget(is_admin)
     row = _row(sess, actor)
     if row.requests >= (max_requests or budget.max_requests):
-        row.blocked += 1
-        row.updated_at = datetime.utcnow()
-        sess.add(row)
+        _add(sess, row, blocked=1)
         return False, "daily_requests"
     if (row.tokens_in + row.tokens_out) >= budget.max_tokens:
-        row.blocked += 1
-        row.updated_at = datetime.utcnow()
-        sess.add(row)
+        _add(sess, row, blocked=1)
         return False, "daily_tokens"
     # Every AI path calls this check, so the one-time pilot credit is enforced here too.
     from musai import metering
 
     allowed, reason = metering.check(sess, actor, is_admin=is_admin)
     if not allowed:
-        row.blocked += 1
-        row.updated_at = datetime.utcnow()
-        sess.add(row)
+        _add(sess, row, blocked=1)
         return False, reason
     return True, ""
 
 
 def record(sess: Session, actor: str, result) -> AiUsage:
     """Book what a call actually cost. `result` is an `ai.gemini.AiResult`."""
-    row = _row(sess, actor)
-    row.requests += max(1, getattr(result, "calls", 1))
-    row.tokens_in += getattr(result, "tokens_in", 0)
-    row.tokens_out += getattr(result, "tokens_out", 0)
-    if not getattr(result, "ok", False):
-        row.errors += 1
-    row.updated_at = datetime.utcnow()
-    sess.add(row)
-    return row
+    return _add(sess, _row(sess, actor), requests=max(1, getattr(result, "calls", 1)),
+                tokens_in=getattr(result, "tokens_in", 0), tokens_out=getattr(result, "tokens_out", 0),
+                errors=0 if getattr(result, "ok", False) else 1)
 
 
 def summary(sess: Session, actor: str, *, is_admin: bool = False) -> dict:

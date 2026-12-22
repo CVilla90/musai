@@ -104,6 +104,5 @@ def decrypt(token: str) -> str:
         return _fernet().decrypt(token.encode()).decode()
     except InvalidToken as e:
         raise VaultCorrupt(
-            "A stored password could not be decrypted with the current CREDENTIAL_KEY — the key "
-            "has almost certainly changed. Re-enter the password in Settings ▸ Passwords."
+            "A saved password can no longer be opened on this computer. Type it again in Settings, Passwords."
         ) from e

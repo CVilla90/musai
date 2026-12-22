@@ -198,6 +198,8 @@ def python_strings() -> set[str]:
     out |= set(course_backups.WORDS) | set(course_restores.WORDS) | {STILL_RUNNING}
     from musai.assistant import course_history, course_hub
     from musai.coursedates import upcoming
+    from musai.desktop import account
+    out |= set(account.WHY.values())  # why the last check of the account failed (desktop_signin.html)
     from musai.web import routes_work
     out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
     out |= set(upcoming.WORDS) | set(routes_work.WORDS)  # the Scheduled tab
@@ -313,16 +315,18 @@ def desktop_messages() -> set[str]:
     and the reason its database can't be opened."""
     out: set[str] = set()
     package = Path(__file__).resolve().parents[1]
-    for path in (*sorted((package / "desktop").glob("*.py")), package / "web" / "routes_desktop.py"):
+    for path in (*sorted((package / "desktop").glob("*.py")), package / "web" / "routes_desktop.py",
+                 package / "security" / "vault.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             values = []
             if isinstance(node, ast.Call):
                 name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-                if name in ("say", "_settings", "both", "_fail") or name.startswith("Database"):
+                if name in ("say", "_settings", "both", "_fail", "VaultCorrupt") or name.startswith("Database"):
                     values = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in ("notice", "error"))]
             elif isinstance(node, ast.Dict):
                 values = [value for key, value in zip(node.keys, node.values)
                           if isinstance(key, ast.Constant) and key.value == "error"]
+            values += [branch for value in values if isinstance(value, ast.IfExp) for branch in (value.body, value.orelse)]
             out |= {value.value for value in values if isinstance(value, ast.Constant) and value.value}
     return out
 

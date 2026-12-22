@@ -113,14 +113,27 @@ def test_no_release_no_internet_or_the_newest_already(world, monkeypatch):
     assert updates.look(world.publish(), "https://x") == "" and world.asked == []
 
 
-def test_a_version_left_ready_installs_at_the_next_start_but_is_tried_once(world):
+def test_a_version_taken_back_is_not_offered_any_more(world):
+    assert updates.look(world.publish(), "https://x") == "ready"
+    assert updates.look("", "https://x") == "" and updates.now() == {"step": "", "version": ""}
+    assert updates.restart() is False
+
+
+def test_a_version_left_ready_installs_at_the_next_start_but_is_tried_once(world, monkeypatch):
+    published = lambda version: monkeypatch.setattr(updates, "_published", lambda: f"{version} {SHA}" if version else "")
     updates.install_waiting(["--background"])
     assert world.installed == []
     world.pending = types.SimpleNamespace(Version="0.2.0")
+    for taken_back in ("", "0.1.0"):  # downloaded, and then the owner thought better of it
+        published(taken_back)
+        updates.install_waiting(["--background"])
+        assert world.installed == []
+    published("0.2.0")
     updates.install_waiting(["--background"])
     updates.install_waiting(["--background"])  # it did not install, so the app opens as it is
     assert world.installed == [["--background"]]
     world.pending = types.SimpleNamespace(Version="0.3.0")
+    published("0.3.0")
     updates.install_waiting([])
     assert len(world.installed) == 2
 
@@ -148,11 +161,11 @@ with TestClient(server.Lock(app, "k", 5000), base_url="http://127.0.0.1:5000", f
     updates._step, updates._version = "ready", "9.0.0"; updates.restart = lambda *a: True
     out["ready"] = [shown(path) for path in both]
     out["version"] = "MUS+AI version 0." in c.get("/settings?tab=computer").text
-    jobs.has_live_job = lambda email: True
+    jobs.any_alive = lambda: True
     out["working"] = ["working on something now" in c.post("/desktop/signin/update").text, len(closed)]
     known(minimum="9.0.0"); page = c.get("/").text
     out["outdated"] = ["Update MUS+AI" in page, "Restart to update" in page, "/v9.0.0/MUSAI-win-Setup.exe" in page]
-    jobs.has_live_job = lambda email: False
+    jobs.any_alive = lambda: False
     c.post("/desktop/signin/update"); out["closed"] = len(closed)
     updates._step = "failed"; out["by_hand"] = "/v9.0.0/MUSAI-win-Setup.exe" in c.get("/").text
 print(json.dumps(out))

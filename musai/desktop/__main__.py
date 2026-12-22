@@ -47,6 +47,10 @@ def main() -> int:
         # First of all: the installer starts the program for a moment to say "installed" or "removing".
         # Updates wait for `install_waiting`, which knows that no other MUS+AI is open and working.
         velopack.App().set_auto_apply_on_startup(False).on_before_uninstall_fast_callback(_leaving).run()
+    import truststore
+
+    # Trust who Windows trusts: an antivirus or a campus network that inspects HTTPS puts its own authority there.
+    truststore.inject_into_ssl()
     if testing:
         _write_logs()
         return selftest.run()

@@ -297,22 +297,25 @@ def unlock(request: Request, csrf: str = Form(""), password: str = Form(""), rem
     _owner(request)
     _require_csrf(request, csrf)
     value = settings.admin_panel_password_hash
+    if not value:
+        return _page(request, status_code=503)
     with Session(engine) as sess:
         professor = current_professor(request, sess)
-        if not value:
-            return _page(request, status_code=503)
         # Serialize guesses across workers using the same database.
         sess.execute(update(Professor).where(Professor.id == professor.id).values(id=Professor.id))
         now = datetime.utcnow()
         attempts = sess.exec(select(func.count(AuditLog.id)).where(
             AuditLog.actor == professor.email, AuditLog.action == _FAILED_UNLOCK,
             AuditLog.created_at > now - _FAILURE_WINDOW)).one()
-        if attempts >= _FAILURE_LIMIT:
-            return _page(request, status_code=429, error="rate")
-        ok = admin_password.verify(password, value)
-        audit.log(sess, "admin.unlocked" if ok else _FAILED_UNLOCK,
-                  actor=professor.email, target="admin")
+        too_many = attempts >= _FAILURE_LIMIT
+        ok = not too_many and admin_password.verify(password, value)
+        if not too_many:
+            audit.log(sess, "admin.unlocked" if ok else _FAILED_UNLOCK,
+                      actor=professor.email, target="admin")
         sess.commit()
+    # Only now, with the owner's row free: the page reads and writes that row on a connection of its own.
+    if too_many:
+        return _page(request, status_code=429, error="rate")
     if not ok:
         return _page(request, status_code=403, error="password")
     request.session["admin_unlock"] = {

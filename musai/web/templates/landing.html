@@ -64,9 +64,6 @@
         {%- else %}{{ t("Plan lessons, update Moodle and prepare grades for SEGA in one console. You review every change.") }}{% endif %}</p>
 
       {# Put the reason and next step before the one sign-in action. #}
-      {% if cloud_app and auth_error %}
-      <p class="lede">{{ t("If you were signing in to the app, go back to it and try again.") }}</p>
-      {% endif %}
       {% if not auth_configured %}
       <div class="notice" role="alert">
         <h2>{{ t("Configuration incomplete") }}</h2>
@@ -109,6 +106,11 @@
         <p>{{ t("You were signed out after a week of inactivity. Sign in to pick up where you
                  left off.") }}</p>
       </div>
+      {% elif auth_error == 'late' %}
+      <div class="notice" role="alert">
+        <h2>{{ t("This sign-in took too long") }}</h2>
+        <p>{{ t("Each sign-in lasts 10 minutes, to keep your account safe.") }}</p>
+      </div>
       {% elif auth_error %}
       <div class="notice" role="alert">
         <h2>{{ t("Sign-in did not complete") }}</h2>
@@ -119,6 +121,9 @@
         <h2>{{ t("Signed out") }}</h2>
         <p>{{ t("Your session on this browser is closed.") }}</p>
       </div>
+      {% endif %}
+      {% if cloud_app and auth_error %}
+      <div class="notice is-quiet"><p>{{ t("If you were signing in to the app, go back to it and try again.") }}</p></div>
       {% endif %}
 
       <div class="signin">

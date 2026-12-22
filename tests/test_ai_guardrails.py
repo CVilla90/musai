@@ -114,11 +114,12 @@ def test_every_model_we_might_select_has_a_known_price():
         assert model in PRICES, f"{model} has no price entry"
 
 
-def test_unknown_model_falls_back_to_configured_prices():
-    assert prices_for("gemini-99-imaginary") == (
-        settings.gemini_price_in_per_mtok,
-        settings.gemini_price_out_per_mtok,
-    )
+def test_unknown_model_costs_the_configured_price_or_the_dearest(monkeypatch):
+    """Never nothing: `-latest` moves to new models by itself."""
+    assert prices_for("gemini-99-imaginary") == max(PRICES.values(), key=sum)
+    monkeypatch.setattr(settings, "gemini_price_in_per_mtok", 4.0)
+    monkeypatch.setattr(settings, "gemini_price_out_per_mtok", 8.0)
+    assert prices_for("gemini-99-imaginary") == (4.0, 8.0)
 
 
 def test_estimated_cost_uses_the_models_own_price():
@@ -158,6 +159,26 @@ def test_budget_blocks_on_request_count_too(sess):
         bud.record(sess, actor, AiResult(ok=True, tokens_in=1, tokens_out=1, calls=1))
     allowed, why = bud.check(sess, actor)
     assert (allowed, why) == (False, "daily_requests")
+
+
+def test_requests_that_run_together_all_count(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlmodel import Session, SQLModel, create_engine
+
+    engine = create_engine(f"sqlite:///{(tmp_path / 'x.db').as_posix()}", connect_args={"timeout": 30})
+    SQLModel.metadata.create_all(engine)
+
+    def one(_):
+        with Session(engine) as own:
+            bud.record(own, "web:ana", AiResult(ok=True, tokens_in=10, tokens_out=1, calls=1))
+            own.commit()
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(one, range(24)))
+    with Session(engine) as own:
+        row = bud.usage_today(own, "web:ana")
+        assert (row.requests, row.tokens_in, row.tokens_out) == (24, 240, 24)
+    engine.dispose()
 
 
 def test_record_counts_every_billed_round_trip_not_just_one(sess):

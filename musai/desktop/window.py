@@ -65,6 +65,7 @@ class App:
             TITLE, html=_page("Abriendo… / Opening…"), width=width, height=height, min_size=(min(720, width), min(520, height)),
             hidden=background, background_color="#18191a", text_select=True, zoomable=True)
         self.main.events.closing += self._closing
+        self.main.events.before_show += self._let_windows_shut_down
 
     # ── words ────────────────────────────────────────────────────────────────
 
@@ -224,6 +225,14 @@ class App:
         threading.Thread(target=self._tell_once, name="musai-tray-note", daemon=True).start()
         return False
 
+    def _let_windows_shut_down(self) -> None:
+        """Hiding instead of closing reads, to Windows, as "don't shut down". Only the X means hide."""
+        def closing(_, event):
+            if str(event.CloseReason) == "WindowsShutDown":
+                event.Cancel = False
+
+        self.main.native.FormClosing += closing
+
     def _tell_once(self) -> None:
         from musai.desktop import preferences
 
@@ -245,20 +254,12 @@ class App:
 
         threading.Thread(target=close, name="musai-quit", daemon=True).start()
 
-    def _working(self) -> bool:
-        from sqlmodel import Session
-
+    @staticmethod
+    def _working() -> bool:
+        """Any job, also one started before a sign-out: quitting would cut it."""
         from musai import jobs
-        from musai.db import engine
-        from musai.desktop import identity
-        from musai.models import Professor
 
-        who = identity.professor_id()
-        if who is None:
-            return False
-        with Session(engine) as sess:
-            email = sess.get(Professor, who).email
-        return jobs.has_live_job(email)
+        return jobs.any_alive()
 
     def _sure(self) -> bool:
         self.show()

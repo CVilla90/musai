@@ -194,6 +194,68 @@ def test_the_form_helper_fills_only_grade_inputs_and_never_feedback():
         browser.close()
 
 
+NEW_FOOTER = """<div data-region="quick-grading-save">
+  <input type="hidden" name="sendstudentnotifications" value="0" disabled>
+  <input type="checkbox" name="sendstudentnotifications" checked>
+  <button type="submit" class="btn btn-primary">Guardar</button></div>"""
+
+
+@pytest.mark.parametrize("footer", [
+    NEW_FOOTER,
+    """<select name="sendstudentnotifications"><option value="1" selected>Yes</option><option value="0">No</option>
+       </select><input type="submit" name="savequickgrades" value="Guardar">""",
+    '<input type="submit" name="savequickgrades" value="Guardar">'], ids=["sticky footer", "yes/no list", "no control"])
+def test_every_quick_grade_save_tells_moodle_not_to_notify_students(footer):
+    """Found live on December 21, 2026: Moodle ticks "Notify student" by default, so a save would have emailed
+    them, and its newer Save button has no name, so the save was refused."""
+    from urllib.parse import parse_qs
+
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page, sent = browser.new_page(), []
+
+        def answer(route):
+            if route.request.method == "POST":
+                sent.append(parse_qs(route.request.post_data, keep_blank_values=True))
+            route.fulfill(content_type="text/html", body=f"""<button type="submit">Other</button>
+              <form method="post" action="/save"><input name="quickgrade_1" value="">{footer}</form>""")
+
+        page.route("**/*", answer)
+        page.goto("https://moodle.test/grading")
+        _form, save = W.prepare_zero_form(page, ["1"])
+        assert W.save_once(page, save) is False
+        assert len(sent) == 1 and sent[0]["sendstudentnotifications"] == ["0"] and sent[0]["quickgrade_1"] == ["0"]
+        browser.close()
+
+
+def test_a_save_that_cannot_be_silenced_never_happens():
+    class Save:
+        clicked = False
+
+        def evaluate(self, _js):
+            return False
+
+        def click(self):
+            self.clicked = True
+
+    save = Save()
+    with pytest.raises(G.InventoryRefused, match="notifications"):
+        W.save_once(None, save)
+    assert not save.clicked
+
+
+def test_only_the_shared_step_ever_clicks_a_quick_grade_save():
+    from pathlib import Path
+
+    for path in Path("musai/grading").glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if path.name != "activity_writer.py":
+            assert "savequickgrades" not in source and "quick-grading-save" not in source, path.name
+        assert source.count("SAVE_CONTROL)") == 0 or "save_once(" in source, path.name
+
+
 def test_the_form_helper_refuses_to_overwrite_an_existing_grade():
     from playwright.sync_api import sync_playwright
 

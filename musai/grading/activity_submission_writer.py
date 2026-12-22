@@ -13,7 +13,6 @@ import json
 from decimal import Decimal, InvalidOperation
 from typing import Callable, Optional
 
-from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
@@ -22,6 +21,7 @@ from musai.grading.activity_grader import (
     read_meta_on_page,
     read_rows_on_page,
 )
+from musai.grading.activity_writer import SAVE_CONTROL, save_once
 from musai.grading.activity_submission import assignment_maximum, fetch_artifacts_on_page, matricula_from_identity, open_mapped_course
 
 
@@ -130,7 +130,7 @@ def prepare_submission_form(page, *, moodle_user_id: str, grade: str, feedback: 
     if comment_count and form.locator(
             f'textarea[name="quickgrade_comments_{moodle_user_id}"]').count() != 1:
         raise InventoryRefused("The grade and feedback fields are not in the same form.")
-    save = form.locator('[name="savequickgrades"]')
+    save = form.locator(SAVE_CONTROL)
     if save.count() != 1:
         raise InventoryRefused("The approved row has no unique quick-grading save control.")
     grade_field.fill(str(grade))
@@ -237,12 +237,7 @@ def write_submission_plan(
                 expected_current_grade=expected_row["current_grade"],
                 expected_current_comment=expected_row["current_comment"])
             step("Saving one approved grade and feedback pair once…")
-            save_timed_out = False
-            try:
-                with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
-                    save.click()
-            except PWTimeout:
-                save_timed_out = True
+            save_timed_out = save_once(page, save)
 
             step("Verifying the grade and feedback on a freshly fetched Moodle page…")
             verified_rows = read_rows_on_page(
@@ -359,7 +354,7 @@ def write_submission_plans(
                             "outcome": "refused", "moodle_user_id": uid, "reason":
                             "A submitted file's content changed since drafting."}
 
-            save_controls = page.locator('[name="savequickgrades"]')
+            save_controls = page.locator(SAVE_CONTROL)
             if save_controls.count() != 1:
                 raise InventoryRefused(
                     "The approved batch has no unique quick-grading save control.")
@@ -377,12 +372,7 @@ def write_submission_plans(
 
             step(f"Saving {len(expected_plans)} assignment marks in Moodle…" if marks_only else
                  f"Saving {len(expected_plans)} approved grade/comment pairs once…")
-            save_timed_out = False
-            try:
-                with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
-                    save_controls.first.click()
-            except PWTimeout:
-                save_timed_out = True
+            save_timed_out = save_once(page, save_controls.first)
 
             step("Verifying every grade and comment on a freshly fetched Moodle page…")
             verified_rows = read_rows_on_page(

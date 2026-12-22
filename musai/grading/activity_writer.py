@@ -149,6 +149,40 @@ def _zero(value: str) -> bool:
         return False
 
 
+#: Moodle's one "save quick grades" button: named in older versions, unnamed in the sticky footer of newer
+#: ones (measured on virtual3, December 21, 2026).
+SAVE_CONTROL = '[name="savequickgrades"], [data-region="quick-grading-save"] button[type="submit"]'
+
+#: Turns "Notify student" off in the save button's own form and says whether the form now sends exactly "no".
+#: Moodle ticks it by default, and some versions read a missing value as yes, so the "0" is always sent.
+_MUTE_JS = """button => {
+  const form = button.form, name = 'sendstudentnotifications';
+  if (!form) return false;
+  for (const field of [...form.elements].filter(field => field.name === name)) {
+    if (field.type === 'checkbox' || field.type === 'radio') field.checked = false;
+    field.disabled = true;
+  }
+  const no = document.createElement('input');
+  no.type = 'hidden'; no.name = name; no.value = '0';
+  form.append(no);
+  const sent = new FormData(form).getAll(name);
+  return sent.length === 1 && sent[0] === '0';
+}"""
+
+
+def save_once(page, save) -> bool:
+    """Click Moodle's quick-grade save once, with student notifications off. True when the answer timed out:
+    the caller's fresh read decides what was saved, never a second click."""
+    if not save.evaluate(_MUTE_JS):
+        raise InventoryRefused("Moodle's student notifications could not be turned off, so nothing was saved.")
+    try:
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
+            save.click()
+    except PWTimeout:
+        return True
+    return False
+
+
 def prepare_zero_form(page, target_ids: list[str]):
     """Fill only the approved grade inputs; return their form and its one save control."""
     if not target_ids:
@@ -157,7 +191,7 @@ def prepare_zero_form(page, target_ids: list[str]):
     if first.count() != 1:
         raise InventoryRefused("The first approved quick-grade field is no longer unique.")
     form = first.locator("xpath=ancestor::form[1]")
-    save = form.locator('[name="savequickgrades"]')
+    save = form.locator(SAVE_CONTROL)
     if save.count() != 1:
         raise InventoryRefused(
             "The approved rows do not have one quick-grading save control.")
@@ -248,14 +282,9 @@ def write_zero_plan(
             _form, save = prepare_zero_form(page, target_ids)
 
             step(f"Saving {len(target_ids)} zero grades once…")
-            save_timed_out = False
-            try:
-                with page.expect_navigation(wait_until="domcontentloaded", timeout=60000):
-                    save.click()
-            except PWTimeout:
-                # Unknown, never retry. Verification below decides whether the intended values
-                # are visible; if it cannot, the result remains unknown.
-                save_timed_out = True
+            # On a timeout, never retry. Verification below decides whether the intended values
+            # are visible; if it cannot, the result remains unknown.
+            save_timed_out = save_once(page, save)
 
             step("Verifying every intended zero on a freshly fetched grading page…")
             verified_rows = read_rows_on_page(

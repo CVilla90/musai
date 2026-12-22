@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from datetime import datetime, timezone
 
-from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
+from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import (
@@ -19,7 +19,7 @@ from musai.grading.activity_submission import fetch_artifacts_on_page
 from musai.grading.activity_submission_writer import (
     artifact_fingerprint, prepare_submission_form, _numeric_equal, _same_comment,
 )
-from musai.grading.activity_writer import parse_deadline
+from musai.grading.activity_writer import SAVE_CONTROL, parse_deadline, save_once
 
 
 def atomic_json(path: Path, value: dict) -> None:
@@ -212,7 +212,7 @@ class GroupSession:
         for plan in plans:
             prepare_submission_form(self.page, moodle_user_id=plan['moodle_user_id'],
                                     grade=plan['proposed_grade'], feedback=plan['proposed_feedback'])
-        save = self.page.locator('[name="savequickgrades"]')
+        save = self.page.locator(SAVE_CONTROL)
         if save.count() != 1:
             raise InventoryRefused('The quick-grading save control is not unique.')
         # Persist uncertainty before the one possible remote mutation.
@@ -220,10 +220,7 @@ class GroupSession:
                   'activity_id': activity.id, 'moodle_cmid': activity.moodle_cmid,
                   'planned': len(plans), 'results': []}
         atomic_json(result_path, result)
-        try:
-            with self.page.expect_navigation(wait_until='domcontentloaded', timeout=60000):
-                save.click()
-        except PWTimeout:
+        if save_once(self.page, save):
             result['save_timed_out'] = True
         verified = read_rows_on_page(self.page, host=self.host, activity=activity,
                                      participants=len(expected_matriculas))

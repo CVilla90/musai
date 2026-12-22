@@ -3,5 +3,7 @@
 
 # The window (Microsoft Edge WebView2), the icon next to the clock, and Windows Credential Manager.
 pywebview==6.2.1
+# pywebview asks for any bottle. Without a version, Replit's security scan assumes 0.9.8 and blocks publishing.
+bottle==0.13.5
 pystray==0.19.5
 keyring==25.7.0

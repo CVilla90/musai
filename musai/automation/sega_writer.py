@@ -42,6 +42,7 @@ from musai.config import settings
 from musai.db import engine, init_db
 from musai.mapping import sega_group_of
 from musai.sega_periods import PERIODS, evaluation_label
+from musai import switches
 from musai.models import Activity, Course, Enrollment, Partial, PartialGrade, Student
 from musai.grading import weights
 from musai.semesters import active_semester, course_for
@@ -50,6 +51,12 @@ from musai.audit import current_actor
 
 class SaveRefused(RuntimeError):
     """Raised before a remote save when an identity or freshness rail does not hold."""
+
+
+class SavePaused(SaveRefused):
+    """The owner stopped SEGA saves in every app (`musai/switches.py`)."""
+
+    MESSAGE = "Saving grades in SEGA is paused for everyone right now. Nothing was saved."
 
 
 def _partition_computed(computed: dict[str, float], statuses: dict[str, str]) -> tuple[dict, list[str]]:
@@ -510,6 +517,8 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
     SEGA's date before the save ("" for none); anything else is refused before staging.
     `keep_existing_date` (scheduled saves, the owner, December 20, 2026): when SEGA already has a date, it
     stays, whatever the operation's date; the operation's date is written only when SEGA has none."""
+    if not switches.on(switches.SEGA):
+        raise SavePaused(SavePaused.MESSAGE)
     write_date = write_date or scheduled
 
     def open_exact_group(page):

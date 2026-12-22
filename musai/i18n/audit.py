@@ -228,7 +228,9 @@ def python_strings() -> set[str]:
     out |= set(gradebook_workbook.MARK_LABELS.values())
     out.add(inbox.UNAVAILABLE)
     out |= job_messages()
+    from musai.automation import sega_writer
     from musai.coursebuild import content_agent
+    out.add(sega_writer.SavePaused.MESSAGE)
     out.add(content_agent.InvalidProposal.MESSAGE)
     out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)
     out.add(content_agent.TITLES_NUMBERED)  # raised through super().__init__, which the scan skips

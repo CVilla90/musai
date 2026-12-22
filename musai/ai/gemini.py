@@ -255,6 +255,10 @@ def forward(model: str, body: bytes, *, timeout: float) -> tuple[int, bytes, AiR
 def _client(genai, types, profile: Profile):
     """(client, reason there is none). The professor's own key goes straight to Google; without one,
     the desktop app calls the cloud's relay."""
+    from musai import switches
+
+    if not switches.on(switches.AI):
+        return None, "paused"
     if settings.gemini_api_key:
         return genai.Client(api_key=settings.gemini_api_key), ""
     if paths.MODE != paths.DESKTOP:

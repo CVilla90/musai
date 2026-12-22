@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from sqlmodel import Session
 
-from musai import access, metering
+from musai import access, metering, switches
 from musai.ai import budget, gemini, refusals
 from musai.config import settings
 from musai.db import engine
@@ -70,12 +70,17 @@ def _credit(sess: Session, email: str) -> dict[str, str]:
 def _relay(request: Request, model: str, body: bytes) -> Response:
     with Session(engine) as sess:
         try:
-            _, professor = device_of(sess, request)
+            device, professor = device_of(sess, request)
         except HTTPException:
             return _error(401, refusals.mark("signed_out"))
         email = professor.email
         if access.status_of(professor) != access.APPROVED:
             return _error(403, refusals.mark("not_approved"))
+        told = switches.read(sess)
+        if switches.AI in told["off"]:
+            return _error(403, refusals.mark("paused"))
+        if switches.too_old(device.app_version, told["minimum"]):
+            return _error(403, refusals.mark("outdated"))
         allowed, reason = budget.check(sess, email, is_admin=access.is_owner(email),
                                        max_requests=settings.ai_daily_relay_calls)
         sess.commit()

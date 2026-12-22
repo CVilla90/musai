@@ -416,6 +416,8 @@ def _save_work(job_id: int, professor_id: int, course_id: int, period: int, valu
         outcome = sega_writer.save_from_chat(operation, identity=identity, actor=professor.email,
                                              keep_date=plan["keep"], current_date=plan["current"],
                                              before_save=before_save)
+    except sega_writer.SavePaused as exc:
+        return {"ok": False, "error": exc.MESSAGE, "plan": shown}
     except sega_writer.SaveRefused as exc:  # raised before the click: nothing was written
         return {"ok": False, "error": REFUSED, "detail": str(exc)[:300], "plan": shown}
     except Exception as exc:  # the writer re-raises only failures before the click

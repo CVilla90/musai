@@ -158,8 +158,9 @@ templates.env.globals["desktop_app"] = paths.MODE == paths.DESKTOP
 templates.env.globals["cloud_app"] = paths.MODE == paths.CLOUD
 templates.env.globals["desktop_download"] = settings.desktop_download_url
 if paths.MODE == paths.DESKTOP:
-    from musai.desktop import control as desktop_control, preferences as desktop_preferences, win
+    from musai.desktop import account as desktop_account, control as desktop_control, preferences as desktop_preferences, win
 
+    templates.env.globals["desktop_owner"] = lambda: bool(desktop_account.told().get("owner"))
     templates.env.globals["desktop_waiting"] = desktop_control.waiting
     templates.env.globals["desktop_choices"] = desktop_preferences.read
     templates.env.globals["desktop_startup_off"] = lambda: win.startup_command() is not None and not win.starts_with_windows()

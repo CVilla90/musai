@@ -20,7 +20,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from musai.config import settings
 from musai.desktop import keys
-from musai.version import LABEL as VERSION_LABEL
+from musai import switches
+from musai.version import VERSION
 
 GRACE = 7 * 24 * 3600
 CHECK_EVERY = 6 * 3600
@@ -56,12 +57,14 @@ def _keep(value: dict | None) -> bool:
 
 def status() -> str:
     """"signed_out", "pending" (waiting for approval, or removed), "offline" (too long without a
-    check-in) or "ok"."""
+    check-in), "outdated" (the owner asks for a newer version) or "ok"."""
     saved = _read()
     if not saved:
         return "signed_out"
     if saved.get("access") != "approved":
         return "pending"
+    if switches.too_old(VERSION, saved.get("minimum", "")):
+        return "outdated"
     age = time.time() - saved.get("checked", 0)
     return "ok" if -86400 < age < GRACE else "offline"  # a clock turned back buys no time
 
@@ -72,6 +75,11 @@ def signed_in() -> dict | None:
 
 def email() -> str:
     return (_read() or {}).get("email", "")
+
+
+def told() -> dict:
+    """The cloud's last answer: `off` (stopped features), `minimum`, `download`, `owner`."""
+    return _read() or {}
 
 
 # ── talking to the cloud ─────────────────────────────────────────────────────
@@ -105,7 +113,7 @@ def for_ai() -> tuple[str, str]:
 
     now = status()
     if now != "ok":
-        return "", {"signed_out": "signed_out", "pending": "not_approved"}.get(now, "offline")
+        return "", {"signed_out": "signed_out", "pending": "not_approved", "outdated": "outdated"}.get(now, "offline")
     if time.monotonic() - _heard_at > AWAKE:
         try:
             httpx.get(f"{settings.cloud_url}/health", timeout=30).raise_for_status()
@@ -133,8 +141,22 @@ def credit() -> dict:
 
 def _accept(answer: dict, key: str) -> None:
     _keep({"key": key, "checked": time.time(), "access": answer["access"],
-           "credit": answer.get("credit"), "email": answer["email"],
+           "credit": answer.get("credit"),
+           **{name: answer.get(name) for name in ("off", "minimum", "download", "owner", "read")}, "email": answer["email"],
            "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
+
+
+def _report(saved: dict) -> dict:
+    """What happened here since the last check-in. A problem reading it never stops the check-in."""
+    if saved.get("access") != "approved" or not saved.get("read"):
+        return {}
+    try:
+        from musai.desktop import report
+
+        return report.batch(*saved["read"])
+    except Exception as error:
+        _log.warning("the report could not be prepared (%s)", type(error).__name__)
+        return {}
 
 
 def check_in() -> str:
@@ -142,7 +164,7 @@ def check_in() -> str:
     saved = _read()
     if saved:
         try:
-            code, answer = call("/app/checkin", {"version": VERSION_LABEL}, key=saved["key"])
+            code, answer = call("/app/checkin", {"version": VERSION, **_report(saved)}, key=saved["key"])
         except Unreachable as error:
             _log.info("check-in: the cloud did not answer (%s)", error)
         else:
@@ -164,6 +186,12 @@ def keep_checking(stopped) -> None:
             _log.warning("check-in failed (%s)", type(error).__name__)
         if stopped.wait(CHECK_EVERY):
             return
+
+
+def admin_address() -> str:
+    """A link that opens the cloud's Admin once, for the owner. "" when the cloud says no."""
+    code, answer = call("/app/admin-link", {}, key=(_read() or {}).get("key", ""))
+    return f"{settings.cloud_url}/app/admin?ticket={answer['ticket']}" if code == 200 else ""
 
 
 def sign_out() -> None:
@@ -233,7 +261,7 @@ class Attempt:
             return
         self.step = "cloud"
         try:
-            code, answer = call("/app/token", {"code": self._code, "verifier": self.verifier, "version": VERSION_LABEL})
+            code, answer = call("/app/token", {"code": self._code, "verifier": self.verifier, "version": VERSION})
         except Unreachable:
             self._fail("MUS+AI's server didn't answer. Check your internet connection and try again.")
             return

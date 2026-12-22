@@ -34,9 +34,9 @@
         <tr>
           <th scope="col" {% if sort == 'name' %}aria-sort="{{ 'ascending' if order == 'asc' else 'descending' }}"{% endif %}>{{ sort_link('name', t('Name')) }}</th>
           <th scope="col" class="text-left" {% if sort == 'email' %}aria-sort="{{ 'ascending' if order == 'asc' else 'descending' }}"{% endif %}>{{ sort_link('email', t('Email')) }}</th>
-          <th scope="col" class="text-left">{{ t("Status") }}</th>
-          <th scope="col" class="text-right">{{ t("Given") }}</th>
-          <th scope="col" class="text-right">{{ t("Used") }}</th>
+          <th scope="col" class="text-left whitespace-nowrap">{{ t("Status") }}</th>
+          <th scope="col" class="text-right whitespace-nowrap">{{ t("Given") }}</th>
+          <th scope="col" class="text-right whitespace-nowrap">{{ t("Used") }}</th>
           <th scope="col" class="text-right" {% if sort == 'available' %}aria-sort="{{ 'ascending' if order == 'asc' else 'descending' }}"{% endif %}>{{ sort_link('available', t('Available')) }}</th>
           <th scope="col"><span class="sr-only">{{ t("Actions") }}</span></th>
         </tr>
@@ -45,8 +45,8 @@
       {% for person in people %}
         <tr class="border-b border-line">
           <th scope="row" class="text-left py-3 font-semibold">{{ person.name }}</th>
-          <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}</td>
-          <td><span class="account-key" aria-hidden="true">{{ t("Status") }}</span><span class="chip {{ 'chip-ok' if person.status == 'approved' else 'chip-warning' if person.status == 'pending' else 'chip-quiet' }}">{{ STATUS_TEXT[person.status] }}</span></td>
+          <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}{% if person.computers %}<span class="block text-sm text-muted">{{ t("App {version}, last seen {day}", version=person.version, day=person.last_seen.strftime("%d/%m/%Y")) }}</span>{% endif %}</td>
+          <td><span class="account-key" aria-hidden="true">{{ t("Status") }}</span><span class="chip whitespace-nowrap {{ 'chip-ok' if person.status == 'approved' else 'chip-warning' if person.status == 'pending' else 'chip-quiet' }}">{{ STATUS_TEXT[person.status] }}</span></td>
           <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Given") }}</span>${{ '%.2f'|format(person.given) }}</td>
           <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Used") }}</span>${{ '%.2f'|format(person.used) }}</td>
           <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Available") }}</span>{{ person.pct_left }}% · ${{ '%.2f'|format(person.left) }}</td>

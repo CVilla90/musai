@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from sqlmodel import Session, select
 
-from musai import jobs
+from musai import jobs, switches
 from musai.automation import browser_flags
 from musai.coursedates import late_windows, scheduled_grading
 from musai.db import engine
@@ -189,7 +189,8 @@ class Scheduler:
             email = sess.get(Professor, professor_id).email
         busy = jobs.has_live_job(email)
         win.keep_awake(busy)
-        tasks = due_tasks(professor_id)
+        # The owner can stop scheduled work in every app (`musai/switches.py`): due tasks stay, and wait.
+        tasks = due_tasks(professor_id) if switches.on(switches.SCHEDULED) else []
         ask_first = preferences.read()["ask"]
         with self._lock:
             self._approved &= {task.key for task in tasks}

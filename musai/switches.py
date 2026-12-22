@@ -1,0 +1,62 @@
+"""What the owner can stop in every desktop app without a new release, and the oldest version allowed.
+
+The cloud keeps the switches (Admin, Settings) and answers every check-in with them. Each app keeps
+the last answer, so a switch reaches an open app within `account.CHECK_EVERY`, and AI calls at once.
+"""
+
+import json
+import re
+from datetime import datetime
+
+from sqlmodel import Session
+
+from musai import audit, paths
+from musai.models import AppSetting
+
+KEY = "desktop_switches"
+AI, SCHEDULED, SEGA = "ai", "scheduled_work", "sega_save"
+NAMES = (AI, SCHEDULED, SEGA)
+
+
+def read(sess: Session) -> dict:
+    """`{"off": [...], "minimum": "0.1.0"}`. Nothing saved, or something unreadable, stops nothing."""
+    row = sess.get(AppSetting, KEY)
+    try:
+        value = json.loads(row.value) if row else {}
+        return {"off": [name for name in NAMES if name in value.get("off", ())], "minimum": str(value.get("minimum", ""))}
+    except (ValueError, TypeError, AttributeError):
+        return {"off": [], "minimum": ""}
+
+
+def save(sess: Session, *, actor: str, off=None, minimum: str | None = None) -> None:
+    """Audited; the caller commits."""
+    value = read(sess)
+    if off is not None:
+        value["off"] = [name for name in NAMES if name in off]
+    if minimum is not None:
+        if minimum and number(minimum) is None:
+            raise ValueError("Write a version such as 0.2.0.")
+        value["minimum"] = minimum
+    row = sess.get(AppSetting, KEY) or AppSetting(key=KEY)
+    row.value, row.updated_by, row.updated_at = json.dumps(value), actor, datetime.utcnow()
+    sess.add(row)
+    audit.log(sess, "settings.desktop_switches", actor=actor, env="prod", target=KEY, dry_run=False, detail=value)
+
+
+def number(version: str) -> tuple[int, ...] | None:
+    found = re.match(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})", version or "")
+    return tuple(map(int, found.groups())) if found else None
+
+
+def too_old(version: str, minimum: str) -> bool:
+    mine, needed = number(version), number(minimum)
+    return bool(mine and needed and mine < needed)
+
+
+def on(name: str) -> bool:
+    """Whether this app may use it. Only the desktop app is ever told to stop."""
+    if paths.MODE != paths.DESKTOP:
+        return True
+    from musai.desktop import account
+
+    return name not in (account.told().get("off") or ())

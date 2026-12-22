@@ -143,9 +143,10 @@ def test_structured_answers_pictures_and_the_moving_model_name(app):
     from google.genai import types
 
     picture = types.Part.from_bytes(data=b"\x89PNG" * 200_000, mime_type="image/png")
-    result = ask([picture, "Count"], profile=gemini.Profile("x", 0, 400, 15, model="gemini-flash-lite-latest"), response_schema=Units)
+    result = ask([picture, "Count"], profile=gemini.Profile("pictures", 0, 400, 15, model="gemini-flash-lite-latest"), response_schema=Units)
     assert json.loads(result.text) == {"units": 5} and result.model == "gemini-3.5-flash-lite"
-    assert app("booked()")[-1][4] == "gemini-3.5-flash-lite"  # priced as what it was
+    kind, _, _, _, model, _ = app("booked()")[-1]
+    assert (kind, model) == ("pictures", "gemini-3.5-flash-lite")  # priced as what it was
 
 
 def test_every_model_the_app_uses_is_offered():

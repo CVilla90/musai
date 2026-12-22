@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from musai.coursebuild import activity_catalog, content_activity_details, content_lesson
 from musai.coursebuild.content_agent import PILOT_COURSE, clean
-from musai.coursebuild.content_moodle import MODULE_FORM, require
+from musai.coursebuild.content_moodle import MODULE_FORM, all_values, require
 from musai.moodle_spaces import CAPACITACION
 
 
@@ -206,7 +206,7 @@ def create(site, action, *, progress, documents=()):
     site.event("activity_container_created", module=module, activity_id=cmid, section_id=action.section_id)
     progress(f"Moodle added {action.name}. Verifying its configuration and content…")
     saved_form = site.form(f"{MODULE_FORM}?update={cmid}", {**target, "update": cmid})
-    saved = {**saved_form.get("disabled_values", {}), **saved_form["data"]}
+    saved = all_values(saved_form)
     for field, expected in fields.items():
         actual = saved.get(field, "0")
         if field.endswith("[text]"):

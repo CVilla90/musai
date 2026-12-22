@@ -14,6 +14,10 @@ from musai.models import Course
 from musai.moodle_spaces import course_host
 
 
+#: Saving refuses these, so the preview says it first instead of drafting marks nobody can save.
+IN_RECOVERY = "This activity is managed through the recovery grading workflow."
+
+
 def _check_scope(engine, course, activity, action):
     with Session(engine) as sess:
         current = sess.get(Course, course.id)
@@ -25,7 +29,7 @@ def _check_scope(engine, course, activity, action):
                 or row["activity"].partial_id != activity.partial_id or row["activity"].rubric != activity.rubric):
             raise InventoryRefused("The activity mapping or grading guide changed during grading.")
         if activity.id in protected_activity_ids(sess, course.id):
-            raise InventoryRefused("This activity is managed through the recovery grading workflow.")
+            raise InventoryRefused(IN_RECOVERY)
 
 
 def drafter(modname):

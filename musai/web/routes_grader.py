@@ -18,6 +18,7 @@ from musai.config import settings
 from musai.coursedates import store as dates_store
 from musai.db import engine
 from musai.grading import activity_grader, activity_writer, automatic, methods, queue, status
+from musai.grading.ingest import protected_activity_ids
 from musai.models import Activity, Course, Professor
 from musai.moodle_spaces import course_host
 from musai.web import activity_views
@@ -251,7 +252,12 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
     Shared with the Course Assistant's grading card (task 23 step 4). Raises `CredentialsMissing`."""
     results = {}
     identity = identity or credentials.resolve_for_professor(professor)
+    with Session(engine) as sess:
+        in_recovery = protected_activity_ids(sess, course.id)
     for activity in activities:
+        if activity.id in in_recovery:
+            results[str(activity.id)] = {"state": "unavailable", "reason": automatic.IN_RECOVERY}
+            continue
         try:
             draft = automatic.drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email,
                                  is_admin=professor.is_admin, student=student, on_step=on_step)

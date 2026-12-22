@@ -1,9 +1,11 @@
 """Shared fixtures for MUSAI tests."""
 
 import base64
+import contextlib
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -43,6 +45,10 @@ _REAL_DB = Path(__file__).resolve().parent.parent / "musai_dev.db"
 _TEST_DB = Path(tempfile.mkdtemp(prefix="musai-tests-")) / "musai_test.db"
 if _REAL_DB.is_file():
     shutil.copy2(_REAL_DB, _TEST_DB)
+    # The owner's own switches (scheduled work on, for a live test) are not the suite's starting point.
+    with contextlib.closing(sqlite3.connect(_TEST_DB)) as _copy, _copy:
+        if _copy.execute("select 1 from sqlite_master where name = 'app_setting'").fetchone():
+            _copy.execute("delete from app_setting")
 os.environ["DATABASE_URL"] = os.environ.get("MUSAI_TEST_DATABASE_URL") or f"sqlite:///{_TEST_DB.as_posix()}"
 os.environ["DATABASE_URL_READONLY"] = os.environ["DATABASE_URL"]
 

@@ -2816,6 +2816,8 @@ CATALOGUE: dict[str, str] = {
     "This course has no Moodle course to publish its home page to.": "Este curso no tiene un curso de Moodle donde publicar su portada.",
     "The home page already says that, but it was not published in Moodle last time.": "La portada ya dice eso, pero la última vez no se publicó en Moodle.",
     "Moodle is still working on the restore. Don't start it again: open the course in Moodle in a few minutes to see the restored content.": "Moodle sigue trabajando en la restauración. No la inicies de nuevo: abre el curso en Moodle en unos minutos para ver el contenido restaurado.",
+    "This activity is managed through the recovery grading workflow.": "Esta actividad se califica con el proceso de recuperación.",
+    "A student posted again or was graded after the draft. Preview this forum again.": "Un estudiante volvió a publicar o fue calificado después del borrador. Revisa este foro otra vez.",
     "(inline picture)": "(imagen incluida)",
     "Late work is already open in a period you changed, so it can't change until it closes.": "Las entregas tardías ya están abiertas en un periodo que cambiaste, así que no se pueden cambiar hasta que cierren.",
     "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle.": "Moodle no muestra el correo de este estudiante, así que MUS+AI no puede identificarlo. Califícalo en Moodle.",

@@ -199,7 +199,7 @@ def _plans():
 def test_an_approved_grade_is_saved_and_read_back(fake_moodle):
     plans = _plans()
     result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
-    assert result == {"saved": plans, "uncertain": 0} and FakeForum.stored == [("11", 8.5)]
+    assert result == {"saved": plans, "uncertain": 0, "reason": None} and FakeForum.stored == [("11", 8.5)]
 
 
 @pytest.mark.parametrize("change", ["edited", "graded", "refused", "not_kept"])
@@ -327,3 +327,39 @@ def test_only_a_forum_in_points_is_offered_for_drafts(grade, assessed, method):
     snapshot = {"sections": [{"activities": [{"modname": "forum", "cmid": 5}]}]}
     methods.inspect_settings(site, snapshot)
     assert snapshot["sections"][0]["activities"][0]["grading_method"] == method
+
+
+def test_the_moodle_functions_are_the_ones_its_own_grader_calls():
+    """Read live on virtual3, December 21, 2026: the names used before ("…point_external_fetch") don't exist, so
+    every forum grade failed while the simulated tests passed."""
+    assert forum_drafts.FETCH == "core_grades_grader_gradingpanel_point_fetch"
+    assert forum_drafts.STORE == "core_grades_grader_gradingpanel_point_store"
+
+
+def test_settings_locked_by_the_first_grade_are_still_read():
+    """Moodle locks an activity's grade type and maximum once anyone is graded, and stops sending them."""
+    from musai.coursebuild.content_moodle import all_values
+    from musai.grading import methods
+
+    locked = {"data": {"instance": "77", "assessed": "0"},
+              "disabled_values": {"grade_forum[modgrade_type]": "point", "grade_forum[modgrade_point]": "10"}}
+    assert forum_drafts.forum_settings(all_values(locked))["maximum"] == 10
+    graded = {"data": {}, "disabled_values": {"grade[modgrade_type]": "point", "grade[modgrade_point]": "100"}}
+    site = SimpleNamespace(course_id=9, form=lambda url, *args: graded if "update=6" in url else locked)
+    snapshot = {"sections": [{"activities": [{"modname": "forum", "cmid": 5}, {"modname": "assign", "cmid": 6}]}]}
+    methods.inspect_settings(site, snapshot)
+    assert [item["grading_method"] for item in snapshot["sections"][0]["activities"]] == ["assistant", "assistant"]
+
+
+def test_a_homework_that_already_has_grades_can_still_be_saved_to(monkeypatch):
+    from musai.coursebuild import content_moodle
+    from musai.grading import activity_submission
+
+    form = {"data": {}, "disabled_values": {"grade[modgrade_type]": "point", "grade[modgrade_point]": "100"}}
+    monkeypatch.setattr(content_moodle, "ContentMoodle", lambda *args: SimpleNamespace(form=lambda *a: form))
+    page = SimpleNamespace(evaluate=lambda _js: "key")
+    course, activity = SimpleNamespace(moodle_course_id="9048"), SimpleNamespace(moodle_cmid=6)
+    assert activity_submission.assignment_maximum(page, "virtual3.uach.mx", course, activity) == 100
+    form["disabled_values"]["grade[modgrade_type]"] = "scale"
+    with pytest.raises(InventoryRefused):
+        activity_submission.assignment_maximum(page, "virtual3.uach.mx", course, activity)

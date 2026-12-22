@@ -45,10 +45,18 @@ _ASSIGNMENT_META_JS = r"""
     const value = (cells[1].textContent || '').replace(/\s+/g, ' ').trim();
     if (key && value) summary[key] = value;
   });
+  // Newer Moodle lists the dates above the table instead: "Opened: …", "Due: …".
+  document.querySelectorAll('[data-region="activity-dates"] strong').forEach(label => {
+    const key = (label.textContent || '').replace(/[\s:]+$/, '').trim();
+    const value = (label.parentElement.textContent || '').replace(label.textContent, '').replace(/\s+/g, ' ').trim();
+    if (key && value && !(key in summary)) summary[key] = value;
+  });
   const lines = intro ? (intro.innerText || '').split(/\n+/).map(s => s.trim()).filter(Boolean) : [];
   return {description: intro ? (intro.innerText || '').trim() : '',
           description_html: intro ? (intro.innerHTML || '').trim() : '',
-          intro_title: lines.length ? lines[0] : '', summary: summary};
+          intro_title: lines.length ? lines[0] : '', summary: summary,
+          page_titles: Array.from(document.querySelectorAll('.breadcrumb li:last-child, #page-header h1, #page-header h2'))
+            .map(node => (node.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean)};
 }
 """
 
@@ -123,6 +131,11 @@ def _summary_value(summary: dict[str, str], *needles: str) -> str:
         if any(n in folded for n in wanted):
             return value
     return ""
+
+
+def _due(summary: dict[str, str]) -> str:
+    """The date labelled exactly "Due" or "Cierre" above a newer Moodle's page."""
+    return next((value for key, value in summary.items() if _fold(key) in ("due", "cierre", "vencimiento", "entrega")), "")
 
 
 def _leading_int(value: str) -> Optional[int]:
@@ -262,7 +275,12 @@ def read_meta_on_page(page, *, host: str, activity,
                       else expected_description_title)
     if expected_description_title is not None and not expected_description_title.strip():
         raise InventoryRefused("The reviewed description title must not be blank.")
-    if check_title and intro_title and not _titles_match(intro_title, expected_title):
+    # Moodle's own title settles it: homework made in the chat describes itself in its own words, so its
+    # description never starts with its name (found live on December 21, 2026). A reviewed description title
+    # is still checked against the description.
+    named = expected_description_title is None and any(
+        _titles_match(title, expected_title) for title in meta.get("page_titles") or [])
+    if check_title and not named and intro_title and not _titles_match(intro_title, expected_title):
         raise InventoryRefused(
             f"Activity {cmid} calls itself {intro_title!r}, not {activity.name!r}.")
     summary = meta.get("summary") or {}
@@ -271,7 +289,7 @@ def read_meta_on_page(page, *, host: str, activity,
         "participants": _leading_int(_summary_value(
             summary, "participantes", "participants")),
         "deadline": _summary_value(
-            summary, "fecha de entrega", "due date", "deadline"),
+            summary, "fecha de entrega", "due date", "deadline") or _due(summary),
     }
 
 

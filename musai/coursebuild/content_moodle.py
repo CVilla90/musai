@@ -200,6 +200,13 @@ def connect(course_id: int, identity, *, host=CAPACITACION):
             browser.close()
 
 
+def all_values(form: dict) -> dict:
+    """A settings form's values, the ones Moodle locked included. Once an activity has a grade, Moodle shows its
+    grade type and maximum but no longer sends them (measured on virtual3, December 21, 2026). For reading only:
+    a save sends `data`."""
+    return {**form.get("disabled_values", {}), **form["data"]}
+
+
 class ContentMoodle:
     def __init__(self, page, origin: str, course_id: int, key: str):
         self.page = page

@@ -54,20 +54,23 @@ def _fold(value: str) -> str:
 
 
 def parse_deadline(value: str, *, timezone: str) -> Optional[datetime]:
-    """Parse the bilingual long date rendered by the observed Moodle 3.3 assignment page."""
+    """Parse the bilingual long date of Moodle's assignment page, with a 24-hour or an AM/PM clock."""
     text = _fold(value)
     match = re.search(
-        r"(\d{1,2})\s+(?:de\s+)?([a-z]+)\s+(?:de\s+)?(\d{4})\D+(\d{1,2}):(\d{2})",
+        r"(\d{1,2})\s+(?:de\s+)?([a-z]+)\s+(?:de\s+)?(\d{4})\D+(\d{1,2}):(\d{2})\s*([ap]\.?\s?m\b)?",
         text,
     )
     if not match:
         return None
-    day, month_name, year, hour, minute = match.groups()
+    day, month_name, year, hour, minute, half = match.groups()
+    hour = int(hour)
+    if half and 1 <= hour <= 12:
+        hour = hour % 12 + (12 if half[0] == "p" else 0)
     month = MONTHS.get(month_name)
     if month is None:
         return None
     try:
-        return datetime(int(year), month, int(day), int(hour), int(minute),
+        return datetime(int(year), month, int(day), hour, int(minute),
                         tzinfo=ZoneInfo(timezone))
     except (ValueError, KeyError):
         return None
@@ -128,7 +131,9 @@ def build_zero_plan(inventory: dict, *, timezone: str,
         "activity_name": inventory.get("activity_name"),
         "deadline": inventory.get("deadline") or "",
         "deadline_iso": deadline.isoformat() if deadline else "",
-        "before_deadline": bool(deadline and current < deadline),
+        # A date that can't be read counts as not passed yet: early zeroes always ask.
+        "before_deadline": bool(str(inventory.get("deadline") or "").strip()) and (
+            deadline is None or current < deadline),
         "participants": inventory.get("participants"),
         "target_count": len(targets),
         "already_graded_missing_count": len(existing),

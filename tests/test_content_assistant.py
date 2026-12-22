@@ -1519,3 +1519,14 @@ def test_a_hidden_activity_named_in_the_plan_must_be_that_activity():
     with pytest.raises(content_agent.ReviewError, match="doesn't match"):
         parse({"kind": "hide", "target": "activity:70", "name": "Forum 2"}, snapshot)
     assert parse({"kind": "show", "target": "section:8902", "name": "Elsewhere"}).actions[0].name is None
+
+
+def test_homework_graded_by_completion_needs_only_one_criterion():
+    """"100 points for a complete answer" was refused twice and ended in "try again" (live, December 21, 2026)."""
+    action = {"kind": "assignment", "name": "Essay", "section": "Week 1", "description": "Write one page.",
+              "opens": "2097-01-10T00:00:00", "closes": "2097-01-12T23:59:00"}
+    one = content_agent.Action.model_validate({**action, "criteria": [{"criterion": "Complete answer", "points": 100}]})
+    assert [item.points for item in one.criteria] == [100]
+    for criteria in ([], [{"criterion": "Complete answer", "points": 90}]):
+        with pytest.raises(ValueError):
+            content_agent.Action.model_validate({**action, "criteria": criteria})

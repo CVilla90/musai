@@ -157,3 +157,16 @@ def test_natural_phrasing_reaches_grading_through_the_router(course_queue, monke
     job = _ask(client, professor, course, prompt)
     assert job["result"]["route"] == "grading"
     assert job["result"]["grading"]["targets"] == {str(quiz.id): ["draft", 81, "quiz"]}
+
+
+def test_the_preview_says_an_activity_in_recovery_cannot_be_saved(course_queue, monkeypatch):  # noqa: F811
+    """It used to draft the mark and offer Save, which then refused (found live, December 21, 2026)."""
+    from musai.grading import automatic
+
+    client, professor, course, quiz, _auto = course_queue
+    calls = []
+    _drafts(monkeypatch, calls)
+    monkeypatch.setattr(routes_grader, "protected_activity_ids", lambda sess, course_id: {quiz.id})
+    result = _ask(client, professor, course, "Grade the Examen Extraordinario 1 only for student John Doe.")["result"]
+    assert calls == [] and automatic.IN_RECOVERY in result["answer"]["text"]
+    assert not result["grading"].get("approval")

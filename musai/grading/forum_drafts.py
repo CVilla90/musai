@@ -5,8 +5,8 @@ quiz essays. A forum with a **whole-forum grade in points** (`grade_forum[modgra
 chat creates) is read through the calls Moodle's own forum grader makes:
 
 * `mod_forum_get_discussion_posts_by_userid` — one student's posts, and the posts they replied to;
-* `core_grades_grader_gradingpanel_point_external_fetch` — that student's current forum grade;
-* `core_grades_grader_gradingpanel_point_external_store` — the grade, saved only after the professor's
+* `core_grades_grader_gradingpanel_point_fetch` — that student's current forum grade;
+* `core_grades_grader_gradingpanel_point_store` — the grade, saved only after the professor's
   second confirmation, and read back with `fetch`.
 
 Students are the course's participants whose student email (`a<matrícula>@uach.mx`) matches MUS+AI's
@@ -36,8 +36,8 @@ from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
 
 COMPONENT, ITEM = "mod_forum", "forum"
-FETCH = "core_grades_grader_gradingpanel_point_external_fetch"
-STORE = "core_grades_grader_gradingpanel_point_external_store"
+FETCH = "core_grades_grader_gradingpanel_point_fetch"
+STORE = "core_grades_grader_gradingpanel_point_store"
 POSTS = "mod_forum_get_discussion_posts_by_userid"
 #: The most text one student's posts may have for a draft; past it the professor reads them in Moodle.
 MAX_TEXT = 24000
@@ -47,7 +47,8 @@ REPLY_EXCERPT = 400
 
 RATINGS = "This forum is graded with ratings on each post. Rate the posts in Moodle; MUS+AI reads the grade when the Gradebook refreshes."
 NOT_POINTS = "MUS+AI drafts forum grades for a whole-forum grade in points. Set one in the forum's settings, or grade it in Moodle."
-WORDS = (RATINGS, NOT_POINTS,
+CHANGED_SINCE = "A student posted again or was graded after the draft. Preview this forum again."
+WORDS = (RATINGS, NOT_POINTS, CHANGED_SINCE,
          "Moodle did not confirm this forum's settings.",
          "Moodle opened a different course space.",
          "Moodle did not identify this forum.",
@@ -199,15 +200,16 @@ class Forum:
     """One forum, read and graded through the professor's own Moodle session."""
 
     def __init__(self, page, host: str, course, activity):
-        from musai.coursebuild.content_moodle import MODULE_FORM, ContentMoodle
+        from musai.coursebuild.content_moodle import MODULE_FORM, ContentMoodle, all_values
 
         self.page, self.host, self.course, self.activity = page, host, course, activity
         self.cmid, self.idc = str(activity.moodle_cmid), str(course.moodle_course_id)
         self.site = ContentMoodle(page, f"https://{host}", self.idc, page.evaluate("window.M?.cfg?.sesskey") or "")
         form = self.site.form(f"{MODULE_FORM}?update={self.cmid}", {"course": self.idc, "update": self.cmid})
-        if form["data"].get("modulename") not in (None, "forum"):
+        values = all_values(form)
+        if values.get("modulename") not in (None, "forum"):
             raise InventoryRefused("Moodle did not identify this forum.")
-        self.settings = forum_settings(form["data"])
+        self.settings = forum_settings(values)
         view = self.site.request(f"/mod/forum/view.php?id={self.cmid}")
         self.context = context_id(view.text(), cmid=self.cmid, course_id=self.idc)
 
@@ -360,7 +362,7 @@ def save_marks(course, activity, identity, plans, *, on_step):
     if not plans or not all(_valid(plan) for plan in plans) or len({p["moodle_user_id"] for p in plans}) != len(plans):
         raise InventoryRefused("A proposed forum grade has missing or out-of-range data.")
     ensure_subprocess_capable_loop()
-    saved, uncertain = [], 0
+    saved, uncertain, reason = [], 0, None
     with sync_playwright() as pw:
         browser, page, host = _open(pw, course, identity)
         try:
@@ -376,8 +378,12 @@ def save_marks(course, activity, identity, plans, *, on_step):
                 try:
                     if (fingerprint(forum.posts(uid, until=until)) != plan["evidence_hash"]
                             or forum.grade(uid) is not None):
+                        reason = reason or CHANGED_SINCE
                         continue
-                except (InventoryRefused, BrowserError):
+                except InventoryRefused as exc:
+                    reason = str(exc)
+                    continue
+                except BrowserError:
                     continue
                 try:
                     forum.store(uid, plan["proposed_grade"])
@@ -391,4 +397,4 @@ def save_marks(course, activity, identity, plans, *, on_step):
                     uncertain += 1
         finally:
             browser.close()
-    return {"saved": saved, "uncertain": uncertain}
+    return {"saved": saved, "uncertain": uncertain, "reason": reason}

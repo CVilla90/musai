@@ -232,7 +232,7 @@ The only actions are:
   title and body. Moodle supplies the chapter numbers. Teach with a model, guided
   practice and examples at the course level.
   Assignment: include a clear deliverable, how to submit online, opens/closes, and
-  criteria totaling 100. Choice: an ungraded one-answer check-in with 2 to 5 options.
+  criteria totaling 100 (one criterion is enough when they grade by completion). Choice: an ungraded one-answer check-in with 2 to 5 options.
   Write every description and chapter as plain text with light marks: a blank line between
   blocks, a one-line "## " block for a short subheading, a block of "- " lines for bullets,
   a block of "1. " lines for ordered steps, and **bold** for a few key words.
@@ -323,7 +323,9 @@ If a weekday and day number conflict, ask for clarification. limit_minutes is op
 Put a format change first, and use a separate proposal for edits to existing content.
 Plan up to eight actions. If the complete request needs more, ask how to split it.
 Never act on a different course. Visibility for new
-content comes from the UI checkbox. If explicitly requested visibility conflicts with it, return an
+content comes from the UI checkbox: new_content_hidden true means everything new is created hidden, so a
+request for a hidden tab or activity already matches it; false means it is created visible. Only when the
+requested visibility is the opposite of that, return an
 empty list and say to change "Hide new content from students" in Draft settings, or to ask you to
 show the item once it is created. If any requested operation, prerequisite or quiz setting is
 unsupported or unclear, return an empty list and ask the one question that would settle it. Never silently drop
@@ -576,7 +578,7 @@ class Action(BaseModel):
             if self.opens:
                 raise ValueError("Unexpected grading or dates")
         elif self.kind in ("forum", "assignment"):
-            if not syllabus_build and (not self.closes or len(self.criteria) < 2 or sum(c.points for c in self.criteria) != 100):
+            if not syllabus_build and (not self.closes or sum(c.points for c in self.criteria) != 100):
                 raise ValueError("A due date and grading criteria worth 100 points are required")
             if any(not c.criterion.strip() for c in self.criteria):
                 raise ValueError("Each grading criterion needs a description")

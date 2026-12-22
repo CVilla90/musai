@@ -519,3 +519,44 @@ def test_the_read_adapter_contains_no_grade_or_comment_writer():
     source = Path(G.__file__).read_text(encoding="utf-8")
     for forbidden in ("savequickgrades", ".fill(", "generate_content", "from_bytes"):
         assert forbidden not in source
+
+
+#: Live virtual3, December 21, 2026: the name is in the breadcrumb, the dates in their own box, and homework made
+#: in the chat describes itself in its own words.
+_ASSIGN_PAGE = """<ol class="breadcrumb"><li>Course</li><li>My essay</li></ol>
+  <div data-region="activity-dates"><div><strong>Abrió:</strong> lunes, 21 de diciembre de 2026, 00:00</div>
+    <div><strong>Cierre:</strong> lunes, 21 de diciembre de 2026, 19:15</div></div>
+  <div id="intro">Write one page about your week.</div>
+  <table><tr><th>Participantes</th><td>16</td></tr></table>"""
+
+
+def test_homework_is_identified_by_its_own_title_and_its_due_date_is_read():
+    from types import SimpleNamespace
+
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=_ASSIGN_PAGE))
+        meta = G.read_meta_on_page(page, host="moodle.test", activity=SimpleNamespace(moodle_cmid=7, name="My essay"))
+        assert meta["deadline"] == "lunes, 21 de diciembre de 2026, 19:15" and meta["participants"] == 16
+        with pytest.raises(G.InventoryRefused, match="calls itself"):
+            G.read_meta_on_page(page, host="moodle.test", activity=SimpleNamespace(moodle_cmid=7, name="Another essay"))
+        with pytest.raises(G.InventoryRefused, match="calls itself"):  # a reviewed description is still checked
+            G.read_meta_on_page(page, host="moodle.test", activity=SimpleNamespace(moodle_cmid=7, name="My essay"),
+                                expected_description_title="My essay")
+        browser.close()
+
+
+@pytest.mark.parametrize(("text", "hour"), [
+    ("Monday, 21 December 2026, 7:15 PM", 19), ("Monday, 21 December 2026, 12:05 AM", 0),
+    ("lunes, 21 de diciembre de 2026, 7:15 p. m.", 19), ("lunes, 21 de diciembre de 2026, 07:15", 7)])
+def test_a_deadline_on_a_twelve_hour_clock_is_not_read_twelve_hours_early(text, hour):
+    assert W.parse_deadline(text, timezone="America/Mexico_City").hour == hour
+
+
+def test_a_deadline_that_cannot_be_read_still_asks_before_zeroes():
+    inventory = _inventory(_row(1))
+    assert W.build_zero_plan({**inventory, "deadline": "soon"}, timezone="America/Chihuahua")["before_deadline"] is True
+    assert W.build_zero_plan({**inventory, "deadline": ""}, timezone="America/Chihuahua")["before_deadline"] is False

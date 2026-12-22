@@ -193,7 +193,9 @@ long, or how much it is worth ("accept late work in Parcial 2 for 2 days at 70%"
 el parcial 1 hasta el viernes, valen 80%", "no late work in Parcial 1"; the percentage there is what late
 work is worth, never "weights"), or give a SECOND CHANCE or recovery for a period ("open a recovery for Parcial 1 until
 the end of the course at 80%", "dales otra oportunidad en el parcial 1"; asking whether a recovery is open or when it
-closes is a question), when they
+closes is a question), when they want the opening, closing or due date of an activity that ALREADY EXISTS set or moved
+("move the essay's due date to Friday", "close the Unit 2 forum on March 3", "abre el quiz 3 el lunes", "dale 3 días más a
+la tarea 2"; one they are asking to create is a "change"), when they
 want every activity of a period or of the course given the same dates ("every activity of the course
 from May 3 to May 14", "todas las actividades del parcial 1 del 18 al 26 de enero"), and when they want
 MUS+AI to grade a period ON ITS OWN, later, when it closes, with or without saving it to SEGA
@@ -255,7 +257,9 @@ later, when a period or an activity closes, at a later day or time, or on its ow
 "gradebook", not "grading". Asking HOW to do something ("how do I give an extra attempt?", "¿cómo hago…?") is a
 question: they want the steps, not the change. A request that asks a question AND asks for a change
 ("who is missing homework 2? and create a reminder") is a change. Short follow-ups ("yes, do it", "make it red") continue the
-previous turn: a follow-up to a date proposal is "dates", to a proposal about where activities
+previous turn: when the previous turn was about creating an activity and the assistant asked for its due or closing date,
+the answer ("Friday at 7 pm", "que cierre el 28", or the whole request again with a date) is a "change", because it
+finishes creating that activity; a follow-up to a date proposal is "dates", to a proposal about where activities
 count is "mapping", to a Gradebook proposal is "gradebook", to a partial grades proposal is
 "partials", to a grading preview is "grading", to a weights proposal is "weights", to a message draft
 ("make it shorter", "say Thursday instead", "add that it's worth 10 points") is "message", after reading

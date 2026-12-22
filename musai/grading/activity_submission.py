@@ -60,11 +60,11 @@ def matricula_from_identity(value):
 
 
 def assignment_maximum(page, host, course, activity):
-    from musai.coursebuild.content_moodle import ContentMoodle, MODULE_FORM
+    from musai.coursebuild.content_moodle import MODULE_FORM, ContentMoodle, all_values
 
     site = ContentMoodle(page, f"https://{host}", str(course.moodle_course_id), page.evaluate("window.M?.cfg?.sesskey"))
-    form = site.form(f"{MODULE_FORM}?update={activity.moodle_cmid}",
-                     {"course": str(course.moodle_course_id), "update": str(activity.moodle_cmid)})["data"]
+    form = all_values(site.form(f"{MODULE_FORM}?update={activity.moodle_cmid}",
+                                {"course": str(course.moodle_course_id), "update": str(activity.moodle_cmid)}))
     try:
         points = float(form.get("grade[modgrade_point]") or 0)
     except ValueError:

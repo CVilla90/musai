@@ -35,7 +35,7 @@ def inspect_settings(site, snapshot, module_ids=None):
     """Read the activity settings with the professor's existing Moodle session."""
     from playwright.sync_api import Error as BrowserError
 
-    from musai.coursebuild.content_moodle import MODULE_FORM, QUIZ_EDITOR, MoodleSourceError
+    from musai.coursebuild.content_moodle import MODULE_FORM, QUIZ_EDITOR, MoodleSourceError, all_values
 
     for section in snapshot["sections"]:
         for item in section["activities"]:
@@ -48,7 +48,7 @@ def inspect_settings(site, snapshot, module_ids=None):
             try:
                 form = site.form(f"{MODULE_FORM}?update={cmid}",
                                  {"course": str(site.course_id), "update": cmid})
-                data = form["data"]
+                data = all_values(form)
                 if kind == "quiz" and data.get("preferredbehaviour"):
                     response = site.request(f"{QUIZ_EDITOR}?cmid={cmid}")
                     quiz = site.page.evaluate(_QUIZ_SLOTS, response.text()) if response.ok else None

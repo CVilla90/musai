@@ -395,6 +395,8 @@ def _launch(run_id):
             return
         if any(jobs.running_for(professor.email, kind, target=course.id) for kind in (QUEUE_KIND, "course_dates")):
             return
+        if jobs.course_busy(course.id):
+            return  # still scheduled: the next look, a minute later, tries again
         existing = sess.exec(select(ScheduledGradingRun).where(
             ScheduledGradingRun.course_id == course.id, ScheduledGradingRun.state == "running")).all()
         for active in existing:
@@ -409,4 +411,5 @@ def _launch(run_id):
         sess.flush()
         record.job_id, record.state = job.id, "running"
         sess.commit()
-    jobs.launch(job.id, QUEUE_KIND, owner=professor.email, params=params, work=lambda jid: _work(jid, run_id))
+    jobs.launch(job.id, QUEUE_KIND, owner=professor.email, params=params, work=lambda jid: _work(jid, run_id),
+                writes=course.id)

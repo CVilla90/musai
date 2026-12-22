@@ -138,7 +138,7 @@ def _open(activity_id):
             sess.commit()
             return
         if any(jobs.running_for(professor.email, kind, target=course.id)
-               for kind in ("course_dates", "activity_grading_queue")):
+               for kind in ("course_dates", "activity_grading_queue")) or jobs.course_busy(course.id):
             return
         captured = set(sess.exec(select(Student.matricula).join(Grade).where(
             Grade.activity_id == activity.id, Grade.source == "moodle_csv")))
@@ -162,9 +162,12 @@ def _open(activity_id):
         active.opened_at = active.opened_at or datetime.utcnow().replace(second=0, microsecond=0)
         opened_at = active.opened_at
         sess.commit()
-    result = apply_plan(idc=window.scope["course"], plan=CoursePlan(window.scope["course"], [target]),
-                        dry_run=False, expected_host=window.scope["host"], exact_minutes=True, identity=identity,
-                        direct_host="" if window.scope["host"] == PORTAL else window.scope["host"])
+    with jobs.writing(course.id, -activity_id) as mine:
+        if not mine:
+            return  # the next look tries again
+        result = apply_plan(idc=window.scope["course"], plan=CoursePlan(window.scope["course"], [target]),
+                            dry_run=False, expected_host=window.scope["host"], exact_minutes=True, identity=identity,
+                            direct_host="" if window.scope["host"] == PORTAL else window.scope["host"])
     if result.get("ok"):
         with Session(engine) as sess:
             sess.execute(update(LateActivityWindow).where(

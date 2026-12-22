@@ -34,11 +34,11 @@ def _page(*lines: str) -> str:
     return _OPENING.format(text="".join(f"<p>{escape(line)}</p>" for line in lines))
 
 
-def both(text: str) -> tuple[str, str]:
+def both(text: str, **params) -> tuple[str, str]:
     """Spanish and English, for problems found before MUS+AI can read the professor's language."""
     from musai import i18n
 
-    return i18n.translate(text, "es"), text
+    return i18n.translate(text, "es", **params), i18n.translate(text, **params)
 
 
 def _size() -> tuple[int, int]:
@@ -111,12 +111,17 @@ class App:
         win.end_program()
 
     def _start(self) -> None:
-        from musai.desktop.database import DatabaseProblem
+        from musai.desktop import database
 
         try:
-            self._load()
-        except DatabaseProblem as problem:
-            self.main.load_html(_page(*both(str(problem))))
+            try:
+                self._load()
+            except database.DatabaseDamaged as problem:
+                if not self._rescue(problem):
+                    raise
+                self._load()
+        except database.DatabaseProblem as problem:
+            self.main.load_html(_page(*both(str(problem)), str(paths.DATA)))
             self.main.show()
             return
         except Exception:
@@ -127,6 +132,23 @@ class App:
             self.main.show()
             return
         threading.Thread(target=self._look_after, name="musai-second-start", daemon=True).start()
+
+    def _rescue(self, problem) -> bool:
+        """Offer the newest copy of the data. True when the professor accepted and it is in place."""
+        from musai.desktop import database
+
+        copy = database.newest_copy()
+        if copy is None:
+            return False
+        file, day = copy
+        self.main.load_html(_page(*both(str(problem))))
+        self.main.show()
+        question = both("Open the copy from {day} instead? What you did after that day is not in it. The file that can't be opened is kept.",
+                        day=f"{day:%d/%m/%Y}")
+        if not self.main.create_confirmation_dialog(TITLE, "\n\n".join(question)):
+            return False
+        database.rescue(file)
+        return True
 
     def _load(self) -> None:
         from musai.desktop import account, checkup, control, database, keys

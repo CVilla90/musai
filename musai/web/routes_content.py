@@ -685,7 +685,7 @@ def run_restore(request: Request, course_id: int, job_id: int, csrf: str = Form(
                                   "via": "course_assistant", "safety_backup": keep_safety, "moodle": offered},
                           work=lambda restore_job: course_restores.work(
                               restore_job, professor_id, target, path, check_job, safety=keep_safety, force=force,
-                              restore_work=routes_transfer._restore_work, expect=offered))
+                              restore_work=routes_transfer._restore_work, expect=offered), writes=target)
 
     error, _ = course_restores.restore(professor, course, job_id, phrase, safety == "yes", begin_restore, check_job)
     return _restore_status(request, professor, course, job_id, error)
@@ -1063,12 +1063,15 @@ def restore_confirm(request: Request, course_id: int, job_id: int, csrf: str = F
         running = jobs.running_for(professor.email, KIND, target=str(course_id))
         if running:
             return _redirect(course_id, running["id"])
+        if jobs.course_busy(course_id):
+            raise HTTPException(409, jobs.COURSE_BUSY)
         professor_id, owner = professor.id, professor.email
         result.update(decision="approve", steps=[], check_moodle=False)
         if _save_restore_review(sess, saved.result_json, job_id, result,
                                 status="pending", created_at=datetime.utcnow(), finished_at=None):
             jobs.launch(job_id, "activity_restore", owner=owner, params=job["params"],
-                        work=lambda _: _apply_restore(job_id, professor_id, course_id, result, path))
+                        work=lambda _: _apply_restore(job_id, professor_id, course_id, result, path),
+                        writes=course_id)
     return _redirect(course_id, job_id)
 
 
@@ -1101,6 +1104,8 @@ def review(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
             running = jobs.running_for(professor.email, KIND, target=str(course_id))
             if running and not (continuing and running["id"] == job_id and job["interrupted"]):
                 return _redirect(course_id, running["id"])
+            if jobs.course_busy(course_id, but=job_id):
+                raise HTTPException(409, jobs.COURSE_BUSY)
             with _pausing_lock:
                 _pausing.discard(job_id)
         if first_removal_review:
@@ -1127,7 +1132,8 @@ def review(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
         trace(job_id, "review_decided", course_id=course_id, decision=decision)
         if applying:
             jobs.launch(job_id, "content_apply", owner=professor.email, params=job["params"],
-                        work=lambda _: _apply(job_id, professor.id, course.id, result, continuing=continuing))
+                        work=lambda _: _apply(job_id, professor.id, course.id, result, continuing=continuing),
+                        writes=course.id)
     return _redirect(course_id, job_id)
 
 

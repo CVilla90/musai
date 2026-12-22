@@ -264,6 +264,9 @@ async def edit_dates(request: Request, course_id: int):
         if running:
             return _render_editor(request, sess, professor, course, schedule=schedule, action="preview",
                                   error="A date update is already running for this course.")
+        if jobs.course_busy(course.id):
+            return _render_editor(request, sess, professor, course, schedule=schedule, action="preview",
+                                  error=jobs.COURSE_BUSY)
         job_id = _launch(sess, professor, course, schedule, plan, late, planned)
         if request.headers.get("HX-Request") == "true":
             response = _render_editor(request, sess, professor, course, schedule=schedule,
@@ -290,7 +293,7 @@ def _launch(sess, professor, course, schedule, plan, late, planned):
     scope = (str(course.moodle_course_id), course_host(course))
     jobs.launch(job_id, COURSE_DATES, owner=owner, params=params,
                 work=lambda jid: _apply_editor(jid, professor_id, course_id, scope, plan, late, planned,
-                                               previous_plan=previous, cancelled=cancelled))
+                                               previous_plan=previous, cancelled=cancelled), writes=course_id)
     return job_id
 
 
@@ -326,6 +329,8 @@ def apply_chat_draft(request, sess, professor, course, chat_job):
         return None, CHANGED
     if jobs.running_for(professor.email, COURSE_DATES, target=course.id):
         return None, BUSY
+    if jobs.course_busy(course.id):
+        return None, jobs.COURSE_BUSY
     return _launch(sess, professor, course, schedule, plan, late, planned), ""
 
 
@@ -590,7 +595,7 @@ def run(request: Request, course_id: int, confirm: str = Form("")):
     job_id = jobs.start(
         COURSE_DATES, owner=email,
         params={"target": cid, "group": group, "action": "apply"},
-        work=lambda jid: _dates_work(jid, prof_id, cid),
+        work=lambda jid: _dates_work(jid, prof_id, cid), writes=cid,
     )
     return _work(request, job_id, email)
 

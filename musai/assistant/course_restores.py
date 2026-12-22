@@ -262,6 +262,8 @@ def restore(professor, course, chat_job: int, typed: str, safety: bool, begin_re
             return MISSING, None
         if jobs.running_for(professor.email, jobs.COURSE_RESTORE, target=course.id):
             return RUNNING, None
+        if jobs.course_busy(course.id):
+            return jobs.COURSE_BUSY, None
         # The warning on the card showed the grades held; the typed phrase accepted them (the owner's decision).
         restore_job = begin_restore(str(path), card["check_job"], bool(safety), preflight.grades_held > 0,
                                     card["target"])

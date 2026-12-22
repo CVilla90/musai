@@ -237,6 +237,8 @@ def build(request: Request, course_id: int, job_id: int, csrf: str = Form(...), 
         running = jobs.running_for(professor.email, routes_content.KIND, target=str(course_id))
         if running:
             return routes_content._redirect(course_id, running["id"])
+        if jobs.course_busy(course_id):
+            raise HTTPException(409, jobs.COURSE_BUSY)
         try:
             proposal = syllabus.build_proposal(syllabus.Plan.model_validate(result["plan"]))
         except content_agent.ReviewError as exc:
@@ -254,7 +256,7 @@ def build(request: Request, course_id: int, job_id: int, csrf: str = Form(...), 
         sess.commit()
         routes_content.trace(run.id, "review_decided", course_id=course.id, decision="approve")
         jobs.launch(run.id, "content_apply", owner=professor.email, params=params,
-                    work=lambda _: routes_content._apply(run.id, professor.id, course.id, review))
+                    work=lambda _: routes_content._apply(run.id, professor.id, course.id, review), writes=course.id)
         return routes_content._redirect(course_id, run.id)
 
 

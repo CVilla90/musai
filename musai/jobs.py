@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import threading
 import traceback
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Callable, Optional
 
@@ -48,7 +49,7 @@ ACTIVITY_ZERO_APPLY = "activity_zero_apply"
 
 TERMINAL = ("done", "failed")
 
-#: A job older than this with nothing new on it is presumed dead — the process was restarted
+#: A job older than this that no thread here is running is presumed dead — the process was restarted
 #: mid-run, which on a laptop that sleeps is the normal way a job ends. Reported as "unknown",
 #: never as "failed": a restore whose worker vanished may well have completed on Moodle's side,
 #: and `feedback_timeout_is_not_failure` was paid for by exactly that inference.
@@ -136,7 +137,7 @@ def _shape(job: JobRequest) -> dict:
     result = json.loads(job.result_json or "{}")
     running = job.status not in TERMINAL
     age = (_now() - (job.created_at or _now())).total_seconds()
-    return {
+    shaped = {
         "id": job.id,
         "kind": job.kind,
         "status": job.status,
@@ -146,10 +147,13 @@ def _shape(job: JobRequest) -> dict:
         "result": result,
         "params": json.loads(job.params_json or "{}"),
         "running": running,
-        # Distinguished from `failed` on purpose — see STALE_AFTER_S.
-        "stale": running and age > STALE_AFTER_S,
         "age_s": int(age),
     }
+    # Distinguished from `failed` on purpose — see STALE_AFTER_S. A job this process is running is never stale,
+    # however long it takes: a restore of over an hour counted as dead, and a second one could start on top of it
+    # (found in review, December 22, 2026).
+    shaped["stale"] = running and age > STALE_AFTER_S and not is_alive(job.id)
+    return shaped
 
 
 def as_dict(job: JobRequest) -> dict:
@@ -208,23 +212,68 @@ def has_live_job(owner: str) -> bool:
                for job in recent(owner=owner, limit=10))
 
 
+#: One change at a time in each Moodle course: `{course id: job id}`. A restore empties the course while another
+#: job may be building in it, and two of them would each report what the other undid.
+_writing: dict[int, int] = {}
+COURSE_BUSY = "Another change is being made in this course now. Try again when it finishes."
+
+
+def course_busy(course_id: int, *, but: int | None = None) -> bool:
+    """True while a job of this process is changing this course in Moodle (`but` is the job that asks)."""
+    with _alive_lock:
+        return _writing.get(int(course_id), but) != but
+
+
+def _claim(course_id: int | None, job_id: int) -> bool:
+    with _alive_lock:
+        if course_id is None:
+            return True
+        return _writing.setdefault(int(course_id), job_id) == job_id
+
+
+def _release(course_id: int | None, job_id: int) -> None:
+    with _alive_lock:
+        if course_id is not None and _writing.get(int(course_id)) == job_id:
+            del _writing[int(course_id)]
+
+
+@contextmanager
+def writing(course_id: int, holder: int):
+    """For the few that change a course outside `launch`. Yields False when another change is under way."""
+    mine = _claim(course_id, holder)
+    try:
+        yield mine
+    finally:
+        if mine:
+            _release(course_id, holder)
+
+
 def start(kind: str, *, owner: str, params: Optional[dict] = None,
-          work: Callable[[int], dict]) -> int:
+          work: Callable[[int], dict], writes: Optional[int] = None) -> int:
     """Create the row, run `work(job_id)` on a worker thread, return the id immediately.
 
     `work` receives the job id so it can report steps, and returns the result dict. Its `ok`
     key decides `done` vs `failed`; a `work` that returns no `ok` is treated as failed rather
     than as success, because "the function returned" is not evidence that Moodle did anything.
+    `writes` is the MUS+AI id of the course this job changes in Moodle (`course_busy`).
     """
     job_id = create(kind, owner=owner, params=params)
-    launch(job_id, kind, owner=owner, params=params, work=work)
+    launch(job_id, kind, owner=owner, params=params, work=work, writes=writes)
     return job_id
 
 
 def launch(job_id: int, kind: str, *, owner: str, params: Optional[dict] = None,
-           work: Callable[[int], dict]) -> None:
-    """Run an existing job after its caller has reserved it in the database."""
+           work: Callable[[int], dict], writes: Optional[int] = None) -> None:
+    """Run an existing job after its caller has reserved it in the database.
+
+    With `writes`, nothing starts while another job changes that course: this one ends at once, refused.
+    The pages look at `course_busy` first; this is the check that can't be raced.
+    """
     request_id = observability.current_request_id()
+    if not _claim(writes, job_id):
+        update(job_id, status="failed", finished_at=_now(),
+               result={"ok": False, "refused": True, "error": COURSE_BUSY})
+        return
 
     def runner() -> None:
         import time
@@ -251,7 +300,10 @@ def launch(job_id: int, kind: str, *, owner: str, params: Optional[dict] = None,
                                    detail=str((params or {}).get("target", ""))[:60])
 
         try:
-            result = work(job_id) or {}
+            try:
+                result = work(job_id) or {}
+            finally:
+                _release(writes, job_id)  # before the row says "done", so the next change finds the course free
             update(job_id,
                    status="done" if result.get("ok") else "failed",
                    finished_at=_now(),

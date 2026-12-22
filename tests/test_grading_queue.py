@@ -145,7 +145,7 @@ def test_unconfirmed_assignment_can_be_graded_and_setup_returns_to_filters(cours
 
     launched = []
     monkeypatch.setattr(routes_grader.jobs, "start",
-                        lambda kind, *, owner, params, work: launched.append(params) or 21)
+                        lambda kind, *, owner, params, work, writes=None: launched.append(params) or 21)
     action = f"grade:{activity.id}"
     data = {"run": action, "csrf": csrf, "selection": str(activity.id)}
     assert client.post(base + "/grader/run", data=data).status_code == 409
@@ -300,7 +300,7 @@ def test_primary_grading_action_uses_visible_selection(course_queue, monkeypatch
                         lambda job, owner, course_id, scope, targets, student, *, apply, approved=None:
                         dispatched.append((owner, course_id, list(targets), apply)))
 
-    def launch(kind, *, owner, params, work):
+    def launch(kind, *, owner, params, work, writes=None):
         assert params["activities"] == [quiz.id] and params["live_grading"] is True
         work(21)
         return 21
@@ -405,7 +405,7 @@ def test_filtered_queue_and_prompt_use_the_same_scoped_dispatch(course_queue, mo
     monkeypatch.setattr(routes_course, "_gradebook_work", lambda job, owner, course_id, ids:
                         fake_calls.append(("gradebook", course_id, ids)) or {"ok": True, "matched_activity_ids": ids})
 
-    def launch(kind, *, owner, params, work):
+    def launch(kind, *, owner, params, work, writes=None):
         assert kind == routes_grader.QUEUE_KIND and owner == professor.email
         assert work(21)["ok"]
         return 21
@@ -482,7 +482,7 @@ def test_filtered_reread_updates_only_the_selected_moodle_activity(course_queue,
     monkeypatch.setattr(routes_course.jobs, "update", lambda *args, **kwargs: None)
     monkeypatch.setattr(routes_course, "_work_fragment", lambda *args, **kwargs: "completed")
 
-    def launch(kind, *, owner, params, work):
+    def launch(kind, *, owner, params, work, writes=None):
         assert params["activity_ids"] == [quiz.id]
         seen.append(work(21))
         return 21
@@ -569,7 +569,7 @@ def test_moodle_status_check_respects_the_view_and_supplies_saved_filter(course_
 
     launched = {}
 
-    def launch(kind, *, owner, params, work):
+    def launch(kind, *, owner, params, work, writes=None):
         assert kind == routes_grader.STATUS_KIND and params["activities"] == [quiz.id]
         assert params["mode"] == "status" and params["origin"] == "grades"
         job_id = routes_grader.jobs.create(kind, owner=owner, params=params)

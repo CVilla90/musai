@@ -445,12 +445,14 @@ def start_restore(request: Request, course_id: int,
         # deletes what the first just wrote, and `restore.py`'s own post-restore count is
         # unreliable enough that neither run would report it honestly.
         return _job_fragment(request, already["id"], email, kind=jobs.COURSE_RESTORE)
+    if jobs.course_busy(cid):
+        return _job_fragment(request, None, email, error=jobs.COURSE_BUSY)
 
     job_id = jobs.start(
         jobs.COURSE_RESTORE, owner=email,
         params={"target": cid, "group": course.group_code, "archive": archive_path},
         work=lambda jid: _restore_work(jid, prof_id, cid, archive_path, preflight_job,
-                                       bool(force)),
+                                       bool(force)), writes=cid,
     )
     return _job_fragment(request, job_id, email, kind=jobs.COURSE_RESTORE)
 

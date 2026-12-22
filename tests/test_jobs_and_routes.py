@@ -64,7 +64,7 @@ def test_confirmed_date_plan_is_saved_and_previous_simulation_is_refused(sign_in
     monkeypatch.setattr(credentials, "resolve_for_professor", lambda *args, **kwargs: identity)
     monkeypatch.setattr(jobs, "running_for", lambda *args, **kwargs: None)
     monkeypatch.setattr(jobs, "update", lambda *args, **kwargs: None)
-    monkeypatch.setattr(jobs, "start", lambda kind, *, owner, params, work: work(21))
+    monkeypatch.setattr(jobs, "start", lambda kind, *, owner, params, work, writes=None: work(21))
     monkeypatch.setattr(routes_dates, "_work", lambda request, receipt, owner: JSONResponse(receipt))
 
     def save_dates(*, plan, dry_run, identity, **kwargs):

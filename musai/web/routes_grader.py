@@ -197,6 +197,8 @@ async def run_queue(request: Request, course_id: int, csrf: str = Form(""), run:
                     return _status_progress(request, course, job=active_status)
                 return _status_progress(request, course, notice="busy")
             raise HTTPException(409, "A grading check is already running for this course.")
+        if apply and jobs.course_busy(course_id):
+            raise HTTPException(409, jobs.COURSE_BUSY)
         if checking:
             params = {"target": course_id, "activities": list(targets), "one_student": bool(student.strip()),
                       "mode": "status", "origin": "grades"}
@@ -235,7 +237,7 @@ def _start_queue(professor, course, targets, student, *, apply, origin="grades",
     professor_id, course_id = professor.id, course.id
     return jobs.start(QUEUE_KIND, owner=professor.email, params=params,
                       work=lambda jid: _run_queue(jid, professor_id, course_id, scope, targets, student, apply=apply,
-                                                   approved=approved))
+                                                   approved=approved), writes=course.id if apply else None)
 
 
 def approved_marks(professor, course, targets, preview: int) -> dict | None:
@@ -255,7 +257,8 @@ def start_from_chat(professor, course, targets, student, *, apply, approved=None
     run after the card's second confirmation. None when a grading run or check is already running."""
     with _queue_lock:
         if (jobs.running_for(professor.email, STATUS_KIND, target=course.id)
-                or jobs.running_for(professor.email, QUEUE_KIND, target=course.id)):
+                or jobs.running_for(professor.email, QUEUE_KIND, target=course.id)
+                or (apply and jobs.course_busy(course.id))):
             return None
         return _start_queue(professor, course, targets, student, apply=apply, origin="assistant", approved=approved)
 
@@ -647,7 +650,7 @@ def apply_zero_plan(request: Request, course_id: int, activity_id: int,
     job_id = jobs.start(jobs.ACTIVITY_ZERO_APPLY, owner=owner,
                         params={"target": target, "course_id": course_id,
                                 "activity_id": activity_id,
-                                "approved_job_id": approved_job_id}, work=work)
+                                "approved_job_id": approved_job_id}, work=work, writes=course_id)
     return templates.TemplateResponse(request, "grader_zero_job.html", {
         "request": request, "job": jobs.get(job_id, owner=owner),
         "course_id": course_id, "activity_id": activity_id,

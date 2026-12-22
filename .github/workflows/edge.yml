@@ -21,7 +21,7 @@ jobs:
         run: winget upgrade --id Microsoft.Edge --silent --accept-source-agreements --accept-package-agreements
       - name: Tests
         shell: pwsh
-        env: { MOODLE_DEVELOPMENT_SPACE_ENABLED: "true" }
+        env: { MOODLE_DEVELOPMENT_SPACE_ENABLED: "true", PYTHONUTF8: "1" }
         run: |
           $i = 0; $files = Get-ChildItem tests/test_*.py | Sort-Object Length -Descending | Where-Object { ($i++ % 3) -eq ${{ matrix.part }} } | ForEach-Object { "tests/$($_.Name)" }
           $said = python -m pytest -p installer.edge_plugin -q -p no:warnings -p no:cacheprovider @files | Tee-Object -Variable lines | Out-String

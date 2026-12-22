@@ -152,10 +152,10 @@ def test_the_windows_calls_answer(monkeypatch, tmp_path):
     monkeypatch.setattr(win, "RUN_NAME", "MUS+AI pytest")
     assert win.startup_command() is None and win.start_with_windows(True) is False
     (tmp_path / "current").mkdir()
-    (tmp_path / "MUSAI.exe").touch()
+    (tmp_path / "MUS+AI.exe").touch()
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "current" / "MUSAI.exe"))
-    assert win.startup_command() == f'"{tmp_path / "MUSAI.exe"}" --background'
+    assert win.startup_command() == f'"{tmp_path / "MUS+AI.exe"}" --background'
     try:
         assert win.start_with_windows(True) is True
     finally:

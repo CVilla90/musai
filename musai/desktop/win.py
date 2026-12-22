@@ -10,6 +10,7 @@ from pathlib import Path
 WINDOWS = sys.platform == "win32"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "MUS+AI"
+LAUNCHER = "MUS+AI.exe"  # the installer names it after the app's title
 #: WebView2, the part of Windows that shows the app's pages. The same id on every computer.
 _WEBVIEW2 = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 _BELOW_NORMAL = 0x4000
@@ -138,8 +139,8 @@ def startup_command() -> str | None:
     if not (WINDOWS and getattr(sys, "frozen", False)):
         return None
     program = Path(sys.executable)
-    # The installer keeps a launcher of the same name one folder up, and that one survives updates.
-    launcher = program.parent.parent / program.name
+    # The installer keeps a launcher with the app's title one folder up, and that one survives updates.
+    launcher = program.parent.parent / LAUNCHER
     return f'"{launcher if launcher.is_file() else program}" --background'
 
 

@@ -53,8 +53,7 @@ def main() -> int:
     from musai.desktop import win
 
     single = win.SingleInstance()
-    if not single.first:
-        single.wake_the_other()
+    if not single.first and single.show_the_other():
         return 0
     if win.WINDOWS and win.webview2_version() is None:
         win.message("MUS+AI needs Microsoft Edge WebView2, which this computer doesn't have. Install it from "
@@ -68,8 +67,9 @@ def main() -> int:
     from musai.desktop import updates
 
     updates.install_waiting(sys.argv[1:])
-    window.App(single, background="--background" in sys.argv[1:]).run()
-    return 0
+    app = window.App(single, background="--background" in sys.argv[1:])
+    app.run()
+    app.leave()
 
 
 if __name__ == "__main__":

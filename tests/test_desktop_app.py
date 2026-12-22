@@ -3,7 +3,9 @@
 import json
 import socket
 import sys
+import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import FastAPI, Request
@@ -139,15 +141,29 @@ def test_choices_start_safe_and_survive_a_damaged_row():
 # ── Windows ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.skipif(not win.WINDOWS, reason="Windows only")
+def test_opening_it_again_shows_the_open_one_or_waits_for_the_one_closing():
+    """The owner, December 22: after Quit, the first click on the icon did nothing."""
+    first = win.SingleInstance("MUSAI-pytest")
+    assert first.first and first.asked_to_show(0) is False
+    with ThreadPoolExecutor(1) as other:  # Windows ties the lock to a thread, as to another program's
+        second = other.submit(win.SingleInstance, "MUSAI-pytest").result()
+        assert not second.first
+        answer = other.submit(second.show_the_other, 5)
+        assert first.asked_to_show(2) is True
+        first.shown()
+        assert answer.result() is True and not second.first
+        answer = other.submit(second.show_the_other, 10)  # it is closing: nobody answers
+        time.sleep(.6)
+        assert not answer.done()
+        first.close()
+        assert answer.result() is False and second.first
+        other.submit(second.close).result()
+
+
+@pytest.mark.skipif(not win.WINDOWS, reason="Windows only")
 def test_the_windows_calls_answer(monkeypatch, tmp_path):
     assert win.free_memory_mb() > 0
     win.keep_awake(True), win.keep_awake(False)
-    first, second = win.SingleInstance("MUSAI-pytest"), win.SingleInstance("MUSAI-pytest")
-    assert first.first and not second.first
-    assert first.asked_to_show(0) is False
-    second.wake_the_other()
-    assert first.asked_to_show(1) is True and first.asked_to_show(0) is False
-    first.close(), second.close()
     # Starting with Windows, under a test name, as an installed app whose launcher is one folder up.
     monkeypatch.setattr(win, "RUN_NAME", "MUS+AI pytest")
     assert win.startup_command() is None and win.start_with_windows(True) is False

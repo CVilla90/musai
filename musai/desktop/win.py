@@ -99,33 +99,79 @@ def lower_children(name: str) -> int:
 
 
 class SingleInstance:
-    """One MUS+AI per Windows session. A second start asks the first to show its window."""
+    """One MUS+AI per Windows session: the one that holds the lock. A second start asks it to show its
+    window. One that is closing doesn't answer, so the second start waits for the lock and opens."""
 
     def __init__(self, name: str = "MUSAI-desktop"):
-        self.first, self._event = True, None
+        self.first, self._ask, self._shown, self._lock = True, None, None, None
         if WINDOWS:
-            self._kernel = _kernel()
-            self._kernel.CreateEventW.restype = wintypes.HANDLE
-            self._kernel.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
-            self._kernel.SetEvent.argtypes = [wintypes.HANDLE]
-            self._kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-            self._kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-            # The event lives as long as the program that made it, however it ends.
-            self._event = self._kernel.CreateEventW(None, False, False, f"Local\\{name}")
-            self.first = ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+            self._kernel = kernel = _kernel()
+            for create in (kernel.CreateEventW, kernel.CreateMutexW):
+                create.restype = wintypes.HANDLE
+            kernel.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+            kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+            kernel.SetEvent.argtypes = kernel.CloseHandle.argtypes = kernel.ReleaseMutex.argtypes = [wintypes.HANDLE]
+            kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            self._ask = kernel.CreateEventW(None, False, False, f"Local\\{name}")
+            self._shown = kernel.CreateEventW(None, False, False, f"Local\\{name}-shown")
+            # Windows frees the lock when the program that has it ends, however it ends.
+            self._lock = kernel.CreateMutexW(None, False, f"Local\\{name}-lock")
+            self.first = self._take_lock(0)
 
-    def wake_the_other(self) -> None:
-        if self._event:
-            self._kernel.SetEvent(self._event)
+    def _wait(self, handle, seconds: float) -> int:
+        return self._kernel.WaitForSingleObject(handle, int(seconds * 1000))
+
+    def _take_lock(self, seconds: float) -> bool:
+        return self._wait(self._lock, seconds) in (0, 0x80)  # free, or left behind by a program that ended
+
+    def show_the_other(self, seconds: float = 30) -> bool:
+        """Ask the open MUS+AI to show its window. False when it ended instead: now this is the only one.
+        It answers late when it is still opening."""
+        ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)  # only the program just clicked may pass this on
+        self._wait(self._shown, 0)  # an answer nobody waited for
+        for _ in range(int(seconds * 4)):
+            self._kernel.SetEvent(self._ask)
+            if self._wait(self._shown, 0.15) == 0:
+                return True
+            if self._take_lock(0.1):
+                self.first = True
+                self._wait(self._ask, 0)  # its own question
+                return False
+        return True
 
     def asked_to_show(self, seconds: float) -> bool:
-        """Wait up to `seconds` for a second start."""
-        return bool(self._event) and self._kernel.WaitForSingleObject(self._event, int(seconds * 1000)) == 0
+        """Wait up to `seconds` for a second start. Answer it with `shown`."""
+        return bool(self._ask) and self._wait(self._ask, seconds) == 0
+
+    def shown(self) -> None:
+        self._kernel.SetEvent(self._shown)
 
     def close(self) -> None:
-        if self._event:
-            self._kernel.CloseHandle(self._event)
-            self._event = None
+        if self._lock and self.first:
+            self._kernel.ReleaseMutex(self._lock)
+        for handle in filter(None, (self._ask, self._shown, self._lock)):
+            self._kernel.CloseHandle(handle)
+        self._ask = self._shown = self._lock = None
+
+
+def end_program() -> None:
+    """End this program at once, without the goodbyes of its libraries: even `os._exit` waits two seconds for .NET's."""
+    if WINDOWS:
+        kernel = _kernel()
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel.TerminateProcess(kernel.GetCurrentProcess(), 0)
+    os._exit(0)
+
+
+def bring_forward(window: int) -> None:
+    """Show a window over the others. A maximized one stays maximized."""
+    if WINDOWS:
+        user = ctypes.WinDLL("user32")
+        user.IsIconic.argtypes = user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.ShowWindow(window, 9 if user.IsIconic(window) else 5)  # SW_RESTORE, SW_SHOW
+        user.SetForegroundWindow(window)
 
 
 def _registry():

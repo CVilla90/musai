@@ -122,5 +122,9 @@ class Server:
         return f"{self.address}{OPEN}?k={self.key}"
 
     def stop(self) -> None:
+        """The pages still being answered get up to five seconds to finish."""
         if self._server is not None:
             self._server.should_exit = True
+            until = time.monotonic() + 5
+            while self._server.server_state.tasks and time.monotonic() < until:
+                time.sleep(0.02)

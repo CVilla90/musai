@@ -33,7 +33,15 @@ Start-Sleep 3; Start-Process "$app\MUS+AI.exe"
 function Opened { (Test-Path "$data\logs\musai.log") -and [bool](Select-String 'startup complete' "$data\logs\musai.log" -Quiet) }
 for ($i = 0; $i -lt 120 -and -not (Opened); $i++) { Start-Sleep -Milliseconds 500 }
 Check 'opens normally' (Opened)
-Start-Sleep 3; Get-Process MUSAI -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+# Opened again while it is minimized: the same program shows its window, as big as it was.
+Add-Type -Name User -Namespace Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w); [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr w);'
+Start-Sleep 3; $open = Get-Process MUSAI | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; $w = $open.MainWindowHandle
+[void][Win.User]::ShowWindow($w, 3); Start-Sleep 1; [void][Win.User]::ShowWindow($w, 6); Start-Sleep 1; $hid = [Win.User]::IsIconic($w)
+Start-Process "$app\MUS+AI.exe"; Start-Sleep 5; $same = (@(Get-Process MUSAI).Id -join ',') -eq "$($open.Id)"
+Say 'opened again' "was minimized: $hid, shown: $(-not [Win.User]::IsIconic($w)), still maximized: $([Win.User]::IsZoomed($w)), same program: $same"
+Check 'a second click shows it' ($hid -and -not [Win.User]::IsIconic($w) -and [Win.User]::IsZoomed($w) -and $same)
+Start-Sleep 1; Get-Process MUSAI -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 
 if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
 Set-ItemProperty $run 'MUS+AI' "`"$app\MUS+AI.exe`" --background"

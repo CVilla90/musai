@@ -96,11 +96,19 @@ class App:
         if self.scheduler is not None:
             self.scheduler.stop()
         if self.icon is not None:
+            self.icon.visible = False  # at once: an icon whose program ended stays there until the mouse touches it
             self.icon.stop()
         if self.server is not None:
             self.server.stop()
         if self.delete:
             self._delete_data()
+
+    @staticmethod
+    def leave() -> None:
+        """End the program now. The normal way waits five more seconds for the window's library, with no
+        window to see, and a click on MUS+AI's icon in that time seemed to do nothing."""
+        logging.shutdown()
+        win.end_program()
 
     def _start(self) -> None:
         from musai.desktop.database import DatabaseProblem
@@ -153,7 +161,7 @@ class App:
 
     def show(self) -> None:
         self.main.show()
-        self.main.restore()
+        win.bring_forward(self.main.native.Handle.ToInt64())
 
     def open_admin(self, address: str) -> None:
         """In a window of its own: it is a web page from the server, and must not share the app's."""
@@ -178,6 +186,7 @@ class App:
         while not self.quitting:
             if self.single.asked_to_show(2) and not self.quitting:
                 self.show()
+                self.single.shown()
             if date.today() != copied:
                 copied = date.today()
                 try:

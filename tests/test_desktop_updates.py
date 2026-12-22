@@ -81,7 +81,7 @@ def test_only_the_changes_are_downloaded_and_nothing_installs_by_itself(world):
     assert updates.look(line, "https://x") == "ready" and updates.now() == {"step": "ready", "version": "0.2.0"}
     assert world.asked == [releases.FEED, "MUSAI-0.2.0-delta.nupkg"] and world.installed == []
     assert updates.look(line, "https://x") == "ready" and len(world.asked) == 2  # the next check-in downloads nothing
-    assert updates.restart() is True and world.installed == [{"silent": True, "restart": True, "restart_args": []}]
+    assert updates.restart() is True and world.installed == [{"silent": False, "restart": True, "restart_args": []}]
 
 
 def test_an_app_that_skipped_versions_gets_the_whole_one(world):

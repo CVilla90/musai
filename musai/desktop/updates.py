@@ -112,10 +112,11 @@ def begin() -> None:
 
 
 def restart(arguments: list[str] | None = None) -> bool:
-    """Install as soon as this program closes, and open again. The caller closes it."""
+    """Install as soon as this program closes, and open again. The caller closes it. A small window
+    shows the progress, in the language of Windows."""
     if _ready is None:
         return False
-    _manager().wait_exit_then_apply_updates(_ready, silent=True, restart=True, restart_args=arguments or [])
+    _manager().wait_exit_then_apply_updates(_ready, silent=False, restart=True, restart_args=arguments or [])
     return True
 
 

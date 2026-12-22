@@ -2981,6 +2981,7 @@ CATALOGUE: dict[str, str] = {
     "You need Windows 10 or 11 and about 300 MB of free space. You don't need administrator rights.": "Necesitas Windows 10 u 11 y unos 300 MB de espacio libre. No necesitas permisos de administrador.",
     "Open the file": "Abre el archivo",
     "If you see “Windows protected your PC”, choose “More info” and then “Run anyway”. Windows shows this for new apps that few people have downloaded.": "Si ves “Windows protegió su PC”, elige “Más información” y luego “Ejecutar de todas formas”. Windows lo muestra con apps nuevas que pocas personas han descargado.",
+    "If it says “The publisher could not be verified” instead, choose “Run”.": "Si en cambio dice “No se puede comprobar el editor”, elige “Ejecutar”.",
     "Your browser opens. Choose your <b>@{domain}</b> account. The first time, your access has to be approved.": "Se abre tu navegador. Elige tu cuenta <b>@{domain}</b>. La primera vez, tu acceso tiene que aprobarse.",
     "Add your Moodle and SEGA passwords": "Agrega tus contraseñas de Moodle y SEGA",
     "They are saved encrypted on your computer. MUS+AI uses them only to sign in to Moodle and SEGA as you.": "Se guardan cifradas en tu computadora. MUS+AI las usa sólo para iniciar sesión en Moodle y SEGA como tú.",

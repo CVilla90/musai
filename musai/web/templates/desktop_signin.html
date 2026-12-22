@@ -1,0 +1,65 @@
+{% extends "landing.html" %}
+{% block title %}MUS+AI{% endblock %}
+{% macro logo() %}
+<svg class="google-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+  <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.3h12.1c-.2 2-1.6 5-4.5 7l-.1.3 6.5 5 .5.1c4.1-3.8 6.6-9.4 6.6-15.7z"/>
+  <path fill="#34A853" d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-.3.1-6.7 5.2-.1.3C7.9 41 15.4 46 24 46z"/>
+  <path fill="#FBBC05" d="M11.5 28.4c-.5-1.4-.8-2.9-.8-4.4s.3-3.1.7-4.4v-.4l-6.8-5.3-.2.1C2.9 16.9 2 20.3 2 24s.9 7.1 2.4 10.1l7.1-5.7z"/>
+  <path fill="#EA4335" d="M24 10.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 4.3 29.9 2 24 2 15.4 2 7.9 7 4.4 13.9l7.1 5.7c1.8-5.3 6.7-9.1 12.5-9.1z"/>
+</svg>
+{% endmacro %}
+{% block content %}
+<section aria-labelledby="home-title">
+  <p class="eyebrow">{{ t("UACH · For professors") }}</p>
+  <h1 id="home-title">{{ t("More time") }}
+    <span>{{ t("to teach.") }}
+      <svg viewBox="0 0 340 26" preserveAspectRatio="none" aria-hidden="true"><path d="M5 20Q128 -7 334 14Q219 8 131 22" stroke="currentColor" stroke-linecap="round" stroke-width="5" fill="none"/></svg>
+    </span>
+  </h1>
+  {% if step in ('browser', 'cloud') %}
+  <div class="notice is-quiet" role="status">
+    <h2>{% if step == 'browser' %}{{ t("Continue in your browser") }}{% else %}{{ t("Waking up the server…") }}{% endif %}</h2>
+    <p>{% if step == 'browser' %}{{ t("We opened Google in your browser. Choose your <b>@{domain}</b> account there, then come back.", domain=allowed_domain) }}{% else %}{{ t("It can take a few seconds.") }}{% endif %}</p>
+  </div>
+  <script>
+    (function look() {
+      setTimeout(async () => {
+        try {
+          const seen = await (await fetch('/desktop/signin/progress', {cache: 'no-store'})).json();
+          if (seen.step !== {{ step|tojson }}) return location.replace('/');
+        } catch (e) { /* the next look tries again */ }
+        look();
+      }, 1000);
+    })();
+  </script>
+  {% elif error %}
+  <div class="notice" role="alert"><h2>{{ t("Sign-in did not complete") }}</h2><p>{{ msg(error) }}</p></div>
+  {% elif status == 'pending' %}
+  <div class="notice is-quiet" role="status">
+    <h2>{{ t("Your request is in review") }}</h2>
+    <p>{{ t("You signed in as {email}. MUS+AI opens here once your access is approved.", email=email) }}</p>
+  </div>
+  {% elif status == 'offline' %}
+  <div class="notice" role="alert">
+    <h2>{{ t("Connect to the internet") }}</h2>
+    <p>{{ t("MUS+AI hasn't been able to check your account for a week. Your data is safe on this computer.") }}</p>
+  </div>
+  {% else %}
+  <p class="lede">{{ t("Plan lessons, update Moodle and prepare grades for SEGA from your own computer. You review every change.") }}</p>
+  {% endif %}
+  <div class="signin">
+    {% if status in ('pending', 'offline') and step not in ('browser', 'cloud') and not error %}
+    <form method="post" action="/desktop/signin/check"><button class="gbtn gbtn-plain">{{ t("Check again") }}</button></form>
+    <form method="post" action="/desktop/signin"><button class="gate-link">{{ t("Use another account") }}</button></form>
+    {% else %}
+    <form method="post" action="/desktop/signin">
+      <button class="gbtn">{{ logo() }}{% if step in ('browser', 'cloud') %}{{ t("Open the browser again") }}{% else %}{{ t("Sign in with Google") }}{% endif %}
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+      </button>
+    </form>
+    <p class="gate"><span>{{ t("Your browser opens so you can choose your <b>@{domain}</b> account.", domain=allowed_domain) }}</span></p>
+    {% endif %}
+  </div>
+</section>
+<div class="home-art"><img width="1254" height="1254" src="{{ ui_asset('home.webp') }}" decoding="async" alt="{{ t('A professor and the MUS+AI assistant reviewing a checked assignment.') }}"></div>
+{% endblock %}

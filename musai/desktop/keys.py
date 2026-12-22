@@ -11,7 +11,7 @@ import secrets
 from musai.config import settings
 
 SERVICE = "MUS+AI"
-VAULT, GEMINI = "vault-key", "gemini-key"
+VAULT, GEMINI, ACCOUNT = "vault-key", "gemini-key", "account"
 _log = logging.getLogger("uvicorn.error")
 
 
@@ -66,5 +66,5 @@ def save_gemini(value: str) -> bool:
 
 
 def forget_all() -> None:
-    for name in (VAULT, GEMINI):
+    for name in (VAULT, GEMINI, ACCOUNT):
         write(name, "")

@@ -6,7 +6,8 @@ from sqlmodel import Session
 
 from musai import jobs
 from musai.db import engine
-from musai.desktop import checkup, control, keys, preferences, win
+from musai.config import settings
+from musai.desktop import account, checkup, control, keys, preferences, win
 from musai.moodle_spaces import PORTAL, source_preferences
 from musai.web.deps import current_professor
 
@@ -29,6 +30,32 @@ def computer_settings() -> dict:
     """What the "This computer" tab shows."""
     return {**preferences.read(), "startup": win.starts_with_windows(),
             "startup_available": win.startup_command() is not None, "own_key": bool(keys.read(keys.GEMINI))}
+
+
+# ── signing in ───────────────────────────────────────────────────────────────
+
+def sign_in_page(request: Request):
+    """The first page while nobody is signed in on this computer. Shown at `/`."""
+    now = account.progress()
+    return _render(request, "desktop_signin.html", status=account.status(), email=account.email(), next="/",
+                   allowed_domain=settings.allowed_email_domain, **now)
+
+
+@router.post("/signin")
+def sign_in(request: Request):
+    account.begin(finished=lambda: control.show())
+    return RedirectResponse("/", status_code=303)
+
+
+@router.get("/signin/progress")
+def sign_in_progress():
+    return {"step": account.progress()["step"]}
+
+
+@router.post("/signin/check")
+def check_access():
+    account.check_in()
+    return RedirectResponse("/", status_code=303)
 
 
 # ── scheduled work ───────────────────────────────────────────────────────────

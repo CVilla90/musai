@@ -9,7 +9,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{% block title %}{{ t("MUS+AI — the console behind your courses") }}{% endblock %}</title>
-{% if cloud_app %}<meta name="theme-color" content="#FFFBF2">{% else %}{% include "pwa_head.html" %}{% endif %}
+{% if cloud_app or desktop_app %}<meta name="theme-color" content="#FFFBF2">{% else %}{% include "pwa_head.html" %}{% endif %}
 <meta name="description" content="{{ t('MUS+AI for Windows: plan lessons, update Moodle and prepare grades for SEGA. For UACH professors.') if cloud_app else t('MUS+AI reads your Moodle gradebook, computes each partial and saves it into SEGA. Professor sign-in, @uach.mx only.') }}" />
 <meta name="robots" content="noindex" />
 {{ load_theme() }}
@@ -64,6 +64,9 @@
         {%- else %}{{ t("Plan lessons, update Moodle and prepare grades for SEGA in one console. You review every change.") }}{% endif %}</p>
 
       {# Put the reason and next step before the one sign-in action. #}
+      {% if cloud_app and auth_error %}
+      <p class="lede">{{ t("If you were signing in to the app, go back to it and try again.") }}</p>
+      {% endif %}
       {% if not auth_configured %}
       <div class="notice" role="alert">
         <h2>{{ t("Configuration incomplete") }}</h2>
@@ -193,7 +196,7 @@
     {% endif %}
     {% if cloud_app %}
     <a class="owner-door" href="{{ '/admin' if current_user(request) else '/auth/login?next=/admin' }}">{{ t("Admin") }}</a>
-    {% else %}
+    {% elif not desktop_app %}
     <details>
       <summary>{{ t("Install MUS+AI") }}</summary>
       {% include "pwa_install.html" %}

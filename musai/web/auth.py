@@ -56,7 +56,7 @@ SESSION_MAX_AGE = 60 * 60 * 24 * 7   # a week; a professor should not sign in ev
 #                    nothing and can only store one of two constant strings; see
 #                    `musai/web/language.py::choose` for why that is a narrow enough exemption.
 PUBLIC_PREFIXES: tuple[str, ...] = ("/health", "/auth/", "/webhook", "/favicon.ico", "/lang/",
-                                    "/assets/ui/", "/probe")
+                                    "/assets/ui/", "/probe", "/app/", "/desktop/signin")
 
 oauth = OAuth()
 oauth.register(
@@ -81,7 +81,7 @@ PENDING_PATH = "/pending"
 PENDING_OPEN_PATHS = frozenset({PENDING_PATH, "/about", "/about/", "/about/portrait.jpg",
                                 "/manifest.webmanifest", "/app-icon-192.png", "/app-icon-512.png",
                                 "/favicon.ico", "/health"})
-PENDING_OPEN_PREFIXES = ("/auth/", "/lang/")
+PENDING_OPEN_PREFIXES = ("/auth/", "/lang/", "/app/")
 
 
 def may_use_cockpit(email: str) -> bool:
@@ -332,9 +332,10 @@ async def login(request: Request):
     any_account = wants_any_account(request.query_params.get("any"))
     if any_account:
         _log.info("sign-in ▸ recovery chooser requested — sending no `hd` hint")
-    resp = await oauth.google.authorize_redirect(
-        request, _redirect_uri(request), **authorize_kwargs(any_account=any_account)
-    )
+    choices = authorize_kwargs(any_account=any_account)
+    if request.session["next"].startswith("/app/"):  # the desktop app: never guess which account
+        choices["prompt"] = "select_account"
+    resp = await oauth.google.authorize_redirect(request, _redirect_uri(request), **choices)
     _log.info("sign-in ▸ /auth/login built the redirect in %.0f ms", (time.monotonic() - t0) * 1000)
     return resp
 
@@ -388,6 +389,10 @@ async def logout(request: Request):
     request.session.pop("admin_unlock", None)
     request.session.pop("admin_csrf", None)
     email = user.get("email") if isinstance(user, dict) else None
+    if paths.MODE == paths.DESKTOP:
+        from musai.desktop import account
+
+        account.sign_out()
     if email:
         # Signing out of MUS+AI also ends the Moodle sessions kept for this professor's jobs.
         try:
@@ -423,11 +428,25 @@ async def me(request: Request):
 # The gate
 # ---------------------------------------------------------------------------
 
+def _follow_the_account(request: Request) -> None:
+    """In the desktop app the account on this computer decides. Signing out, or losing access,
+    counts at the next click."""
+    from musai.desktop import identity
+
+    who, user = identity.current(), current_user(request)
+    if who is not None and request.url.path == "/" and request.method == "GET":
+        request.session["user"] = identity.session_user(who)  # just signed in, or just approved
+    elif user and (who is None or user["email"] != who["email"]):
+        request.session.pop("user")
+
+
 class AuthGateMiddleware(BaseHTTPMiddleware):
     """Default-deny. Anything not on `PUBLIC_PREFIXES` needs a signed-in professor."""
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
+        if paths.MODE == paths.DESKTOP and "session" in request.scope:
+            _follow_the_account(request)
         # Pilot access review: a signed-in professor who is not approved yet (or was banned)
         # sees only the "request sent" page and the public pages. Checked before the public
         # paths because `/` is public yet renders the cockpit for a signed-in visitor.

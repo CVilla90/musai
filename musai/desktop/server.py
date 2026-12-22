@@ -66,8 +66,7 @@ def session_cookie(who: dict) -> bytes:
 
     from musai.web.auth import SESSION_COOKIE
 
-    user = {"email": who["email"], "name": who.get("name") or "", "picture": who.get("picture") or "",
-            "is_admin": False, "via": "desktop", "signed_in_as": who["email"]}
+    user = identity.session_user(who)
     signed = TimestampSigner(settings.session_secret).sign(base64.b64encode(json.dumps({"user": user}).encode()))
     return f"{SESSION_COOKIE}=".encode() + signed + b"; Path=/; HttpOnly; SameSite=Lax"
 

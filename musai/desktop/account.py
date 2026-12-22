@@ -1,0 +1,244 @@
+"""The professor's sign-in, kept on this computer and checked with the cloud.
+
+Google signs people in only from a normal browser. `begin` opens it and listens on a port of this
+computer for the one-time code the cloud sends back. What is kept, in Windows Credential Manager, is
+this computer's own key and the last answer about the professor. The app works without internet for
+`GRACE` after its last check-in.
+"""
+
+import base64
+import hashlib
+import html
+import json
+import logging
+import secrets
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from musai.config import settings
+from musai.desktop import keys
+from musai.version import LABEL as VERSION_LABEL
+
+GRACE = 7 * 24 * 3600
+CHECK_EVERY = 6 * 3600
+WAIT_FOR_BROWSER = 10 * 60
+_log = logging.getLogger("uvicorn.error")
+_guard = threading.RLock()
+_saved: dict | None = None
+_loaded = False
+_attempt = None
+
+
+# ── what this computer remembers ─────────────────────────────────────────────
+
+def _read() -> dict | None:
+    global _saved, _loaded
+    with _guard:
+        if not _loaded:
+            try:
+                _saved = json.loads(keys.read(keys.ACCOUNT) or "null")
+            except ValueError:
+                _saved = None
+            _loaded = True
+        return _saved
+
+
+def _keep(value: dict | None) -> bool:
+    """Remember, or forget with None. In memory too, so a refusal by Windows only costs the next start."""
+    global _saved, _loaded
+    with _guard:
+        _saved, _loaded = value, True
+        return keys.write(keys.ACCOUNT, json.dumps(value) if value else "")
+
+
+def status() -> str:
+    """"signed_out", "pending" (waiting for approval, or removed), "offline" (too long without a
+    check-in) or "ok"."""
+    saved = _read()
+    if not saved:
+        return "signed_out"
+    if saved.get("access") != "approved":
+        return "pending"
+    age = time.time() - saved.get("checked", 0)
+    return "ok" if -86400 < age < GRACE else "offline"  # a clock turned back buys no time
+
+
+def signed_in() -> dict | None:
+    return {name: _read().get(name, "") for name in ("email", "name", "picture")} if status() == "ok" else None
+
+
+def email() -> str:
+    return (_read() or {}).get("email", "")
+
+
+# ── talking to the cloud ─────────────────────────────────────────────────────
+
+class Unreachable(RuntimeError):
+    pass
+
+
+def call(path: str, body: dict, *, key: str = "", timeout: float = 30) -> tuple[int, dict]:
+    """`(status, answer)`. The cloud sleeps when nobody uses it, so a short ping wakes it first."""
+    import httpx
+
+    try:
+        with httpx.Client(base_url=settings.cloud_url, timeout=30) as client:
+            client.get("/health").raise_for_status()
+            answer = client.post(path, json=body, timeout=timeout,
+                                 headers={"Authorization": f"Bearer {key}"} if key else {})
+        return answer.status_code, answer.json() if answer.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError) as error:
+        raise Unreachable(type(error).__name__) from None
+
+
+def _accept(answer: dict, key: str) -> None:
+    _keep({"key": key, "checked": time.time(), "access": answer["access"], "email": answer["email"],
+           "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
+
+
+def check_in() -> str:
+    """Ask the cloud again. Without internet nothing changes. Returns `status()`."""
+    saved = _read()
+    if saved:
+        try:
+            code, answer = call("/app/checkin", {"version": VERSION_LABEL}, key=saved["key"])
+        except Unreachable as error:
+            _log.info("check-in: the cloud did not answer (%s)", error)
+        else:
+            with _guard:
+                if (_read() or {}).get("key") == saved["key"]:  # not signed out or in again meanwhile
+                    if code == 200:
+                        _accept(answer, saved["key"])
+                    elif code == 401:
+                        _keep(None)
+    return status()
+
+
+def keep_checking(stopped) -> None:
+    """While the app is open. `stopped` is an Event."""
+    while True:
+        try:
+            check_in()
+        except Exception as error:
+            _log.warning("check-in failed (%s)", type(error).__name__)
+        if stopped.wait(CHECK_EVERY):
+            return
+
+
+def sign_out() -> None:
+    saved = _read()
+    _keep(None)
+    if saved:
+        def tell():
+            try:
+                call("/app/signout", {}, key=saved["key"])
+            except Unreachable:
+                pass  # this computer already forgot its key
+        threading.Thread(target=tell, name="musai-signout", daemon=True).start()
+
+
+# ── signing in ───────────────────────────────────────────────────────────────
+
+class Attempt:
+    """One trip to the browser and back."""
+
+    def __init__(self, finished=None):
+        self.state, self.verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+        self.step, self.error = "browser", ""
+        self.finished = finished
+        self._code = None
+        attempt = self
+
+        class Handler(BaseHTTPRequestHandler):
+            timeout = 5
+
+            def do_GET(self):
+                sent = parse_qs(urlsplit(self.path).query)
+                ours = (urlsplit(self.path).path == "/signed-in" and secrets.compare_digest(
+                    sent.get("state", [""])[0].encode(), attempt.state.encode()) and sent.get("code"))
+                if ours:
+                    attempt._code = sent["code"][0]
+                self._say(200 if ours else 404)
+
+            def _say(self, status):
+                body = _PAGE.encode() if status == 200 else b""
+                self.send_response(status)
+                for name, value in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                                    ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer")):
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):  # the address holds the code
+                pass
+
+        self._door = HTTPServer(("127.0.0.1", 0), Handler)
+        self._door.timeout = 1
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
+        self.address = f"{settings.cloud_url}/app/signin?" + urlencode(
+            {"port": self._door.server_port, "state": self.state, "challenge": challenge})
+
+    def run(self) -> None:
+        until = time.monotonic() + WAIT_FOR_BROWSER
+        try:
+            while self._code is None and self.step == "browser" and time.monotonic() < until:
+                self._door.handle_request()
+        finally:
+            self._door.server_close()
+        if self.step != "browser":  # cancelled
+            return
+        if self._code is None:
+            self._fail("The sign-in took too long. Try again.")
+            return
+        self.step = "cloud"
+        try:
+            code, answer = call("/app/token", {"code": self._code, "verifier": self.verifier, "version": VERSION_LABEL})
+        except Unreachable:
+            self._fail("MUS+AI's server didn't answer. Check your internet connection and try again.")
+            return
+        if self.step != "cloud":
+            return
+        if code != 200:
+            self._fail("This sign-in expired. Try again.")
+            return
+        _accept(answer, answer["key"])
+        self.step = "done"
+        if self.finished is not None:
+            self.finished()
+
+    def _fail(self, error: str) -> None:
+        self.error, self.step = error, "failed"
+
+    def cancel(self) -> None:
+        if self.step in ("browser", "cloud"):
+            self.step = "cancelled"
+
+
+def begin(finished=None) -> bool:
+    """Open the browser. A second press starts over. False when Windows has no browser to open."""
+    global _attempt
+    if _attempt is not None:
+        _attempt.cancel()
+    _attempt = Attempt(finished)
+    threading.Thread(target=_attempt.run, name="musai-signin", daemon=True).start()
+    if not webbrowser.open(_attempt.address):
+        _attempt._fail("Windows couldn't open your browser. Open one and try again.")
+    return _attempt.step != "failed"
+
+
+def progress() -> dict:
+    return {"step": _attempt.step, "error": _attempt.error} if _attempt else {"step": "", "error": ""}
+
+
+def both(english: str) -> str:
+    from musai import i18n
+
+    return "".join(f"<p>{html.escape(str(i18n.translate(english, language)))}</p>" for language in ("es", "en"))
+
+
+_PAGE = ("<!doctype html><meta charset=utf-8><title>MUS+AI</title><style>body{font:18px/1.5 system-ui,sans-serif;"
+         "display:grid;place-content:center;min-height:90vh;text-align:center;background:#fffbf2;color:#28201c}</style>"
+         + both("You can close this page and go back to MUS+AI."))

@@ -1,8 +1,7 @@
 """Who is using the desktop app on this computer.
 
-Signing in happens in the professor's normal browser through the cloud (step 3 of the build plan),
-which hands the app a signed pass. Until then a developer can name the professor with
-MUSAI_DESKTOP_EMAIL; an installed app ignores that variable.
+Signing in happens in the professor's normal browser through the cloud (`musai/desktop/account.py`).
+For tests, a developer can name the professor with MUSAI_DESKTOP_EMAIL; an installed app ignores it.
 """
 
 import os
@@ -17,7 +16,17 @@ from musai.db import engine
 def current() -> dict | None:
     """`{"email": …, "name": …}` for the signed-in professor, or None."""
     email = "" if getattr(sys, "frozen", False) else os.environ.get("MUSAI_DESKTOP_EMAIL", "").strip().lower()
-    return {"email": email, "name": email.split("@")[0]} if email else None
+    if email:
+        return {"email": email, "name": email.split("@")[0]}
+    from musai.desktop import account
+
+    return account.signed_in()
+
+
+def session_user(who: dict) -> dict:
+    """What the web app keeps in its session after Google's sign-in."""
+    return {"email": who["email"], "name": who.get("name") or "", "picture": who.get("picture") or "",
+            "is_admin": False, "via": "desktop", "signed_in_as": who["email"]}
 
 
 def professor_id() -> int | None:

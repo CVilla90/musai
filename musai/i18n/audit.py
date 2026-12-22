@@ -308,7 +308,7 @@ def desktop_messages() -> set[str]:
             values = []
             if isinstance(node, ast.Call):
                 name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-                if name in ("say", "_settings", "both") or name.startswith("Database"):
+                if name in ("say", "_settings", "both", "_fail") or name.startswith("Database"):
                     values = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in ("notice", "error"))]
             elif isinstance(node, ast.Dict):
                 values = [value for key, value in zip(node.keys, node.values)

@@ -694,6 +694,25 @@ class UsageGrant(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+class DesktopDevice(SQLModel, table=True):
+    """One computer signed in to the desktop app. Only the cloud's database has rows here.
+
+    A row starts with a one-time code (its hash) and ends with that computer's own key (its hash).
+    """
+    __tablename__ = "desktop_device"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    professor_id: int = Field(foreign_key="professor.id", index=True)
+    secret_hash: Optional[str] = Field(default=None, index=True, unique=True)
+    code_hash: Optional[str] = Field(default=None, index=True, unique=True)
+    challenge: Optional[str] = None
+    code_expires_at: Optional[datetime] = None
+    app_version: str = Field(default="")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    last_seen_at: datetime = Field(default_factory=datetime.utcnow)
+    revoked_at: Optional[datetime] = None
+
+
 class JobRequest(SQLModel, table=True):
     """Phase 4: cockpit → local runner job queue."""
     __tablename__ = "job_request"

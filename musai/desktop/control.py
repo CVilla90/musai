@@ -5,6 +5,8 @@ from collections.abc import Callable
 
 scheduler = None
 #: Close the program. `delete=True` also removes everything it saved on this computer.
+#: Brings the window to the front, after the sign-in in the browser.
+show: Callable[[], None] = lambda: None
 quit_app: Callable[..., None] = lambda *, delete=False: None
 
 

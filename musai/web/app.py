@@ -282,6 +282,8 @@ def home(request: Request, semester: str | None = None):
     Kept on `/` rather than split into `/` + `/cockpit` so that every existing link, bookmark
     and `href="/"` in the templates keeps working, and so signing in lands you where you were.
     """
+    if paths.MODE == paths.DESKTOP and not auth_mod.current_user(request):
+        return routes_desktop.sign_in_page(request)
     if not auth_mod.current_user(request):
         return templates.TemplateResponse(
             request, "landing.html",
@@ -479,8 +481,9 @@ if paths.MODE != paths.CLOUD:
         app.include_router(pages.router)
 
 if paths.MODE == paths.CLOUD:
-    from musai.web import routes_probe
+    from musai.web import routes_app, routes_probe
 
+    app.include_router(routes_app.router)
     app.include_router(routes_probe.router)
 
 if paths.MODE == paths.DESKTOP:

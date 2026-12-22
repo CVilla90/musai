@@ -57,6 +57,7 @@ class App:
     def __init__(self, single, *, background: bool = False):
         self.single, self.server, self.scheduler, self.icon, self.asking = single, None, None, None, None
         self.quitting, self.delete, self._language = False, False, "es"
+        self._ended = threading.Event()
         width, height = _size()
         webview.settings.update({"ALLOW_DOWNLOADS": True, "ALLOW_FILE_URLS": False, "OPEN_EXTERNAL_LINKS_IN_BROWSER": True})
         self.main = webview.create_window(
@@ -90,6 +91,7 @@ class App:
         """Blocks until the professor quits."""
         webview.start(self._start, gui="edgechromium", private_mode=False, storage_path=str(paths.DATA / "window"))
         self.quitting = True
+        self._ended.set()
         if self.scheduler is not None:
             self.scheduler.stop()
         if self.icon is not None:
@@ -118,7 +120,7 @@ class App:
         threading.Thread(target=self._look_after, name="musai-second-start", daemon=True).start()
 
     def _load(self) -> None:
-        from musai.desktop import checkup, control, database, keys
+        from musai.desktop import account, checkup, control, database, keys
         from musai.desktop.server import Server
 
         # Also done by the web app, which finds nothing left to do. Here its messages reach the window.
@@ -134,7 +136,8 @@ class App:
         self._learn_language()
         self.main.load_url(self.server.door)
         self.scheduler = control.scheduler = Scheduler(identity.professor_id, ask=self.ask, stop_asking=self.stop_asking)
-        control.quit_app = self.quit
+        control.quit_app, control.show = self.quit, self.show
+        threading.Thread(target=account.keep_checking, args=(self._ended,), name="musai-check-in", daemon=True).start()
         self._show_icon()
         threading.Thread(target=self.scheduler.run, name="musai-scheduler", daemon=True).start()
 

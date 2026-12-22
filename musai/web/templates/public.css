@@ -140,6 +140,9 @@ a { color: inherit; text-underline-offset: .18em; }
   color: var(--paper);
 }
 [data-theme="campus"] a.gbtn { background: var(--brand); color: var(--accent-on); }
+button.gbtn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
+.gbtn-plain { justify-content: center; }
+.gate-link { display: block; margin: .6rem auto 0; min-height: 2.75rem; border: 0; background: none; color: var(--ink-soft); font: inherit; text-decoration: underline; cursor: pointer; }
 .gbtn svg, .gate svg { flex: none; }
 .google-logo { width: 2.5rem; height: 2.5rem; padding: .56rem; background: #fff; border-radius: 50%; }
 .gbtn[aria-disabled] { background: var(--line-soft); color: var(--ink-soft); justify-content: center; }

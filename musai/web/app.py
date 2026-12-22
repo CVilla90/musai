@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
 from unicodedata import normalize
@@ -124,7 +125,15 @@ def day_name(ctx, day) -> str:
     return long_day(day, lang_mod.current(request) if request is not None else i18n.DEFAULT)
 
 
+@pass_context
+def moment(ctx, value) -> str:
+    """`{{ moment(action.closes) }}`: "Friday, January 15, 18:00", or "viernes 15 de enero, 18:00"."""
+    when = datetime.fromisoformat(str(value))
+    return f"{day_name(ctx, when)}, {when:%H:%M}"
+
+
 templates.env.globals["day_name"] = day_name
+templates.env.globals["moment"] = moment
 templates.env.globals["t"] = t
 templates.env.globals["msg"] = msg
 templates.env.globals["lang"] = lang

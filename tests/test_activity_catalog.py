@@ -31,6 +31,22 @@ def test_selected_branch_exposes_only_needed_fields():
     assert "SCORM" not in system and "auto-linking" in system
 
 
+@pytest.mark.parametrize("prompt, kinds", [
+    ("Crea una página con la gramática en la Unidad 2", ("page",)), ("Por favor crea una pagina de lectura", ("page",)),
+    ("Hola, haz una página con la gramática", ("page",)), ("Necesito un glosario para la Unidad 1", ("glossary",)),
+    ("Quiero agregar un glosario", ("glossary",)), ("Hazme dos páginas sobre viajes", ("page",)),
+    ("Prepara la semana 3 sobre viajes: una lectura y un quiz", ("page", "quiz")),
+    ("Agrega una leccion sobre el verbo to be", ("lesson",)), ("Can you make a page with the grammar?", ("page",)),
+    ("I need a glossary for Unit 1", ("glossary",)),
+    # the general recipe knows these already, and everything that is there already is not a creation
+    ("Crea un cuestionario de una lectura que ya vimos", ()), ("Haz un quiz con 5 preguntas", ()),
+    ("Haz que la página cuente en el Parcial 1", ()), ("Mueve la página a la Unidad 2", ()),
+    ("Cambia el nombre de la página", ()), ("Rename the page", ()), ("Crea una copia y elimina la página", ()),
+])
+def test_a_request_to_create_is_understood_however_it_is_said(prompt, kinds):
+    assert activity_catalog.authoring_branches(prompt) == kinds
+
+
 def test_additional_types_require_a_selected_hidden_pilot_branch():
     raw = proposal("glossary", items=[{"title": "Library", "body": "A place to read."}])
     for snapshot, options in [

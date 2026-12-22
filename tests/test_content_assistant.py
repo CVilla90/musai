@@ -915,7 +915,7 @@ def test_owned_cloud_course_updates_one_quiz_with_approval(pilot, monkeypatch, c
     assert draft["result"]["moodle_host"] == site_host and draft["result"]["settings_version"]
     assert writes == [] and "decision" not in draft["result"]
     preview = client.get(f"{url}/{draft['id']}").text
-    assert "Attempts allowed 1" in preview and "Time limit 10 minutes" in preview and "2027-07-02 23:59" in preview
+    assert "Attempts allowed: 1" in preview and "Time limit: 10 minutes" in preview and "Friday, July 2, 2027, 23:59" in preview
     if changed == "host":
         with Session(engine) as sess:
             course = sess.get(Course, course_id)

@@ -9,7 +9,7 @@ body > main.course-page:has(.chat) {
 }
 .course-tab-content:has(.chat) { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
 .course-content-workspace:has(.chat) { display: flex; flex: 1 0 auto; flex-direction: column; }
-.course-content-workspace:has(.chat--talking:only-of-type) { flex: 1; min-height: 0; }
+.course-content-workspace:has(.chat--talking) { flex: 1; min-height: 0; }
 .chat {
   display: flex;
   flex-direction: column;
@@ -356,6 +356,17 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 }
 .chat [data-reviewing] .content-run-details[open] > summary { margin-bottom: 1rem; }
 .chat [data-reviewing] .content-run-details details > summary { padding-block: .65rem; }
+/* Approve and Decline stay in view while a long proposal scrolls behind them. */
+.chat [data-reviewing] > form:last-of-type {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: .75rem -1.5rem -1.5rem;
+  padding: .75rem 1.5rem 1.1rem;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--card-radius, 1.25rem) var(--card-radius, 1.25rem);
+}
 .chat .content-status-card .chip { white-space: normal; }
 .chat .content-status-card .chip > [aria-hidden] { font-size: 1rem; line-height: 1; }
 .chat .content-status-card [name=decision]:focus-visible { outline-offset: 3px; }
@@ -617,13 +628,19 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .chat:not(:has(.content-prompt:not(:placeholder-shown))) .content-prompt-count { visibility: hidden; }
   .chat-bubble--user { max-width: calc(100% - 3rem); }
   .chat .content-status-card { scroll-margin-top: .5rem; padding: 1rem; }
-  .chat [data-reviewing] form { margin-top: .6rem; }
+  .chat [data-reviewing] > form:last-of-type { margin: .6rem -1rem -1rem; padding: .6rem 1rem .8rem; }
   .chat .content-status-card [name=decision] { font-size: .85rem; padding-inline: .7rem; }
   .chat .chat-turn { padding-top: .25rem; gap: .7rem; }
   .chat--talking .content-prompt { min-height: 2.3rem; }
   .chat--talking .content-composer-field { padding-block: .35rem; }
   .chat--talking .content-prompt-count { line-height: .85rem; }
   body:has(.chat--talking) > .site-footer { padding-block: .6rem; }
+}
+@media (max-height: 46rem) {
+  /* A small laptop: the conversation gets the room. */
+  body:has(.chat--talking) > .site-footer { display: none; }
+  .chat--talking .content-composer-field { padding-block: .35rem; }
+  .chat--talking .content-prompt { min-height: 2.2rem; }
 }
 @media (max-height: 43rem) {
   .chat-empty { margin-block: .4rem 1rem; }

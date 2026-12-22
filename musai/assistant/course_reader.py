@@ -85,7 +85,10 @@ _DATE_WORDS = re.compile(
     r"ordinario|extraordinario|semester|semestre|course|curso|weeks?|semanas?|days?|dias?|hours?|horas?|"
     r"later|earlier|sooner|late|tarde|tardias?|tardios?|extemporane\w*|recover\w*|recupera\w*|oportunidad\w*|antes|despues|opens?|closes?|ends?|starts?|abre|cierra|termina|empieza|inicia|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes|"
-    r"sabado|domingo|tomorrow|manana|\d{4}-\d{2}-\d{2})\b")
+    r"sabado|domingo|tomorrow|manana|today|tonight|hoy|noche|until|hasta|cierres?|apertura|entregas?|limite|closing|"
+    r"january|february|april|june|july|august|september|october|november|december|(?:march|may) \d+|\d+ (?:of )?(?:march|may)|"
+    r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre|"
+    r"\d{1,2}:\d{2}|\d{1,2}/\d{1,2}|\d+ ?[ap]\.?m|\d{4}-\d{2}-\d{2})\b")
 
 
 def mentions_dates(prompt: str) -> bool:
@@ -126,10 +129,15 @@ _HOME_WORDS = re.compile(r"\b(?:home ?page|portada|pagina de inicio|inicio del c
                          r"my photo|mi foto|bio|about me|sobre mi)\b")
 
 
+#: "Crea un cuestionario que cierre el 15 de enero": the date belongs to something new, not to the date plan.
+_NEW = re.compile(r"^(?:(?:please|por favor)[ ,]+)?(?:create|add|make|crea|creame|agrega|agregame|anade|haz|hazme)\s+(?:an?|una?)\s+"
+                  r"(?:quiz|cuestionario|homework|assignment|tarea|forum|foro|page|pagina|book|libro|label|etiqueta)\b")
+
+
 def needs_router(prompt: str) -> bool:
     """Every request except a plain command with no date, mapping or Gradebook words in it."""
     plain = _plain(prompt)
-    return (not is_command(prompt) or mentions_dates(prompt) or bool(_MAPPING_WORDS.search(plain))
+    return (not is_command(prompt) or mentions_dates(prompt) and not _NEW.match(plain) or bool(_MAPPING_WORDS.search(plain))
             or bool(_GRADEBOOK_WORDS.search(plain)) or bool(_PARTIAL_WORDS.search(plain))
             or bool(_WEIGHT_WORDS.search(plain)) or bool(_MESSAGE_WORDS.search(plain))
             or bool(_BACKUP_WORDS.search(plain)) or bool(_HOME_WORDS.search(plain)))

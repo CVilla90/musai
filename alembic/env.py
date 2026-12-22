@@ -17,7 +17,9 @@ if alembic_config.config_file_name is not None:
 target_metadata = SQLModel.metadata
 
 # Override the sqlalchemy.url from alembic.ini with the live settings value
-alembic_config.set_main_option("sqlalchemy.url", settings.database_url)
+# (the desktop app passes its own address; "%" is doubled because Alembic expands it)
+alembic_config.set_main_option(
+    "sqlalchemy.url", (alembic_config.attributes.get("url") or settings.database_url).replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

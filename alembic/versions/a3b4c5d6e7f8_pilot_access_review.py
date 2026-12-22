@@ -23,7 +23,9 @@ depends_on = None
 def upgrade() -> None:
     op.add_column("professor", sa.Column("access", sa.String(), nullable=False,
                                          server_default="approved"))
-    op.alter_column("professor", "access", server_default=None)
+    # In a batch because SQLite cannot alter a column in place; on Postgres it is one plain ALTER.
+    with op.batch_alter_table("professor") as batch:
+        batch.alter_column("access", existing_type=sa.String(), existing_nullable=False, server_default=None)
     op.create_index("ix_professor_access", "professor", ["access"])
 
     op.create_table(

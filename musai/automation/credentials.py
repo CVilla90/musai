@@ -27,6 +27,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from musai import paths
 from musai.config import settings
 
 ENV_PREFIX = "MOODLE_PWD_"
@@ -92,6 +93,9 @@ def _from_dotenv(key: str, env_file: str | Path | None = None) -> str:
 
 def resolve(as_user: str | None = None, *, env_file: str | Path | None = None) -> MoodleIdentity:
     """The identity to log in as. `None` (the default) is the owner's own account, unchanged."""
+    if paths.MODE == paths.DESKTOP:
+        # An installed app has no `.env`, and another program's variables are not ours to read.
+        raise CredentialsMissing("Save your Moodle password in Settings first.")
     own_user = (settings.uach_username or "").strip()
     own_pwd = settings.uach_password or ""
 

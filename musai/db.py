@@ -1,9 +1,16 @@
+from sqlalchemy import event
 from sqlmodel import create_engine, Session, SQLModel
+
+from musai import paths
 from musai.config import settings
 
 _SQLITE = settings.database_url.startswith("sqlite")
 
+_DESKTOP = paths.MODE == paths.DESKTOP and _SQLITE
+
 _connect_args = {"check_same_thread": False} if _SQLITE else {}
+if _DESKTOP:
+    _connect_args["timeout"] = 30  # seconds a page or job waits for another one's write
 
 # expire_on_commit=False keeps ORM objects usable after session.close()
 # so that Jinja2 templates can render them after the with-block exits.
@@ -17,6 +24,15 @@ engine = create_engine(
     pool_pre_ping=not _SQLITE,
     connect_args=_connect_args,
 )
+
+if _DESKTOP:
+    @event.listens_for(engine, "connect")
+    def _write_ahead(connection, _record):
+        """Pages keep reading while a job writes. The daily copy (musai/desktop/database.py)
+        includes what is still in the write-ahead file."""
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=NORMAL")
+
 
 # Read-only engine — SUSAI process only.
 # On Postgres (prod): connects as susai_ro with restricted grants.

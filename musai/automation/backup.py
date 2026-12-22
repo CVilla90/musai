@@ -45,14 +45,15 @@ from xml.etree import ElementTree as ET
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.credentials import CredentialsMissing, resolve
 from musai.automation.moodle_export import CourseNotOpened, _shot, enter_course_page
 from musai.audit import current_actor
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
-BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "course_backups"
+SHOT_DIR = paths.SCREENSHOTS
+BACKUP_DIR = paths.COURSE_BACKUPS
 
 # How long to let Moodle build the file. 50 MB took well under a minute on this instance, but
 # the step is a queued PHP job and a busy server is not an error.

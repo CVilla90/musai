@@ -140,17 +140,17 @@ def docx_evidence(data: bytes) -> tuple[list[tuple[bytes, str]], str]:
 
 def render_pdf_evidence(data: bytes) -> list[bytes]:
     """Render oversized scanned PDFs with bounded pages/dimensions; original hashes stay intact."""
-    import pymupdf
-    images = []
-    with pymupdf.open(stream=data, filetype='pdf') as document:
-        if not 0 < len(document) <= 12:
-            raise ValueError('Oversized PDF requires review: at most 12 rendered pages are supported.')
-        for page in document:
-            largest = max(page.rect.width, page.rect.height)
-            if largest <= 0:
-                raise ValueError('Invalid PDF page dimensions.')
-            scale = min(3.0, 1800 / largest)
-            images.append(page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes('png'))
+    from musai import pdf
+
+    def scale(width, height):
+        largest = max(width, height)
+        if largest <= 0:
+            raise ValueError('Invalid PDF page dimensions.')
+        return min(3.0, 1800 / largest)
+
+    images, count = pdf.render_png(data, scale, max_pages=12)
+    if not 0 < count <= 12:
+        raise ValueError('Oversized PDF requires review: at most 12 rendered pages are supported.')
     return images
 
 
@@ -183,8 +183,12 @@ and correct_task/valid_typingbee_result=true when it resembles typing evidence; 
 informational only for this task.'''
 
 
-def draft(download: dict, *, task: Task) -> dict:
-    """Reuse MUSAI's cache, budget, Gemini chokepoint and usage accounting."""
+def draft(download: dict, *, task: Task, actor: str | None = None) -> dict:
+    """Reuse MUSAI's cache, budget, Gemini chokepoint and usage accounting.
+
+    `actor` is the professor's email the AI use is charged to; without one, the owner.
+    """
+    actor = actor or settings.owner_email
     if not settings.workbook_ai_enabled:
         raise ValueError('Workbook AI is disabled.')
     description = str(download.get('description') or '')
@@ -201,7 +205,7 @@ def draft(download: dict, *, task: Task) -> dict:
         return {'ok': True, **score(e, task=task),
                 'calls': 0, 'tokens_in': 0, 'tokens_out': 0, 'cache_hit': True, 'cache_key': key}
     with LEDGER_LOCK, Session(engine) as sess:
-        allowed, reason = budget.check(sess, 'carlos', is_admin=True)
+        allowed, reason = budget.check(sess, actor, is_admin=settings.is_admin_email(actor))
         sess.commit()
     if not allowed:
         return {'ok': False, 'reason': reason, 'calls': 0}
@@ -226,9 +230,9 @@ def draft(download: dict, *, task: Task) -> dict:
                                       retry_on_empty=False, model=model),
                       response_schema=SpecialEvidence)
     with LEDGER_LOCK, Session(engine) as sess:
-        budget.record(sess, 'carlos', result)
+        budget.record(sess, actor, result)
         sess.commit()
-    record_safely('carlos', 'activity_grading', model=result.model,
+    record_safely(actor, 'activity_grading', model=result.model,
                   detail=f'Partial 2 {task}', tokens_in=result.tokens_in,
                   tokens_out=result.tokens_out, requests=max(1, result.calls))
     usage = {'calls': result.calls, 'tokens_in': result.tokens_in,

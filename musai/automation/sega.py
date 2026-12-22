@@ -27,10 +27,10 @@ import re
 import sys
 import time
 from datetime import datetime
-from pathlib import Path
 
 from playwright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout
 
+from musai import paths
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
@@ -38,7 +38,7 @@ from musai.mapping import sega_group_code
 from musai.sega_periods import evaluation_label
 from musai.audit import current_actor
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 # Materia label as it appears in the SEGA group list (no accents, upper).
 MATERIA_BY_LEVEL = {1: "INGLES I", 2: "INGLES II", 3: "INGLES III", 4: "INGLES IV"}

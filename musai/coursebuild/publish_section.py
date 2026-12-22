@@ -37,6 +37,7 @@ from typing import Optional
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _shot
@@ -46,7 +47,7 @@ from musai.audit import current_actor
 
 # Where a replaced summary is kept. The AuditLog carries it too, but a file is what a panicking
 # professor can actually paste back into Moodle at 11pm.
-BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "backups"
+BACKUP_DIR = paths.UNDO
 
 # Read the CURRENT summary out of the form before touching it. TinyMCE first (it owns the live
 # content once it has initialised); the raw textarea is the fallback for a page where it hasn't.

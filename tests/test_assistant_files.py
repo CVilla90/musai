@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile
 
-import pymupdf
 import pytest
 
 from musai.ai import gemini
@@ -16,20 +15,10 @@ from musai.config import settings
 from musai.coursebuild import attachments, content_activities, content_agent, syllabus
 from musai.web import routes_content
 
+from tests.pdf_files import make_pdf as pdf
 from tests.test_content_assistant import authoring_snapshot, pilot, wait  # noqa: F401  (pilot is a fixture)
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-
-
-def pdf(*pages):
-    document = pymupdf.open()
-    for text in pages:
-        page = document.new_page()
-        if text:
-            page.insert_text((72, 72), text)
-    data = document.tobytes()
-    document.close()
-    return data
 
 
 def docx(*paragraphs, doctype=False):

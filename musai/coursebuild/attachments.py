@@ -26,10 +26,11 @@ from threading import Lock
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-import pymupdf
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-ROOT = Path(__file__).resolve().parent.parent.parent / "uploads" / "assistant"
+from musai import paths, pdf
+
+ROOT = paths.UPLOADS / "assistant"
 MAX_UPLOAD = 10 * 1024 * 1024
 MAX_SIDE = 1600
 ACCEPTED = ".jpg,.jpeg,.png,.webp,.gif"
@@ -252,24 +253,12 @@ def _clip(parts, limit=STORED_TEXT) -> str:
 
 def _pdf_text(data: bytes) -> tuple[str, int]:
     try:
-        document = pymupdf.open(stream=data, filetype="pdf")
-    except (pymupdf.FileDataError, RuntimeError, ValueError):
+        pages, count = pdf.read_text(data, max_chars=STORED_TEXT)
+    except pdf.PdfLocked:
+        return "", 0  # it can still be shared as it is; its pages can't be counted without the password
+    except pdf.PdfUnreadable:
         raise FileRefused("The PDF could not be opened. Export a fresh copy and attach it again.") from None
-    with document:
-        if document.needs_pass:
-            return "", len(document)
-
-        def pages():
-            length = 0
-            for page in document:
-                text = page.get_text().strip()
-                if text:
-                    yield f"[Page {page.number + 1}]\n{text}"
-                    length += len(text)
-                if length > STORED_TEXT:
-                    return
-
-        return _clip(pages()), len(document)
+    return _clip(f"[Page {number}]\n{text}" for number, text in pages), count
 
 
 def _docx_text(data: bytes) -> tuple[str, int]:

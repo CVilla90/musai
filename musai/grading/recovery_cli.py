@@ -12,6 +12,7 @@ from pathlib import Path
 
 from sqlmodel import Session, select
 
+from musai import paths
 from musai.audit import log
 from musai.automation.credentials import resolve
 from musai.coursedates import recovery as dates
@@ -46,7 +47,7 @@ def main():
             Partial.course_id == course.id, Partial.name == "Parcial 1")).one()
         window = prepare(sess, course, partial, actor=professor.email)
         baseline = json.loads(window.baseline_json)
-        backup = Path(__file__).resolve().parents[2] / "backups" / f"recovery_baseline_{course.id}_{partial.id}.json"
+        backup = paths.UNDO / f"recovery_baseline_{course.id}_{partial.id}.json"
         backup.parent.mkdir(parents=True, exist_ok=True)
         if backup.exists():
             if json.loads(backup.read_text(encoding="utf-8")) != baseline:

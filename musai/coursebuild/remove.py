@@ -61,13 +61,14 @@ from typing import Optional, Sequence, Tuple
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _shot
 from musai.coursebuild.publish import editing_on, enter_course
 from musai.audit import current_actor
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 #: Module types that hold no user-submitted content, so "is it empty?" is answerable without
 #: opening them. ⚠️ They still hold the PROFESSOR's content — `expect_name` is what protects

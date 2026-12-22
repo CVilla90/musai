@@ -35,6 +35,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PWError, TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.backup import inspect_mbz
@@ -44,7 +45,7 @@ from musai.automation.moodle_export import (CourseNotOpened, _find_tile, _login_
 from musai.config import settings
 from musai.audit import current_actor
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 # How long to let Moodle chew on the actual restore. A 50 MB backup took minutes; the browser
 # must stay open for ALL of it, because closing it mid-restore leaves the course wiped and

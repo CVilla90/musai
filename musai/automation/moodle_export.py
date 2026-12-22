@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import sync_playwright, Page, BrowserContext, TimeoutError as PWTimeout
 
+from musai import paths
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
@@ -34,8 +35,8 @@ from musai.automation.moodle_direct import MoodleSourceError, open_course
 from musai.moodle_spaces import PORTAL
 from musai.audit import current_actor
 
-DOWNLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "downloads"
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+DOWNLOAD_DIR = paths.DOWNLOADS
+SHOT_DIR = paths.SCREENSHOTS
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────

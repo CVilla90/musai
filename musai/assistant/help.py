@@ -46,10 +46,12 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from musai import paths
+
 #: The corpus lives outside the package, next to the code rather than inside it, because it is
 #: content a human edits — and because a professor asking "where is this written down?" should
 #: be pointed at a folder of Markdown, not at an importable module.
-HELP_DIR = Path(__file__).resolve().parents[2] / "docs" / "help"
+HELP_DIR = paths.PROGRAM / "docs" / "help"
 
 #: The Moodles UACH actually runs, keyed by the `data-server` slug the portal tile carries and
 #: `Course.moodle_server` stores. `musai` is the third value `applies_to` accepts: a topic about

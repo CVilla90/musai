@@ -6,7 +6,7 @@ from time import monotonic
 from unicodedata import normalize
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, Form, Request
+from fastapi import APIRouter, FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
@@ -16,7 +16,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from musai import access, i18n, metering, observability
+from musai import access, i18n, metering, observability, paths
 from musai.config import settings
 from musai.db import init_db, engine
 from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
@@ -159,13 +159,20 @@ templates.env.globals["app_version"] = VERSION_LABEL
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # On local dev (SQLite): creates all tables on startup.
-    # On Replit Postgres: Alembic migration handles it; init_db is a no-op.
-    init_db()
+    if paths.MODE == paths.DESKTOP:
+        from musai.desktop import database
+        database.prepare()
+    else:
+        # On local dev (SQLite): creates all tables on startup.
+        # On Replit Postgres: Alembic migration handles it; init_db is a no-op.
+        init_db()
+    if paths.MODE == paths.CLOUD:
+        yield  # no attachments, no browser, no scheduled work
+        return
     # Course Assistant attachments are working material, deleted a day after they arrive.
     from musai.coursebuild import attachments
     attachments.sweep_now_and_then()
-    # Extra Chromium flags (CHROMIUM_ARGS) for every browser job; none locally.
+    # Which browser jobs drive, and its extra flags (BROWSER_CHANNEL, CHROMIUM_ARGS); none locally.
     from musai.automation import browser_flags
     if extra := browser_flags.install():
         logging.getLogger("uvicorn.error").info("Chromium launches with extra flags: %s", " ".join(extra))
@@ -192,6 +199,10 @@ app = FastAPI(
 
 # Default-deny gate + the signed session cookie. The ordering trap lives in `install()`.
 auth_mod.install(app)
+
+
+#: Routes that need a professor's courses: left out of the cloud app.
+cockpit = APIRouter()
 
 
 #: A page that takes longer than this to answer is written to the hosting logs.
@@ -236,7 +247,7 @@ async def capture_http_errors(request: Request, call_next):
         # Scheduled grading and late windows are checked after a signed-in request, at most once
         # a minute, while the database is already awake for that visit. The session is read
         # after the inner middleware has decoded it.
-        if not settings.background_loop and (request.scope.get("session") or {}).get("user"):
+        if paths.MODE != paths.CLOUD and not settings.background_loop and (request.scope.get("session") or {}).get("user"):
             from musai.coursedates.late_windows import maybe_check_on_request
             maybe_check_on_request()
         return response
@@ -275,6 +286,8 @@ def home(request: Request, semester: str | None = None):
                 "next": auth_mod._safe_next(request.query_params.get("next")),
             },
         )
+    if paths.MODE == paths.CLOUD:  # it has no courses to show
+        return RedirectResponse("/admin" if auth_mod.is_panel_owner(request) else "/about", status_code=303)
     return _cockpit(request, semester)
 
 
@@ -317,7 +330,7 @@ def about_portrait():
                         headers={"Cache-Control": "public, max-age=86400"})
 
 
-@app.post("/cockpit/filters")
+@cockpit.post("/cockpit/filters")
 def save_cockpit_filters(request: Request, semester: str = Form(""), space: str = Form(""),
                          subject: str = Form(""), level: str = Form(""), faculty: str = Form(""),
                          intent: str = Form("apply")):
@@ -429,28 +442,29 @@ def _search_key(value: str) -> str:
     return normalize("NFKD", value.casefold()).encode("ascii", "ignore").decode("ascii")
 
 
-from musai.web import (routes_admin, routes_content, routes_course,  # noqa: E402
-                       routes_dates, routes_gradebook, routes_grader, routes_hub, routes_messages,
-                       routes_partial, routes_settings, routes_special_exams, routes_syllabus, routes_transfer,
-                       routes_weights)
-from musai.susai import webhook as susai_webhook  # noqa: E402
+# Each mode imports only the pages it serves (musai/paths.py): the cloud app has no Playwright or
+# pandas installed, and the desktop app has no admin panel or WhatsApp webhook of its own.
 app.include_router(auth_mod.router)
 app.include_router(lang_mod.router)
 app.include_router(pwa.router)
-app.include_router(routes_admin.router)
-app.include_router(routes_settings.router)
-app.include_router(routes_transfer.router)
-app.include_router(routes_course.router)
-app.include_router(routes_gradebook.router)
-app.include_router(routes_weights.router)
-app.include_router(routes_content.router)
-app.include_router(routes_syllabus.router)
-app.include_router(routes_partial.router)
-app.include_router(routes_hub.router)
-app.include_router(routes_dates.router)
-app.include_router(routes_grader.router)
-from musai.web import routes_recovery
-app.include_router(routes_recovery.router)
-app.include_router(routes_messages.router)
-app.include_router(routes_special_exams.router)
-app.include_router(susai_webhook.router)
+
+if paths.MODE != paths.DESKTOP:
+    from musai.web import routes_admin
+
+    app.include_router(routes_admin.router)
+
+if paths.MODE != paths.CLOUD:
+    from musai.web import (routes_content, routes_course, routes_dates, routes_gradebook, routes_grader,
+                           routes_hub, routes_messages, routes_partial, routes_recovery, routes_settings,
+                           routes_special_exams, routes_syllabus, routes_transfer, routes_weights)
+
+    app.include_router(cockpit)
+    for pages in (routes_settings, routes_transfer, routes_course, routes_gradebook, routes_weights,
+                  routes_content, routes_syllabus, routes_partial, routes_hub, routes_dates, routes_grader,
+                  routes_recovery, routes_messages, routes_special_exams):
+        app.include_router(pages.router)
+
+if paths.MODE == paths.DEV:
+    from musai.susai import webhook as susai_webhook
+
+    app.include_router(susai_webhook.router)

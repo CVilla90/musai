@@ -10,9 +10,10 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 
-PATH = Path(__file__).resolve().parents[2] / '.musai-cache' / 'message_attempts.sqlite3'
+from musai import paths
+
+PATH = paths.CACHE / 'message_attempts.sqlite3'
 REPEAT_SECONDS = 12 * 60 * 60
 
 

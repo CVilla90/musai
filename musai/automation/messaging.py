@@ -49,7 +49,6 @@ import re
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from threading import Lock
 from time import perf_counter
 from typing import Callable, Dict, List, Optional, Sequence
@@ -58,6 +57,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.config import settings
@@ -66,7 +66,7 @@ from musai.automation.credentials import MoodleIdentity, resolve as resolve_iden
 from musai.coursebuild.publish import enter_course
 from musai.messaging import attempts
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 PURPOSES = ("bienvenida", "seguimiento", "cierre", "aviso")
 # Enable automatically only where a self-only live test has established the contract.

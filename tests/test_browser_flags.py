@@ -1,7 +1,7 @@
 """CHROMIUM_ARGS reaches every Chromium launch, and does nothing when empty."""
 
 import pytest
-from playwright.sync_api import BrowserType
+from playwright.sync_api import BrowserType, Error
 
 from musai.automation import browser_flags
 
@@ -46,3 +46,34 @@ def test_installing_twice_replaces_and_empty_unwraps(monkeypatch):
     assert BrowserType.launch(object()) == ["--disable-gpu", "--no-zygote"]
     assert browser_flags.install("") == []
     assert BrowserType.launch is fake_launch
+
+
+def test_an_installed_browser_is_tried_first_and_playwrights_own_is_the_fallback(monkeypatch):
+    launches = []
+
+    def fake_launch(self, **kwargs):
+        launches.append(kwargs)
+        if kwargs.get("channel") == "msedge" and broken:
+            raise Error("Chromium distribution 'msedge' is not found\nmore")
+        return kwargs.get("channel", "own")
+
+    monkeypatch.setattr(BrowserType, "launch", fake_launch)
+    browser_flags.install("--disable-gpu", channel="msedge")
+    broken = False
+    assert BrowserType.launch(object(), headless=True) == "msedge"
+    broken = True
+    assert BrowserType.launch(object(), headless=True) == "own"
+    assert launches[-1] == {"headless": True, "args": ["--disable-gpu"]}  # flags once, no channel
+    broken, count = False, len(launches)
+    assert BrowserType.launch(object(), channel="chrome") == "chrome"  # a caller's own choice stands
+    assert len(launches) == count + 1
+
+
+def test_a_browser_that_never_starts_still_fails_with_its_reason(monkeypatch):
+    def fake_launch(self, **kwargs):
+        raise Error(f"no browser {kwargs.get('channel')}")
+
+    monkeypatch.setattr(BrowserType, "launch", fake_launch)
+    browser_flags.install("", channel="msedge")
+    with pytest.raises(Error, match="no browser None"):
+        BrowserType.launch(object())

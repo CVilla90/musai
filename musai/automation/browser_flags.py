@@ -1,19 +1,25 @@
-"""Extra Chromium flags for every browser MUS+AI launches, from the CHROMIUM_ARGS setting.
+"""Which browser MUS+AI launches, and with which extra flags. The one place that decides.
 
-MUS+AI launches Chromium from some forty places. On Replit's servers, which have no graphics
-hardware, a launch spent minutes retrying a GPU process that could not initialise
-("Exiting GPU process due to errors during initialization", December 14, 2026), so every cloud
-Moodle job froze at "starting Chromium". ``--disable-gpu`` is the standard cure, and it must reach
-every launch, including ones written later, so it is added in one place: ``install()`` wraps
-Playwright's ``BrowserType.launch`` and appends the configured flags to whatever ``args`` the
-caller passed. With CHROMIUM_ARGS empty (the default, and the owner's PC) nothing is wrapped.
+MUS+AI launches Chromium from some forty places, and both choices must reach every launch,
+including ones written later. ``install()`` wraps Playwright's ``BrowserType.launch`` once:
+
+* **CHROMIUM_ARGS** are appended to whatever ``args`` the caller passed. On Replit's servers, which
+  have no graphics hardware, a launch spent minutes retrying a GPU process that could not
+  initialise (December 14, 2026); ``--disable-gpu`` cures it, and on a laptop it saves memory.
+* **BROWSER_CHANNEL** drives an installed browser ("msedge") instead of Playwright's own. If it
+  won't start (removed, blocked by a policy, or an update Playwright can't drive yet), the same
+  launch is tried once with Playwright's browser, so a job never fails for that alone.
+
+With both empty (the default, and the owner's PC) nothing is wrapped.
 """
 
 from __future__ import annotations
 
+import logging
 import shlex
 
 _MARK = "_musai_extra_args"
+_log = logging.getLogger("uvicorn.error")
 
 
 def flags(raw: str) -> list[str]:
@@ -21,25 +27,34 @@ def flags(raw: str) -> list[str]:
     return [part for part in shlex.split(raw or "") if part.startswith("--")]
 
 
-def install(raw: str | None = None) -> list[str]:
-    """Append the configured flags to every Chromium launch. Returns the flags now in force.
+def install(raw: str | None = None, channel: str | None = None) -> list[str]:
+    """Apply the configured browser and flags to every launch. Returns the flags now in force.
 
-    Safe to call more than once: a second call replaces the flags instead of stacking them.
+    Safe to call more than once: a second call replaces the choice instead of stacking it.
     """
-    from playwright.sync_api import BrowserType
+    from playwright.sync_api import BrowserType, Error
 
-    if raw is None:
-        from musai.config import settings
-        raw = settings.chromium_args
+    from musai.config import settings
+
+    raw = settings.chromium_args if raw is None else raw
+    channel = settings.browser_channel if channel is None else channel
     extra = flags(raw)
     original = getattr(BrowserType.launch, "__wrapped__", BrowserType.launch)
-    if not extra:
+    if not extra and not channel:
         BrowserType.launch = original
         return []
 
     def launch(self, *args, **kwargs):
-        kwargs["args"] = [*(kwargs.get("args") or []), *extra]
-        return original(self, *args, **kwargs)
+        if extra:
+            kwargs["args"] = [*(kwargs.get("args") or []), *extra]
+        if not channel or kwargs.get("channel") or kwargs.get("executable_path"):
+            return original(self, *args, **kwargs)
+        try:
+            return original(self, *args, channel=channel, **{k: v for k, v in kwargs.items() if k != "channel"})
+        except Error as error:
+            _log.warning("%s did not start (%s); trying Playwright's own browser",
+                         channel, str(error).splitlines()[0][:200] if str(error) else "no reason given")
+            return original(self, *args, **kwargs)
 
     launch.__wrapped__ = original
     setattr(launch, _MARK, extra)

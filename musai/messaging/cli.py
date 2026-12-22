@@ -42,9 +42,10 @@ def load_campaign(path, *, only_me=False):
 def _audit(idc, body, purpose, result):
     from sqlmodel import Session
     from musai.audit import log
+    from musai.config import settings
     from musai.db import engine
     with Session(engine) as session:
-        log(session, 'messages.campaign.result', actor=result.get('as_user') or 'carlos',
+        log(session, 'messages.campaign.result', actor=result.get('as_user') or settings.owner_email,
             target=f'moodle:{idc}', env='prod', dry_run=result['dry_run'],
             detail={'purpose': purpose, 'body_hash': body_hash(body),
                     **{k: result.get(k) for k in ('ok', 'only_me', 'transport', 'elapsed_seconds',

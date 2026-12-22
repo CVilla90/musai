@@ -40,18 +40,18 @@ is allowed to be less paranoid than `remove.py`. It is not allowed to be careles
 """
 
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _shot
 from musai.coursebuild.publish import editing_on, enter_course
 from musai.audit import current_actor
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 #: Module types with no `name` field on their settings form, so there is nothing to rename.
 NO_NAME_FIELD = frozenset({"label"})

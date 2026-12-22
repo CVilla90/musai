@@ -2,11 +2,12 @@ import re
 from io import BytesIO
 from zipfile import ZipFile
 
-import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
 from musai.coursebuild import syllabus
+
+from tests.pdf_files import make_pdf
 
 MARKDOWN = """# Synthetic syllabus
 ## Week 1: Giving feedback
@@ -60,9 +61,7 @@ def test_assistant_detects_requests_for_a_syllabus(prompt, expected):
 
 
 def test_extracts_pdf_docx_and_markdown():
-    with pymupdf.open() as pdf:
-        pdf.new_page().insert_text((40, 40), "Week 1: Giving feedback")
-        assert "Giving feedback" in syllabus.extract("plan.pdf", pdf.tobytes())
+    assert syllabus.extract("plan.pdf", make_pdf("Week 1: Giving feedback")) == "[Page 1]\nWeek 1: Giving feedback"
     buffer = BytesIO()
     with ZipFile(buffer, "w") as docx:
         docx.writestr("word/document.xml",

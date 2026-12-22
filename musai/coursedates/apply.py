@@ -31,11 +31,11 @@ Five things here are load-bearing, and each has a scar behind it:
 
 import json
 from datetime import datetime
-from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from playwright.sync_api import sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.config import settings
@@ -44,8 +44,8 @@ from musai.coursedates.plan import (
     ALLOWED_FIELD_NAMES, ActivityPlan, CoursePlan, carry_forward,
 )
 
-BACKUP_DIR = Path(__file__).resolve().parent.parent.parent / "backups"
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+BACKUP_DIR = paths.UNDO
+SHOT_DIR = paths.SCREENSHOTS
 
 #: Where the collapsed sections are opened: the activity's own form only. Measured live on
 #: virtual3 (Moodle 4.5) on December 19, 2026: a page-wide `[aria-expanded=false]` also opened the

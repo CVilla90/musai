@@ -1,5 +1,10 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, EnvSettingsSource, SettingsConfigDict
 from pydantic import field_validator
+
+from musai import paths
+
+_DESKTOP = paths.MODE == paths.DESKTOP
+_LOCAL_DB = f"sqlite:///{paths.DATABASE.as_posix()}" if _DESKTOP else "sqlite:///./musai_dev.db"
 
 
 class Settings(BaseSettings):
@@ -10,10 +15,23 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
+                                   dotenv_settings, file_secret_settings):
+        """The desktop app reads no `.env` and only variables that start with MUSAI_.
+
+        It runs on a professor's own computer, where a DATABASE_URL or GEMINI_API_KEY belongs to
+        some other program: picking those up would open the wrong database or spend their key.
+        """
+        if _DESKTOP:
+            return init_settings, EnvSettingsSource(settings_cls, env_prefix="MUSAI_")
+        return init_settings, env_settings, dotenv_settings, file_secret_settings
+
     # Database — Replit injects DATABASE_URL automatically for its native Postgres.
     # Locally: set DATABASE_URL in .env, or leave blank to fall back to SQLite dev DB.
-    database_url: str = "sqlite:///./musai_dev.db"
-    database_url_readonly: str = "sqlite:///./musai_dev.db"
+    # The desktop app keeps its own file in its data folder (musai/paths.py).
+    database_url: str = _LOCAL_DB
+    database_url_readonly: str = _LOCAL_DB
 
     # UACH credentials
     uach_username: str = ""
@@ -39,7 +57,7 @@ class Settings(BaseSettings):
     workbook_ai_enabled: bool = True
     workbook_ai_model: str = "gemini-3.5-flash-lite"
     workbook_ai_cache_enabled: bool = True
-    workbook_ai_cache_dir: str = ".musai-cache/workbook-vision"
+    workbook_ai_cache_dir: str = str(paths.CACHE / "workbook-vision")
     workbook_review_policy: str = "exceptions"  # exceptions | uncertain | all
 
     # Cost ceilings. Everything is counted in TOKENS, which we can measure exactly; dollars
@@ -84,8 +102,12 @@ class Settings(BaseSettings):
     # Extra Chromium flags for every browser MUS+AI launches, space-separated. Empty locally.
     # The cloud sets CHROMIUM_ARGS="--disable-gpu": its servers have no graphics hardware, and
     # Chromium spent minutes retrying a GPU process that could not start (December 14, 2026).
-    # Applied by musai.automation.browser_flags.install().
-    chromium_args: str = ""
+    # Applied by musai.automation.browser_flags.install(). On the desktop it saves memory and
+    # processor time for the same work (measured December 21, 2026).
+    chromium_args: str = "--disable-gpu" if _DESKTOP else ""
+    # An installed browser to drive instead of Playwright's own: "msedge" or "chrome". The desktop
+    # app uses the Edge every Windows has, and falls back to Playwright's if Edge won't start.
+    browser_channel: str = "msedge" if _DESKTOP else ""
 
     # Approved professors may create and change content in their own courses on a Moodle host
     # (aulas#, virtual#) through the Course Assistant: new content is hidden, removals take two

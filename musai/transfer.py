@@ -42,6 +42,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from musai import paths
 from musai.audit import log as audit_log
 from musai.automation.backup import BackupAborted, backup_course, inspect_mbz
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
@@ -53,7 +54,7 @@ from musai.moodle_spaces import PORTAL, course_host
 #: Where uploaded archives land. Per professor, so two people uploading `respaldo-moodle2-…`
 #: in the same minute cannot overwrite each other — Moodle's filenames are not unique across
 #: accounts and both would be "the newest .mbz".
-UPLOAD_ROOT = Path(__file__).resolve().parent.parent / "uploads"
+UPLOAD_ROOT = paths.UPLOADS
 
 #: Moodle's own upload ceiling on this instance, measured rather than assumed
 #: (COURSE_EDITING §7). Rejecting oversize input here costs a second; letting it through costs

@@ -48,12 +48,13 @@ from typing import Optional, Sequence
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _shot
 from musai.coursebuild.publish import editing_on, enter_course
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 #: Every control this module may write on the chapter form. Everything else — `tags[]`,
 #: `content_editor[format]`, the hidden `cmid`/`id`/`pagenum` Moodle fills itself — keeps

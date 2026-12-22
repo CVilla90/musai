@@ -39,6 +39,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
+from musai import paths
 from musai.config import settings
 
 SESSION_COOKIE = "musai_session"
@@ -392,10 +393,11 @@ async def logout(request: Request):
             from musai.db import engine
             from musai.professors import forget_moodle_sessions
 
-            from musai.web.routes_content import request_pause
+            if paths.MODE != paths.CLOUD:
+                from musai.web.routes_content import request_pause
 
-            # A batch build in progress stops after its current step; Continue resumes it.
-            request_pause(email)
+                # A batch build in progress stops after its current step; Continue resumes it.
+                request_pause(email)
             with Session(engine) as sess:
                 forget_moodle_sessions(sess, email)
         except Exception as exc:  # sign-out itself must never fail

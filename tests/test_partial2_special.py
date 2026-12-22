@@ -2,6 +2,7 @@ import io
 import zipfile
 
 import pytest
+from PIL import Image
 
 from musai.grading.activity_grader import InventoryRefused
 from musai.grading.activity_submission import _sniff_artifact_type
@@ -9,6 +10,8 @@ from types import SimpleNamespace
 from musai.grading.partial2_special import DOCX_MIME, docx_evidence, SpecialEvidence, score
 from musai.grading.partial2_special import render_pdf_evidence
 from musai.grading.partial2_workflow import check_roster, preflight
+
+from tests.pdf_files import make_pdf
 
 
 def word_file(*, media_name='word/media/image1.png', text='Student work'):
@@ -39,17 +42,13 @@ def test_arbitrary_zip_is_not_accepted_as_word():
 
 
 def test_pdf_render_preserves_all_pages_and_bounds_large_scan_dimensions():
-    pymupdf = pytest.importorskip('pymupdf')
-    document = pymupdf.open()
-    document.new_page(width=3000, height=4000).insert_text((100, 100), 'Name in scanned evidence')
-    images = render_pdf_evidence(document.tobytes())
+    images = render_pdf_evidence(make_pdf('Name in scanned evidence', width=3000, height=4000))
     assert len(images) == 1 and images[0].startswith(b'\x89PNG')
-    pixmap = pymupdf.Pixmap(images[0])
-    assert max(pixmap.width, pixmap.height) <= 1800
-    for _ in range(12):
-        document.new_page()
+    picture = Image.open(io.BytesIO(images[0]))
+    assert picture.size == (1350, 1800) and picture.mode == 'RGB'
+    assert len(render_pdf_evidence(make_pdf(*['page'] * 12))) == 12
     with pytest.raises(ValueError, match='12'):
-        render_pdf_evidence(document.tobytes())
+        render_pdf_evidence(make_pdf(*['page'] * 13))
 
 
 def test_preparation_requires_exact_matricula_set_and_no_duplicate_rows():

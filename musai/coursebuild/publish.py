@@ -16,11 +16,11 @@ filling the editor, then screenshots and abandons the form without clicking save
 """
 
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _find_tile, _login_campusvirtual, _open_course, _shot, resolve_landed_host
@@ -29,7 +29,7 @@ from musai.config import settings
 from musai.coursebuild.render import MARKER_PREFIX, find_marker
 from musai.audit import current_actor
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 # Find an existing MUSAI block by its embedded marker comment and return its cmid, so a
 # re-run UPDATES instead of stacking a duplicate. Comment nodes aren't reachable by

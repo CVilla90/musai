@@ -32,11 +32,11 @@ Nothing here deletes, and nothing here can: there is no delete path in this modu
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
 from playwright.sync_api import TimeoutError as PWTimeout, sync_playwright
 
+from musai import paths
 from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_export import _shot
@@ -46,7 +46,7 @@ from musai.coursebuild.publish import (
 )
 from musai.coursebuild.render import MARKER_PREFIX, find_marker, lint
 
-SHOT_DIR = Path(__file__).resolve().parent.parent.parent / "screenshots"
+SHOT_DIR = paths.SCREENSHOTS
 
 #: Every form control this module may write, per module type. Measured on the live forms
 #: (2026-08-08); anything not listed keeps Moodle's own default. Dates are deliberately absent

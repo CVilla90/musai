@@ -34,7 +34,7 @@
   {{ load_theme() }}
   {% set ui_css = ui_asset("app.css") %}
   <link rel="preload" href="{{ ui_css }}" as="style">
-  <script src="https://unpkg.com/htmx.org@2.0.3/dist/htmx.min.js"></script>
+  <script src="{{ ui_asset("htmx.min.js") }}"></script>
   <style>
     {% include "theme_palette.css" %}
     :root {

@@ -8,9 +8,9 @@ from typing import Literal
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-import pymupdf
 from pydantic import BaseModel, Field, model_validator
 
+from musai import pdf
 from musai.ai import gemini
 from musai.coursebuild.content_agent import (
     COLOR_FIELDS, Chapter, Criterion, DescriptionStyle, Question, ReviewError, SCHEMA as CONTENT_SCHEMA,
@@ -223,19 +223,15 @@ def section_count(prompt: str, source: str) -> int:
 
 
 def _pdf(data: bytes) -> str:
-    with pymupdf.open(stream=data, filetype="pdf") as document:
-        if document.needs_pass or len(document) > 60:
-            raise SyllabusError("Use a PDF of up to 60 pages that opens without a password.")
-        parts = []
-        length = 0
-        for page in document:
-            text = page.get_text().strip()
-            length += len(text)
-            if length > MAX_TEXT:
-                raise SyllabusError("The syllabus has too much text. Trim it to 48,000 characters.")
-            if text:
-                parts.append(f"[Page {page.number + 1}]\n{text}")
-        return "\n\n".join(parts)
+    try:
+        pages, count = pdf.read_text(data, max_pages=60, max_chars=MAX_TEXT)
+    except pdf.PdfLocked:
+        count = None
+    if count is None or count > 60:
+        raise SyllabusError("Use a PDF of up to 60 pages that opens without a password.")
+    if sum(len(text) for _, text in pages) > MAX_TEXT:
+        raise SyllabusError("The syllabus has too much text. Trim it to 48,000 characters.")
+    return "\n\n".join(f"[Page {number}]\n{text}" for number, text in pages)
 
 
 def _docx(data: bytes) -> str:
@@ -264,7 +260,7 @@ def extract(filename: str, data: bytes) -> str:
             text = data.decode("utf-8-sig")
         else:
             raise SyllabusError("Choose a PDF, Word (.docx), or Markdown (.md) file.")
-    except (pymupdf.FileDataError, BadZipFile, KeyError, ElementTree.ParseError, UnicodeError, RuntimeError):
+    except (pdf.PdfUnreadable, BadZipFile, KeyError, ElementTree.ParseError, UnicodeError, RuntimeError):
         raise SyllabusError("The syllabus could not be read. Try exporting a fresh copy.") from None
     text = text.strip().replace("\x00", "")
     if not text:

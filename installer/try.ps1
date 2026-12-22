@@ -30,8 +30,9 @@ Stop-Process $web -ErrorAction SilentlyContinue
 
 # As a professor opens it, with its own data folder.
 Start-Sleep 3; Start-Process "$app\MUS+AI.exe"
-for ($i = 0; $i -lt 120 -and -not (Select-String 'startup complete' "$data\logs\musai.log" -Quiet -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-Check 'opens normally' (Select-String 'startup complete' "$data\logs\musai.log" -Quiet -ErrorAction SilentlyContinue)
+function Opened { (Test-Path "$data\logs\musai.log") -and [bool](Select-String 'startup complete' "$data\logs\musai.log" -Quiet) }
+for ($i = 0; $i -lt 120 -and -not (Opened); $i++) { Start-Sleep -Milliseconds 500 }
+Check 'opens normally' (Opened)
 Start-Sleep 3; Get-Process MUSAI -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 
 if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }

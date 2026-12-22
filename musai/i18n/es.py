@@ -2922,4 +2922,10 @@ CATALOGUE: dict[str, str] = {
     "Group, as SEGA shows it": "Grupo, como aparece en SEGA",
     "Subject, as SEGA shows it": "Materia, como aparece en SEGA",
     "Write the group and the subject exactly as SEGA shows them, for example 2ED-B and INGLES II.": "Escribe el grupo y la materia tal como aparecen en SEGA, por ejemplo 2ED-B e INGLES II.",
+    "MUS+AI for Windows: plan lessons, update Moodle and prepare grades for SEGA. For UACH professors.": "MUS+AI para Windows: planea clases, actualiza Moodle y prepara calificaciones para SEGA. Para docentes de la UACH.",
+    "UACH · For professors": "UACH · Para docentes",
+    "Plan lessons, update Moodle and prepare grades for SEGA from your own computer. You review every change.": "Planea clases, actualiza Moodle y prepara calificaciones para SEGA desde tu propia computadora. Tú revisas cada cambio.",
+    "Download for Windows": "Descargar para Windows",
+    "Coming soon for Windows": "Muy pronto para Windows",
+    "Windows 10 or 11. You sign in inside the app with your <b>@{domain}</b> account.": "Windows 10 u 11. Inicias sesión dentro de la app con tu cuenta <b>@{domain}</b>.",
 }

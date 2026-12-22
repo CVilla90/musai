@@ -51,6 +51,46 @@ def test_the_cloud_serves_no_courses_and_loads_nothing_heavy(tmp_path):
     assert not [path for path in seen["paths"] if path.startswith(("/course", "/settings", "/webhook", "/cockpit", "/work"))]
 
 
+CLOUD_PAGES = """
+import json, re
+from fastapi.testclient import TestClient
+from sqlmodel import Session
+from musai.config import settings
+from musai.db import engine
+from musai.web import auth
+from musai.web.app import app, templates
+def links(html): return sorted(set(re.findall(r'(?:href|action)="(/[^"#?]*)', html)))
+with TestClient(app, base_url="http://localhost") as client:
+    out = {"public": client.get("/").text, "about": client.get("/about").text}
+    templates.env.globals["desktop_download"] = "https://example.com/MUSAI-Setup.exe"
+    out["ready"] = client.get("/").text
+    me = {"email": settings.owner_email, "name": "Owner", "via": "google"}
+    auth.current_user = lambda request: me
+    templates.env.globals["current_user"] = lambda request: me
+    import musai.web.routes_admin as admin
+    admin.is_panel_owner = lambda request: True
+    templates.env.globals["is_panel_owner"] = lambda request: True
+    page = client.get("/admin", follow_redirects=False)
+    out["status"], out["admin"] = page.status_code, page.text
+    served = [route.path_regex for route in app.routes if hasattr(route, "path_regex")]
+    out["dead"] = [link for name in ("public", "about", "admin") for link in links(out[name])
+                   if not any(route.match(link) for route in served)]
+print(json.dumps(out))
+"""
+
+
+def test_the_cloud_offers_the_download_and_only_the_owners_admin(tmp_path):
+    seen = start("cloud", CLOUD_PAGES, tmp_path, DATABASE_URL="sqlite:///./cloud.db", SESSION_SECRET="s" * 40,
+                 GOOGLE_CLIENT_ID="x", GOOGLE_CLIENT_SECRET="y", OWNER_EMAIL="owner@uach.mx")
+    for page in ("public", "ready"):
+        assert "Sign in with Google" not in seen[page] and "manifest" not in seen[page]
+        assert "Install MUS+AI" not in seen[page] and 'href="/auth/login?next=/admin"' in seen[page]
+    assert "Coming soon" in seen["public"] and 'href="https://example.com/MUSAI-Setup.exe"' in seen["ready"]
+    assert seen["status"] == 200 and 'href="/admin"' in seen["admin"]
+    assert seen["dead"] == []  # the sidebar once led to pages the cloud doesn't have
+    assert not [link for link in ("/settings", "/special-exams") if link in seen["admin"]]
+
+
 def test_the_clouds_packages_are_the_web_apps_same_versions():
     def pins(name):
         lines = (PROJECT / name).read_text(encoding="utf-8").splitlines()

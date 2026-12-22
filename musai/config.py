@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     workbook_ai_model: str = "gemini-3.5-flash-lite"
     workbook_ai_cache_enabled: bool = True
     workbook_ai_cache_dir: str = str(paths.CACHE / "workbook-vision")
+    #: The Windows installer's address. Empty: the public page says the download is coming soon.
+    desktop_download_url: str = ""
     workbook_review_policy: str = "exceptions"  # exceptions | uncertain | all
 
     # Cost ceilings. Everything is counted in TOKENS, which we can measure exactly; dollars

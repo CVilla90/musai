@@ -38,17 +38,21 @@
   </div>
   {% block course_links %}{% endblock %}
   <nav class="menu-global" aria-label="{{ brand_name }}">
+    {% if not cloud_app %}{# The cloud has no courses: only the owner's Admin. #}
     <a href="/" class="menu-link"{% if not course and nav_section not in ('special-exams','settings','admin') %} aria-current="page"{% endif %}>
       {{ icon('courses') }} {{ t("Courses") }}
     </a>
     <a href="/special-exams" class="menu-link"{% if nav_section == 'special-exams' %} aria-current="page"{% endif %}>{{ icon('exams') }} {{ t("Special Exams") }}</a>
+    {% endif %}
     {% if is_panel_owner(request) %}
     <a href="/admin" class="menu-link"{% if nav_section == 'admin' %} aria-current="page"{% endif %}>{{ icon('admin') }} {{ t("Admin") }}</a>
     {% endif %}
   </nav>
+  {% if not cloud_app %}
   <div class="menu-bottom">
     <a href="/settings" class="menu-link"{% if nav_section == 'settings' %} aria-current="page"{% endif %}>{{ icon('settings') }} {{ t("Settings") }}</a>
   </div>
+  {% endif %}
 </aside>
 <dialog id="workspace-drawer" aria-label="{{ t('Menu') }}"></dialog>
 <header class="workspace-bar">
@@ -69,8 +73,10 @@
       </summary>
       <div class="workspace-panel">
         <strong>{{ me.email }}</strong>
+        {% if not cloud_app %}
         {{ usage_badge() }}
         <a href="/settings" class="menu-link">{{ icon('settings') }} {{ t("Settings") }}</a>
+        {% endif %}
         <a href="/auth/logout" class="menu-link">{{ icon('logout') }} {{ t("Sign out") }}</a>
       </div>
     </details>

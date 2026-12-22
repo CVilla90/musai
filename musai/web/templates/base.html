@@ -214,9 +214,9 @@
       {{ wordmark() }}
     </a>
     {% set nav = nav_section | default('courses') %}
-    {% for key, label, href in [('courses', t('Courses'), '/'),
+    {% for key, label, href in ([] if cloud_app else [('courses', t('Courses'), '/'),
                                 ('special-exams', t('Special Exams'), '/special-exams'),
-                                ('settings', t('Settings'), '/settings')] %}
+                                ('settings', t('Settings'), '/settings')]) %}
     <a href="{{ href }}" {% if nav == key %}aria-current="page"{% endif %}
        class="text-sm px-2.5 py-1.5 rounded-lg transition
               {% if nav == key %}text-ink font-semibold bg-surface border border-line
@@ -237,7 +237,7 @@
        matters (a page view is 1/1206 of an assistant question), and a meter that ticks on every
        click by $0.0000008 teaches you to stop reading it. #}
     <span class="ml-auto" aria-hidden="true"></span>
-    {{ usage_badge() }}
+    {% if not cloud_app %}{{ usage_badge() }}{% endif %}
 
     {{ theme_toggle() }}
 

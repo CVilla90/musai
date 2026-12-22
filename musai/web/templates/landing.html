@@ -9,8 +9,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>{% block title %}{{ t("MUS+AI — the console behind your courses") }}{% endblock %}</title>
-{% include "pwa_head.html" %}
-<meta name="description" content="{{ t('MUS+AI reads your Moodle gradebook, computes each partial and saves it into SEGA. Professor sign-in, @uach.mx only.') }}" />
+{% if cloud_app %}<meta name="theme-color" content="#FFFBF2">{% else %}{% include "pwa_head.html" %}{% endif %}
+<meta name="description" content="{{ t('MUS+AI for Windows: plan lessons, update Moodle and prepare grades for SEGA. For UACH professors.') if cloud_app else t('MUS+AI reads your Moodle gradebook, computes each partial and saves it into SEGA. Professor sign-in, @uach.mx only.') }}" />
 <meta name="robots" content="noindex" />
 {{ load_theme() }}
 <style>
@@ -52,7 +52,7 @@
   <main class="{% block main_classes %}hero{% endblock %}">
     {% block content %}
     <section aria-labelledby="home-title">
-      <p class="eyebrow">{{ t("UACH · Professor access") }}</p>
+      <p class="eyebrow">{{ t("UACH · For professors") if cloud_app else t("UACH · Professor access") }}</p>
       <h1 id="home-title">{{ t("More time") }}
         <span>{{ t("to teach.") }}
           <svg viewBox="0 0 340 26" preserveAspectRatio="none" aria-hidden="true">
@@ -60,7 +60,8 @@
           </svg>
         </span>
       </h1>
-      <p class="lede">{{ t("Plan lessons, update Moodle and prepare grades for SEGA in one console. You review every change.") }}</p>
+      <p class="lede">{% if cloud_app %}{{ t("Plan lessons, update Moodle and prepare grades for SEGA from your own computer. You review every change.") }}
+        {%- else %}{{ t("Plan lessons, update Moodle and prepare grades for SEGA in one console. You review every change.") }}{% endif %}</p>
 
       {# Put the reason and next step before the one sign-in action. #}
       {% if not auth_configured %}
@@ -118,7 +119,18 @@
       {% endif %}
 
       <div class="signin">
-        {% if auth_configured %}
+        {% if cloud_app %}{# Professors sign in inside the Windows app, never here. #}
+        {% if desktop_download %}
+        <a class="gbtn" href="{{ desktop_download }}" aria-describedby="gate">
+          <svg class="google-logo" viewBox="0 0 48 48" fill="#0067c0" aria-hidden="true" focusable="false"><path d="M4 4h19v19H4zM25 4h19v19H25zM4 25h19v19H4zM25 25h19v19H25z"/></svg>
+          {{ t("Download for Windows") }}
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M4 21h16"/></svg>
+        </a>
+        {% else %}
+        <span class="gbtn" aria-disabled="true">{{ t("Coming soon for Windows") }}</span>
+        {% endif %}
+        <p class="gate" id="gate"><span>{{ t("Windows 10 or 11. You sign in inside the app with your <b>@{domain}</b> account.", domain=allowed_domain) }}</span></p>
+        {% elif auth_configured %}
         <a class="gbtn" href="/auth/login?next={{ next|urlencode }}" aria-describedby="gate">
           <svg class="google-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
             <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.3h12.1c-.2 2-1.6 5-4.5 7l-.1.3 6.5 5 .5.1c4.1-3.8 6.6-9.4 6.6-15.7z"/>
@@ -179,10 +191,14 @@
       {{ creator_footer() }}
     </div>
     {% endif %}
+    {% if cloud_app %}
+    <a class="owner-door" href="{{ '/admin' if current_user(request) else '/auth/login?next=/admin' }}">{{ t("Admin") }}</a>
+    {% else %}
     <details>
       <summary>{{ t("Install MUS+AI") }}</summary>
       {% include "pwa_install.html" %}
     </details>
+    {% endif %}
   </div>
 </div>
 </body>

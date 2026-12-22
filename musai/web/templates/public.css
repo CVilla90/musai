@@ -71,6 +71,8 @@ a { color: inherit; text-underline-offset: .18em; }
 .entry-footer details[open] { flex-basis: 100%; }
 .entry-footer .install-help { margin: 0; }
 .install-help p { margin: 0 0 .5rem; }
+.owner-door { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--muted); text-decoration: none; }
+.owner-door:hover { color: var(--brand-ink); text-decoration: underline; }
 .entry-footer summary:hover { color: var(--brand-ink); }
 .hero {
   flex: 1;

@@ -155,6 +155,8 @@ def usage_meter(request: Request):
 
 templates.env.globals["usage_meter"] = usage_meter
 templates.env.globals["desktop_app"] = paths.MODE == paths.DESKTOP
+templates.env.globals["cloud_app"] = paths.MODE == paths.CLOUD
+templates.env.globals["desktop_download"] = settings.desktop_download_url
 if paths.MODE == paths.DESKTOP:
     from musai.desktop import control as desktop_control, preferences as desktop_preferences, win
 
@@ -306,7 +308,7 @@ def about(request: Request):
     # A professor still in review sees the public layout: the cockpit nav would only lead back
     # to the "request sent" page.
     signed_in = False
-    if auth_mod.current_user(request) is not None:
+    if paths.MODE != paths.CLOUD and auth_mod.current_user(request) is not None:
         with Session(engine) as sess:
             prof = current_professor(request, sess)
             signed_in = access.may_use(sess, prof.email)

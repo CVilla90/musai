@@ -157,11 +157,25 @@ def usage_meter(request: Request):
 templates.env.globals["usage_meter"] = usage_meter
 templates.env.globals["desktop_app"] = paths.MODE == paths.DESKTOP
 templates.env.globals["cloud_app"] = paths.MODE == paths.CLOUD
-templates.env.globals["desktop_download"] = settings.desktop_download_url
+
+
+def _desktop_download() -> str:
+    """The newest installer's address, for the public pages. "" until the owner publishes one."""
+    from musai import releases, switches
+
+    try:
+        with Session(engine) as sess:
+            return releases.installer(switches.read(sess)["release"])
+    except Exception:                                            # noqa: BLE001  (the page matters more)
+        return ""
+
+
+templates.env.globals["desktop_download"] = _desktop_download
 if paths.MODE == paths.DESKTOP:
-    from musai.desktop import account as desktop_account, control as desktop_control, preferences as desktop_preferences, win
+    from musai.desktop import account as desktop_account, control as desktop_control, preferences as desktop_preferences, updates as desktop_updates, win
 
     templates.env.globals["desktop_owner"] = lambda: bool(desktop_account.told().get("owner"))
+    templates.env.globals["desktop_update"] = desktop_updates.now
     templates.env.globals["desktop_waiting"] = desktop_control.waiting
     templates.env.globals["desktop_choices"] = desktop_preferences.read
     templates.env.globals["desktop_startup_off"] = lambda: win.startup_command() is not None and not win.starts_with_windows()

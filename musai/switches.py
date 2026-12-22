@@ -1,4 +1,4 @@
-"""What the owner can stop in every desktop app without a new release, and the oldest version allowed.
+"""What the owner can stop in every desktop app without a new release, and the versions they may run.
 
 The cloud keeps the switches (Admin, Settings) and answers every check-in with them. Each app keeps
 the last answer, so a switch reaches an open app within `account.CHECK_EVERY`, and AI calls at once.
@@ -10,7 +10,7 @@ from datetime import datetime
 
 from sqlmodel import Session
 
-from musai import audit, paths
+from musai import audit, paths, releases
 from musai.models import AppSetting
 
 KEY = "desktop_switches"
@@ -19,16 +19,17 @@ NAMES = (AI, SCHEDULED, SEGA)
 
 
 def read(sess: Session) -> dict:
-    """`{"off": [...], "minimum": "0.1.0"}`. Nothing saved, or something unreadable, stops nothing."""
+    """`{"off": [...], "minimum": "0.1.0", "release": "0.2.0 <sha256>"}`. Nothing saved, or something unreadable, stops nothing."""
     row = sess.get(AppSetting, KEY)
     try:
         value = json.loads(row.value) if row else {}
-        return {"off": [name for name in NAMES if name in value.get("off", ())], "minimum": str(value.get("minimum", ""))}
+        return {"off": [name for name in NAMES if name in value.get("off", ())], "minimum": str(value.get("minimum", "")),
+                "release": str(value.get("release", ""))}
     except (ValueError, TypeError, AttributeError):
-        return {"off": [], "minimum": ""}
+        return {"off": [], "minimum": "", "release": ""}
 
 
-def save(sess: Session, *, actor: str, off=None, minimum: str | None = None) -> None:
+def save(sess: Session, *, actor: str, off=None, minimum: str | None = None, release: str | None = None) -> None:
     """Audited; the caller commits."""
     value = read(sess)
     if off is not None:
@@ -37,6 +38,13 @@ def save(sess: Session, *, actor: str, off=None, minimum: str | None = None) -> 
         if minimum and number(minimum) is None:
             raise ValueError("Write a version such as 0.2.0.")
         value["minimum"] = minimum
+    if release is not None:
+        if release and releases.parse(release) is None:
+            raise ValueError("Paste the whole release line: the version, a space and its fingerprint.")
+        value["release"] = release
+    # Asking for a version nobody can download would leave every app closed.
+    if value["minimum"] and (not value["release"] or too_old(value["release"], value["minimum"])):
+        raise ValueError("The oldest version allowed can't be newer than the newest version.")
     row = sess.get(AppSetting, KEY) or AppSetting(key=KEY)
     row.value, row.updated_by, row.updated_at = json.dumps(value), actor, datetime.utcnow()
     sess.add(row)

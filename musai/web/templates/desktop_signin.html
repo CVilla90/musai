@@ -43,8 +43,20 @@
   <div class="notice" role="alert">
     <h2>{{ t("Update MUS+AI") }}</h2>
     <p>{{ t("This version no longer works. Your data is safe on this computer, and the new version will find it.") }}</p>
-    {% if download %}<p><a href="{{ download }}" target="_blank" rel="noopener">{{ t("Download the new version") }}</a></p>{% endif %}
+    {% set update = desktop_update() %}
+    {% if update.step == 'downloading' %}<p>{{ t("Downloading the new version…") }}</p>
+    {% elif update.step != 'ready' and download %}<p><a href="{{ download }}" target="_blank" rel="noopener">{{ t("Download the new version") }}</a></p>{% endif %}
   </div>
+  {% if update.step in ('', 'downloading') %}
+  <script>
+    setInterval(async () => {
+      try {
+        const seen = await (await fetch('/desktop/signin/update', {cache: 'no-store'})).json();
+        if (seen.step !== {{ update.step|tojson }}) location.replace('/');
+      } catch (e) { /* the next look tries again */ }
+    }, 1500);
+  </script>
+  {% endif %}
   {% elif status == 'offline' %}
   <div class="notice" role="alert">
     <h2>{{ t("Connect to the internet") }}</h2>
@@ -55,7 +67,11 @@
   {% endif %}
   <div class="signin">
     {% if status in ('pending', 'offline', 'outdated') and step not in ('browser', 'cloud') and not error %}
+    {% if status == 'outdated' and desktop_update().step == 'ready' %}
+    <form method="post" action="/desktop/signin/update"><button class="gbtn gbtn-plain">{{ t("Restart to update") }}</button></form>
+    {% else %}
     <form method="post" action="/desktop/signin/check"><button class="gbtn gbtn-plain">{{ t("Check again") }}</button></form>
+    {% endif %}
     <form method="post" action="/desktop/signin"><button class="gate-link">{{ t("Use another account") }}</button></form>
     {% else %}
     <form method="post" action="/desktop/signin">

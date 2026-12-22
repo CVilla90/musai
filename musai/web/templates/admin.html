@@ -84,6 +84,7 @@
     <input type="password" name="password" autocomplete="current-password" required
            class="block w-full mt-2 mb-4 rounded border border-line bg-paper p-2">
   </label>
+  <label class="flex items-center gap-3 min-h-11 mb-2 text-sm"><input type="checkbox" name="remember" value="yes"> <span>{{ t("Don't ask again on this computer for 24 hours") }}</span></label>
   <button class="btn btn-accent">{{ t("Unlock admin panel") }}</button>
 </form>
 {% else %}

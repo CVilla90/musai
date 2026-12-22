@@ -107,7 +107,7 @@ def _card(sess: Session, professor: Professor, device: DesktopDevice) -> dict:
     return {"email": professor.email, "name": professor.full_name or "", "picture": professor.picture or "",
             "access": access.status_of(professor),
             "credit": [left["state"], left["pct_left"], left["grant_micro_usd"]],
-            **switches.read(sess), "download": settings.desktop_download_url, "owner": access.is_owner(professor.email),
+            **switches.read(sess), "owner": access.is_owner(professor.email),
             "read": [device.jobs_read, device.events_read]}
 
 

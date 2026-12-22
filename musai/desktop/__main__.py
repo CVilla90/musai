@@ -29,8 +29,27 @@ def _write_logs() -> None:
         sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
+def _leaving(*_) -> None:
+    """The uninstaller keeps the professor's data, and must not leave Windows opening a missing app."""
+    from musai.desktop import win
+
+    win.start_with_windows(False)
+
+
 def main() -> int:
     multiprocessing.freeze_support()
+    from musai.desktop import selftest
+
+    testing = selftest.wanted()
+    if getattr(sys, "frozen", False):
+        import velopack
+
+        # First of all: the installer starts the program for a moment to say "installed" or "removing".
+        # Updates wait for `install_waiting`, which knows that no other MUS+AI is open and working.
+        velopack.App().set_auto_apply_on_startup(False).on_before_uninstall_fast_callback(_leaving).run()
+    if testing:
+        _write_logs()
+        return selftest.run()
     from musai.desktop import win
 
     single = win.SingleInstance()
@@ -46,6 +65,9 @@ def main() -> int:
     if window.FINISH_DELETING.exists():
         window.finish_deleting()
     _write_logs()
+    from musai.desktop import updates
+
+    updates.install_waiting(sys.argv[1:])
     window.App(single, background="--background" in sys.argv[1:]).run()
     return 0
 

@@ -6,6 +6,10 @@
   {% for name, label in [('ai', t("AI features")), ('scheduled_work', t("Scheduled work")), ('sega_save', t("Saving grades in SEGA"))] %}
   <label class="flex items-center gap-3 min-h-11 mt-2"><input type="checkbox" name="on" value="{{ name }}" {% if name not in switches.off %}checked{% endif %}> <span>{{ label }}</span></label>
   {% endfor %}
+  <label class="block mt-4 text-sm">{{ t("Newest version") }}
+    <input name="release" value="{{ switches.release }}" autocomplete="off" spellcheck="false" class="block w-full mt-1 rounded border border-line p-2 bg-paper">
+  </label>
+  <p class="mt-1 text-sm text-muted">{{ t("The line from the release on GitHub. The public page offers this version, and installed apps update to it.") }}</p>
   <label class="block mt-4 text-sm">{{ t("Oldest version allowed") }}
     <input name="minimum" value="{{ switches.minimum }}" placeholder="0.1.0" pattern="[0-9]+[.][0-9]+[.][0-9]+" class="block mt-1 rounded border border-line p-2 bg-paper">
   </label>

@@ -63,7 +63,7 @@ def links(html): return sorted(set(re.findall(r'(?:href|action)="(/[^"#?]*)', ht
 with TestClient(app, base_url="http://localhost") as client:
     out = {"public": client.get("/").text, "about": client.get("/about").text,
            "install": client.get("/install").text}
-    templates.env.globals["desktop_download"] = "https://example.com/MUSAI-Setup.exe"
+    templates.env.globals["desktop_download"] = lambda: "https://example.com/MUSAI-Setup.exe"
     out["ready"] = client.get("/").text
     me = {"email": settings.owner_email, "name": "Owner", "via": "google"}
     auth.current_user = lambda request: me

@@ -4,11 +4,12 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session
 
-from musai import jobs
+from musai import jobs, releases
 from musai.db import engine
 from musai.config import settings
-from musai.desktop import account, checkup, control, keys, preferences, win
+from musai.desktop import account, checkup, control, keys, preferences, updates, win
 from musai.moodle_spaces import PORTAL, source_preferences
+from musai.version import VERSION
 from musai.web.deps import current_professor
 
 router = APIRouter(prefix="/desktop", tags=["desktop"])
@@ -29,7 +30,7 @@ def _professor(request: Request):
 def computer_settings() -> dict:
     """What the "This computer" tab shows."""
     return {**preferences.read(), "startup": win.starts_with_windows(),
-            "startup_available": win.startup_command() is not None, "own_key": bool(keys.read(keys.GEMINI))}
+            "startup_available": win.startup_command() is not None, "version": VERSION, "own_key": bool(keys.read(keys.GEMINI))}
 
 
 # ── signing in ───────────────────────────────────────────────────────────────
@@ -37,8 +38,10 @@ def computer_settings() -> dict:
 def sign_in_page(request: Request):
     """The first page while nobody is signed in on this computer. Shown at `/`."""
     now = account.progress()
+    if account.status() == "outdated" and updates.now()["step"] == "":
+        updates.begin()
     return _render(request, "desktop_signin.html", status=account.status(), email=account.email(), next="/",
-                   allowed_domain=settings.allowed_email_domain, download=account.told().get("download"), **now)
+                   allowed_domain=settings.allowed_email_domain, download=releases.installer(account.told().get("release")), **now)
 
 
 @router.post("/signin")
@@ -52,9 +55,27 @@ def sign_in_progress():
     return {"step": account.progress()["step"]}
 
 
+@router.get("/signin/update")
+def update_progress():
+    return updates.now()
+
+
+@router.post("/signin/update")
+def install_update(request: Request):
+    """Close, install the version that is ready and open again. Works signed out too: an app that is
+    too old lets nobody in. The local server's lock is what guards it."""
+    who = account.email()
+    if who and jobs.has_live_job(who):
+        return _settings(error="MUS+AI is working on something now. Wait for it to finish, then update.")
+    if updates.restart():
+        control.quit_app()
+    return RedirectResponse("/", status_code=303)
+
+
 @router.post("/signin/check")
 def check_access():
     account.check_in()
+    updates.begin()
     return RedirectResponse("/", status_code=303)
 
 

@@ -116,6 +116,11 @@ resources/
 *.jpg
 !/musai/web/assets/founder-portrait.jpg
 
+# ── The Windows installer (packaging/build.py) ───────────────────────────────
+/build/
+/dist/
+/releases/
+
 # ── Python ───────────────────────────────────────────────────────────────────
 venv/
 .venv/

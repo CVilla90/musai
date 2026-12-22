@@ -281,7 +281,7 @@ class App:
 
 #: Everything MUS+AI creates in its data folder. Only these are ever deleted.
 OURS = ("musai.db*", "database_copies", "screenshots", "backups", "course_backups", "downloads", "uploads",
-        ".musai-cache", "browsers", "window", "logs", "port.txt")
+        ".musai-cache", "updates", "browsers", "window", "logs", "port.txt")
 
 
 def finish_deleting(folder: Path = paths.DATA, seconds: float = 15) -> bool:

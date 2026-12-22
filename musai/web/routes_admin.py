@@ -24,6 +24,7 @@ from musai.web.deps import current_professor
 router = APIRouter(prefix="/admin")
 _PRIVATE = {"Cache-Control": "private, no-store"}
 _TTL = 15 * 60
+_LONG_TTL = 24 * 3600  # "don't ask again today", on this computer only
 _FAILURE_LIMIT = 5
 _FAILURE_WINDOW = timedelta(minutes=10)
 _FAILED_UNLOCK = "admin.unlock_failed"
@@ -277,12 +278,13 @@ def set_scheduled_work(request: Request, csrf: str = Form(""), enabled: str = Fo
 
 
 @router.post("/settings/switches")
-def set_switches(request: Request, csrf: str = Form(""), on: list[str] = Form([]), minimum: str = Form("")):
+def set_switches(request: Request, csrf: str = Form(""), on: list[str] = Form([]), minimum: str = Form(""),
+                 release: str = Form("")):
     """What every desktop app may do, and the oldest version allowed. Owner only, unlocked, audited."""
     _unlocked_owner(request, csrf)
     with Session(engine) as sess:
         try:
-            switches.save(sess, actor=current_professor(request, sess).email, minimum=minimum.strip(),
+            switches.save(sess, actor=current_professor(request, sess).email, minimum=minimum.strip(), release=release.strip(),
                           off=[name for name in switches.NAMES if name not in on])
         except ValueError as problem:
             raise HTTPException(400, str(problem)) from None
@@ -291,7 +293,7 @@ def set_switches(request: Request, csrf: str = Form(""), on: list[str] = Form([]
 
 
 @router.post("/unlock")
-def unlock(request: Request, csrf: str = Form(""), password: str = Form("")):
+def unlock(request: Request, csrf: str = Form(""), password: str = Form(""), remember: str = Form("")):
     _owner(request)
     _require_csrf(request, csrf)
     value = settings.admin_panel_password_hash
@@ -313,7 +315,8 @@ def unlock(request: Request, csrf: str = Form(""), password: str = Form("")):
         sess.commit()
     if not ok:
         return _page(request, status_code=403, error="password")
-    request.session["admin_unlock"] = {"until": int(time()) + _TTL, "binding": _binding(request)}
+    request.session["admin_unlock"] = {
+        "until": int(time()) + (_LONG_TTL if remember == "yes" else _TTL), "binding": _binding(request)}
     return RedirectResponse("/admin", status_code=303, headers=_PRIVATE)
 
 

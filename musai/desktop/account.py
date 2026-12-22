@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from musai.config import settings
-from musai.desktop import keys
+from musai.desktop import keys, updates
 from musai import switches
 from musai.version import VERSION
 
@@ -78,7 +78,7 @@ def email() -> str:
 
 
 def told() -> dict:
-    """The cloud's last answer: `off` (stopped features), `minimum`, `download`, `owner`."""
+    """The cloud's last answer: `off` (stopped features), `minimum`, `release`, `owner`."""
     return _read() or {}
 
 
@@ -142,7 +142,7 @@ def credit() -> dict:
 def _accept(answer: dict, key: str) -> None:
     _keep({"key": key, "checked": time.time(), "access": answer["access"],
            "credit": answer.get("credit"),
-           **{name: answer.get(name) for name in ("off", "minimum", "download", "owner", "read")}, "email": answer["email"],
+           **{name: answer.get(name) for name in ("off", "minimum", "release", "owner", "read")}, "email": answer["email"],
            "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
 
 
@@ -182,6 +182,7 @@ def keep_checking(stopped) -> None:
     while True:
         try:
             check_in()
+            updates.begin()
         except Exception as error:
             _log.warning("check-in failed (%s)", type(error).__name__)
         if stopped.wait(CHECK_EVERY):

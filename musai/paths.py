@@ -60,6 +60,8 @@ COURSE_BACKUPS = DATA / "course_backups"
 DOWNLOADS = DATA / "downloads"
 UPLOADS = DATA / "uploads"
 CACHE = DATA / ".musai-cache"
+#: A new version of the desktop app, downloaded and checked, before it is installed.
+UPDATES = DATA / "updates"
 #: The desktop app's own database and its daily copies.
 DATABASE = DATA / "musai.db"
 DATABASE_COPIES = DATA / "database_copies"

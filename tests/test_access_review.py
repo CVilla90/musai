@@ -212,3 +212,21 @@ def test_actions_need_the_panel_unlocked(sign_in, monkeypatch):
     assert owner.post(f"/admin/people/{_row(email).id}/access",
                       data={"csrf": csrf, "action": "approve"}).status_code == 403
     assert _row(email).access == access.PENDING
+
+
+@pytest.mark.parametrize("remember, open_after", ((None, False), ("yes", True)))
+def test_the_owner_can_keep_admin_open_for_a_day_and_no_longer(sign_in, monkeypatch, remember, open_after):
+    from musai.web import routes_admin
+
+    client, csrf = _unlocked_owner(sign_in, monkeypatch)
+    start = routes_admin.time()
+    client.post("/admin/unlock", data={"csrf": csrf, "password": PASSWORD, **({"remember": remember} if remember else {})})
+    is_open = lambda: "/admin/unlock" not in client.get("/admin").text
+    assert is_open()
+    monkeypatch.setattr(routes_admin, "time", lambda: start + 23 * 3600)
+    assert is_open() is open_after
+    monkeypatch.setattr(routes_admin, "time", lambda: start + 25 * 3600)
+    assert not is_open()
+    monkeypatch.setattr(routes_admin, "time", lambda: start)
+    client.post("/admin/lock", data={"csrf": csrf})
+    assert not is_open()  # "Lock admin panel" ends it at once

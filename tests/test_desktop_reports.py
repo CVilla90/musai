@@ -118,12 +118,13 @@ with TestClient(app, base_url="https://cloud", follow_redirects=False) as c:
     csrf = re.search('name="csrf" value="([^"]+)"', c.get("/admin?tab=settings").text)[1]
     out["people"] = "App 0.1.0" in c.get("/admin?tab=people").text; out["outcomes"] = "Course backup" in c.get("/admin").text
     out["settings"] = "Every desktop app" in c.get("/admin?tab=settings").text
-    out["saved"] = [c.post("/admin/settings/switches", data={"csrf": csrf, "on": ["scheduled_work", "sega_save"], "minimum": m}).status_code for m in ("0.2.0", "two")]
-    told = post("/app/checkin", "a").json(); out["told"] = [told["off"], told["minimum"], told["owner"]]
+    out["saved"] = [c.post("/admin/settings/switches", data={"csrf": csrf, "on": ["scheduled_work", "sega_save"], "minimum": m, "release": "0.2.0 " + "a" * 64}).status_code for m in ("0.2.0", "two")]
+    out["public"] = "/v0.2.0/MUSAI-win-Setup.exe" in c.get("/install").text
+    told = post("/app/checkin", "a").json(); out["told"] = [told["off"], told["minimum"], told["owner"], told["release"][:6]]
     out["owner"] = post("/app/checkin", "o").json()["owner"]
     ask = lambda: c.post("/app/gemini/v1beta/models/gemini-3.5-flash-lite:generateContent", content=b"{}", headers=headers("a")).json()["error"]["message"]
     out["ai"] = [ask()]
-    c.post("/admin/settings/switches", data={"csrf": csrf, "on": list(switches.NAMES), "minimum": "0.2.0"}); post("/app/checkin", "a", {"version": "0.1.0"}); out["ai"].append(ask())
+    c.post("/admin/settings/switches", data={"csrf": csrf, "on": list(switches.NAMES), "minimum": "0.2.0", "release": "0.2.0 " + "a" * 64}); post("/app/checkin", "a", {"version": "0.1.0"}); out["ai"].append(ask())
 print(json.dumps(out))
 '''
 
@@ -139,5 +140,5 @@ def test_the_clouds_side(tmp_path):
     assert seen["links"] == [403, 401] and seen["no_ticket"] == "/" and seen["trade_a_ticket"] == 401
     assert seen["opened"] == "/admin" and seen["still_locked"] and seen["ticket_twice"] == ["/", 303]
     assert seen["locked_switch"] == 403 and seen["settings"] and seen["people"] and seen["outcomes"]
-    assert seen["saved"] == [303, 400] and seen["told"] == [["ai"], "0.2.0", False] and seen["owner"] is True
+    assert seen["saved"] == [303, 400] and seen["told"] == [["ai"], "0.2.0", False, "0.2.0 "] and seen["public"] and seen["owner"] is True
     assert seen["ai"] == ["MUSAI:paused", "MUSAI:outdated"]

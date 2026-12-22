@@ -295,7 +295,7 @@
   <form class="mt-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/mapping/apply"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/mapping/apply" hx-swap="outerHTML" hx-disabled-elt="find button" data-mapping-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and save') }}</button>
+    <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and go on') if result.mapping.then else t('Approve and save') }}</button>
   </form>
   {% elif result.mapping and result.mapping.saved %}
   <p class="mt-2 text-sm" data-mapping-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}

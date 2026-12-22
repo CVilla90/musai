@@ -245,7 +245,7 @@
           </td>
           <td data-label="{{ t('Category') }}">
             {% set selected_category = act.category if act.partial_id or act.category == 'unassigned' or act.category in custom_categories
-                else (p.category if suggested and p.partial_id in legacy_periods else 'default') %}
+                else (suggested_categories.get(act.id) if suggested else 'default') %}
             <select name="category_{{ act.id }}" aria-label="{{ t('Category') }} · {{ act.name }}"
                     {% if suggested %}class="suggested"{% endif %}>
               {% for cat in categories %}

@@ -18,6 +18,15 @@ from musai.web import routes_content, routes_dates
 from tests.test_content_assistant import pilot, wait  # noqa: F401  (pytest fixture)
 from tests.test_course_questions import REAL_ROUTE
 
+
+@pytest.fixture(autouse=True)
+def course_already_read(monkeypatch):
+    """These tests are about the dates; a course that was never read is `tests/test_course_start.py`."""
+    from musai.assistant import course_start
+
+    monkeypatch.setattr(course_start, "ensure_read", lambda *args, **kwargs: (False, ""))
+
+
 DEFINITIONS = [{"key": "PARCIAL 1", "label": "Partial 1", "special": False},
                {"key": "PARCIAL 2", "label": "Partial 2", "special": False},
                {"key": "EXAMEN FINAL ORDINARIO", "label": "Ordinary Final Exam", "special": False}]

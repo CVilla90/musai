@@ -51,6 +51,7 @@ from sqlmodel import Session, select
 
 from musai import i18n
 from musai.coursedates import tabmap
+from musai.grading import weights
 from musai.grading.weights import UNASSIGNED
 from musai.models import Activity, ActivityUnassigned, Course, Grade, Partial, Semester
 from musai.sega_periods import is_special_period
@@ -88,6 +89,11 @@ def _norm(name: str) -> str:
     flat = unicodedata.normalize("NFKD", name or "")
     flat = "".join(c for c in flat if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", flat).strip().lower()
+
+
+def short_name(name: str) -> str:
+    """What people call an activity: "Tarea 1: My daily routine" is "Tarea 1"."""
+    return re.split(r"\s*[:·|–—]\s*|\s-\s", (name or "").strip())[0]
 
 
 # ── import ────────────────────────────────────────────────────────────────────
@@ -414,6 +420,23 @@ def propose(sess: Session, course: Course, snapshot: Optional[dict] = None, *, l
                             partial_name="", category=act.category, source="", why=reason))
 
     return out
+
+
+def legacy_periods(sess: Session, course_id: int) -> set[int]:
+    """Periods still graded by the built-in categories (General, Special, Exam) from before a course named its own."""
+    setup = weights.settings_for(sess, course_id)
+    return {act.partial_id for act in sess.exec(select(Activity).where(Activity.course_id == course_id))
+            if act.partial_id and act.category in weights.BUILTIN and str(act.partial_id) not in setup.periods}
+
+
+def suggested_category(proposal: Proposal, legacy: set[int]) -> str:
+    """The category a suggestion is saved with, on the Activities page and in the chat.
+
+    An ungraded forum stays out of the grade wherever it sits: saved as Default it counted as a zero.
+    """
+    if proposal.category == UNASSIGNED or proposal.partial_id in legacy:
+        return proposal.category
+    return weights.DEFAULT
 
 
 def summarise(proposals: list[Proposal]) -> dict:

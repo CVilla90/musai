@@ -95,7 +95,10 @@ def from_prompt(prompt, records):
     def lookup(title):
         title = re.sub(r"^(?:the|el|la)\s+", "", title, flags=re.I).strip(' \"“”«»')
         exact = normalized(title)
-        return [row["activity"].id for row in records if normalized(row["activity"].name) == exact]
+        found = [row["activity"].id for row in records if normalized(row["activity"].name) == exact]
+        # "Tarea 1" for "Tarea 1: My daily routine", when only one activity is called that.
+        short = [row["activity"].id for row in records if normalized(activitymap.short_name(row["activity"].name)) == exact]
+        return found or (short if len(short) == 1 else [])
 
     request = match.group(1).rstrip(".?!")
     direct = lookup(request)

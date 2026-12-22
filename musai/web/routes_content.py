@@ -478,7 +478,8 @@ def apply_mapping(request: Request, course_id: int, job_id: int, csrf: str = For
         return RedirectResponse(f"/courses/{course_id}/activities?saved=1" if not error else
                                 f"/courses/{course_id}", status_code=303)
     return templates.TemplateResponse(request, "content_mapping_result.html",
-                                      {"course": course, "error": error, "token": mapping.get("token") or ""},
+                                      {"course": course, "error": error, "token": mapping.get("token") or "",
+                                       "then": mapping.get("then") or ""},
                                       headers={"Cache-Control": "no-store"})
 
 
@@ -1294,7 +1295,8 @@ def _dates(job_id, professor, course, params, memory):
     result = course_dates.propose(professor=professor, course=course, prompt=params["prompt"],
                                   lang=params.get("language") or "en", conversation=memory,
                                   review_url=f"/courses/{course.id}/cronograma?draft={job_id}",
-                                  on_step=lambda message: trace(job_id, "dates_read", message=message))
+                                  on_step=lambda message: trace(job_id, "dates_read", message=message),
+                                  chat_job=job_id)
     trace(job_id, "dates_finished", ok=result["ok"], periods=(result.get("dates") or {}).get("periods", []),
           writable=(result.get("dates") or {}).get("writable"), elapsed_ms=round((monotonic() - started) * 1000))
     return result
@@ -1306,7 +1308,8 @@ def _mapping(job_id, professor, course, params, memory):
     trace(job_id, "mapping_started", course_id=course.id, result={"route": course_reader.MAPPING},
           message="Checking where activities count…")
     result = course_mapping.propose(professor=professor, course=course, prompt=params["prompt"],
-                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
+                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id,
+                                    on_step=lambda message: trace(job_id, "mapping_read", message=message))
     trace(job_id, "mapping_finished", ok=result["ok"], changes=(result.get("mapping") or {}).get("count", 0),
           elapsed_ms=round((monotonic() - started) * 1000))
     return result

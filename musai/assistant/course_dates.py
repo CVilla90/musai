@@ -491,6 +491,7 @@ WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED,
     "Give late work one end: a number of days, a date, or the end of the course.",
     "Late work can stay open from 1 to 60 days after the close.",
     "The Dates page shows which Moodle activities change.", "{count} Moodle activities would get new dates.",
+    "1 Moodle activity would get new dates.", "Applying the plan also sets 1 activity in another period to the plan's dates.",
     "Open the Dates page to review the plan, then save and apply it there.",
     "Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first.",
     "Applying the plan also sets {count} activities in other periods to the plan's dates.",
@@ -696,11 +697,14 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
     if writable is None:
         lines.append(t("The Dates page shows which Moodle activities change."))
     else:
-        lines.append(t("{count} Moodle activities would get new dates.", count=writable) if writable else t(
+        lines.append(t("1 Moodle activity would get new dates.") if writable == 1 else
+                     t("{count} Moodle activities would get new dates.", count=writable) if writable else t(
             "No Moodle activity in these periods would change: graded, hidden or unmatched activities keep their "
             "dates. The Dates page shows each one."))
         if others:
-            lines.append(t("Applying the plan also sets {count} activities in other periods to the plan's dates.",
+            lines.append(t("Applying the plan also sets 1 activity in another period to the plan's dates.")
+                         if others == 1 else
+                         t("Applying the plan also sets {count} activities in other periods to the plan's dates.",
                            count=others))
     if moodle_read:
         lines.append(t("These dates start from the ones Moodle holds now (read {when}).", when=moodle_read))
@@ -782,7 +786,7 @@ def interpret(*, prompt: str, current, definitions: list[dict], conversation: li
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], review_url: str,
-            on_step=None) -> dict:
+            on_step=None, chat_job: int | None = None) -> dict:
     """One dates turn for the chat. The job result shape of an answer turn, plus `dates`.
 
     `answer.review_url` opens the Dates page with these edits in Preview; the edits ride in
@@ -812,6 +816,17 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         # Campus Virtual mapping), so the chat says so before spending a Gemini call.
         return turn(i18n.translate("Dates can't be changed through MUS+AI for this course yet.", lang),
                     "Said dates are unavailable for this course: " + prompt)
+    if on_step:
+        # A new course: its activities are read and given a period before any date can change.
+        from musai.assistant import course_start
+
+        read_now, error = course_start.ensure_read(professor, course, on_step, structure=True)
+        if error:
+            return {"ok": False, "error": error}
+        first = course_start.assign_first(professor=professor, course=course, prompt=prompt, lang=lang,
+                                          chat_job=chat_job, read_now=read_now)
+        if first:
+            return first
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine, expire_on_commit=False) as sess:
         allowed, why = bud.check(sess, actor, is_admin=is_admin)

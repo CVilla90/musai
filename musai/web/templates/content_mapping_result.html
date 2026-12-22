@@ -6,6 +6,10 @@
 {% else %}
 <p class="mt-2 text-sm" role="status" data-mapping-saved>{{ msg('Saved in MUS+AI. Moodle and SEGA stay as they are.') }}
   <a class="underline" href="/courses/{{ course.id }}/activities">{{ t('See the Activities page') }}</a></p>
+{% if then %}
+{# The request that needed this first. The chat sends it again by itself; the button stays when a draft is in the box. #}
+<button class="btn btn-ghost mt-2" type="button" data-chat-continue data-prompt="{{ then }}">{{ t('Go on with “{request}”', request=then | truncate(70)) }}</button>
+{% endif %}
 {# The review link leads to a proposal that no longer exists; drop it from the card too. #}
 <span hx-swap-oob='delete:a[data-answer-review][href$="/activities/proposal/{{ token }}"]' hidden></span>
 {% endif %}

@@ -150,6 +150,12 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
 
     if course.catalog_only:
         return turn(t("Grading isn't available for this course yet."), "Said grading is unavailable: " + prompt)
+    if on_step:
+        from musai.assistant import course_start
+
+        error = course_start.ensure_read(professor, course, on_step)[1]
+        if error:
+            return {"ok": False, "error": error}
     with Session(engine, expire_on_commit=False) as sess:
         records = status.for_course(sess, course, queue.rows(sess, course.id))
     by_id = {row["activity"].id: row for row in records}

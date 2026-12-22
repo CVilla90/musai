@@ -94,7 +94,7 @@ def settle_turn(job_id, *, owner: str, key: str, token: str, saved: bool, pendin
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict],
-            chat_job: int | None = None) -> dict:
+            chat_job: int | None = None, on_step=None) -> dict:
     """One mapping turn for the chat: the answer-turn shape, plus `mapping` when there is a card.
 
     `mapping` is `{"token", "count", "saved"}` (and `declined` once settled); `answer.review_url`
@@ -120,6 +120,16 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return {"ok": True, "route": "mapping", "answer": answer, **({"mapping": mapping} if mapping else {}),
                 "proposal": {"message": _clip(text, 500), "actions": [], "notes": [], "memo": _clip(memo, 300)}}
 
+    if on_step:
+        from musai.assistant import course_start
+
+        read_now, error = course_start.ensure_read(professor, course, on_step)
+        if error:
+            return {"ok": False, "error": error}
+        first = course_start.assign_first(professor=professor, course=course, prompt=prompt, lang=lang,
+                                          chat_job=chat_job, read_now=read_now, only_if_none=True)
+        if first:
+            return first
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine) as sess:
         state = mapping_prompt.course_state(sess, course.id)

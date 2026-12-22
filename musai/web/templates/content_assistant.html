@@ -1190,6 +1190,21 @@
       }
       const idea = event.target.closest('[data-chat-suggestion]');
       if (idea) fillPrompt(idea.dataset.chatSuggestion);
+      const next = event.target.closest('[data-chat-continue]');
+      if (next) goOn(next);
+    });
+    // The request that had to wait for an approval is sent again. A draft in the box is never replaced by itself.
+    const goOn = (button) => {
+      fillPrompt(button.dataset.prompt);
+      if (submit.disabled) return;
+      button.remove();
+      form.requestSubmit(submit);
+    };
+    document.addEventListener('htmx:afterSettle', () => {
+      const next = document.querySelector('[data-chat-continue]:not([data-seen])');
+      if (!next) return;
+      next.dataset.seen = '';
+      if (!prompt.value.trim() && !attachments.list().length) goOn(next);
     });
     const touchKeyboard = matchMedia('(pointer: coarse)').matches;
     prompt.addEventListener('keydown', (event) => {

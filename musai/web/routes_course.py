@@ -304,9 +304,7 @@ def activities_page(request: Request, course_id: int, saved: str = ""):
         overrides, detected = methods.activity_settings(sess, course.id, snap)
         unassigned_ids = activitymap.unassigned_ids(sess, course.id)
         setup = weights.settings_for(sess, course_id)
-        legacy_periods = {act.partial_id for act in state["activities"]
-                          if act.partial_id and act.category in weights.BUILTIN
-                          and str(act.partial_id) not in setup.periods}
+        legacy_periods = activitymap.legacy_periods(sess, course_id)
         legacy = {act.category for act in state["activities"] if act.partial_id and act.category in weights.BUILTIN}
         if legacy_periods:
             legacy.update(weights.BUILTIN)
@@ -329,7 +327,6 @@ def activities_page(request: Request, course_id: int, saved: str = ""):
         "request": request,
         "course": course,
         "categories": categories,
-        "legacy_periods": legacy_periods,
         "custom_categories": setup.categories,
         "grading": grading,
         "grading_methods": methods.LABELS,
@@ -339,6 +336,7 @@ def activities_page(request: Request, course_id: int, saved: str = ""):
         "gradebook_csrf": activity_views.csrf(professor.id, course.id, "gradebook"),
         "gradebook_items": gradebook_items,
         "proposals": by_activity,
+        "suggested_categories": {p.activity_id: activitymap.suggested_category(p, legacy_periods) for p in proposals},
         "proposal_summary": activitymap.summarise(proposals),
         "has_snapshot": bool(snap),
         # Campus time of the last whole-course Moodle read ("2026-12-18 14:05"), "" when unknown.

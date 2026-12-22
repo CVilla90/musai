@@ -189,10 +189,10 @@ def python_strings() -> set[str]:
     out |= {step.label for steps in checklists.CHECKLISTS.values() for step in steps}
     out |= set(checklists.DURATION.values())
     # The chat's date proposals (content_assistant_status.html, through answer text).
-    from musai.assistant import (course_backups, course_restores, course_dates, course_gradebook, course_grading, course_mapping,
+    from musai.assistant import (course_start, course_backups, course_restores, course_dates, course_gradebook, course_grading, course_mapping,
                                  course_partials, course_inbox, course_messages, course_sega, course_weights)
     from musai.coursedates import current as current_dates
-    out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
+    out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_start.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
     out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)
     from musai.automation.restore import STILL_RUNNING
     out |= set(course_backups.WORDS) | set(course_restores.WORDS) | {STILL_RUNNING}

@@ -44,6 +44,7 @@ from typing import Optional
 
 from sqlmodel import Session, func, select
 
+from musai import paths
 from musai.config import settings
 from musai.models import Professor, UsageEvent
 from musai.semesters import today_local
@@ -352,6 +353,10 @@ def credit(sess: Session, actor: str, *, is_admin: bool = False) -> dict:
     stays under the grant even when the estimate is low. `state` is `ok`, `low` (under
     `CREDIT_LOW_PCT` left: warn) or `empty` (AI actions are refused while enforcement is on).
     """
+    if paths.MODE == paths.DESKTOP:  # the cloud keeps the credit; this computer keeps its last answer
+        from musai.desktop import account
+
+        return {"actor": actor, "enforced": True, **account.credit()}
     from musai.access import granted_micro_usd
 
     grant = credit_micro_usd(is_admin) + granted_micro_usd(sess, actor)

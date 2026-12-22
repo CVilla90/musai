@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable, Optional, Sequence
 
+from musai import paths
+from musai.ai import refusals
 from musai.config import settings
 
 # ── failure classification ────────────────────────────────────────────────────
@@ -47,6 +49,8 @@ _TRANSIENT = ("UNAVAILABLE", "503", "500", "INTERNAL", "DEADLINE_EXCEEDED", "tim
 
 def classify(err: str) -> tuple[str, bool]:
     """(reason, retryable) for an exception message."""
+    if stop := refusals.read(err):  # the cloud's relay said why
+        return stop, False
     for reason, needles in _TERMINAL.items():
         if any(n.lower() in err.lower() for n in needles):
             return reason, False
@@ -109,6 +113,13 @@ PRICES: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-flash-lite": (0.10, 0.40),
 }
+
+
+#: The models the relay forwards: every one MUS+AI uses, and no other.
+RELAY_MODELS = frozenset({"gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite", FLASH})
+#: Seconds the app waits beyond the relay's own wait for Google, so the relay answers first.
+RELAY_MARGIN = 10
+GOOGLE = "https://generativelanguage.googleapis.com"
 
 
 def prices_for(model: str) -> tuple[float, float]:
@@ -213,6 +224,52 @@ def _usage(resp) -> tuple[int, int]:
     return int(tin), int(tout)
 
 
+def forward(model: str, body: bytes, *, timeout: float) -> tuple[int, bytes, AiResult]:
+    """The relay's side: one request exactly as the desktop app wrote it, with the owner's key."""
+    import httpx
+
+    result = AiResult(ok=False, model=model, calls=1)
+    try:
+        answer = httpx.post(f"{GOOGLE}/v1beta/models/{model}:generateContent", content=body, timeout=timeout,
+                            headers={"x-goog-api-key": settings.gemini_api_key, "content-type": "application/json"})
+    except httpx.TimeoutException:
+        return 504, b"", result
+    except httpx.HTTPError:
+        return 502, b"", result
+    if answer.status_code == 200:
+        try:
+            told = answer.json()
+            used = told.get("usageMetadata") or {}
+        except (ValueError, AttributeError):
+            return 502, b"", result
+        count = lambda name: int(used.get(name) or 0)
+        result.ok = True
+        result.tokens_in = count("promptTokenCount") + count("toolUsePromptTokenCount")
+        result.thinking_tokens = count("thoughtsTokenCount")
+        result.tokens_out = count("candidatesTokenCount") + result.thinking_tokens
+        if model.endswith("-latest"):
+            result.model = told.get("modelVersion") or model
+    return answer.status_code, answer.content, result
+
+
+def _client(genai, types, profile: Profile):
+    """(client, reason there is none). The professor's own key goes straight to Google; without one,
+    the desktop app calls the cloud's relay."""
+    if settings.gemini_api_key:
+        return genai.Client(api_key=settings.gemini_api_key), ""
+    if paths.MODE != paths.DESKTOP:
+        return None, "no_key"
+    from musai.desktop import account
+
+    key, reason = account.for_ai()
+    if not key:
+        return None, reason
+    return genai.Client(api_key="relay", http_options=types.HttpOptions(
+        base_url=f"{settings.cloud_url}/app/gemini",
+        headers={"Authorization": f"Bearer {key}", "X-MUSAI-Feature": profile.name},
+        client_args={"event_hooks": {"response": [account.heard]}})), ""
+
+
 def generate(
     *,
     system: str,
@@ -239,7 +296,7 @@ def _generate(*, system, contents, tools, profile, response_schema) -> AiResult:
     Cost is bounded by construction: at most 2 attempts, each capped at
     ``profile.max_remote_calls`` tool round-trips and ``profile.max_output_tokens`` output.
     """
-    if not settings.gemini_api_key:
+    if not settings.gemini_api_key and paths.MODE != paths.DESKTOP:
         return AiResult(ok=False, reason="no_key")
     try:
         from google import genai
@@ -247,12 +304,16 @@ def _generate(*, system, contents, tools, profile, response_schema) -> AiResult:
     except Exception as e:
         return AiResult(ok=False, reason=f"sdk:{e}")
 
+    client, reason = _client(genai, types, profile)
+    if client is None:
+        return AiResult(ok=False, reason=reason)
+    margin = 0 if settings.gemini_api_key else RELAY_MARGIN
     model = profile.model or settings.gemini_model
     cfg_kwargs: dict = dict(
         system_instruction=system,
         temperature=profile.temperature,
         max_output_tokens=profile.max_output_tokens,
-        http_options=types.HttpOptions(timeout=profile.timeout_s * 1000),
+        http_options=types.HttpOptions(timeout=(profile.timeout_s + margin) * 1000),
     )
     if tools:
         cfg_kwargs["tools"] = list(tools)
@@ -276,7 +337,6 @@ def _generate(*, system, contents, tools, profile, response_schema) -> AiResult:
         cfg_kwargs.pop("thinking_config", None)
         cfg = types.GenerateContentConfig(**cfg_kwargs)
 
-    client = genai.Client(api_key=settings.gemini_api_key)
     result = AiResult(ok=False, model=model)
     attempted_empty_retry = False
 
@@ -285,8 +345,13 @@ def _generate(*, system, contents, tools, profile, response_schema) -> AiResult:
             resp = client.models.generate_content(model=model, contents=contents, config=cfg)
         except Exception as e:
             reason, retryable = classify(str(e))
-            result.calls += 1
+            if type(e).__name__ == "ConnectError":  # nothing was sent, so nothing was billed
+                result.reason = "offline"
+                return result
             result.reason = reason
+            if reason in refusals.EXPLAINED:
+                return result
+            result.calls += 1
             if retryable and attempt == 1:
                 continue
             return result

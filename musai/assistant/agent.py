@@ -6,6 +6,7 @@ The professor-facing cousin of SUSAI. It can only *read* (its tools go through
 
 from __future__ import annotations
 
+from musai.ai.refusals import EXPLAINED
 from musai.config import settings
 from musai.assistant.tools import tools_for
 
@@ -130,11 +131,7 @@ _MESSAGES = {
     # a tool result to show, `ask()` shows it instead of this line.
     "empty": "I pulled the data but couldn't summarise it. The raw lookup is above; "
              "rephrasing usually will not help — check that the data is imported.",
-    "daily_tokens": "Today's AI token budget for this account is used up. It resets tomorrow.",
-    "daily_requests": "Today's AI request budget for this account is used up. It resets "
-                      "tomorrow.",
-    "credit_used_up": "You have no MUS+AI usage available, so AI features are paused. "
-                      "Everything else keeps working.",
+    **EXPLAINED,
 }
 
 

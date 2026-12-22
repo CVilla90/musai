@@ -19,7 +19,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select, update
 
-from musai import access, audit
+from musai import access, audit, metering
 from musai.db import engine
 from musai.models import DesktopDevice, Professor
 from musai.professors import get_or_create
@@ -79,9 +79,11 @@ class CheckIn(BaseModel):
     version: str = Field(default="", max_length=40)
 
 
-def _card(professor: Professor) -> dict:
+def _card(sess: Session, professor: Professor) -> dict:
+    left = metering.credit(sess, professor.email, is_admin=access.is_owner(professor.email))
     return {"email": professor.email, "name": professor.full_name or "", "picture": professor.picture or "",
-            "access": access.status_of(professor)}
+            "access": access.status_of(professor),
+            "credit": [left["state"], left["pct_left"], left["grant_micro_usd"]]}
 
 
 @router.post("/token")
@@ -105,7 +107,7 @@ def trade(body: Trade):
         audit.log(sess, "app.signed_in", actor=professor.email, target=f"device:{device.id}", dry_run=False,
                   detail={"version": body.version})
         sess.commit()
-        return {"key": key, **_card(professor)}
+        return {"key": key, **_card(sess, professor)}
 
 
 def device_of(sess: Session, request: Request) -> tuple[DesktopDevice, Professor]:
@@ -125,7 +127,7 @@ def check_in(request: Request, body: CheckIn):
         device.last_seen_at, device.app_version = datetime.utcnow(), body.version
         sess.add(device)
         sess.commit()
-        return _card(professor)
+        return _card(sess, professor)
 
 
 @router.post("/signout")

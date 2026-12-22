@@ -51,11 +51,11 @@ def usage_today(sess: Session, actor: str) -> AiUsage:
     return _row(sess, actor)
 
 
-def check(sess: Session, actor: str, *, is_admin: bool = False) -> tuple[bool, str]:
+def check(sess: Session, actor: str, *, is_admin: bool = False, max_requests: int = 0) -> tuple[bool, str]:
     """(allowed, reason). Call BEFORE spending. Records a block when it refuses."""
     budget = Budget(is_admin)
     row = _row(sess, actor)
-    if row.requests >= budget.max_requests:
+    if row.requests >= (max_requests or budget.max_requests):
         row.blocked += 1
         row.updated_at = datetime.utcnow()
         sess.add(row)

@@ -56,7 +56,7 @@ SESSION_MAX_AGE = 60 * 60 * 24 * 7   # a week; a professor should not sign in ev
 #                    nothing and can only store one of two constant strings; see
 #                    `musai/web/language.py::choose` for why that is a narrow enough exemption.
 PUBLIC_PREFIXES: tuple[str, ...] = ("/health", "/auth/", "/webhook", "/favicon.ico", "/lang/",
-                                    "/assets/ui/", "/probe", "/app/", "/desktop/signin")
+                                    "/assets/ui/", "/app/", "/desktop/signin")
 
 oauth = OAuth()
 oauth.register(

@@ -141,7 +141,7 @@ def usage_meter(request: Request):
         return cached
     meter = None
     try:
-        if auth_mod.current_user(request):
+        if auth_mod.current_user(request) and not (paths.MODE == paths.DESKTOP and settings.gemini_api_key):
             from musai import metering
 
             with Session(engine) as sess:
@@ -481,10 +481,10 @@ if paths.MODE != paths.CLOUD:
         app.include_router(pages.router)
 
 if paths.MODE == paths.CLOUD:
-    from musai.web import routes_app, routes_probe
+    from musai.web import routes_app, routes_relay
 
     app.include_router(routes_app.router)
-    app.include_router(routes_probe.router)
+    app.include_router(routes_relay.router)
 
 if paths.MODE == paths.DESKTOP:
     from musai.web import routes_desktop

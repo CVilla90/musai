@@ -120,6 +120,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "tabs": TABS,
             "spend": spend,
             "computer": computer,
+            "computer_key": bool(settings.gemini_api_key),
             "usage_enforced": settings.usage_enforce,
             # 🔴 The RAW column, not the resolved language. The Language tab has to be able to
             # say "you have never chosen" — which is a different state from "you chose

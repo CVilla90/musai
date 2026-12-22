@@ -261,7 +261,7 @@ JOB_MESSAGE_MODULES = (
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
                   "HTTPException", "MappingError", "progress", "_unique", "PictureRefused",
-                  "FileRefused", "DateError", "translate", "Question"}
+                  "FileRefused", "DateError", "translate", "Question", "explain"}
 #: Elsewhere, only these calls' `error=` reach a page: the Course Assistant's mapping review.
 _ERROR_PAGES = {"musai/web/routes_course.py": {"_mapping_page"}}
 

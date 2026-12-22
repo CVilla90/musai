@@ -261,10 +261,14 @@
 <section class="card-flat account-panel max-w-2xl">
   <h2 class="text-xl font-semibold">{{ t("Your usage") }}</h2>
   <p class="text-sm text-muted mt-2">{{ t("MUS+AI is free for you. Running it has real costs (hosting, database and AI), and the project covers them.") }}</p>
+  {% if desktop_app and computer_key %}
+  <p class="mt-4 font-semibold">{{ t("AI features use your own Gemini key, so Google charges you directly.") }}</p>
+  {% else %}
   <p class="mt-4 font-semibold">{{ t("{pct}% of your usage available", pct=spend.pct_left) }}</p>
   <progress class="block w-full mt-2" max="100" value="{{ spend.pct_left }}" aria-label="{{ t('Your MUS+AI usage') }}"></progress>
   <p class="text-sm text-muted mt-3">{{ t("Your pilot usage is a one-time allowance to try MUS+AI.") }}</p>
   <p class="text-sm text-muted mt-1">{{ t("When it runs out, AI features pause; your courses and grades are never blocked.") }}</p>
+  {% endif %}
   {% if is_panel_owner(request) %}
   <a class="btn btn-ghost mt-4" href="/admin">{{ t("Admin panel") }}</a>
   {% endif %}

@@ -79,7 +79,10 @@ class Settings(BaseSettings):
     # pilot credit (metering) still caps the total.
     ai_daily_tokens_user: int = 600_000
     ai_daily_requests_admin: int = 400
-    ai_daily_requests_user: int = 80
+    #: On the desktop one group's grading can be a hundred requests; the relay's credit is the limit.
+    ai_daily_requests_user: int = 400 if _DESKTOP else 80
+    #: The relay counts every trip to Google, and one question can take several.
+    ai_daily_relay_calls: int = 1500
 
     # Monthly free MUSAI usage per professor, in millionths of a USD. $0.10 buys roughly 100
     # assistant questions or 8 course restores — see musai/metering.py for the arithmetic.

@@ -21,7 +21,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session
 
 from musai import access, activitysync, audit, jobs, metering
-from musai.ai import budget, gemini
+from musai.ai import budget, gemini, refusals
 from musai.assistant import course_dates, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
@@ -1185,7 +1185,8 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
             metering.record_safely(actor, "content_proposal", detail=str(course.id), requests=result.calls,
                                    tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
         if not result.ok:
-            raise content_agent.ReviewError("Gemini could not prepare a proposal. Try again in a moment.")
+            raise content_agent.ReviewError(refusals.explain(
+                result.reason, "Gemini could not prepare a proposal. Try again in a moment."))
         try:
             proposal = content_agent.validated(result.text, snapshot, hidden=params["hidden"],
                                                allow_authoring=allow_authoring, activity_branches=activity_branches,

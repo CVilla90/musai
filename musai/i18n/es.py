@@ -2945,4 +2945,10 @@ CATALOGUE: dict[str, str] = {
     "Open the browser again": "Abrirlo otra vez",
     "Your browser opens so you can choose your <b>@{domain}</b> account.": "Se abre tu navegador para que elijas tu cuenta <b>@{domain}</b>.",
     "If you were signing in to the app, go back to it and try again.": "Si estabas iniciando sesión en la app, vuelve a ella e inténtalo otra vez.",
+    "Sign in to MUS+AI again to use the AI features.": "Vuelve a iniciar sesión en MUS+AI para usar las funciones de IA.",
+    "Your access to MUS+AI isn't active, so AI features are paused.": "Tu acceso a MUS+AI no está activo, así que las funciones de IA están en pausa.",
+    "MUS+AI couldn't reach the AI service. Check your internet connection and try again.": "MUS+AI no pudo conectarse al servicio de IA. Revisa tu conexión a internet e inténtalo otra vez.",
+    "The AI service is busy right now. Try again in a few minutes.": "El servicio de IA está ocupado en este momento. Inténtalo otra vez en unos minutos.",
+    "This request is too big for the AI. Use fewer or smaller files.": "Esta solicitud es demasiado grande para la IA. Usa menos archivos o más pequeños.",
+    "AI features use your own Gemini key, so Google charges you directly.": "Las funciones de IA usan tu propia clave de Gemini, así que Google te cobra directamente.",
 }

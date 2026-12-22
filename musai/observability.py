@@ -10,12 +10,13 @@ from secrets import token_hex
 from sqlmodel import Session
 
 from musai import audit
+from musai.ai.refusals import EXPLAINED
 from musai.config import settings
 from musai.db import engine
 
 HTTP_ERROR = "diagnostics.http_error"
 AI_TURN = "diagnostics.ai_turn"
-AI_REASONS = frozenset({"auth", "bad_request", "empty", "error", "no_key", "not_found", "quota", "transient"})
+AI_REASONS = frozenset(EXPLAINED) | frozenset({"auth", "bad_request", "empty", "error", "no_key", "not_found", "quota", "transient"})
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 _logger = logging.getLogger("uvicorn.error")
 _scope = ContextVar("diagnostics_scope", default=None)

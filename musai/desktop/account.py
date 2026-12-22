@@ -94,8 +94,46 @@ def call(path: str, body: dict, *, key: str = "", timeout: float = 30) -> tuple[
         raise Unreachable(type(error).__name__) from None
 
 
+_heard_at = float("-inf")
+#: The cloud sleeps after about 15 quiet minutes.
+AWAKE = 10 * 60
+
+
+def for_ai() -> tuple[str, str]:
+    """(this computer's key, why there is none), with the cloud awake."""
+    import httpx
+
+    now = status()
+    if now != "ok":
+        return "", {"signed_out": "signed_out", "pending": "not_approved"}.get(now, "offline")
+    if time.monotonic() - _heard_at > AWAKE:
+        try:
+            httpx.get(f"{settings.cloud_url}/health", timeout=30).raise_for_status()
+        except httpx.HTTPError:
+            return "", "offline"
+    return _read()["key"], ""
+
+
+def heard(answer) -> None:
+    """Every answer from the relay: the credit left, and whether this account still counts."""
+    global _heard_at
+    _heard_at = time.monotonic()
+    told = answer.headers.get("x-musai-credit", "").split(":")
+    saved = _read()
+    if saved and len(told) == 3 and told[1].isdecimal() and told[2].isdecimal():
+        saved["credit"] = [told[0], int(told[1]), int(told[2])]  # written down at the next check-in
+    if answer.status_code in (401, 403):
+        threading.Thread(target=check_in, name="musai-recheck", daemon=True).start()
+
+
+def credit() -> dict:
+    state, pct, grant = (_read() or {}).get("credit") or ("ok", 100, 0)
+    return {"state": state, "pct_left": pct, "grant_micro_usd": grant}
+
+
 def _accept(answer: dict, key: str) -> None:
-    _keep({"key": key, "checked": time.time(), "access": answer["access"], "email": answer["email"],
+    _keep({"key": key, "checked": time.time(), "access": answer["access"],
+           "credit": answer.get("credit"), "email": answer["email"],
            "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
 
 

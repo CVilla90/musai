@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session
 
-from musai.ai import budget, gemini
+from musai.ai import budget, gemini, refusals
 from musai.coursebuild import syllabus
 from musai.db import engine
 from musai.grading import activity_submission, activity_submission_writer
@@ -69,7 +69,8 @@ def review_evidence(instructions, guide, evidence, *, owner, is_admin):
     record_safely(owner, "activity_grading", tokens_in=result.tokens_in, tokens_out=result.tokens_out,
                   requests=max(1, result.calls), model=result.model)
     if not result.ok:
-        raise ValueError("The Course Assistant could not draft a grade. Try again later.")
+        raise ValueError(refusals.explain(
+            result.reason, "The Course Assistant could not draft a grade. Try again later."))
     try:
         return Review.model_validate_json(result.text)
     except ValidationError:

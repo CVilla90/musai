@@ -11,7 +11,7 @@ from sqlalchemy import update
 from sqlmodel import Session
 
 from musai import jobs, metering
-from musai.ai import budget, gemini
+from musai.ai import budget, gemini, refusals
 from musai.config import settings
 from musai.coursebuild import content_agent, syllabus
 from musai.db import engine
@@ -279,7 +279,7 @@ def _gemini_plan(actor, is_admin, course_id, subject, language, weeks, extracted
         metering.record_safely(actor, "syllabus_draft", detail=str(course_id), requests=result.calls,
                                tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
     if not result.ok:
-        return {"ok": False, "reason": "provider",
+        return {"ok": False, "reason": "provider", "explained": refusals.explain(result.reason, ""),
                 "provider_reason": result.reason if result.reason in {
                     "auth", "bad_request", "empty", "not_found", "no_key", "quota", "transient",
                 } else "error"}

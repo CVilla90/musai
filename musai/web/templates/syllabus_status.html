@@ -101,6 +101,7 @@
   {% if plan_job.status == 'failed' %}
   <p class="syllabus-warning" role="alert">
     {% if plan_job.result.reason == "budget" %}{{ t("The daily AI budget has been reached.") }}
+    {% elif plan_job.result.explained %}{{ msg(plan_job.result.explained) }}
     {% else %}{{ t("The plan could not be prepared. Try uploading the syllabus again.") }}{% endif %}
   </p>
   {% endif %}
@@ -115,6 +116,7 @@
 {% else %}
 <p id="syllabus-workflow" class="card scroll-mt-32 text-sm" role="status">
   {% if plan_job.stale %}{{ t("MUS+AI lost track of the draft. Reload the course to check for a plan before requesting another one.") }}
+  {% elif plan_job.result.explained %}{{ msg(plan_job.result.explained) }}
   {% else %}{{ t("The plan could not be prepared. Try uploading the syllabus again.") }}{% endif %}
 </p>
 {% endif %}

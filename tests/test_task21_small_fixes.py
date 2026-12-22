@@ -14,13 +14,16 @@ from musai.web import auth, pwa
 
 # ── A catalog-only course's grades page goes where its Grades tab goes ─────────
 @pytest.fixture
-def catalog_course(my_course):
-    """A course found directly on Moodle that still needs its Campus Virtual mapping."""
+def catalog_course(my_course, monkeypatch):
+    """A course in the Capacitación space, for a professor who added it by hand (it isn't the owner's
+    test workspace, where the Gradebook opens)."""
+    monkeypatch.setattr("musai.config.settings.moodle_development_space_enabled", False)
+    monkeypatch.setattr("musai.web.deps.capacitacion_access", lambda *_: True)
     professor_id, _ = my_course
     with Session(engine, expire_on_commit=False) as sess:
         course = Course(semester_id=ensure_current_semester(sess).id, professor_id=professor_id,
-                        subject="INGLES II", level=2, group_code="2-TASK21", moodle_env="prod",
-                        moodle_server="virtual3", moodle_course_id="777",
+                        subject="INGLES II", level=2, group_code="2-TASK21", moodle_env="staging",
+                        moodle_server="capacitacion", moodle_course_id="777",
                         mapped_at=datetime.utcnow(), moodle_fullname=None)
         sess.add(course)
         sess.commit()

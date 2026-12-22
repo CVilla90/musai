@@ -24,6 +24,7 @@ from musai.coursedates.scheduled_grading import local_time
 from musai.db import engine
 from musai.grading import gradebook_sheet, methods, queue, sega_preview, weights
 from musai.grading.matrix import build_grade_matrix
+from musai.mapping import sega_group_of
 from musai.models import (Activity, Course, CourseFaculty,
                           Enrollment, Grade, GradebookItem, Partial, PartialGrade, Professor, Semester, Student)
 from musai.moodle_spaces import PORTAL, course_host, dates_and_gradebook
@@ -158,6 +159,7 @@ def course_overview(request: Request, course_id: int):
         "course": course,
         "semester": semester,
         "faculty_name": faculty.name if faculty else "",
+        "sega_group": sega_group_of(course), "group_error": request.query_params.get("group_error") == "1",
         "tab_badges": _tab_badges(state),
         "next_step": next_step(course, state, current(request)),
         **state,
@@ -253,6 +255,26 @@ def save_course_faculty(request: Request, course_id: int, faculty: str = Form(""
             sess.delete(record)
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/overview", status_code=303)
+
+
+@router.post("/{course_id}/group", response_class=RedirectResponse)
+def save_course_group(request: Request, course_id: int, group: str = Form("", max_length=60),
+                      subject: str = Form("", max_length=200)):
+    """The group and subject as SEGA lists them, for a course whose Moodle name doesn't say."""
+    from musai.mapping import _level_from, normalize_group_code, sega_group_code
+
+    group, subject = " ".join(group.split()).upper(), " ".join(subject.split()).upper()
+    page = f"/courses/{course_id}/overview"
+    with Session(engine) as sess:
+        course = my_course(request, sess, course_id)
+        if not re.fullmatch(r"[0-9A-ZÑ][0-9A-ZÑ ./-]{1,29}", group) or not 2 <= len(subject) <= 120:
+            return RedirectResponse(f"{page}?group_error=1#sega-group", status_code=303)
+        course.moodle_fullname = course.moodle_fullname or course.subject
+        course.group_code, course.sega_group_label = normalize_group_code(group), sega_group_code(group)
+        course.subject, course.level = subject, _level_from(subject, group)
+        sess.add(course)
+        sess.commit()
+    return RedirectResponse(page, status_code=303)
 
 
 # ── Activities & mapping ──────────────────────────────────────────────────────

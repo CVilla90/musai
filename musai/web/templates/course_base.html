@@ -97,8 +97,9 @@
 {% endblock %}
 
 {% block content %}
-{% if course.needs_portal_mapping %}
-<p class="text-sm text-muted mb-4">{{ t("Activity import is available. Refresh from Campus Virtual to enable the other course tools.") }}</p>
+{% if course.needs_group and active_tab in ('overview', 'grades') %}
+<p class="text-sm text-muted mb-4">{{ t("Moodle's course name doesn't say the group. Everything works except SEGA, which needs it.") }}
+  <a class="underline" href="/courses/{{ course.id }}/overview#sega-group">{{ t("Write the group") }}</a></p>
 {% endif %}
 <div class="course-tab-content" role="region" aria-label="{{ t('Course section content') }}" tabindex="0">
   {% block course_content %}{% endblock %}

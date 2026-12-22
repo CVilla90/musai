@@ -32,13 +32,18 @@ signs out. It writes nothing.
 
 ## 3. Map your courses
 
-Go to **Settings → Moodle spaces**. Choose **Campus Virtual** to read all courses it indexes
-for the current period, or choose **Individual Moodle spaces** and check the hosts to read.
+Go to **Settings → Moodle spaces**. Choose **Individual Moodle spaces** and check the ones you
+teach in (virtual3, aulas1…), or choose **Campus Virtual** to read all courses it indexes for the
+current period. Every tool works either way: Campus Virtual is only an index.
 Press **Save and refresh courses**. MUS+AI reads each selected course list and reports the
 result in Settings. Choose **See my courses** to return to the cockpit.
 
 The refresh reads Moodle and adds or updates course records in MUS+AI. Existing local courses
 are kept when a source is unavailable or its course list changes.
+
+MUS+AI reads each course's group from its name in Moodle. If the name doesn't say it, the course's
+**Overview** asks you to write the group and subject as SEGA shows them. Until then everything
+works except SEGA.
 
 ## 4. Open one course
 

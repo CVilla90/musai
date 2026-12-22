@@ -22,6 +22,28 @@
       <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
     </form>
   </details>
+  {% if not course.catalog_only %}
+  <details class="overview-faculty" id="sega-group"{% if course.needs_group or group_error %} open{% endif %}>
+    <summary>
+      {{ t("Group in SEGA") }}{% if sega_group %} · {{ sega_group }}{% endif %}
+      {{ icon('down') }}
+    </summary>
+    <form method="post" action="/courses/{{ course.id }}/group">
+      {% if group_error %}<p class="text-sm text-danger" role="alert">{{ t("Write the group and the subject exactly as SEGA shows them, for example 2ED-B and INGLES II.") }}</p>{% endif %}
+      <label>
+        {{ t("Group, as SEGA shows it") }}
+        <input type="text" name="group" required minlength="2" maxlength="30" value="{{ sega_group }}" autocomplete="off"
+               class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+      </label>
+      <label>
+        {{ t("Subject, as SEGA shows it") }}
+        <input type="text" name="subject" required minlength="2" maxlength="120" value="{{ course.subject }}" autocomplete="off"
+               class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+      </label>
+      <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
+    </form>
+  </details>
+  {% endif %}
 </header>
 
 {% if course.catalog_only %}

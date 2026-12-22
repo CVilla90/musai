@@ -169,9 +169,9 @@ def review(sess, professor, course, partial) -> dict:
         missing = exc.missing
     except RuntimeError:
         problems.append((RECOMPUTE, {"period": partial.name}))
-    from musai.mapping import sega_group_code
+    from musai.mapping import sega_group_of
 
-    group = group or sega_group_code(course.sega_group_label or course.group_code)
+    group = group or sega_group_of(course)
     if not group:
         problems.append((NO_GROUP, {}))
     if (not special and (not values or set(values) != set(names))

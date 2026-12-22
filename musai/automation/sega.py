@@ -34,7 +34,7 @@ from musai import paths
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.mapping import sega_group_code
+from musai.mapping import sega_group_of
 from musai.sega_periods import evaluation_label
 from musai.audit import current_actor
 
@@ -42,6 +42,13 @@ SHOT_DIR = paths.SCREENSHOTS
 
 # Materia label as it appears in the SEGA group list (no accents, upper).
 MATERIA_BY_LEVEL = {1: "INGLES I", 2: "INGLES II", 3: "INGLES III", 4: "INGLES IV"}
+
+
+def sega_subject(course) -> str:
+    """The subject as SEGA lists it: an English course by its level, any other by its own name."""
+    if re.match(r"(?:INGL|ENGL)", (course.subject or "").strip().upper()):
+        return MATERIA_BY_LEVEL.get(course.level, course.subject)
+    return course.subject
 # A grade token: 10, 10.0, or N.N (one decimal). Matrículas (6–10 digits) and faltas
 # (plain ints) never match N.N, so this safely picks a grade out of locked row text.
 _GRADE_RX = re.compile(r"\b(10(?:\.0)?|[0-9]\.[0-9])\b")
@@ -159,6 +166,9 @@ def _near_label(page: Page, label_text: str):
 def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0, *, strict=False) -> bool:
     wanted_grupo = (grupo or "").strip().upper()
     wanted_materia = (materia or "").strip().upper()
+    if not wanted_grupo:  # an empty pattern would match every row
+        log.error("No group to open in SEGA: write the course's group on its Overview page.")
+        return False
     grupo_rx = re.compile(rf"(?<!\w){re.escape(wanted_grupo)}(?!\w)")
     log.step(f"Opening group {grupo} ({materia})…")
 
@@ -367,8 +377,8 @@ def dry_run_plan(sess, course, partial) -> dict:
         if st:
             computed[st.matricula] = pg.sega_value  # curved/overridden value that uploads
     return {"names": names, "computed": computed, "evaluacion": partial.sega_evaluacion,
-            "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
-            "sega_group": sega_group_code(course.sega_group_label or course.group_code),
+            "materia": sega_subject(course),
+            "sega_group": sega_group_of(course),
             "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env}
 
 
@@ -415,8 +425,8 @@ def special_plan(sess, course, partial) -> dict:
                               {"period": partial.name, "count": len(missing)}, missing)
     return {"names": {student["matricula"]: student["name"] for student in students},
             "computed": {student["matricula"]: float(student["grade"]) for student in students},
-            "evaluacion": partial.sega_evaluacion, "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
-            "sega_group": sega_group_code(course.sega_group_label or course.group_code),
+            "evaluacion": partial.sega_evaluacion, "materia": sega_subject(course),
+            "sega_group": sega_group_of(course),
             "group_code": course.group_code, "partial_id": partial.id, "env": course.moodle_env,
             "special": True, "exam_date": preview.get("date")}
 

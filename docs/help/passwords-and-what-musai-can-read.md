@@ -7,7 +7,7 @@ tab: Settings
 keywords: password, credentials, security, encryption, vault, moodle password, sega password, delete
 ---
 
-Stored at `/settings`, under **Passwords**. Two systems: **Moodle** (`campusvirtual.uach.mx`)
+Stored at `/settings`, under **Passwords**. Two systems: **Moodle** (the same login for virtual3, aulas1 and Campus Virtual)
 and **SEGA** (`sega.uach.mx`).
 
 ## The uncomfortable part, first

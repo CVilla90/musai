@@ -31,9 +31,9 @@ SYSTEMS = (MOODLE, SEGA)
 #: and the error messages cannot drift apart.
 SYSTEM_INFO = {
     MOODLE: {
-        "label": "Moodle · campusvirtual.uach.mx",
+        "label": "Moodle",
         "why": "Reads your course list, creates backups and runs restores as you.",
-        "host": "campusvirtual.uach.mx",
+        "host": "virtual3, aulas1… (.uach.mx)",
     },
     SEGA: {
         "label": "SEGA · sega.uach.mx",

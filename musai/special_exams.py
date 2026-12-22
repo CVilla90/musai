@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlmodel import Session, select
 
 from musai.config import settings
-from musai.mapping import sega_group_code
+from musai.mapping import sega_group_of
 from musai.models import Course
 from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
@@ -31,7 +31,7 @@ def board_url(*, semester_id=None, filters=None, refresh_job_id=None):
 def course_board_url(course):
     return board_url(
         semester_id=course.semester_id,
-        filters={"group": sega_group_code(course.sega_group_label or course.group_code), "subject": course.subject},
+        filters={"group": sega_group_of(course), "subject": course.subject},
     )
 
 
@@ -66,7 +66,7 @@ def match_courses(sess: Session, professor_id, semester_id, exams):
     for course in sess.exec(select(Course).where(Course.professor_id == professor_id,
                                                  Course.semester_id == semester_id,
                                                  Course.moodle_env == "prod")):
-        ident = (normalized(course.subject), normalized(sega_group_code(course.sega_group_label or course.group_code)))
+        ident = (normalized(course.subject), normalized(sega_group_of(course)))
         candidates[ident].append(course)
     remote_groups = defaultdict(set)
     for exam in exams:

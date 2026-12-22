@@ -462,8 +462,6 @@ CATALOGUE: dict[str, str] = {
     "Moodle spaces reset to the presets.": "Espacios Moodle restablecidos a los predeterminados.",
     "Accepted: aulas#, virtual#, capacitacion or capacitacion#, on .uach.mx.":
         "Se aceptan aulas#, virtual#, capacitacion o capacitacion#, en .uach.mx.",
-    "Activity import is available. Refresh from Campus Virtual to enable the other course tools.":
-        "Puedes importar actividades. Actualiza desde Campus Virtual para habilitar las demás herramientas del curso.",
     "All faculties": "Todas las facultades",
     "All levels": "Todos los niveles",
     "All spaces": "Todos los espacios",
@@ -2918,4 +2916,10 @@ CATALOGUE: dict[str, str] = {
     "MUS+AI's data file on this computer is damaged. The daily copies are in the database_copies folder.": "El archivo de datos de MUS+AI en esta computadora está dañado. Las copias diarias están en la carpeta database_copies.",
     "MUS+AI's data on this computer was saved by a newer version. Install the latest version to open it.": "Una versión más nueva guardó los datos de MUS+AI en esta computadora. Instala la versión más reciente para abrirlos.",
     "The update could not be applied to MUS+AI's data on this computer. Nothing was lost: the data is as it was before the update.": "No se pudo aplicar la actualización a los datos de MUS+AI en esta computadora. No se perdió nada: los datos están como antes de actualizar.",
+    "Moodle's course name doesn't say the group. Everything works except SEGA, which needs it.": "El nombre del curso en Moodle no dice el grupo. Todo funciona menos SEGA, que lo necesita.",
+    "Write the group": "Escribir el grupo",
+    "Group in SEGA": "Grupo en SEGA",
+    "Group, as SEGA shows it": "Grupo, como aparece en SEGA",
+    "Subject, as SEGA shows it": "Materia, como aparece en SEGA",
+    "Write the group and the subject exactly as SEGA shows them, for example 2ED-B and INGLES II.": "Escribe el grupo y la materia tal como aparecen en SEGA, por ejemplo 2ED-B e INGLES II.",
 }

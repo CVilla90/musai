@@ -68,6 +68,8 @@ class Tile:
     server: Optional[str] = None
     raw: str = ""
     direct: bool = False
+    #: The title said which group this is. Only a direct tile can lack it.
+    identified: bool = True
     starts_on: Optional[date] = None
 
 
@@ -94,6 +96,29 @@ def sega_group_code(raw: str) -> str:
     raw = (raw or "").strip().upper()
     m = re.fullmatch(r"(\d)-L([A-Z]{2})-([A-Z])", raw)
     return f"{m.group(1)}{m.group(2)}-{m.group(3)}" if m else raw
+
+
+def sega_group_of(course: Course) -> str:
+    """The course's group as SEGA lists it, or "" while nobody has said which it is. Every road to
+    SEGA refuses an empty group."""
+    if getattr(course, "needs_group", False):
+        return ""
+    return sega_group_code(course.sega_group_label or course.group_code)
+
+
+# A Moodle space's own course name: "2ED-B - INGLES II - 544064", or in the short name
+# "2ED-B - INGLES II - 5500 - 02 - 544064". Checked against the seven groups Campus Virtual had
+# identified: same group, same subject.
+_DIRECT_NAME = re.compile(r"(\d[A-Z]{2}-[A-Z])\s+-\s+(\S.*?)\s+-\s+(?:\d+\s+-\s+)*\d{5,}", re.I)
+
+
+def _direct_identity(*names: str) -> Optional[tuple[str, str]]:
+    """`(group, subject)` from the first name with the university's shape, or None."""
+    for name in names:
+        found = _DIRECT_NAME.fullmatch(name or "")
+        if found:
+            return found.group(1).upper(), found.group(2).upper()
+    return None
 
 
 def _level_from(subject: str, group_code: str) -> int:
@@ -196,7 +221,7 @@ def plan_mapping(tiles: list[Tile], existing: list[Course]) -> MappingPlan:
             plan.new.append(t)
             continue
         seen_rows.add(course.id)
-        if course_host(course) != host or (not t.direct and (
+        if course_host(course) != host or (t.direct and course.moodle_fullname is None) or (not t.direct and (
             course.group_code != t.group_code or course.subject != t.subject
             or course.moodle_fullname != t.raw or course.cycle != t.cycle
         )):
@@ -228,9 +253,9 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
             group_code=t.group_code,
             moodle_course_id=t.idc,
             moodle_env="staging" if staging else "prod",
-            sega_group_label=None if staging else sega_group_code(t.group_code),
+            sega_group_label=None if staging or not t.identified else sega_group_code(t.group_code),
             moodle_server=t.server,
-            moodle_fullname=t.raw if not t.direct or staging else None,
+            moodle_fullname=t.raw,
             cycle=t.cycle,
             mapped_at=now,
         )
@@ -241,12 +266,14 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
         created += 1
 
     for t, course in plan.updated:
-        if not t.direct:
+        # A direct read fills in a course nobody had identified. It never replaces Campus Virtual's
+        # words or the professor's own.
+        if not t.direct or course.moodle_fullname is None:
             course.subject = t.subject
             course.group_code = t.group_code
-            course.sega_group_label = sega_group_code(t.group_code)
+            course.sega_group_label = sega_group_code(t.group_code) if t.identified else None
             course.moodle_fullname = t.raw
-            course.cycle = t.cycle
+            course.cycle = t.cycle or course.cycle
             course.level = t.level or course.level
         course.moodle_server = t.server or course.moodle_server
         course.mapped_at = now
@@ -280,8 +307,13 @@ def _direct_tiles(rows: list[dict], host: str) -> list[Tile]:
             continue
         tile = parse_tile(name, idc=idc, server=host.split(".")[0])
         shortname = " ".join(str(row.get("shortname") or "").split())
-        if not _GRUPO.search(name) and shortname:
-            tile.group_code = shortname
+        known = None if _GRUPO.search(name) else _direct_identity(name, shortname)
+        if known:
+            tile.group_code, tile.subject = normalize_group_code(known[0]), known[1]
+            tile.level = _level_from(tile.subject, known[0])
+        elif not _GRUPO.search(name):
+            tile.identified = False
+            tile.group_code = shortname or tile.group_code
         start = row.get("startdate")
         if isinstance(start, int) and start > 0:
             tile.starts_on = datetime.fromtimestamp(start, local_zone).date()

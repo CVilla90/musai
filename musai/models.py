@@ -182,14 +182,18 @@ class Course(SQLModel, table=True):
     activities: List["Activity"] = Relationship(back_populates="course")
 
     @property
-    def needs_portal_mapping(self) -> bool:
-        """Direct discovery has no Campus Virtual tile title to identify the old workflows."""
+    def needs_group(self) -> bool:
+        """A course whose Moodle title didn't say its group. Everything works but SEGA, which waits
+        until the professor writes the group (`mapping.sega_group_of`)."""
         return self.moodle_env == "prod" and bool(self.mapped_at and self.moodle_server
-                                                  and not self.moodle_fullname)
+                                                  and not (self.moodle_fullname and self.sega_group_label))
 
     @property
     def catalog_only(self) -> bool:
-        return self.moodle_env == "staging" or self.needs_portal_mapping
+        """The Capacitación space. A course read straight from its own Moodle space (virtual3, aulas1…)
+        is a full course: Campus Virtual is an index of them all, never a requirement (the owner,
+        December 21, 2026)."""
+        return self.moodle_env == "staging"
 
 
 class CourseFaculty(SQLModel, table=True):

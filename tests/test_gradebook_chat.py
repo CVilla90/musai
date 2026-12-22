@@ -272,7 +272,7 @@ def test_refresh_runs_the_gradebook_pages_own_moodle_read(gradebook, monkeypatch
 def test_a_catalog_only_course_is_told_up_front(monkeypatch):
     """Like the Gradebook page, which sends these courses to their grading workspace. No Gemini call."""
     monkeypatch.setattr(gemini, "generate", lambda **kwargs: pytest.fail("Gemini was called"))
-    course = SimpleNamespace(catalog_only=True, id=1, moodle_env="prod", moodle_course_id=None)  # awaiting mapping
+    course = SimpleNamespace(catalog_only=True, id=1, moodle_env="prod", moodle_course_id=None)
     result = course_gradebook.propose(professor=SimpleNamespace(email="p@uach.mx"), course=course,
                                       prompt="Download the gradebook", lang="es", conversation=[])
     assert result["answer"]["text"] == "El libro de calificaciones aún no está disponible para este curso."

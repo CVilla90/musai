@@ -25,7 +25,7 @@ from musai.audit import log as audit_log
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.sega import (
-    MATERIA_BY_LEVEL,
+    sega_subject,
     _capture_closed,
     _close_popup,
     _evaluation_date,
@@ -40,7 +40,7 @@ from musai.automation.sega import (
 )
 from musai.config import settings
 from musai.db import engine, init_db
-from musai.mapping import sega_group_code
+from musai.mapping import sega_group_of
 from musai.sega_periods import PERIODS, evaluation_label
 from musai.models import Activity, Course, Enrollment, Partial, PartialGrade, Student
 from musai.grading import weights
@@ -126,7 +126,7 @@ def _operation_for(sess, course, partial) -> dict:
     if set(computed) != set(names):
         raise SaveRefused(
             "The computed grade set is not the complete current Moodle roster.")
-    live_group = sega_group_code(course.sega_group_label or course.group_code)
+    live_group = sega_group_of(course)
     stored_label = (partial.sega_evaluacion or "").strip().upper()
     canonical = evaluation_label(stored_label)
     evaluacion = canonical if canonical in PERIODS else stored_label
@@ -137,7 +137,7 @@ def _operation_for(sess, course, partial) -> dict:
         "partial_id": partial.id,
         "group_code": course.group_code,
         "sega_group": live_group,
-        "materia": MATERIA_BY_LEVEL.get(course.level, course.subject),
+        "materia": sega_subject(course),
         "evaluacion": evaluacion,
         "sega_date": "",
         "env": course.moodle_env,
@@ -411,7 +411,7 @@ def scheduled_operation(sess, course, partial_id, deadline, *, registered=None):
     if semester is None or course.semester_id != semester.id:
         raise SaveRefused("Automatic SEGA uploads require an evaluation in the active semester.")
     evaluation = evaluation_label(partial.sega_evaluacion)
-    group = sega_group_code(course.sega_group_label or course.group_code)
+    group = sega_group_of(course)
     if not group or evaluation not in PERIODS:
         raise SaveRefused("The course has no exact SEGA group and evaluation.")
     activities = list(sess.exec(select(Activity).where(Activity.course_id == course.id)))
@@ -427,7 +427,7 @@ def scheduled_operation(sess, course, partial_id, deadline, *, registered=None):
         raise SaveRefused("The scheduled SEGA evaluation needs a complete verified roster of Gradebook marks.")
     return {"course_id": course.id, "partial_id": partial.id, "professor_id": course.professor_id,
             "semester_id": course.semester_id, "group_code": course.group_code, "sega_group": group,
-            "materia": MATERIA_BY_LEVEL.get(course.level, course.subject), "evaluacion": evaluation,
+            "materia": sega_subject(course), "evaluacion": evaluation,
             "sega_date": deadline.strftime("%d/%m/%Y"), "env": course.moodle_env,
             "computed": computed, "skipped_deactivated": []}
 

@@ -607,7 +607,7 @@ def _dates_work(job_id: int, professor_id: int, course_id: int) -> dict:
     with Session(engine, expire_on_commit=False) as sess:
         prof = sess.get(Professor, professor_id)
         course = sess.get(Course, course_id)
-        idc, group = course.moodle_course_id, course.group_code
+        idc, group, host = course.moodle_course_id, course.group_code, course_host(course)
         if not idc:
             return {"ok": False, "refused": True,
                     "error": f"{group} no tiene id de curso en Moodle."}
@@ -638,7 +638,8 @@ def _dates_work(job_id: int, professor_id: int, course_id: int) -> dict:
 
     step(f"Abriendo {group} (idc {idc}) como {identity.username}…")
     result = apply_plan(idc=idc, plan=plan, dry_run=False, headless=True,
-                        group_label=group, identity=identity, on_step=step)
+                        group_label=group, identity=identity, on_step=step,
+                        direct_host="" if host == PORTAL else host)
     result = {k: v for k, v in result.items() if k != "steps"}
     result["action"] = "apply"
     return result

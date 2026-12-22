@@ -46,7 +46,7 @@
         <p class="text-sm text-muted mt-0.5">{{ t(c.why) }}</p>
       </div>
       {% if c.stored %}
-      <span class="chip {{ 'chip-ok' if c.last_ok_at else 'chip-warning' }}">
+      <span class="chip {{ 'chip-ok' if c.last_ok_at else 'chip-warning' }}" data-login-state>
         {% if c.last_ok_at %}{{ t("Stored · previously verified") }}{% else %}{{ t("Stored · not tested yet") }}{% endif %}
       </span>
       {% else %}
@@ -59,9 +59,9 @@
       <p class="prose text-sm text-muted mb-4">
         {{ t("Username <strong>{user}</strong> · saved {saved}",
              user=c.username,
-             saved=c.updated_at.strftime('%d %b %H:%M') if c.updated_at else '—') }}
+             saved=(c.updated_at|campus_time).strftime('%d/%m/%Y %H:%M') if c.updated_at else '—') }}
         {%- if c.last_ok_at %}
-        {{ t("· last worked {when}", when=c.last_ok_at.strftime('%d %b %H:%M')) }}{% endif %}
+        {{ t("· last worked {when}", when=(c.last_ok_at|campus_time).strftime('%d/%m/%Y %H:%M')) }}{% endif %}
       </p>
       {% endif %}
 
@@ -154,7 +154,13 @@
   });
   logins.addEventListener('htmx:afterSwap', event => {
     const target = event.target.closest('.account-test');
-    if (target) lock(target, !!target.querySelector('[hx-trigger]'));
+    if (!target) return;
+    lock(target, !!target.querySelector('[hx-trigger]'));
+    if (target.querySelector('[data-job-state="done"]')) {
+      const chip = target.closest('.account-login').querySelector('[data-login-state]');
+      chip.classList.replace('chip-warning', 'chip-ok');
+      chip.textContent = {{ t("Stored · previously verified") | tojson }};
+    }
   });
   logins.addEventListener('htmx:afterRequest', event => {
     const {target} = event.detail;

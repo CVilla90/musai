@@ -3,17 +3,16 @@
 import json
 import re
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlmodel import Session, select
 
-from musai.config import settings
 from musai.mapping import sega_group_of
 from musai.models import Course
 from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
+from musai.semesters import campus_time
 
 KIND = "sega_exam_registrations"
 STALE_AFTER_SECONDS = 8 * 60
@@ -143,8 +142,4 @@ def select_rows(exams, filters, *, today):
 def display_checked_at(value):
     if isinstance(value, str):
         value = datetime.fromisoformat(value)
-    try:
-        zone = ZoneInfo(settings.timezone)
-    except ZoneInfoNotFoundError:
-        zone = timezone.utc
-    return value.replace(tzinfo=timezone.utc).astimezone(zone).strftime("%d/%m/%Y %H:%M")
+    return campus_time(value).strftime("%d/%m/%Y %H:%M")

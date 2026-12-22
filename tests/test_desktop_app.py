@@ -220,6 +220,36 @@ def test_every_folder_the_app_saves_in_is_deleted_too():
         assert any(Path(folder.relative_to(paths.DATA).parts[0]).match(name) for name in window.OURS), folder
 
 
+def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
+    window = pytest.importorskip("musai.desktop.window")
+    made, did = [], []
+
+    class Closed(list):
+        __iadd__ = lambda self, handler: (self.append(handler), self)[1]
+
+    def create(title, address="", **_):
+        name = "admin" if "Admin" in title else "main"
+        made.append((name, address))
+        return types.SimpleNamespace(
+            events=types.SimpleNamespace(closing=Closed(), closed=Closed()), show=lambda: did.append(f"show {name}"),
+            restore=lambda: None, load_url=lambda url: did.append(f"load {url}"), destroy=lambda: did.append(f"close {name}"))
+
+    monkeypatch.setattr(window.webview, "create_window", create)
+    app = window.App(None)
+    app.open_admin("one")
+    app.open_admin("two")
+    assert made == [("main", ""), ("admin", "one")] and did == ["load two", "show admin"]
+    app.admin.events.closed[0]()  # the owner closed it
+    app.open_admin("three")
+    assert made[-1] == ("admin", "three")
+
+    did.clear()
+    monkeypatch.setattr(app, "_working", lambda: False)
+    monkeypatch.setattr(window.threading, "Thread", lambda target, **_: types.SimpleNamespace(start=target))
+    app.quit()
+    assert did == ["close admin", "close main"]
+
+
 def test_problems_before_the_language_is_known_are_said_in_both(monkeypatch):
     window = pytest.importorskip("musai.desktop.window")
     text = ("MUS+AI's data on this computer was saved by a newer version. "

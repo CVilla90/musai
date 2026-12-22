@@ -56,6 +56,7 @@ def _corner(width: int, height: int) -> dict:
 class App:
     def __init__(self, single, *, background: bool = False):
         self.single, self.server, self.scheduler, self.icon, self.asking = single, None, None, None, None
+        self.admin = None
         self.quitting, self.delete, self._language = False, False, "es"
         self._ended = threading.Event()
         width, height = _size()
@@ -155,8 +156,18 @@ class App:
         self.main.restore()
 
     def open_admin(self, address: str) -> None:
+        """In a window of its own: it is a web page from the server, and must not share the app's."""
+        if self.admin is not None:
+            self.admin.load_url(address)
+            self.admin.restore()
+            self.admin.show()
+            return
         width, height = _size()
-        webview.create_window(f"{TITLE} · Admin", address, width=width, height=height)
+        self.admin = webview.create_window(f"{TITLE} · Admin", address, width=width, height=height)
+        self.admin.events.closed += self._admin_closed
+
+    def _admin_closed(self) -> None:
+        self.admin = None
 
     def _look_after(self) -> None:
         """Show the window when MUS+AI is opened again, and keep the daily database copy while it
@@ -197,6 +208,8 @@ class App:
         def close():
             time.sleep(1.5 if delete else 0)  # let the goodbye page arrive
             self.stop_asking()
+            if self.admin is not None:  # one window left open would keep the whole program running
+                self.admin.destroy()
             self.main.destroy()
 
         threading.Thread(target=close, name="musai-quit", daemon=True).start()

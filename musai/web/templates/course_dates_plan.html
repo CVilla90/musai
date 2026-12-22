@@ -170,7 +170,7 @@
     <button class="dates-link"
             hx-post="/courses/{{ course.id }}/activities/import"
             hx-target="#run-result" hx-swap="innerHTML">
-      {{ t('Re-read the course') }}{% if data.read_at %} {{ t('(last read: {date})', date=data.read_at.strftime('%d/%m %H:%M')) }}{% endif %}
+      {{ t('Re-read the course') }}{% if data.read_at %} {{ t('(last read: {date})', date=(data.read_at|campus_time).strftime('%d/%m %H:%M')) }}{% endif %}
     </button>
   </div>
 {% endif %}

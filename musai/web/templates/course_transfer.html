@@ -118,7 +118,7 @@
       <li>
         <strong>{{ label }}</strong>
         <span>{{ j.params.group or j.params.semester or '' }}</span>
-        <time datetime="{{ j.created_at.isoformat() }}Z">{{ j.created_at.strftime('%Y-%m-%d %H:%M') }}</time>
+        <time datetime="{{ j.created_at.isoformat() }}Z">{{ (j.created_at|campus_time).strftime('%d/%m/%Y %H:%M') }}</time>
         <span class="transfer-state" data-state="{{ 'unknown' if j.stale else j.status }}">
           {{ t('Lost track') if j.stale else statuses.get(j.status, j.status) }}
         </span>

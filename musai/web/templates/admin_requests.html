@@ -17,7 +17,7 @@
         <tr class="border-b border-line">
           <th scope="row" class="text-left py-3 font-semibold">{{ person.full_name or person.email.split('@')[0] }}</th>
           <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}</td>
-          <td class="tabular-nums"><span class="account-key" aria-hidden="true">{{ t("Requested") }}</span>{{ person.created_at.strftime('%Y-%m-%d %H:%M') }}{{ ' UTC' }}</td>
+          <td class="tabular-nums"><span class="account-key" aria-hidden="true">{{ t("Requested") }}</span>{{ (person.created_at|campus_time).strftime('%d/%m/%Y %H:%M') }}</td>
           <td class="account-tools">
             <form method="post" action="/admin/people/{{ person.id }}/access" class="account-actions">
               <input type="hidden" name="csrf" value="{{ csrf }}">

@@ -324,6 +324,18 @@ def test_steps_arrive_in_order_with_timestamps(job_db):
     assert all(s["t"] for s in steps)
 
 
+def test_the_log_and_the_pages_use_the_campus_clock(job_db, monkeypatch):
+    from musai.web.app import templates
+
+    late = datetime(2026, 12, 23, 4, 35)  # UTC: still the evening before on campus
+    monkeypatch.setattr(jobs, "_now", lambda: late)
+    job_id = jobs.start("t", owner="x@uach.mx", work=lambda jid: jobs.update(jid, step="one") or {"ok": True})
+    _wait(job_id, "x@uach.mx")
+    assert jobs.get(job_id, owner="x@uach.mx")["result"]["steps"][0]["t"] == "22:35:00"
+    page = templates.env.from_string("{{ (at|campus_time).strftime('%d/%m/%Y %H:%M') }}")
+    assert page.render(at=late) == "22/12/2026 22:35"
+
+
 def _wait(job_id: int, owner: str, timeout: float = 5.0) -> None:
     import time
 

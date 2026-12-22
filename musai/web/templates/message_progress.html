@@ -20,7 +20,7 @@
         {% if running or legacy %}{{ t('{n} selected', n=total) }}
         {% else %}{{ t('{sent} of {total} confirmed by Moodle', sent=confirmed, total=total) }}{% endif %}
       </strong>
-      <time datetime="{{ job.created_at.isoformat() }}Z">{{ job.created_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>
+      <time datetime="{{ job.created_at.isoformat() }}Z">{{ (job.created_at|campus_time).strftime('%d/%m/%Y %H:%M') }}</time>
     </div>
     {% if result.error %}
     <p>

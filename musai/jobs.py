@@ -36,6 +36,7 @@ from musai.automation._log import describe_exception, logger as log
 from musai.config import settings
 from musai.db import engine
 from musai.models import JobRequest
+from musai.semesters import campus_time
 
 MAP_COURSES = "map_courses"
 COURSE_BACKUP = "course_backup"
@@ -111,7 +112,7 @@ def update(job_id: int, *, bind=None, **fields) -> None:
         now = _now()
         steps = result.get("steps", [])
         if "step" in fields:
-            steps.append({"t": now.strftime("%H:%M:%S"), "msg": fields.pop("step")})
+            steps.append({"t": campus_time(now).strftime("%H:%M:%S"), "msg": fields.pop("step")})
         result["steps"] = steps
         if "event" in fields:
             result.setdefault("events", []).append({"at": now.isoformat(timespec="seconds") + "Z",

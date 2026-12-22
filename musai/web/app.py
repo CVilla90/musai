@@ -24,7 +24,7 @@ from musai.moodle_spaces import (CAPACITACION, PORTAL, capacitacion_access, cour
                                  source_host, source_preferences)
 from musai.professors import courses_owned_by, semester_ids_with_courses
 from musai.version import LABEL as VERSION_LABEL
-from musai.semesters import ensure_current_semester, resolve_semester, semester_label, semester_window
+from musai.semesters import campus_time, ensure_current_semester, resolve_semester, semester_label, semester_window
 
 from musai.web import auth as auth_mod
 from musai.web import language as lang_mod
@@ -48,6 +48,7 @@ templates.env.globals["current_user"] = auth_mod.current_user
 templates.env.globals["is_panel_owner"] = auth_mod.is_panel_owner
 templates.env.filters["assistant_markdown"] = render_markdown
 templates.env.filters["recovery_deadline"] = recovery_deadline
+templates.env.filters["campus_time"] = campus_time
 
 
 def _gap_count(text) -> int:

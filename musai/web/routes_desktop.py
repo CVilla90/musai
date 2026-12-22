@@ -69,7 +69,7 @@ def open_admin(request: Request):
     if not address:
         return _settings(error="Admin could not be opened. Check your internet connection and try again.")
     control.open_admin(address)
-    return RedirectResponse("/", status_code=303)
+    return Response(status_code=204)  # the app stays on the page it was on
 
 
 # ── scheduled work ───────────────────────────────────────────────────────────

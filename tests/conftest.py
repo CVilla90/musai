@@ -51,6 +51,9 @@ if _REAL_DB.is_file():
             _copy.execute("delete from app_setting")
 os.environ["DATABASE_URL"] = os.environ.get("MUSAI_TEST_DATABASE_URL") or f"sqlite:///{_TEST_DB.as_posix()}"
 os.environ["DATABASE_URL_READONLY"] = os.environ["DATABASE_URL"]
+# 🔴 And never Windows Credential Manager: once the desktop app is signed in on this computer, its real
+# account and vault key are there. Test processes started from here inherit this.
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
 
 import pytest  # noqa: E402
 from itsdangerous import TimestampSigner  # noqa: E402

@@ -21,7 +21,7 @@ Gemini tool modules, and stringized hints break the SDK's schema builder (the to
 themselves must keep real annotations). Keeping this file consistent avoids the trap.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Optional, Sequence
 
 from sqlmodel import Session, select
@@ -43,6 +43,15 @@ def today_local() -> date:
         except Exception:
             pass
     return date.today()
+
+
+def campus_time(utc: datetime) -> datetime:
+    """A stored time (UTC, no zone) on the campus clock, which is the one a professor reads."""
+    try:
+        zone = ZoneInfo(settings.timezone)
+    except Exception:
+        zone = timezone.utc
+    return utc.replace(tzinfo=timezone.utc).astimezone(zone).replace(tzinfo=None)
 
 
 # ── Deriving a semester from the calendar ─────────────────────────────────────

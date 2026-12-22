@@ -2972,6 +2972,7 @@ CATALOGUE: dict[str, str] = {
     "MUS+AI is working on something now. Wait for it to finish, then update.": "MUS+AI está trabajando en algo ahora. Espera a que termine y luego actualiza.",
     "MUS+AI version {version}": "Versión de MUS+AI: {version}",
     "Newest version": "Versión más reciente",
+    "Nothing was saved. Paste the whole line from the release, and choose an oldest version that is not newer than it.": "No se guardó nada. Pega la línea completa de la versión publicada y elige una versión más antigua permitida que no sea más nueva que ella.",
     "The line from the release on GitHub. The public page offers this version, and installed apps update to it.": "La línea de la versión publicada en GitHub. La página pública ofrece esta versión y las apps instaladas se actualizan a ella.",
     "Don't ask again on this computer for 24 hours": "No volver a preguntar en esta computadora durante 24 horas",
     "MUS+AI's server keeps your account, how much AI you use, and which tasks finished or failed. AI requests pass through it on their way to Google and aren't saved. With your own Gemini key, they go straight to Google.": "El servidor de MUS+AI guarda tu cuenta, cuánta IA usas y qué tareas terminaron o fallaron. Las solicitudes de IA pasan por él hacia Google y no se guardan. Con tu propia clave de Gemini, van directo a Google.",

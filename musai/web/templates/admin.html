@@ -24,8 +24,8 @@
 {% if done %}
 {% set DONE_TEXT = {'approve': t('Request accepted.'), 'decline': t('Request declined.'),
                     'ban': t('Access removed.'), 'unban': t('Access restored.'), 'granted': t('Usage added.'),
-                    'switches': t('Saved.'), 'scheduled_on': t('Scheduled work is on.'), 'scheduled_off': t('Scheduled work is off.')} %}
-<div class="account-success" role="status">{{ DONE_TEXT[done] }}</div>
+                    'switches': t('Saved.'), 'not_saved': t('Nothing was saved. Paste the whole line from the release, and choose an oldest version that is not newer than it.'), 'scheduled_on': t('Scheduled work is on.'), 'scheduled_off': t('Scheduled work is off.')} %}
+<div class="{{ 'account-warning' if done == 'not_saved' else 'account-success' }}" role="{{ 'alert' if done == 'not_saved' else 'status' }}">{{ DONE_TEXT[done] }}</div>
 {% endif %}
 {% endif %}
 {% if unlocked and tab == 'requests' %}

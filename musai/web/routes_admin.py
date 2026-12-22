@@ -83,7 +83,7 @@ def _jobs(sess, report, professor):
 
 TABS = ("usage", "requests", "people", "settings")
 _SORTS = ("name", "email", "available")
-_DONE = {"approve", "decline", "ban", "unban", "granted", "scheduled_on", "scheduled_off", "switches"}
+_DONE = {"approve", "decline", "ban", "unban", "granted", "scheduled_on", "scheduled_off", "switches", "not_saved"}
 
 
 def _people(sess, *, q: str, status: str, sort: str, order: str):
@@ -286,8 +286,8 @@ def set_switches(request: Request, csrf: str = Form(""), on: list[str] = Form([]
         try:
             switches.save(sess, actor=current_professor(request, sess).email, minimum=minimum.strip(), release=release.strip(),
                           off=[name for name in switches.NAMES if name not in on])
-        except ValueError as problem:
-            raise HTTPException(400, str(problem)) from None
+        except ValueError:
+            return RedirectResponse("/admin?tab=settings&done=not_saved", status_code=303, headers=_PRIVATE)
         sess.commit()
     return RedirectResponse("/admin?tab=settings&done=switches", status_code=303, headers=_PRIVATE)
 

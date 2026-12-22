@@ -8,7 +8,7 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
-    outputs: { version: "${{ steps.version.outputs.version }}", line: "${{ steps.pack.outputs.line }}" }
+    outputs: { version: "${{ steps.version.outputs.version }}", line: "${{ steps.pack.outputs.line }}", last: "${{ steps.pack.outputs.last }}" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -41,6 +41,7 @@ jobs:
           # Only this version's own files are published.
           $old | Where-Object { $_ -like '*.nupkg' } | ForEach-Object { Remove-Item "releases/this/$_" }
           "line=$(Get-Content releases/this/line.txt)" >> $env:GITHUB_OUTPUT
+          "last=$last" >> $env:GITHUB_OUTPUT
           Write-Host "::notice title=release line::$(Get-Content releases/this/line.txt)"
           Write-Host "::notice title=sizes::$((Get-ChildItem releases -Recurse -File | ForEach-Object { "$($_.Directory.Name)/$($_.Name)=$([math]::Round($_.Length/1MB,1))MB" }) -join ' ')"
       - uses: actions/upload-artifact@v7
@@ -74,3 +75,23 @@ jobs:
           printf 'MUS+AI for Windows 10 and 11. Download **MUSAI-win-Setup.exe**. Only for UACH professors with an approved account.\n\nLine for Admin, Settings:\n\n```\n%s\n```\n' "$LINE" > notes.md
           rm -f releases/this/line.txt releases/this/*Portable.zip releases/this/RELEASES releases/this/assets*.json
           gh release create "$GITHUB_REF_NAME" releases/this/* --title "MUS+AI $VERSION" --notes-file notes.md --verify-tag $kind
+
+  # The previous public version updates itself from GitHub, as on a professor's computer.
+  from-github:
+    if: needs.build.outputs.last != ''
+    needs: [build, publish]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        env: { LAST: "${{ needs.build.outputs.last }}", LINE: "${{ needs.build.outputs.line }}", SITE: "https://github.com/${{ github.repository }}/releases/download" }
+        run: |
+          Invoke-WebRequest "$env:SITE/$env:LAST/MUSAI-win-Setup.exe" -OutFile "$env:RUNNER_TEMP\s.exe"
+          Start-Process "$env:RUNNER_TEMP\s.exe" '--silent' -Wait
+          $first = "$env:RUNNER_TEMP\first.json"; $second = "$env:RUNNER_TEMP\updated.json"
+          Start-Process "$env:LOCALAPPDATA\MUSAI\MUS+AI.exe" "--selftest $first --update-from $env:SITE --release `"$env:LINE`""
+          for ($i = 0; $i -lt 480 -and -not (Test-Path $second); $i++) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep 1
+          foreach ($file in $first, $second) { if (Test-Path $file) { Write-Host "::notice title=$(Split-Path $file -Leaf)::$((Get-Content $file -Raw) -replace '\s+', ' ')" } }
+          $now = if (Test-Path $second) { Get-Content $second -Raw | ConvertFrom-Json }
+          if (-not $now.ok -or $now.version -ne $env:LINE.Split(' ')[0]) { Write-Host "::error::The previous version did not update from GitHub"; exit 1 }

@@ -8,10 +8,12 @@ Only the key's hash is kept, and every call looks it up, so a ban or a sign-out 
 
 import base64
 import hashlib
+import json
 import re
 import secrets
 import time
 from datetime import datetime, timedelta
+from typing import Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,9 +21,10 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select, update
 
-from musai import access, audit, metering
+from musai import access, audit, metering, observability, switches
+from musai.config import settings
 from musai.db import engine
-from musai.models import DesktopDevice, Professor
+from musai.models import AuditLog, DesktopDevice, JobRequest, Professor
 from musai.professors import get_or_create
 from musai.web import auth
 
@@ -75,15 +78,37 @@ class Trade(BaseModel):
     version: str = Field(default="", max_length=40)
 
 
+class Job(BaseModel):
+    kind: str = Field(max_length=80)
+    status: Literal["done", "failed"]
+    created: datetime
+    finished: datetime
+    code: str = Field(default="", max_length=80)
+    release: str = Field(default="", max_length=80)
+    check_moodle: bool = False
+
+
+class Event(BaseModel):
+    action: Literal[observability.HTTP_ERROR, observability.AI_TURN]
+    at: datetime
+    detail: dict
+
+
 class CheckIn(BaseModel):
     version: str = Field(default="", max_length=40)
+    jobs: list[Job] = Field(default=[], max_length=200)
+    jobs_to: int = Field(default=0, ge=0, lt=2**31)
+    events: list[Event] = Field(default=[], max_length=200)
+    events_to: int = Field(default=0, ge=0, lt=2**31)
 
 
-def _card(sess: Session, professor: Professor) -> dict:
+def _card(sess: Session, professor: Professor, device: DesktopDevice) -> dict:
     left = metering.credit(sess, professor.email, is_admin=access.is_owner(professor.email))
     return {"email": professor.email, "name": professor.full_name or "", "picture": professor.picture or "",
             "access": access.status_of(professor),
-            "credit": [left["state"], left["pct_left"], left["grant_micro_usd"]]}
+            "credit": [left["state"], left["pct_left"], left["grant_micro_usd"]],
+            **switches.read(sess), "download": settings.desktop_download_url, "owner": access.is_owner(professor.email),
+            "read": [device.jobs_read, device.events_read]}
 
 
 @router.post("/token")
@@ -91,7 +116,8 @@ def trade(body: Trade):
     """The one-time code for this computer's key. A code works once, right or wrong."""
     now, key = datetime.utcnow(), secrets.token_urlsafe(32)
     with Session(engine) as sess:
-        device = sess.exec(select(DesktopDevice).where(DesktopDevice.code_hash == digest(body.code))).first()
+        device = sess.exec(select(DesktopDevice).where(DesktopDevice.code_hash == digest(body.code),
+                                                         DesktopDevice.challenge.is_not(None))).first()
         good = (device is not None and device.code_expires_at > now
                 and secrets.compare_digest(device.challenge or "", challenge_of(body.verifier)))
         if device is not None:
@@ -107,7 +133,7 @@ def trade(body: Trade):
         audit.log(sess, "app.signed_in", actor=professor.email, target=f"device:{device.id}", dry_run=False,
                   detail={"version": body.version})
         sess.commit()
-        return {"key": key, **_card(sess, professor)}
+        return {"key": key, **_card(sess, professor, device)}
 
 
 def device_of(sess: Session, request: Request) -> tuple[DesktopDevice, Professor]:
@@ -120,14 +146,35 @@ def device_of(sess: Session, request: Request) -> tuple[DesktopDevice, Professor
     return device, sess.get(Professor, device.professor_id)
 
 
+def _write_down(sess: Session, professor: Professor, device: DesktopDevice, body: CheckIn) -> None:
+    """What this computer did, into the tables Admin reads. Codes and counts, checked again here."""
+    now = datetime.utcnow()
+    moment = lambda value: min(value.replace(tzinfo=None), now)
+    if body.jobs_to > device.jobs_read:
+        for job in body.jobs:
+            sess.add(JobRequest(
+                kind=observability.identifier(job.kind), status=job.status, requested_by=professor.email,
+                created_at=moment(job.created), finished_at=moment(job.finished), result_json=json.dumps({
+                    "release": observability.identifier(job.release), "check_moodle": job.check_moodle,
+                    **({"diagnostics_error_code": observability.identifier(job.code)} if job.code else {})})))
+        device.jobs_read = body.jobs_to
+    if body.events_to > device.events_read:
+        for event in body.events:
+            sess.add(AuditLog(actor=professor.email, action=event.action, target=f"device:{device.id}", dry_run=False,
+                              created_at=moment(event.at), detail_json=json.dumps(observability.shareable(event.detail))))
+        device.events_read = body.events_to
+
+
 @router.post("/checkin")
 def check_in(request: Request, body: CheckIn):
     with Session(engine) as sess:
         device, professor = device_of(sess, request)
+        if access.status_of(professor) == access.APPROVED:
+            _write_down(sess, professor, device, body)
         device.last_seen_at, device.app_version = datetime.utcnow(), body.version
         sess.add(device)
         sess.commit()
-        return _card(sess, professor)
+        return _card(sess, professor, device)
 
 
 @router.post("/signout")
@@ -138,3 +185,37 @@ def sign_out(request: Request):
         sess.add(device)
         sess.commit()
     return {"ok": True}
+
+
+@router.post("/admin-link")
+def admin_link(request: Request):
+    """One use, one minute: opens Admin in the owner's app. Admin still asks for its password."""
+    with Session(engine) as sess:
+        device, professor = device_of(sess, request)
+        if professor.email != settings.owner_email or "admin_email" not in settings.model_fields_set:
+            raise HTTPException(403, "Admin is only for the owner.")
+        ticket = secrets.token_urlsafe(32)
+        device.code_hash, device.code_expires_at = digest(ticket), datetime.utcnow() + timedelta(minutes=1)
+        sess.add(device)
+        sess.commit()
+    return {"ticket": ticket}
+
+
+@router.get("/admin")
+def open_admin(request: Request, ticket: str = ""):
+    with Session(engine) as sess:
+        device = sess.exec(select(DesktopDevice).where(
+            DesktopDevice.code_hash == digest(ticket), DesktopDevice.challenge.is_(None),
+            DesktopDevice.revoked_at.is_(None), DesktopDevice.code_expires_at > datetime.utcnow())).first()
+        if device is None:
+            return RedirectResponse("/", status_code=303)
+        professor = sess.get(Professor, device.professor_id)
+        used = sess.execute(update(DesktopDevice).where(
+            DesktopDevice.id == device.id, DesktopDevice.code_hash == digest(ticket),
+        ).values(code_hash=None, code_expires_at=None)).rowcount
+        if used != 1 or professor.email != settings.owner_email:
+            return RedirectResponse("/", status_code=303)
+        audit.log(sess, "app.admin_opened", actor=professor.email, target=f"device:{device.id}", dry_run=False)
+        sess.commit()
+        request.session["user"] = auth._session_user(professor.email, {"name": professor.full_name, "picture": professor.picture})
+    return RedirectResponse("/admin", status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})

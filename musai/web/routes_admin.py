@@ -13,10 +13,10 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import update
 from sqlmodel import Session, func, select
 
-from musai import access, audit, diagnostics, metering, scheduled_work
+from musai import access, audit, diagnostics, metering, scheduled_work, switches
 from musai.config import settings
 from musai.db import engine
-from musai.models import AuditLog, JobRequest, Professor, UsageEvent, UsageGrant
+from musai.models import AuditLog, DesktopDevice, JobRequest, Professor, UsageEvent, UsageGrant
 from musai.security import admin_password
 from musai.web.auth import is_panel_owner
 from musai.web.deps import current_professor
@@ -82,7 +82,7 @@ def _jobs(sess, report, professor):
 
 TABS = ("usage", "requests", "people", "settings")
 _SORTS = ("name", "email", "available")
-_DONE = {"approve", "decline", "ban", "unban", "granted", "scheduled_on", "scheduled_off"}
+_DONE = {"approve", "decline", "ban", "unban", "granted", "scheduled_on", "scheduled_off", "switches"}
 
 
 def _people(sess, *, q: str, status: str, sort: str, order: str):
@@ -92,6 +92,11 @@ def _people(sess, *, q: str, status: str, sort: str, order: str):
     granted = dict(sess.exec(select(UsageGrant.actor, func.sum(UsageGrant.micro_usd))
                              .group_by(UsageGrant.actor)).all())
     needle = q.strip().lower()
+    computers = {}
+    for device in sess.exec(select(DesktopDevice).where(DesktopDevice.revoked_at.is_(None),
+                                                        DesktopDevice.secret_hash.is_not(None))
+                            .order_by(DesktopDevice.last_seen_at)).all():
+        computers.setdefault(device.professor_id, []).append(device)
     rows = []
     for prof in sess.exec(select(Professor)).all():
         state = access.status_of(prof)
@@ -106,7 +111,9 @@ def _people(sess, *, q: str, status: str, sort: str, order: str):
                      "email": prof.email, "status": state, "owner": access.is_owner(prof.email),
                      "given": given / 1e6, "used": used / 1e6, "left": left / 1e6,
                      "pct_left": (100 * left) // given if given else 0,
-                     "last_seen": prof.last_seen_at})
+                     "computers": len(computers.get(prof.id, ())),
+                     "version": computers[prof.id][-1].app_version if prof.id in computers else "",
+                     "last_seen": computers[prof.id][-1].last_seen_at if prof.id in computers else prof.last_seen_at})
     key = {"name": lambda r: r["name"].lower(), "email": lambda r: r["email"],
            "available": lambda r: (r["pct_left"], r["left"])}[sort if sort in _SORTS else "name"]
     rows.sort(key=key, reverse=order == "desc")
@@ -146,7 +153,7 @@ def panel(request: Request, usage_window: str = "30", professor: str = "",
         if tab == "requests":
             return _page(request, requests=_requests(sess), **shared)
         if tab == "settings":
-            return _page(request, scheduled=scheduled_work.status(sess), **shared)
+            return _page(request, scheduled=scheduled_work.status(sess), switches=switches.read(sess), **shared)
         if tab == "people":
             return _page(request, people=_people(sess, q=q, status=status, sort=sort, order=order),
                          q=q, status=status, sort=sort if sort in _SORTS else "name",
@@ -267,6 +274,20 @@ def set_scheduled_work(request: Request, csrf: str = Form(""), enabled: str = Fo
         sess.commit()
     return RedirectResponse(f"/admin?tab=settings&done=scheduled_{'on' if on else 'off'}",
                             status_code=303, headers=_PRIVATE)
+
+
+@router.post("/settings/switches")
+def set_switches(request: Request, csrf: str = Form(""), on: list[str] = Form([]), minimum: str = Form("")):
+    """What every desktop app may do, and the oldest version allowed. Owner only, unlocked, audited."""
+    _unlocked_owner(request, csrf)
+    with Session(engine) as sess:
+        try:
+            switches.save(sess, actor=current_professor(request, sess).email, minimum=minimum.strip(),
+                          off=[name for name in switches.NAMES if name not in on])
+        except ValueError as problem:
+            raise HTTPException(400, str(problem)) from None
+        sess.commit()
+    return RedirectResponse("/admin?tab=settings&done=switches", status_code=303, headers=_PRIVATE)
 
 
 @router.post("/unlock")

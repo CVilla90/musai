@@ -38,7 +38,7 @@ def sign_in_page(request: Request):
     """The first page while nobody is signed in on this computer. Shown at `/`."""
     now = account.progress()
     return _render(request, "desktop_signin.html", status=account.status(), email=account.email(), next="/",
-                   allowed_domain=settings.allowed_email_domain, **now)
+                   allowed_domain=settings.allowed_email_domain, download=account.told().get("download"), **now)
 
 
 @router.post("/signin")
@@ -55,6 +55,20 @@ def sign_in_progress():
 @router.post("/signin/check")
 def check_access():
     account.check_in()
+    return RedirectResponse("/", status_code=303)
+
+
+@router.post("/admin")
+def open_admin(request: Request):
+    """The owner's Admin lives in the cloud; the app opens it in a window of its own."""
+    _professor(request)
+    try:
+        address = account.admin_address()
+    except account.Unreachable:
+        address = ""
+    if not address:
+        return _settings(error="Admin could not be opened. Check your internet connection and try again.")
+    control.open_admin(address)
     return RedirectResponse("/", status_code=303)
 
 

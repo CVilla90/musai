@@ -4,9 +4,11 @@ the window exists they do nothing."""
 from collections.abc import Callable
 
 scheduler = None
-#: Close the program. `delete=True` also removes everything it saved on this computer.
 #: Brings the window to the front, after the sign-in in the browser.
 show: Callable[[], None] = lambda: None
+#: Opens the cloud's Admin in a window of its own. Only the owner's app has the button.
+open_admin: Callable[[str], None] = lambda address: None
+#: Close the program. `delete=True` also removes everything it saved on this computer.
 quit_app: Callable[..., None] = lambda *, delete=False: None
 
 

@@ -39,6 +39,12 @@
     <h2>{{ t("Your request is in review") }}</h2>
     <p>{{ t("You signed in as {email}. MUS+AI opens here once your access is approved.", email=email) }}</p>
   </div>
+  {% elif status == 'outdated' %}
+  <div class="notice" role="alert">
+    <h2>{{ t("Update MUS+AI") }}</h2>
+    <p>{{ t("This version no longer works. Your data is safe on this computer, and the new version will find it.") }}</p>
+    {% if download %}<p><a href="{{ download }}" target="_blank" rel="noopener">{{ t("Download the new version") }}</a></p>{% endif %}
+  </div>
   {% elif status == 'offline' %}
   <div class="notice" role="alert">
     <h2>{{ t("Connect to the internet") }}</h2>
@@ -48,7 +54,7 @@
   <p class="lede">{{ t("Plan lessons, update Moodle and prepare grades for SEGA from your own computer. You review every change.") }}</p>
   {% endif %}
   <div class="signin">
-    {% if status in ('pending', 'offline') and step not in ('browser', 'cloud') and not error %}
+    {% if status in ('pending', 'offline', 'outdated') and step not in ('browser', 'cloud') and not error %}
     <form method="post" action="/desktop/signin/check"><button class="gbtn gbtn-plain">{{ t("Check again") }}</button></form>
     <form method="post" action="/desktop/signin"><button class="gate-link">{{ t("Use another account") }}</button></form>
     {% else %}

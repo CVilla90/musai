@@ -16,6 +16,8 @@ EXPLAINED = {
     "not_approved": "Your access to MUS+AI isn't active, so AI features are paused.",
     "offline": "MUS+AI couldn't reach the AI service. Check your internet connection and try again.",
     "crowded": "The AI service is busy right now. Try again in a few minutes.",
+    "paused": "AI features are paused for everyone right now. Everything else keeps working.",
+    "outdated": "Update MUS+AI to use the AI features.",
     "too_big": "This request is too big for the AI. Use fewer or smaller files.",
 }
 _MARK = re.compile(r"MUSAI:([a-z_]+)")

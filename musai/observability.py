@@ -42,6 +42,20 @@ def model_name(value):
     return "unknown"
 
 
+#: What may leave a professor's computer about an error: codes, counts and patterns, never text.
+_SHAREABLE = frozenset({
+    "request_id", "release", "route", "method", "status_code", "elapsed_ms", "error_code", "workflow",
+    "requested_model", "model", "outcome", "input_characters", "input_tokens", "output_tokens", "thinking_tokens",
+    "cached_input_tokens", "tool_input_tokens", "provider_attempts", "distinct_tools"})
+
+
+def shareable(detail) -> dict:
+    """The part of a diagnostic record that may be sent. Used by the app before and the cloud after."""
+    return {key: value for key, value in (detail.items() if isinstance(detail, dict) else ())
+            if key in _SHAREABLE and (type(value) is int and 0 <= value <= 10**12
+                                      or isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_{}/.-]{1,160}", value))}
+
+
 def current_request_id():
     return (_scope.get() or {}).get("request_id")
 

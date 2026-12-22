@@ -226,6 +226,8 @@
     <a href="/admin" class="text-sm px-2.5 py-1.5 rounded-lg transition
        {% if nav == 'admin' %}text-ink font-semibold bg-surface border border-line{% else %}text-muted hover:text-ink{% endif %}"
        {% if nav == 'admin' %}aria-current="page"{% endif %}>{{ t("Admin") }}</a>
+    {% elif desktop_app and desktop_owner() %}
+    <form method="post" action="/desktop/admin"><button class="text-sm px-2.5 py-1.5 rounded-lg transition text-muted hover:text-ink">{{ t("Admin") }}</button></form>
     {% endif %}
 
     {# ── Usage meter ────────────────────────────────────────────────────────────

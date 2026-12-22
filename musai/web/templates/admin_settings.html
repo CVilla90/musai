@@ -1,3 +1,18 @@
+{% if cloud_app %}
+<form method="post" action="/admin/settings/switches" class="card-flat account-panel max-w-2xl" aria-labelledby="switches-title">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2 id="switches-title" class="text-2xl font-semibold">{{ t("Every desktop app") }}</h2>
+  <p class="mt-2 text-sm text-muted">{{ t("Turn a feature off for everyone if something goes wrong. AI features stop at once; the others within six hours, or when the app is opened again.") }}</p>
+  {% for name, label in [('ai', t("AI features")), ('scheduled_work', t("Scheduled work")), ('sega_save', t("Saving grades in SEGA"))] %}
+  <label class="flex items-center gap-3 min-h-11 mt-2"><input type="checkbox" name="on" value="{{ name }}" {% if name not in switches.off %}checked{% endif %}> <span>{{ label }}</span></label>
+  {% endfor %}
+  <label class="block mt-4 text-sm">{{ t("Oldest version allowed") }}
+    <input name="minimum" value="{{ switches.minimum }}" placeholder="0.1.0" pattern="[0-9]+[.][0-9]+[.][0-9]+" class="block mt-1 rounded border border-line p-2 bg-paper">
+  </label>
+  <p class="mt-1 text-sm text-muted">{{ t("Older apps ask to be updated before they open. Leave it empty to allow all.") }}</p>
+  <button class="btn btn-accent min-h-11 mt-4">{{ t("Save") }}</button>
+</form>
+{% else %}
 <section class="card-flat account-panel max-w-2xl" aria-labelledby="scheduled-work-title">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h2 id="scheduled-work-title" class="text-2xl font-semibold">{{ t("Scheduled work") }}</h2>
@@ -31,3 +46,4 @@
   </dialog>
   {% endif %}
 </section>
+{% endif %}

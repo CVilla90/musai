@@ -711,6 +711,9 @@ class DesktopDevice(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
     last_seen_at: datetime = Field(default_factory=datetime.utcnow)
     revoked_at: Optional[datetime] = None
+    #: How far this computer's jobs and error codes have been read (`musai/desktop/report.py`).
+    jobs_read: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    events_read: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
 
 class JobRequest(SQLModel, table=True):
@@ -755,7 +758,8 @@ class AuditLog(SQLModel, table=True):
 class AppSetting(SQLModel, table=True):
     """An app-wide switch the owner sets in the admin panel (Settings tab).
 
-    One row per key; ``value`` is JSON. Today: ``scheduled_work`` (`musai/scheduled_work.py`).
+    One row per key; ``value`` is JSON. ``scheduled_work`` (`musai/scheduled_work.py`), and
+    in the cloud ``desktop_switches`` (`musai/switches.py`).
     """
     __tablename__ = "app_setting"
 

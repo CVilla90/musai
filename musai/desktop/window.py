@@ -136,7 +136,7 @@ class App:
         self._learn_language()
         self.main.load_url(self.server.door)
         self.scheduler = control.scheduler = Scheduler(identity.professor_id, ask=self.ask, stop_asking=self.stop_asking)
-        control.quit_app, control.show = self.quit, self.show
+        control.quit_app, control.show, control.open_admin = self.quit, self.show, self.open_admin
         threading.Thread(target=account.keep_checking, args=(self._ended,), name="musai-check-in", daemon=True).start()
         self._show_icon()
         threading.Thread(target=self.scheduler.run, name="musai-scheduler", daemon=True).start()
@@ -153,6 +153,10 @@ class App:
     def show(self) -> None:
         self.main.show()
         self.main.restore()
+
+    def open_admin(self, address: str) -> None:
+        width, height = _size()
+        webview.create_window(f"{TITLE} · Admin", address, width=width, height=height)
 
     def _look_after(self) -> None:
         """Show the window when MUS+AI is opened again, and keep the daily database copy while it

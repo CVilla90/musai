@@ -24,7 +24,7 @@ from typing import Optional
 
 from sqlmodel import Session
 
-from musai import audit, paths
+from musai import audit, paths, switches
 from musai.db import engine
 from musai.models import AppSetting
 
@@ -34,7 +34,7 @@ KEY = "scheduled_work"
 def status(sess: Optional[Session] = None) -> dict:
     """`{"enabled": bool, "since": datetime | None}`. No row, or an unreadable one, means off."""
     if paths.MODE == paths.DESKTOP:
-        return {"enabled": True, "since": None}
+        return {"enabled": switches.on(switches.SCHEDULED), "since": None}
     if sess is None:
         with Session(engine) as own:
             return status(own)

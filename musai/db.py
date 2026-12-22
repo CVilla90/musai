@@ -8,9 +8,8 @@ _SQLITE = settings.database_url.startswith("sqlite")
 
 _DESKTOP = paths.MODE == paths.DESKTOP and _SQLITE
 
-_connect_args = {"check_same_thread": False} if _SQLITE else {}
-if _DESKTOP:
-    _connect_args["timeout"] = 30  # seconds a page or job waits for another one's write
+# `timeout`: the seconds a page or job waits for another one's write.
+_connect_args = {"check_same_thread": False, "timeout": 30} if _SQLITE else {}
 
 # expire_on_commit=False keeps ORM objects usable after session.close()
 # so that Jinja2 templates can render them after the with-block exits.

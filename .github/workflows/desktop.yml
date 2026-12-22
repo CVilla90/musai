@@ -32,11 +32,11 @@ jobs:
           $last = if ($env:GITHUB_REF -like 'refs/tags/*') { gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName' }
           if ($last) { gh release download $last --dir releases/this --pattern '*-full.nupkg' --pattern 'releases.win.json' }
           $old = @(Get-ChildItem releases/this | ForEach-Object Name)
-          python packaging/build.py $env:VERSION releases/this
+          python installer/build.py $env:VERSION releases/this
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "releases/this/MUSAI-$env:VERSION-full.nupkg", releases/this/releases.win.json releases/next
           $next = if ($env:VERSION -like '*-*') { "$env:VERSION.1" } else { "$($env:VERSION)" -replace '\d+$', { [int]$_.Value + 1 } }
-          python packaging/build.py $next releases/next
+          python installer/build.py $next releases/next
           if ($LASTEXITCODE) { exit 1 }
           # Only this version's own files are published.
           $old | Where-Object { $_ -like '*.nupkg' } | ForEach-Object { Remove-Item "releases/this/$_" }
@@ -53,12 +53,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with: { sparse-checkout: packaging }
+        with: { sparse-checkout: installer }
       - uses: actions/download-artifact@v8
         with: { name: releases, path: releases }
       - name: Install, run, update, remove
         shell: pwsh
-        run: ./packaging/try.ps1 -Machine '${{ matrix.os }}'
+        run: ./installer/try.ps1 -Machine '${{ matrix.os }}'
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')

@@ -1,4 +1,4 @@
-"""Build the installer: `python packaging/build.py 0.1.0 releases/this`.
+"""Build the installer: `python installer/build.py 0.1.0 releases/this`.
 
 Needs `pip install -r requirements-desktop.txt pyinstaller` and the `vpk` tool, on Windows. Releases
 already in the folder are used to make the small update from them. `--program-only` stops before the
@@ -29,7 +29,7 @@ def build_program(version: str) -> Path:
     try:
         VERSION_FILE.write_bytes(stamped)
         subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN",
-                        "--distpath", "dist", "--workpath", "build", "packaging/musai.spec"], cwd=ROOT, check=True)
+                        "--distpath", "dist", "--workpath", "build", "installer/musai.spec"], cwd=ROOT, check=True)
     finally:
         VERSION_FILE.write_bytes(original)
     program = ROOT / "dist" / "MUSAI"

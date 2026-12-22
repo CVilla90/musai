@@ -24,7 +24,7 @@ jobs:
         env: { MOODLE_DEVELOPMENT_SPACE_ENABLED: "true" }
         run: |
           $i = 0; $files = Get-ChildItem tests/test_*.py | Sort-Object Length -Descending | Where-Object { ($i++ % 3) -eq ${{ matrix.part }} } | ForEach-Object { "tests/$($_.Name)" }
-          $said = python -m pytest -p packaging.edge_plugin -q -p no:warnings -p no:cacheprovider @files | Tee-Object -Variable lines | Out-String
+          $said = python -m pytest -p installer.edge_plugin -q -p no:warnings -p no:cacheprovider @files | Tee-Object -Variable lines | Out-String
           $code = $LASTEXITCODE; Write-Host $said
           $edge = (Get-Item "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe").VersionInfo.ProductVersion
           Write-Host "::notice title=Edge $edge::$($lines[-1])"

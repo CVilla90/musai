@@ -17,7 +17,7 @@ def files(folder, *endings):
 
 
 a = Analysis(
-    [os.path.join(ROOT, "packaging", "start.py")], pathex=[ROOT],
+    [os.path.join(ROOT, "installer", "start.py")], pathex=[ROOT],
     datas=[*files("musai/web/templates", ".html", ".css"), *files("musai/web/assets", ""), *files("docs/help", ".md"),
            *files("alembic", ".py"), *collect_data_files("tzdata")],
     hiddenimports=[*collect_submodules("musai"), "velopack", "keyring.backends.Windows", "sqlalchemy.dialects.sqlite",

@@ -116,7 +116,7 @@ resources/
 *.jpg
 !/musai/web/assets/founder-portrait.jpg
 
-# ── The Windows installer (packaging/build.py) ───────────────────────────────
+# ── The Windows installer (installer/build.py) ───────────────────────────────
 /build/
 /dist/
 /releases/

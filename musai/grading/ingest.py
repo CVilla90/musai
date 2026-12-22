@@ -62,7 +62,8 @@ def ingest_gradebook(sess: Session, course: Course, ods_path: str | Path, *,
         "students_new": 0, "students_renamed": 0, "enrollments_new": 0,
         "enrollments_removed": 0,
         "activities_new": 0,
-        "grades_new": 0, "grades_updated": 0,
+        "grades_new": 0, "grades_updated": 0, "grades_removed": 0,
+        "ambiguous": list(grades_df.attrs.get("ambiguous") or []),
     }
     grade_names = grades_df["activity"].unique().tolist()
     if activity_ids is not None:
@@ -155,11 +156,14 @@ def ingest_gradebook(sess: Session, course: Course, ods_path: str | Path, *,
     # scores. Keep the recorded activity grades until the separate proposal is reviewed.
     protected_ids = protected_activity_ids(sess, course.id)
     captured = defaultdict(set)
+    removed: list[tuple[str, str]] = []  # cells Moodle shows empty, in a full import
 
     # ── Grades (upsert value in place) ────────────────────────────────────────
     for _, row in grades_df.iterrows():
         pct = row["pct"]
         if pct is None or not math.isfinite(pct):
+            if activity_ids is None and bool(row.get("blank", False)):
+                removed.append((row["matricula"], row["activity"]))
             continue
         student = student_map.get(row["matricula"])
         activity = activity_map.get(row["activity"])
@@ -201,6 +205,17 @@ def ingest_gradebook(sess: Session, course: Course, ods_path: str | Path, *,
             if note and note not in (grade.note or ""):
                 grade.note = "\n".join(part for part in (grade.note, note) if part)
                 sess.add(grade)
+
+    # A mark deleted in Moodle goes here too: MUS+AI only copied it. A mark graded in MUS+AI (another `source`)
+    # stays: Moodle may not have it yet.
+    for matricula, name in removed:
+        student, activity = student_map.get(matricula), activity_map.get(name)
+        if student is None or activity is None or activity.id in protected_ids:
+            continue
+        for grade in sess.exec(select(Grade).where(Grade.student_id == student.id, Grade.activity_id == activity.id,
+                                                   Grade.source == "moodle_csv")):
+            sess.delete(grade)
+            counts["grades_removed"] += 1
 
     # Stamped here rather than in either caller, because there are two roads in (the CLI's
     # `moodle_export._ingest` and the cockpit's job) and a timestamp set in one of them is a

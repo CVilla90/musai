@@ -21,12 +21,15 @@ import pandas as pd
 
 
 _VARIANT_SUFFIXES = re.compile(r"\s*\((Real|Porcentaje|Letra)\)\s*$", re.I)
-_PCT_CLEAN = re.compile(r"[%,\s]")
+_PCT_CLEAN = re.compile(r"[%\s]")
+_BLANK = {"", "-", "nan", "NaN", "None"}
 _MOODLE_PREFIX = re.compile(r"^(Examen|Tarea):\s*", re.I)
 _IDENTITY_COLS = {"nombre", "apellido(s)", "apellidos", "número de id", "numero de id",
                   "institución", "institucion", "departamento", "dirección email",
                   "direccion email", "email address", "email"}
 _TOTAL_COURSE = re.compile(r"total del curso", re.I)
+#: A category's own total ("Total Tareas (Porcentaje)"). An activity's column starts with its type ("Tarea:…").
+_TOTAL_CATEGORY = re.compile(r"^(?!\w+:)(total\s.+|.+\stotal)$", re.I)
 _TIMESTAMP_HINT = re.compile(r"descargado|download|timestamp|fecha de descarga", re.I)
 
 
@@ -50,9 +53,11 @@ def _find_header_row(raw: pd.DataFrame) -> int:
 def _coerce_pct(val: object) -> float | None:
     """Parse a percentage cell like '90.00 %', '85', '-', or NaN → float | None."""
     s = str(val).strip() if val is not None else ""
-    if s in ("", "-", "nan", "NaN", "None"):
+    if s in _BLANK:
         return None
     s = _PCT_CLEAN.sub("", s)
+    if "," in s:  # a decimal comma ("59,50 %"); with a point too, the comma separates thousands
+        s = s.replace(",", "" if "." in s else ".")
     try:
         x = float(s)
     except ValueError:
@@ -109,6 +114,10 @@ def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones", *,
       - matricula: student ID string
       - activity: base activity name (Moodle type prefix stripped)
       - pct: percentage grade 0–100, or None if not attempted
+      - blank: the cell is empty in Moodle (a grade written as text is not a number and not blank either)
+
+    Without `activity_names`, activities that share a name are left out and named in `.attrs["ambiguous"]`:
+    one column would silently replace the other.
     """
     path = Path(file_path)
     ext = path.suffix.lower()
@@ -169,6 +178,21 @@ def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones", *,
         if len(set(matches)) != len(matches) or len({_VARIANT_SUFFIXES.sub("", col).strip() for col in matches}) != 1:
             activity_cols.pop(base, None)
 
+    ambiguous = []
+    if activity_names is None:
+        variants: dict[str, list[str]] = {}
+        for c in cols:
+            if _is_identity(c) or _is_total_course(c) or _is_timestamp(c):
+                continue
+            variants.setdefault(_base_name(c), []).append(c)
+        for base, columns in variants.items():
+            if base in activity_cols and (len(set(columns)) != len(columns) or
+                                          len({_VARIANT_SUFFIXES.sub("", c).strip() for c in columns}) > 1):
+                del activity_cols[base]
+                ambiguous.append(base)
+        for base in [base for base in activity_cols if _TOTAL_CATEGORY.match(_VARIANT_SUFFIXES.sub("", activity_cols[base]))]:
+            del activity_cols[base]
+
     # Build tidy output
     records = []
     for i, mat in enumerate(matriculas):
@@ -177,9 +201,11 @@ def load_gradebook(file_path: str | Path, sheet_name: str = "Calificaciones", *,
         for base, col in activity_cols.items():
             raw_val = df[col].iloc[i]
             pct = _coerce_pct(raw_val)
-            records.append({"matricula": mat, "activity": base, "pct": pct})
+            records.append({"matricula": mat, "activity": base, "pct": pct, "blank": str(raw_val).strip() in _BLANK})
 
-    return pd.DataFrame(records, columns=["matricula", "activity", "pct"])
+    tidy = pd.DataFrame(records, columns=["matricula", "activity", "pct", "blank"])
+    tidy.attrs["ambiguous"] = ambiguous
+    return tidy
 
 
 _NOMBRE_COL = re.compile(r"^\s*nombre\s*$", re.I)

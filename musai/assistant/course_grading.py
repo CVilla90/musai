@@ -11,7 +11,9 @@ The flow, on the rails, with the Grades page's own steps:
    marks and saves nothing in Moodle. The card shows each activity's drafts; the Grades page shows the
    same run with every draft's feedback.
 4. Saving is the card's **second confirmation**: it starts the Grades page's live run for the
-   activities that had drafts, which grades them again and saves the marks in Moodle, as the page does.
+   activities that had drafts, which saves **the previewed marks** as shown. Each writer reads the work again
+   first and leaves alone what changed or was graded since the preview. (It used to grade again with the AI and
+   save marks nobody had seen: found in review, December 22, 2026.)
 
 🔴 Before the second confirmation nothing is written to Moodle. Activities graded by hand or in
 Moodle ("check") and activities not mapped yet are named, never graded here.
@@ -57,7 +59,7 @@ WORDS = (GONE, CHANGED, BUSY, CONFIRM,
     "- **{name}**: not mapped to a grading period yet; map it on the Activities page first",
     "  - {student}: **{grade}/{maximum}**", "  - and {count} more", "{count} need a look by hand.",
     "Only for {student}.",
-    "Saving grades these activities again and saves the marks in Moodle, as the Grades page does.",
+    "Saving puts these marks in Moodle as you see them. Work that changed since then is left alone.",
     "The Grades page shows each draft with its feedback.",
     "The preview is still running. Follow it on the Grades page.",
     "No activity in this request can be graded by MUS+AI.",
@@ -225,7 +227,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
             ready[activity_id] = target
     lines += ["", t("The Grades page shows each draft with its feedback.")]
     if ready:
-        lines.append(t("Saving grades these activities again and saves the marks in Moodle, as the Grades page does."))
+        lines.append(t("Saving puts these marks in Moodle as you see them. Work that changed since then is left alone."))
         card |= {"targets": {str(k): list(v) for k, v in ready.items()},
                  "approval": _seal(course.id, professor.id, chat_job, ready, student, preview)}
     names = ", ".join(by_id[k]["activity"].name for k in drafts)

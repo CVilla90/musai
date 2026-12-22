@@ -106,6 +106,15 @@ class PeriodWeights:
             payload["gradebook_bonus"] = self.earned_bonus(results)
         return total, {key: item["average"] for key, item in categories.items()}, json.dumps(payload)
 
+    def gaps(self, activities) -> tuple[list[str], list]:
+        """What makes this period's grades wrong without a warning: the categories that weigh something and have
+        no activity (everyone gets 0 for that share), and the activities whose category weighs nothing."""
+        filled = self.counts(activities)
+        empty = [key for key, share in self.shares.items() if share > 1e-9 and not filled.get(key)]
+        idle = [activity for activity in activities if activity.category != UNASSIGNED and not self.bonus(activity)
+                and self.shares.get(self.bucket(activity.category), 0) <= 1e-9]
+        return empty, idle
+
     def counts(self, activities):
         return Counter(self.bucket(activity.category) for activity in activities if not self.bonus(activity))
 

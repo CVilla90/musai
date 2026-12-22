@@ -58,13 +58,17 @@ WORDS = (RATINGS, NOT_POINTS, CHANGED_SINCE,
          "A proposed forum grade has missing or out-of-range data.",
          "Moodle could not read this student's posts.",
          "Moodle did not return the student's forum grade.",
-         "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle.")
+         "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle.",
+         "This student's posts have a picture, video, recording or file that MUS+AI can't see. Grade them in Moodle.")
 
 
 class GradedInMoodle(InventoryRefused):
     """The professor grades this forum in Moodle (ratings, or no whole-forum grade in points): nothing to draft."""
 
 _TAGS = re.compile(r"<[^>]+>")
+#: A picture, video or recording inside the post. Moodle's own emoticons and emoji are pictures too, and mean nothing.
+_MEDIA = re.compile(r"<(?:video|audio|iframe|object|embed)\b|<img\b(?![^>]*\bclass=\"[^\"]*\b(?:emoticon|emoji|icon)\b)", re.I)
+UNSEEN = "This student's posts have a picture, video, recording or file that MUS+AI can't see. Grade them in Moodle."
 _BODY_CLASSES = re.compile(r"<body\b[^>]*\bclass=\"([^\"]*)\"", re.I)
 
 
@@ -148,7 +152,8 @@ def user_posts(payload: dict, uid: str, *, until: datetime | None = None) -> lis
             parent = parents.get(str(post.get("parentid") or ""))
             posts.append({"id": str(post.get("id")), "discussion": plain(discussion.get("name") or ""),
                           "subject": plain(post.get("subject") or ""), "text": plain(post.get("message") or ""),
-                          "files": len(post.get("attachments") or []), "created": created,
+                          "files": len(post.get("attachments") or []),
+                          "media": bool(_MEDIA.search(post.get("message") or "")), "created": created,
                           "modified": int(post.get("timemodified") or created),
                           "reply_to": plain((parent or {}).get("message") or "")[:REPLY_EXCERPT]})
     return sorted(posts, key=lambda post: (post["created"], post["id"]))
@@ -329,6 +334,8 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
     for index, (uid, person, posts) in enumerate(waiting, 1):
         on_step(f"Drafting forum grade {index} of {len(waiting)}…")
         try:
+            if any(post["files"] or post.get("media") for post in posts):
+                raise ValueError(UNSEEN)  # a grade on half of the work would look like any other
             text = evidence(posts)
             if len(text) > MAX_TEXT:
                 raise ValueError("Open this forum in Moodle to assess these longer posts.")

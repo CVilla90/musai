@@ -5,8 +5,8 @@ from collections import defaultdict
 from sqlmodel import select
 
 from musai import special_exams
-from musai.grading import weights
-from musai.grading.engine import ActivityResult
+from musai.grading import freshness, weights
+from musai.grading.engine import ActivityResult, one_decimal
 from musai.models import Enrollment, Grade, GradebookMark, PartialGrade, SegaExamSnapshot, Student
 from musai.sega_periods import evaluation_label, is_special_period
 
@@ -42,7 +42,7 @@ def _special_preview(sess, partial, mapped, rosters):
         return {**basis, "state": "registrations"}
     exam = candidates[0]
     students = [{**student, "moodle_grade": captured.get(student["matricula"]),
-                 "grade": round(captured[student["matricula"]] / 10, 1) if student["matricula"] in captured else None}
+                 "grade": one_decimal(captured[student["matricula"]] / 10) if student["matricula"] in captured else None}
                 for student in exam["students"]]
     students.sort(key=lambda student: (student["name"].casefold(), student["matricula"]))
     return {**basis, "state": "captured", "students": students, "date": exam["date"],
@@ -96,7 +96,7 @@ def _weighted_special_preview(sess, partial, mapped, rosters, plan):
                 grade = min(100, grade + 10 * plan.earned_bonus(results))
         else:
             grade = None
-        students.append({**student, "moodle_grade": grade, "grade": round(grade / 10, 1) if grade is not None else None})
+        students.append({**student, "moodle_grade": grade, "grade": one_decimal(grade / 10) if grade is not None else None})
     students.sort(key=lambda student: (student["name"].casefold(), student["matricula"]))
     return {"state": "captured", "students": students, "date": exam["date"],
             "weighted": True, "captured": sum(student["grade"] is not None for student in students),
@@ -125,8 +125,8 @@ def periods(sess, course, partials, activities):
                                .join(Enrollment, Enrollment.student_id == Student.id)
                                .where(PartialGrade.partial_id == partial.id, Enrollment.course_id == course.id)
                                .distinct().order_by(Student.full_name, Student.matricula)).all()
-            binding = plan.binding(mapped) if mapped or str(partial.id) in setup.periods else None
-            current = [(grade, student) for grade, student in grades if weights.matches_computation(grade, binding)]
+            outdated = freshness.outdated(sess, partial)
+            current = [(grade, student) for grade, student in grades if student.id not in outdated]
             students = [{"matricula": student.matricula, "name": student.full_name, "grade": grade.sega_value,
                          "saved": grade.sega_status == "saved"} for grade, student in current]
             preview = {"state": "computed", "students": students, "date": partial.sega_date,

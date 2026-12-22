@@ -297,7 +297,7 @@ def test_primary_grading_action_uses_visible_selection(course_queue, monkeypatch
     monkeypatch.setattr(routes_grader.jobs, "running_for", lambda *args, **kwargs: None)
     dispatched = []
     monkeypatch.setattr(routes_grader, "_run_queue",
-                        lambda job, owner, course_id, scope, targets, student, *, apply:
+                        lambda job, owner, course_id, scope, targets, student, *, apply, approved=None:
                         dispatched.append((owner, course_id, list(targets), apply)))
 
     def launch(kind, *, owner, params, work):
@@ -627,7 +627,8 @@ def test_gradebook_sega_preview_limits_special_grades_to_the_registered_roster(c
     client, professor, course, quiz, auto = course_queue
     base = f"/courses/{course.id}"
     with Session(engine, expire_on_commit=False) as sess:
-        ordinary = Partial(course_id=course.id, name="Period A", sega_evaluacion="PARCIAL 1")
+        ordinary = Partial(course_id=course.id, name="Period A", sega_evaluacion="PARCIAL 1",
+                           weight_general=1, weight_special=0, weight_exam=0)
         special = Partial(course_id=course.id, name="Make-up period", sega_evaluacion="EXTRAORDINARIO",
                           weight_general=0, weight_special=0, weight_exam=1)
         registered = Student(matricula=f"77{course.id:06}", full_name="Registered Student")
@@ -639,6 +640,7 @@ def test_gradebook_sega_preview_limits_special_grades_to_the_registered_roster(c
         sess.get(Activity, auto.id).partial_id = ordinary.id
         sess.add_all([Enrollment(course_id=course.id, student_id=registered.id),
                       PartialGrade(partial_id=ordinary.id, student_id=registered.id, value_0_10=8.4),
+                      Grade(activity_id=auto.id, student_id=registered.id, value=84, source="moodle_csv"),
                       Grade(activity_id=quiz.id, student_id=registered.id, value=95.05, source="moodle_csv"),
                       Grade(activity_id=quiz.id, student_id=other.id, value=100, source="moodle_csv")])
         exams = special_exams.merge([], [{"key": "1:2", "group_id": "1", "period": "EXTRAORDINARIO",

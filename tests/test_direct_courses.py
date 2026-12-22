@@ -90,8 +90,7 @@ def test_a_direct_refresh_never_replaces_campus_virtual_or_the_professor(db):
 
 def test_sega_never_opens_a_group_nobody_named():
     page = SimpleNamespace(evaluate=lambda *_: pytest.fail("SEGA's list was searched"))
-    for strict in (True, False):
-        assert sega._open_group(page, "INGLES II", "", strict=strict) is False
+    assert sega._open_group(page, "INGLES II", "") is False
 
 
 def test_the_subject_for_sega_is_the_level_only_for_english():

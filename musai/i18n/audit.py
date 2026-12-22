@@ -201,6 +201,8 @@ def python_strings() -> set[str]:
     from musai.web import routes_work
     out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
     out |= set(upcoming.WORDS) | set(routes_work.WORDS)  # the Scheduled tab
+    from musai.grading import freshness
+    out |= set(freshness.WORDS)  # weights that lower every grade, on the SEGA and recompute cards
     from musai.grading import forum_drafts
     from musai.automation import sega as _sega
     out |= set(_sega.SPECIAL_WORDS)  # why a special exam can't go to SEGA yet, on the chat's SEGA card

@@ -8,16 +8,25 @@ Formula (identical weights across all subjects; stored per-partial so they can c
                            + exam_activity          * weight_exam
 
 Converts the partial percentage → 0–10 scale for SEGA:
-    grade_10 = round(pct / 10, 1), clamped [MIN_GRADE, 10]
+    grade_10 = pct / 10 to one decimal, a half going up, clamped [MIN_GRADE, 10]
 """
 
 from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 
 MIN_GRADE_10 = 0.1
-ROUND_DECIMALS = 1
+
+
+def one_decimal(value: float) -> float:
+    """A 0-10 grade to one decimal with a half going up: 7.25 is 7.3, as in the Excel file and by hand.
+
+    Python's own `round` gives 7.2 there, and a float a hair under the half (5.949999…9) goes down too, so the
+    value is settled to 9 decimals first.
+    """
+    return float(Decimal(repr(round(float(value), 9))).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
 @dataclass
@@ -114,7 +123,7 @@ def pct_to_10(pct: float, min_grade: float = MIN_GRADE_10) -> float:
     """Convert a percentage (0–100) to a 0–10 grade, clamped and rounded."""
     raw = pct / 10.0
     clamped = max(min_grade, min(10.0, raw))
-    return round(clamped, ROUND_DECIMALS)
+    return one_decimal(clamped)
 
 
 def weighted_categories(results, shares, bucket_for):

@@ -9,7 +9,7 @@ from musai.automation import sega_session as S
 def test_session_authenticates_once_and_closes_resources_even_on_login_failure(monkeypatch, login_fails):
     events = []
     page = object()
-    context = SimpleNamespace(new_page=lambda: page, close=lambda: events.append('close_context'))
+    context = SimpleNamespace(new_page=lambda: page, route=lambda *_: None, close=lambda: events.append('close_context'))
     browser = SimpleNamespace(new_context=lambda: context, close=lambda: events.append('close_browser'))
     class Playwright:
         chromium = SimpleNamespace(launch=lambda **kw: browser)

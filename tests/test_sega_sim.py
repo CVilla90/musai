@@ -102,7 +102,7 @@ def _operation(**over):
 
 def _write(operation, **kwargs):
     options = dict(actor="test", headless=True, session=None, replacement_baseline=None, preserve_date=False,
-                   write_date=True, expected_date="", strict=True)
+                   write_date=True, expected_date="")
     return W._save_operation(operation, "user", "pass", **(options | kwargs))
 
 

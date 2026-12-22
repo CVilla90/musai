@@ -173,6 +173,7 @@ def isolated_writer(monkeypatch, engine):
     class Context:
         closed = False
         def __init__(self): self.page = Page()
+        def route(self, *args): pass
         def new_page(self): return self.page
         def close(self): self.closed = True
 
@@ -375,8 +376,8 @@ def chat_writer(isolated_writer, monkeypatch):
         state['date'] = value
 
     monkeypatch.setattr(W, '_evaluation_date', lambda page: state['date'])
-    state['strict'] = []
-    monkeypatch.setattr(W, '_open_group', lambda *a, strict=False: state['strict'].append(strict) or True)
+    state['opened'] = []
+    monkeypatch.setattr(W, '_open_group', lambda page, *group: state['opened'].append(group) or True)
     monkeypatch.setattr(W, '_read_date', read_date)
     monkeypatch.setattr(W, '_set_date', set_date)
     return state, operation | {'origin': 'chat'}, session
@@ -385,7 +386,7 @@ def chat_writer(isolated_writer, monkeypatch):
 def _chat_save(fixture, operation, **kwargs):
     state, _, session = fixture
     return W._save_operation(operation, 'u', 'p', actor='professor@uach.mx', headless=True, session=session,
-                             replacement_baseline=None, strict=True, **kwargs)
+                             replacement_baseline=None, **kwargs)
 
 
 def test_chat_save_writes_the_date_when_sega_has_none(chat_writer):
@@ -394,7 +395,7 @@ def test_chat_save_writes_the_date_when_sega_has_none(chat_writer):
                         write_date=True, expected_date='')
     assert result['outcome'] == 'saved' and result['date_matches'] and result['date'] == '20/12/2026'
     assert state['dates_set'] == ['20/12/2026'] and state['clicks'] == 1
-    assert state['strict'] and all(state['strict'])  # the exact group, for the save and the fresh read
+    assert len(state['opened']) == 2 and len(set(state['opened'])) == 1  # the same group for the save and the fresh read
 
 
 def test_chat_save_refuses_a_sega_date_that_changed_since_the_check(chat_writer):

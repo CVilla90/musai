@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.automation.sega import _login
+from musai.automation.sega import _login, sega_context
 from musai.config import settings
 
 
@@ -16,7 +16,7 @@ def sega_session(*, headless=True):
     ensure_subprocess_capable_loop()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=headless)
-        context = browser.new_context()
+        context = sega_context(browser, saving=True)
         try:
             page = context.new_page()
             _login(page, settings.sega_base_url, settings.sega_username, settings.sega_password)

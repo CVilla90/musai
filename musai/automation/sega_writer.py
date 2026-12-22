@@ -28,6 +28,7 @@ from musai.automation.sega import (
     sega_subject,
     _capture_closed,
     _close_popup,
+    sega_context,
     _evaluation_date,
     _go_to_group_list,
     _login,
@@ -44,7 +45,7 @@ from musai.mapping import sega_group_of
 from musai.sega_periods import PERIODS, evaluation_label
 from musai import switches
 from musai.models import Activity, Course, Enrollment, Partial, PartialGrade, Student
-from musai.grading import weights
+from musai.grading import freshness
 from musai.semesters import active_semester, course_for
 from musai.audit import current_actor
 
@@ -117,9 +118,11 @@ def _operation_for(sess, course, partial) -> dict:
         PartialGrade.partial_id == partial.id).join(
             Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
                 Enrollment.course_id == course.id)).all()
-    binding = weights.current_binding(sess, partial)
-    if any(not weights.matches_computation(row, binding) for row in rows):
-        raise SaveRefused("Recompute grades with the current weights and activity mappings before saving.")
+    if freshness.outdated(sess, partial):
+        raise SaveRefused("Recompute grades with the current marks, weights and activities before saving.")
+    gaps = freshness.gaps(sess, partial)
+    if gaps:
+        raise SaveRefused(gaps[0][0].format(**gaps[0][1]))
     computed: dict[str, float] = {}
     statuses: dict[str, str] = {}
     for row in rows:
@@ -168,7 +171,7 @@ def _browser_scope(headless, session):
         return
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=headless)
-        context = browser.new_context()
+        context = sega_context(browser, saving=True)
         try:
             yield browser, context, context.new_page()
         finally:
@@ -507,12 +510,12 @@ def save_from_chat(operation, *, identity, actor, keep_date: bool, current_date:
     return _save_operation(operation, identity.username, identity.password, actor=actor, headless=True,
                            session=None, replacement_baseline=None, preserve_date=keep_date,
                            write_date=not keep_date, expected_date=None if keep_date else current_date,
-                           strict=True, before_save=before_save)
+                           before_save=before_save)
 
 
 def _save_operation(operation, user, password, *, actor, headless, session, replacement_baseline,
                     preserve_date, scheduled=False, before_save=None, write_date=False, expected_date=None,
-                    strict=False, keep_existing_date=False):
+                    keep_existing_date=False):
     """`write_date`: the operation's date must end up in SEGA (scheduled saves always). `expected_date`:
     SEGA's date before the save ("" for none); anything else is refused before staging.
     `keep_existing_date` (scheduled saves, the owner, December 20, 2026): when SEGA already has a date, it
@@ -522,8 +525,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
     write_date = write_date or scheduled
 
     def open_exact_group(page):
-        args = (page, operation["materia"], operation["sega_group"])
-        return _open_group(*args, strict=True) if scheduled or strict else _open_group(*args)
+        return _open_group(page, operation["materia"], operation["sega_group"])
 
     def login(page):
         if scheduled:
@@ -617,7 +619,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
 
             log.step("Opening a new browser session for fresh verification…")
             try:
-                verify_context = browser.new_context()
+                verify_context = sega_context(browser)
                 verify_page = verify_context.new_page()
                 login(verify_page)
                 _go_to_group_list(verify_page, settings.sega_base_url)

@@ -221,11 +221,12 @@ def grading_mode(targets: dict, *, apply: bool) -> str:
         else "preview_and_check"
 
 
-def _start_queue(professor, course, targets, student, *, apply, origin="grades"):
+def _start_queue(professor, course, targets, student, *, apply, origin="grades", approved=None):
     """Start a grading run. The caller holds `_queue_lock` and checked that none is running.
 
     `targets` is `{activity_id: (action, cmid, modname)}`, re-checked by the job against the course's
-    rows when it starts. Shared by the Grades page and the Course Assistant (task 23 step 4)."""
+    rows when it starts. Shared by the Grades page and the Course Assistant (task 23 step 4).
+    `approved` holds the previewed marks to save as they are (`approved_marks`)."""
     params = {"target": course.id, "activities": list(targets), "one_student": bool(student),
               "mode": grading_mode(targets, apply=apply), "origin": origin}
     if apply:
@@ -233,17 +234,30 @@ def _start_queue(professor, course, targets, student, *, apply, origin="grades")
     scope = (course_host(course), course.moodle_course_id)
     professor_id, course_id = professor.id, course.id
     return jobs.start(QUEUE_KIND, owner=professor.email, params=params,
-                      work=lambda jid: _run_queue(jid, professor_id, course_id, scope, targets, student, apply=apply))
+                      work=lambda jid: _run_queue(jid, professor_id, course_id, scope, targets, student, apply=apply,
+                                                   approved=approved))
 
 
-def start_from_chat(professor, course, targets, student, *, apply):
+def approved_marks(professor, course, targets, preview: int) -> dict | None:
+    """The marks a chat preview drafted, ready to save as shown. None when they are gone or incomplete."""
+    job = jobs.get(preview, owner=professor.email) if preview else None
+    if not job or job["kind"] != QUEUE_KIND or job["status"] != "done" or job["params"].get("target") != course.id:
+        return None
+    outcomes = (job.get("result") or {}).get("activities") or {}
+    marks = {activity_id: outcomes.get(str(activity_id)) or {} for activity_id in targets}
+    if not all(mark.get("plans") and all(plan.get("matricula") for plan in mark["plans"]) for mark in marks.values()):
+        return None
+    return {key: {"plans": mark["plans"], "unavailable": mark.get("unavailable") or []} for key, mark in marks.items()}
+
+
+def start_from_chat(professor, course, targets, student, *, apply, approved=None):
     """A grading run asked in the chat (task 23 step 4): the Grades page's own preview, or its live
     run after the card's second confirmation. None when a grading run or check is already running."""
     with _queue_lock:
         if (jobs.running_for(professor.email, STATUS_KIND, target=course.id)
                 or jobs.running_for(professor.email, QUEUE_KIND, target=course.id)):
             return None
-        return _start_queue(professor, course, targets, student, apply=apply, origin="assistant")
+        return _start_queue(professor, course, targets, student, apply=apply, origin="assistant", approved=approved)
 
 
 def preview_drafts(professor, course, activities, student, on_step, identity=None):
@@ -260,7 +274,7 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
             continue
         try:
             draft = automatic.drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email,
-                                 is_admin=professor.is_admin, student=student, on_step=on_step)
+                                 is_admin=professor.is_admin, student=student, on_step=on_step, for_save=True)
         except activity_grader.InventoryRefused as exc:
             results[str(activity.id)] = {"state": "unavailable", "reason": str(exc)}
         except (BrowserError, RuntimeError):
@@ -305,7 +319,7 @@ def _run_status(job_id, professor_id, course_id, targets):
     return {"ok": True, "activities": results}
 
 
-def _run_queue(job_id, professor_id, course_id, scope, targets, student, *, apply=False):
+def _run_queue(job_id, professor_id, course_id, scope, targets, student, *, apply=False, approved=None):
     from musai.web.routes_course import _gradebook_work
 
     def step(message):
@@ -335,7 +349,8 @@ def _run_queue(job_id, professor_id, course_id, scope, targets, student, *, appl
         return {"ok": False, "error": "Save your Moodle login in Settings and try again."}
     if apply:
         return automatic.run(engine, job_id, professor, course, records, results, identity, student,
-                             lambda ids, **options: _gradebook_work(job_id, professor_id, course_id, ids, **options))
+                             lambda ids, **options: _gradebook_work(job_id, professor_id, course_id, ids, **options),
+                             approved=approved)
     if drafts:
         results.update(preview_drafts(professor, course, drafts, student, step, identity))
     if moodle:

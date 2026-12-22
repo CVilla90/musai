@@ -46,6 +46,7 @@ from sqlmodel import Session, select
 
 from musai.assistant import help as help_docs
 from musai.db import ro_engine
+from musai.grading.engine import one_decimal
 from musai.models import Activity, Grade, Course, Partial, PartialGrade, Semester, Student, Enrollment
 from musai.professors import courses_owned_by
 from musai.semesters import active_semester, resolve_semester
@@ -238,7 +239,7 @@ def _student_status(professor_id: Optional[int], name_or_matricula: str,
                 finals_in_order.append(None)
         course_total = None
         if finals_in_order and all(v is not None for v in finals_in_order) and len(finals_in_order) == 3:
-            course_total = round(sum(COURSE_WEIGHTS[i] * v for i, v in enumerate(finals_in_order)), 1)
+            course_total = one_decimal(sum(COURSE_WEIGHTS[i] * v for i, v in enumerate(finals_in_order)))
         return {"matricula": match.matricula, "name": match.full_name,
                 "group": course.group_code if course else None,
                 "semester": sem.name if sem else None,

@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 from sqlmodel import Session, select
 
 from musai.db import engine
+from musai.grading.engine import one_decimal
 from musai.models import Course, Semester, Student, Enrollment, Partial, PartialGrade
 from musai.sega_periods import is_special_period
 from musai.web.format import grade_hex
@@ -73,7 +74,7 @@ def _gather(course_id: int) -> dict:
                     total = sum(COURSE_WEIGHTS[i] * v for i, v in finals)
                 else:
                     total = sum(v for _, v in finals) / len(finals)
-                course_total = round(total, 1)
+                course_total = one_decimal(total)
             else:
                 course_total = None
             rows.append({"mat": st.matricula, "name": st.full_name,

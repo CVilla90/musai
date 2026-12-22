@@ -71,6 +71,13 @@
     </details>
   </div>
 
+  {% if gaps and rows %}
+  <div class="exam-note exam-caution" role="status">
+    {% for gap in gaps %}<p>{{ gap }}</p>{% endfor %}
+    <a class="exam-link" href="/courses/{{ course.id }}/weights?period={{ partial.id }}">{{ t('Weights') }} →</a>
+  </div>
+  {% endif %}
+
   {% if rows %}
   <div class="card-flat exam-roster">
     <div class="exam-line exam-labels" aria-hidden="true">

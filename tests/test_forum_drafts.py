@@ -191,6 +191,20 @@ def test_long_posts_are_left_for_the_professor(fake_moodle):
     assert result["plans"] == [] and "longer posts" in result["unavailable"][0]["reason"] and not fake_moodle
 
 
+@pytest.mark.parametrize("change", [
+    {"message": '<p>My presentation:</p><p><img src="https://v/pluginfile.php/1/me.jpg" alt="me"></p>'},
+    {"message": '<p>Listen</p><video controls><source src="x.mp4"></video>'}, {"attachments": [{}]}])
+def test_posts_with_something_the_ai_cannot_see_are_left_for_the_professor(fake_moodle, change):
+    FakeForum.posts_by["11"] = [{**post(21, 11, "Hello"), **change}]
+    result = forum_drafts.draft(COURSE, ACTIVITY, None, owner="p", is_admin=False, student="", on_step=print)
+    assert result["plans"] == [] and "can't see" in result["unavailable"][0]["reason"] and not fake_moodle
+
+
+def test_an_emoticon_is_not_a_picture_to_review(fake_moodle):
+    FakeForum.posts_by["11"] = [post(21, 11, 'Hello <img class="icon emoticon" src="smile.svg" alt="smile">')]
+    assert _plans()
+
+
 def _plans():
     return forum_drafts.draft(COURSE, ACTIVITY, None, owner="p", is_admin=False, student="",
                               on_step=lambda _: None, for_save=True)["plans"]

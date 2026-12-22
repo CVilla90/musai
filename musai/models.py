@@ -412,7 +412,9 @@ class PartialGrade(SQLModel, table=True):
             bonus = float(payload.get("gradebook_bonus", 0))
         except (ValueError, TypeError, AttributeError):
             bonus = 0.0
-        return round(max(0.0, min(10.0, self.curve_base + (self.extra_points or 0.0) + bonus)), 1)
+        from musai.grading.engine import one_decimal
+
+        return one_decimal(max(0.0, min(10.0, self.curve_base + (self.extra_points or 0.0) + bonus)))
 
 
 class ScheduledGradingRun(SQLModel, table=True):

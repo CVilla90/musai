@@ -45,7 +45,7 @@
     {% endif %}
 
     {% if preview.needs_recompute %}
-    <p class="gb-notice">{{ t('Recompute grades to use the current weights and activity mappings.') }}
+    <p class="gb-notice">{{ t('Recompute grades to use the current marks, weights and activities.') }}
       <a class="underline" href="/courses/{{ course.id }}/partial/{{ preview.partial.id }}">{{ t('Recompute grades') }}</a>
     </p>
     {% endif %}

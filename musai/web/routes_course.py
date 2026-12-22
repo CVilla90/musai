@@ -565,14 +565,15 @@ def _gradebook_work(job_id: int, professor_id: int, course_id: int,
     if activity_ids is not None:
         step(f"{len(counts['matched_activity_ids'])} selected activities found · "
              f"{counts['grades_new']} new / {counts['grades_updated']} updated grades.")
-    elif after == before and not counts["grades_new"] and not counts["grades_updated"]:
+    elif after == before and not (counts["grades_new"] or counts["grades_updated"] or counts["grades_removed"]):
         step(f"No change — still {after} students, same grades.")
     else:
         roster_change = ""
         if counts.get("enrollments_removed"):
             roster_change = f" · {counts['enrollments_removed']} no longer enrolled"
         step(f"{before} → {after} students{roster_change} · {counts['grades_new']} new / "
-             f"{counts['grades_updated']} updated grades")
+             f"{counts['grades_updated']} updated grades"
+             + (f" · {counts['grades_removed']} removed, as in Moodle" if counts["grades_removed"] else ""))
     return {"ok": True, "students_before": before, "students_after": after,
             "ingested_at": stamped, "file": str(ods), **counts}
 

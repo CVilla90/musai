@@ -16,6 +16,7 @@ from musai.ai.gemini import Profile
 from musai.assistant import course_mapping
 from musai.assistant.course_gradebook import Question, match_student, turn as _turn
 from musai.db import engine
+from musai.grading import freshness
 
 PROFILE = Profile("partials_chat", max_remote_calls=0, max_output_tokens=900, timeout_s=30, temperature=0.0)
 COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, UNCLEAR = "compute", "curve", "clear_curve", "override", "extra", "unclear"
@@ -161,6 +162,7 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
     if intent == COMPUTE:
         saved = {pg.student_id: pg.value_0_10 for pg in sess.exec(
             select(routes_partial.PartialGrade).where(routes_partial.PartialGrade.partial_id == partial.id))}
+        card["gaps"] = [list(gap) for gap in freshness.gaps(sess, partial)]
         card["changed"] = sum(1 for row in rows if row["student"].id not in saved
                               or saved[row["student"].id] != row["grade_10"])
         return card
@@ -216,6 +218,9 @@ def describe(card: dict, lang: str) -> str:
         lines.append(t("{count} students; 1 exact grade changes.", count=card["count"]) if card["changed"] == 1
                      else t("{count} students; {changed} exact grades change.", count=card["count"],
                             changed=card["changed"]))
+        if card.get("gaps"):
+            lines += ["", *(f"⚠️ {freshness.say(tuple(gap), lang)}" for gap in card["gaps"]),
+                      t(freshness.FIX, period=period)]
     for change in card["changes"][:SHOWN]:
         params = {"name": change["name"], "before": _shown(change["before"]), "after": _shown(change["after"])}
         lines.append(t("- {name}: {before} → **{after}** ({reason})", reason=change["reason"], **params)

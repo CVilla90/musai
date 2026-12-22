@@ -84,6 +84,8 @@
       {% if r.grades_new is defined and r.grades_updated is defined %}
       <p class="job-hint">{{ t('{added} new grades · {updated} updated', added=r.grades_new, updated=r.grades_updated) }}</p>
       {% endif %}
+      {% if r.grades_removed %}<p class="job-hint">{{ t('{n} marks removed, as in Moodle', n=r.grades_removed) }}</p>{% endif %}
+      {% if r.ambiguous %}<p class="job-hint">{{ t('Not read, because several activities share the name: {names}. Give each its own name in Moodle.', names=r.ambiguous | join(', ')) }}</p>{% endif %}
     </div>
     {% endif %}
 

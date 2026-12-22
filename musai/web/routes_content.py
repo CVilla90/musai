@@ -848,7 +848,11 @@ def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = For
             row = current_rows.get(activity_id)
             if row is None or target != (row["action"], row["activity"].moodle_cmid, row["activity"].moodle_modname):
                 raise HTTPException(409, i18n.translate(course_grading.CHANGED, lang))
-        run = routes_grader.start_from_chat(professor, course, targets, card.get("student") or "", apply=True)
+        approved = routes_grader.approved_marks(professor, course, targets, card.get("preview") or 0)
+        if approved is None:
+            raise HTTPException(409, i18n.translate(course_grading.GONE, lang))
+        run = routes_grader.start_from_chat(professor, course, targets, card.get("student") or "", apply=True,
+                                            approved=approved)
         if run is None:
             raise HTTPException(409, i18n.translate(course_grading.BUSY, lang))
         result = job["result"]
@@ -1893,11 +1897,11 @@ def _refuse_graded_removal(course, proposal):
     from musai.models import Activity, Grade
 
     for action in proposal.actions:
-        if action.kind != "remove" or action.affected[0].get("type") != "activity":
+        if action.kind not in content_agent.REMOVALS or not action.affected or action.affected[0].get("type") == "section":
             continue
         with Session(engine) as sess:
             graded = sess.exec(select(Grade.id).join(Activity, Activity.id == Grade.activity_id).where(
-                Activity.course_id == course.id, Activity.moodle_cmid == int(action.affected[0]["id"]),
+                Activity.course_id == course.id, Activity.moodle_cmid.in_([int(item["id"]) for item in action.affected]),
                 Grade.value.is_not(None), Grade.value > 0).limit(1)).first()
         if graded:
             raise content_agent.ReviewError("This activity has student grades in MUS+AI, so the Course Assistant "

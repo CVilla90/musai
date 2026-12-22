@@ -50,7 +50,10 @@ def _write(course, activity, identity, plans, step):
             "reason": receipt.get("reason")}
 
 
-def run(engine, job_id, professor, course, rows, results, identity, student, import_grades, *, draft_options=None):
+def run(engine, job_id, professor, course, rows, results, identity, student, import_grades, *, draft_options=None,
+        approved=None):
+    """Draft, save and import. With `approved` (`{activity_id: {"plans", "unavailable"}}`), nothing is drafted: the
+    marks the professor saw and confirmed are the ones saved, and each writer refuses work that changed since."""
     def step(message):
         jobs.update(job_id, step=message)
 
@@ -66,9 +69,10 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
             if action == "check":
                 imports.append(activity.id)
                 continue
-            draft = drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email, is_admin=professor.is_admin,
-                                 student=student, on_step=step, for_save=True,
-                                 **((draft_options or {}).get(activity.id, {})))
+            draft = approved.get(activity.id, {"plans": [], "unavailable": [], "state": "unavailable"}) \
+                if approved is not None else drafter(activity.moodle_modname).draft(
+                    course, activity, identity, owner=professor.email, is_admin=professor.is_admin, student=student,
+                    on_step=step, for_save=True, **((draft_options or {}).get(activity.id, {})))
         except forum_drafts.GradedInMoodle as exc:
             # On its own schedule, a forum the professor grades in Moodle is read like any other mark given there,
             # and never stops the rest of the period.

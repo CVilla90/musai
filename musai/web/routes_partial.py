@@ -4,19 +4,21 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
+from markupsafe import Markup
 from sqlmodel import Session, select
 
 from musai.db import engine
 from musai.models import (
     Course, Partial, Activity, Grade, Student, Enrollment, PartialGrade
 )
-from musai.grading import gradebook_changes, weights
-from musai.grading.engine import ActivityResult, pct_to_10
+from musai.grading import freshness, gradebook_changes, weights
+from musai.grading.engine import ActivityResult, one_decimal, pct_to_10
 from musai.grading.curve import square_root, STANDARD, PROTOCOL_LABELS
 from musai.sega_periods import is_special_period
 from musai.audit import log as audit_log
 from musai.web.app import templates
 from musai.web.deps import my_course
+from musai.web.language import current
 
 
 def _actor(request: Request) -> str:
@@ -98,7 +100,7 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
         bonus = plan.earned_bonus(results)
         if grade_10 is not None:
             curve_base = _final_for(mode, grade_10, existing.final_value_0_10 if existing else None)
-            final_10 = round(max(0.0, min(10.0, curve_base + extra + bonus)), 1)
+            final_10 = one_decimal(max(0.0, min(10.0, curve_base + extra + bonus)))
         else:
             curve_base = final_10 = None
 
@@ -119,7 +121,7 @@ def _compute_for_course(sess: Session, course: Course, partial: Partial) -> list
             # Override and extra credit edit the saved row: none until the partial is recomputed (Codex, December 19).
             "editable": existing is not None,
             "has_marks": any(result.value_pct is not None and coefficients[result.activity_id] for result in results),
-            "sega_status": existing.sega_status if existing and weights.matches_computation(existing, binding) else "none",
+            "sega_status": existing.sega_status if existing and freshness.matches(existing, binding, grade_10, bonus) else "none",
         })
 
     rows.sort(key=lambda r: r["student"].full_name)
@@ -138,7 +140,7 @@ def _number(text: str) -> float | None:
         value = float(text.replace(",", "."))
     except ValueError:
         return None
-    return max(0.0, min(10.0, round(value, 1))) if math.isfinite(value) else None
+    return max(0.0, min(10.0, one_decimal(value))) if math.isfinite(value) else None
 
 
 def _refused(course_id: int, partial_id: int, why: str) -> RedirectResponse:
@@ -159,6 +161,7 @@ def partial_view(request: Request, course_id: int, partial_id: int, refused: str
         ).all())
         setup = weights.settings_for(sess, course.id)
         plan = weights.for_period(setup, partial, mapped, sess)
+        gaps = [Markup(freshness.say(gap, current(request))) for gap in freshness.gaps(sess, partial)]
 
     n_auto = sum(1 for r in rows if r["curve_mode"] == "auto")
     n_manual = sum(1 for r in rows if r["curve_mode"] == "manual")
@@ -171,6 +174,7 @@ def partial_view(request: Request, course_id: int, partial_id: int, refused: str
         "partial": partial,
         "rows": rows,
         "mapped_count": len(mapped),
+        "gaps": gaps,
         "shares": plan.shares,
         "category_names": weights.labels_for(setup),
         "curve_label": PROTOCOL_LABELS[STANDARD],
@@ -399,10 +403,10 @@ def sega_dryrun(request: Request, course_id: int, partial_id: int):
         pg_rows = sess.exec(
             select(PartialGrade).where(PartialGrade.partial_id == partial_id)
         ).all()
-        binding = weights.current_binding(sess, partial)
+        outdated = freshness.outdated(sess, partial)
         results = []
         for pg in pg_rows:
-            if not weights.matches_computation(pg, binding):
+            if pg.student_id in outdated:
                 continue
             student = sess.get(Student, pg.student_id)
             results.append({

@@ -37,7 +37,7 @@ NOT_ACTIVE = "SEGA only takes grades for a course in the active semester."
 NO_GROUP = "This course has no SEGA group yet."
 TEST_COURSE = "Grades from this Moodle space don't go to SEGA."
 NO_EVALUATION = "{period} has no SEGA evaluation."
-RECOMPUTE = "Recompute {period} with the current weights and activities first."
+RECOMPUTE = "Recompute {period} with the current marks, weights and activities first."
 NO_LOGIN = "Save your SEGA login in Settings first."
 CHANGED = "The grades changed since this review. Ask again in the chat."
 BUSY = "A SEGA check is already running for this course."
@@ -71,7 +71,7 @@ WORDS = (
     "**{period} → SEGA** · group {group}, {evaluation}.", "{count} grades would go to SEGA:",
     "1 grade would go to SEGA:", "- {name}: **{grade}**", "- and {count} more",
     "Nothing is sent yet. First, MUS+AI reads SEGA and compares it with these grades (read-only).",
-    "Before this can go to SEGA:", "- {problem}", "Reading SEGA (read-only)…",
+    "Before this can go to SEGA:", "Reading SEGA (read-only)…",
     "Evaluation date: **{date}**, as you asked.",
     "Evaluation date: the one SEGA already has, or today's date if it has none.",
 )
@@ -169,6 +169,11 @@ def review(sess, professor, course, partial) -> dict:
         missing = exc.missing
     except RuntimeError:
         problems.append((RECOMPUTE, {"period": partial.name}))
+    if not special:
+        from musai.grading import freshness
+
+        gaps = freshness.gaps(sess, partial)
+        problems += gaps + ([(freshness.FIX, {"period": partial.name})] if gaps else [])
     from musai.mapping import sega_group_of
 
     group = group or sega_group_of(course)
@@ -187,6 +192,7 @@ def review(sess, professor, course, partial) -> dict:
 
 def describe(found: dict, lang: str, *, date: str = "") -> str:
     from musai import i18n
+    from musai.grading import freshness
 
     def t(text, **params):
         return i18n.translate(text, lang, **params)
@@ -195,7 +201,7 @@ def describe(found: dict, lang: str, *, date: str = "") -> str:
                group=found["group"] or "—", evaluation=found["evaluation"] or "—"), ""]
     if found["problems"]:
         lines.append(t("Before this can go to SEGA:"))
-        lines += [t("- {problem}", problem=t(text, **params)) for text, params in found["problems"]]
+        lines += [f"- {freshness.say(problem, lang)}" for problem in found["problems"]]
         missing = found.get("missing") or []
         lines += [t("- {name}", name=name) for name in missing[:SHOWN]]
         if len(missing) > SHOWN:

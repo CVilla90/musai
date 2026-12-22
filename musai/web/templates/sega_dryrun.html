@@ -23,7 +23,7 @@
   <p class="exam-note">{{ t('This preview uses grades stored in MUS+AI. It does not read or save grades in SEGA.') }}</p>
   {% if needs_recompute or not results %}
   <div class="exam-note exam-caution">
-    <p>{{ t('Recompute grades to use the current weights and activity mappings.') if needs_recompute else t('No partial grades computed yet. Click "Recompute" first.') }}</p>
+    <p>{{ t('Recompute grades to use the current marks, weights and activities.') if needs_recompute else t('No partial grades computed yet. Click "Recompute" first.') }}</p>
     <a class="exam-link" href="/courses/{{ course.id }}/partial/{{ partial.id }}">{{ t('Recompute grades') }} →</a>
   </div>
   {% endif %}

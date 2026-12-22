@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import math
 
+from musai.grading.engine import one_decimal
+
 MIN_GRADE_10 = 0.1
-ROUND_DECIMALS = 1
 
 
 def _clamp_round(x: float) -> float:
-    return round(max(MIN_GRADE_10, min(10.0, x)), ROUND_DECIMALS)
+    return one_decimal(max(MIN_GRADE_10, min(10.0, x)))
 
 
 def square_root(values: list[float]) -> list[float]:

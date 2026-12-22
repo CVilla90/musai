@@ -78,7 +78,7 @@ def test_custom_categories_and_default_are_used_in_gradebook(weighted_course):
                                                  f"weight_{exam}": "40"}).status_code == 200
     assert "Activities in Default count for 0%" in client.get(base + "/weights").text
     preview = client.get(base + f"/grades/sega-preview?period_id={period}")
-    assert "Recompute grades to use the current weights" in preview.text
+    assert "Recompute grades to use the current marks, weights" in preview.text
     assert "Weights Fixture" not in preview.text
 
 
@@ -96,7 +96,7 @@ def test_default_only_and_special_period_configuration(weighted_course, monkeypa
     assert client.post(f"{base}/partial/{period}/compute", follow_redirects=False).status_code == 303
     assert client.post(base + "/mapping", data={f"partial_{activity}": "unassigned" for activity in activities},
                        follow_redirects=False).status_code == 303
-    assert "Recompute grades to use the current weights" in client.get(
+    assert "Recompute grades to use the current marks, weights" in client.get(
         base + f"/grades/sega-preview?period_id={period}").text
     form = {"period": EXTRAORDINARIO, "csrf": token}
     assert client.post(base + "/weights/categories", data={**form, "name": "Make-up exam"}).status_code == 200

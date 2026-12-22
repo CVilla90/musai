@@ -9,7 +9,7 @@ from decimal import Decimal
 from sqlmodel import Session, select
 
 from musai.audit import log
-from musai.grading import weights
+from musai.grading import freshness, weights
 from musai.grading.engine import ActivityResult, pct_to_10
 from musai.models import Activity, Enrollment, Grade, PartialGrade, RecoveryWindow, Student
 
@@ -70,8 +70,8 @@ def prepare(sess: Session, course, partial, *, actor: str) -> RecoveryWindow:
         raise ValueError("A complete original partial grade is required for the current roster.")
     plan = weights.for_period(weights.settings_for(sess, course.id), partial, activities, sess)
     binding = plan.binding(activities)
-    if any(not weights.matches_computation(grade, binding) for grade in originals):
-        raise ValueError("Recompute grades using the current weights and mappings before preparing recovery.")
+    if freshness.outdated(sess, partial):
+        raise ValueError("Recompute grades using the current marks, weights and activities before preparing recovery.")
     grades = sess.exec(select(Grade).where(Grade.activity_id.in_([a.id for a in activities]))).all()
     if len({(g.student_id, g.activity_id) for g in grades}) != len(grades):
         raise ValueError("Duplicate activity grades must be resolved first.")

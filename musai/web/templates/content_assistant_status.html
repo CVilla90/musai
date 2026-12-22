@@ -204,7 +204,7 @@
     </div>
     <fieldset>
       <label><input type="checkbox" name="confirm_grading" value="save" required autocomplete="off" data-grading-confirm>
-        {{ t('I reviewed the preview. Grade these activities again and save the marks in Moodle.') }}</label>
+        {{ t('I reviewed the preview. Save these marks in Moodle.') }}</label>
       <button class="btn btn-change" type="submit">{{ t('Save marks in Moodle') }}</button>
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
@@ -505,7 +505,7 @@
 
   {% if reviewing %}
   {% if removal and result.removal_reviewed %}
-  <p class="mt-3 text-sm font-semibold text-danger">{{ t('Confirm again to remove this quiz from Moodle.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle. This cannot be undone from MUS+AI.') }}</p>
+  <p class="mt-3 text-sm font-semibold text-danger">{{ t('Confirm again to remove this quiz from Moodle, with any attempts students made. This cannot be undone from MUS+AI.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle, with anything students submitted in it. This cannot be undone from MUS+AI.') }}</p>
   {% endif %}
   <form class="mt-4 flex flex-wrap gap-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/review">
     <input type="hidden" name="csrf" value="{{ csrf }}">

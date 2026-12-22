@@ -27,6 +27,7 @@ import re
 import sys
 import time
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout
 
@@ -35,7 +36,7 @@ from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.mapping import sega_group_of
-from musai.sega_periods import evaluation_label
+from musai.sega_periods import evaluation_label, normalized
 from musai.audit import current_actor
 
 SHOT_DIR = paths.SCREENSHOTS
@@ -65,14 +66,49 @@ def _shot(page: Page, name: str) -> None:
         pass
 
 
+_CONFIRMS = re.compile(r"confirm", re.I)
+_WRITES = re.compile(r"confirm|guardar", re.I)
+_CLOSES = re.compile(r"^\s*(cerrar|close|×)\s*$", re.I)
+_ACKNOWLEDGES = re.compile(r"^\s*(cerrar|close|×|ok|aceptar|entendido)\s*$", re.I)
+
+
+def sega_context(browser, *, saving: bool = False):
+    """A SEGA browser context that can't send Confirmar, whatever is clicked: that request never leaves the
+    computer. Unless `saving`, Guardar's can't either, so a read-only check stays read-only."""
+    context = browser.new_context()
+
+    def guard(route):
+        request = route.request
+        sends = request.method != "GET" or request.resource_type in ("xhr", "fetch")
+        if sends and (_CONFIRMS if saving else _WRITES).search(urlsplit(request.url).path):
+            log.error("SEGA was about to receive a request MUS+AI never sends. It was stopped.")
+            return route.abort()
+        return route.continue_()
+
+    context.route("**/*", guard)
+    return context
+
+
 def _close_popup(page: Page) -> None:
-    for sel in ("button:has-text('Cerrar')", "button[aria-label='Close']", "div[role='dialog'] button"):
-        try:
-            loc = page.locator(sel).first
-            if loc.count():
-                loc.click(timeout=800)
-        except Exception:
-            pass
+    """Close a notice by a button that can only close it: one named Cerrar, or a pop-up's only button.
+
+    A pop-up that asks something ("Confirmar PARCIAL 1" / "Ahora no") is left alone. Before December 22, 2026 the
+    first button of any pop-up was clicked, whatever it said.
+    """
+    try:
+        close = page.get_by_role("button", name=_CLOSES).first
+        if close.count():
+            close.click(timeout=800)
+    except Exception:
+        pass
+    try:
+        dialogs = page.locator("[role='dialog']:visible, .swal2-popup:visible")
+        for index in range(dialogs.count()):
+            buttons = dialogs.nth(index).locator("button:visible")
+            if buttons.count() == 1 and _ACKNOWLEDGES.match(buttons.first.inner_text(timeout=800) or ""):
+                buttons.first.click(timeout=800)
+    except Exception:
+        pass
 
 
 def _login(page: Page, base_url: str, user: str, pwd: str, *, capture_failure: bool = True) -> None:
@@ -163,9 +199,9 @@ def _near_label(page: Page, label_text: str):
     return page.locator(f"xpath=//*[contains(normalize-space(.), '{label_text}')]").first
 
 
-def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0, *, strict=False) -> bool:
-    wanted_grupo = (grupo or "").strip().upper()
-    wanted_materia = (materia or "").strip().upper()
+def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0) -> bool:
+    """Open the one row with this exact group AND subject, accents aside. Never the group with another subject."""
+    wanted_grupo, wanted_materia = normalized(grupo or ""), normalized(materia or "")
     if not wanted_grupo:  # an empty pattern would match every row
         log.error("No group to open in SEGA: write the course's group on its Overview page.")
         return False
@@ -174,10 +210,8 @@ def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0, *, 
 
     def read_rows():
         try:
-            return page.evaluate(
-                "() => Array.from(document.querySelectorAll('table tr'))"
-                ".map(tr => (tr.innerText || '').toUpperCase())"
-            )
+            return [normalized(text) for text in page.evaluate(
+                "() => Array.from(document.querySelectorAll('table tr')).map(tr => tr.innerText || '')")]
         except Exception:
             return []
 
@@ -187,30 +221,14 @@ def _open_group(page: Page, materia: str, grupo: str, timeout: float = 10.0, *, 
         page.wait_for_timeout(200)
         rows = read_rows()
 
-    if strict:
-        materia_rx = re.compile(rf"(?<!\w){re.escape(wanted_materia)}(?!\w)")
-        matches = [i for i, text in enumerate(rows) if grupo_rx.search(text) and materia_rx.search(text)]
-        if not wanted_materia or len(matches) != 1:
-            return False
-        target_idx = matches[0]
-    else:
-        target_idx = fallback_idx = None
-        for i, txt in enumerate(rows):
-            if not grupo_rx.search(txt):
-                continue
-            if not wanted_materia or wanted_materia in txt:
-                target_idx = i
-                break
-            if fallback_idx is None:
-                fallback_idx = i
-        if target_idx is None:
-            target_idx = fallback_idx
-    if target_idx is None:
+    materia_rx = re.compile(rf"(?<!\w){re.escape(wanted_materia)}(?!\w)")
+    matches = [i for i, text in enumerate(rows) if grupo_rx.search(text) and materia_rx.search(text)]
+    if not wanted_materia or len(matches) != 1:
         _shot(page, "sega_group_not_found")
         return False
 
     try:
-        page.locator("table tr").nth(target_idx).click(timeout=5000)
+        page.locator("table tr").nth(matches[0]).click(timeout=5000)
     except Exception:
         return False
 
@@ -360,19 +378,19 @@ def simulated() -> bool:
 def dry_run_plan(sess, course, partial) -> dict:
     """What a dry run compares: the uploading value of every enrolled student's saved partial grade."""
     from sqlmodel import select
-    from musai.grading import weights
+    from musai.grading import freshness
     from musai.models import PartialGrade, Student, Enrollment
 
     names = {s.matricula: s.full_name for s in sess.exec(
         select(Student).join(Enrollment, Enrollment.student_id == Student.id)
         .where(Enrollment.course_id == course.id)).all()}
     computed: dict[str, float] = {}
-    binding = weights.current_binding(sess, partial)
+    outdated = freshness.outdated(sess, partial)
     for pg in sess.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id).join(
             Enrollment, Enrollment.student_id == PartialGrade.student_id).where(
                 Enrollment.course_id == course.id)).all():
-        if not weights.matches_computation(pg, binding):
-            raise RuntimeError("Recompute grades with the current weights and activity mappings before reviewing SEGA.")
+        if pg.student_id in outdated:
+            raise RuntimeError("Recompute grades with the current marks, weights and activities before reviewing SEGA.")
         st = sess.get(Student, pg.student_id)
         if st:
             computed[st.matricula] = pg.sega_value  # curved/overridden value that uploads
@@ -449,7 +467,7 @@ def _read_sega(plan: dict, user: str, pwd: str, *, headless: bool, with_state: b
     ensure_subprocess_capable_loop()  # see musai/automation/_loop.py
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)
-        page = browser.new_context().new_page()
+        page = sega_context(browser).new_page()
         try:
             _login(page, base_url, user, pwd)
             _go_to_group_list(page, base_url)

@@ -784,6 +784,19 @@ def _quiz_settings_target(action, snapshot, *, allow_authoring):
     action.affected = [{"id": quiz["id"], "name": quiz["name"]} for quiz in matches]
 
 
+def _show_real_tab(action, item, snapshot):
+    """The card says where the activity really is. A request that named another tab is refused, never corrected.
+
+    The model's own `section` used to be printed: "Remove Tarea 1 · Tab “Parcial 1”" deleted the one in Parcial 2
+    (December 22, 2026)."""
+    tab = next((tab for tab in snapshot["sections"] if tab["id"] == item.get("section")), None)
+    asked = (action.section or "").strip()
+    if tab and asked and asked.casefold() != tab["name"].casefold() and asked != f"section:{tab['id']}":
+        raise ReviewError("The activity I found is in a different tab from the one you named. Say its name and its "
+                          "tab as they appear in Moodle.")
+    action.section, action.section_id = (tab["name"], tab["id"]) if tab else (None, None)
+
+
 def _resolve_edit(action, snapshot):
     if action.kind in ("hide", "show", "remove"):
         if not snapshot.get("introduction_authoring"):
@@ -796,9 +809,11 @@ def _resolve_edit(action, snapshot):
             if action.kind == "remove" and tab["modules"]:
                 raise ReviewError("Only an empty tab can be removed. Remove its activities first.")
             action.affected = [{"id": tab["id"], "name": tab["name"], "type": "section"}]
+            action.section = action.section_id = None  # the tab is the target itself
         else:
             item = _unique(target, "activity:", snapshot.get("activities", []), "Choose one identifiable activity.")
             action.affected = [{"id": item["id"], "name": item["name"], "module": item["module"], "type": "activity"}]
+            _show_real_tab(action, item, snapshot)
         if action.kind in ("hide", "show"):
             current = next((s["visible"] for s in snapshot["sections"] if s["id"] == action.affected[0]["id"])
                            if action.affected[0]["type"] == "section" else
@@ -820,6 +835,8 @@ def _resolve_edit(action, snapshot):
             raise ReviewError("Choose one identifiable activity in this course to back up.")
         item = matching[0]
         action.affected = [{"id": item["id"], "name": item["name"], "module": item["module"]}]
+        listed = next((row for row in snapshot.get("activities", []) if row["id"] == item["id"]), item)
+        _show_real_tab(action, listed, snapshot)
         action.name = None
         return
     if action.kind == "move_tab":
@@ -848,6 +865,8 @@ def _resolve_edit(action, snapshot):
         home = _unique(f"section:{quiz['section']}", "section:", sections, "Moodle did not identify the quiz's tab.")
         neighbours = [q for q in snapshot["quizzes"] if q["section"] == quiz["section"]]
         targets = [quiz]
+        if action.kind == "remove_quiz":
+            _show_real_tab(action, quiz, snapshot)
         if action.kind == "move_quiz":
             before = _unique(action.before, "quiz:", neighbours, "Choose a destination quiz in the same tab.")
             if before["id"] == quiz["id"]:

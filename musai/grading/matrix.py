@@ -11,8 +11,8 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from musai.grading import gradebook_changes, weights
-from musai.grading.engine import ActivityResult, pct_to_10
+from musai.grading import freshness, gradebook_changes, weights
+from musai.grading.engine import ActivityResult, one_decimal, pct_to_10
 from musai.models import Activity, Course, Enrollment, Partial, PartialGrade, Student
 from musai.sega_periods import is_special_period
 
@@ -144,10 +144,10 @@ def build_grade_matrix(sess: Session, course: Course, *, partials=None, activiti
             total_pct, components, _ = block["plan"].breakdown(results)
             exact = pct_to_10(total_pct) if total_pct is not None else None
             persisted = partial_grades.get((student.id, partial.id))
-            current = persisted is not None and weights.matches_computation(persisted, block["binding"])
             bonus = block["plan"].earned_bonus(results)
+            current = persisted is not None and freshness.matches(persisted, block["binding"], exact, bonus)
             final = persisted.sega_value if current else (
-                round(min(10.0, exact + bonus), 1) if exact is not None else None)
+                one_decimal(min(10.0, exact + bonus)) if exact is not None else None)
             row_partials.append({
                 "partial": partial,
                 "cells": cells,
@@ -163,9 +163,9 @@ def build_grade_matrix(sess: Session, course: Course, *, partials=None, activiti
         first_three = [p["final"] for p in row_partials[:3]]
         course_final = None
         if len(first_three) == 3 and all(value is not None for value in first_three):
-            course_final = round(sum(
+            course_final = one_decimal(sum(
                 value * weight for value, weight in zip(first_three, COURSE_WEIGHTS)
-            ), 1)
+            ))
         rows.append({
             "student": student,
             "email": _student_email(student.matricula),

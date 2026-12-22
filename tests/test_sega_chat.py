@@ -257,7 +257,7 @@ def test_a_save_writes_todays_date_when_sega_has_none(sega_save):
     (call,) = saves
     assert call["operation"]["sega_date"] == TODAY and call["operation"]["origin"] == "chat"
     assert call["operation"]["planned"] == job["result"]["sega"]["values"]
-    assert call["write_date"] and not call["preserve_date"] and call["expected_date"] == "" and call["strict"]
+    assert call["write_date"] and not call["preserve_date"] and call["expected_date"] == ""
     assert call["user"] == "synthetic-user" and call["replacement_baseline"] is None
 
     shown = client.get(f"/courses/{course_id}/content-assistant/{job['id']}/sega/save/{save['id']}").text

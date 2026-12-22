@@ -10,16 +10,16 @@ from musai import jobs
 from musai.ai import gemini
 from musai.assistant import course_grading
 from musai.db import engine
-from musai.grading import queue, quiz_drafts
+from musai.grading import queue, quiz_drafts, quiz_writer, status
 from musai.models import Activity
 from musai.web.app import app  # noqa: F401  (registers the routes first)
-from musai.web import routes_content, routes_grader
+from musai.web import routes_content, routes_course, routes_grader
 from musai.assistant import course_reader
 from tests.test_content_assistant import wait
 from tests.test_course_questions import REAL_ROUTE  # the real router, captured before conftest stubs it
 from tests.test_grading_queue import course_queue  # noqa: F401  (fixture)
 
-PLAN = {"full_name": "John Doe", "proposed_grade": 8.5, "maximum_points": 10, "proposed_feedback": "Good work."}
+PLAN = {"full_name": "John Doe", "matricula": "684215", "proposed_grade": 8.5, "maximum_points": 10, "proposed_feedback": "Good work."}
 
 
 @pytest.mark.parametrize("prompt", ["Grade the Examen Extraordinario 1", "califica el quiz 2",
@@ -50,7 +50,7 @@ def test_the_chat_previews_grading_and_saves_only_after_the_second_confirmation(
     _drafts(monkeypatch, calls)
     job = _ask(client, professor, course, "Grade the Examen Extraordinario 1 only for student John Doe.")
     result = job["result"]
-    assert result["route"] == "grading" and calls == [(quiz.id, "John Doe", False)]
+    assert result["route"] == "grading" and calls == [(quiz.id, "John Doe", True)]  # with what saving needs
     card = result["grading"]
     text = result["answer"]["text"]
     assert "**Grading preview.** Nothing is saved in Moodle yet." in text and "Only for John Doe." in text
@@ -67,20 +67,54 @@ def test_the_chat_previews_grading_and_saves_only_after_the_second_confirmation(
     apply = f"/courses/{course.id}/content-assistant/{job['id']}/grading/apply"
     csrf = routes_content._csrf(professor.id, course.id)
     started = []
-    monkeypatch.setattr(routes_grader, "_start_queue", lambda professor, course, targets, student, *, apply, origin:
-                        started.append((targets, student, apply, origin)) or 77)
+    monkeypatch.setattr(routes_grader, "_start_queue",
+                        lambda professor, course, targets, student, *, apply, origin, approved:
+                        started.append((targets, student, apply, origin, approved)) or 77)
     assert client.post(apply, data={"csrf": "nope", "confirm_grading": "save"}).status_code == 403
     assert client.post(apply, data={"csrf": csrf}).status_code == 409  # no second confirmation
     assert not started
     done = client.post(apply, data={"csrf": csrf, "confirm_grading": "save"}, headers={"HX-Request": "true"})
     assert done.status_code == 200 and "data-grading-started" in done.text
-    assert started == [({quiz.id: ("draft", 81, "quiz")}, "John Doe", True, "assistant")]
+    assert started == [({quiz.id: ("draft", 81, "quiz")}, "John Doe", True, "assistant",
+                        {quiz.id: {"plans": [PLAN], "unavailable": []}})]
     after = jobs.get(job["id"], owner=professor.email)["result"]
     assert after["grading"]["applied"] == 77
     assert after["proposal"]["memo"].startswith("Grading confirmed, saving the marks in Moodle:")
     # Once used, the card cannot start a second run.
     assert client.post(apply, data={"csrf": csrf, "confirm_grading": "save"}).status_code == 409
     assert len(started) == 1
+
+
+def test_saving_puts_the_previewed_marks_in_moodle_and_never_grades_again(course_queue, monkeypatch):  # noqa: F811
+    """The AI answers a little differently each time, and work arrives in between: what was seen is what is saved."""
+    client, professor, course, quiz, _ = course_queue
+    drafted, saved = [], []
+    _drafts(monkeypatch, drafted)
+    monkeypatch.setattr(quiz_writer, "save_marks", lambda course, activity, identity, plans, on_step:
+                        saved.extend(plans) or {"saved": plans, "uncertain": 0})
+    monkeypatch.setattr(routes_course, "_gradebook_work", lambda *args, **kwargs: {
+        "ok": True, "matched_activity_ids": [quiz.id], "captured_students": {quiz.id: ["684215"]}})
+    monkeypatch.setattr(status, "read", lambda *args, **kwargs: {})
+    job = _ask(client, professor, course, "Grade the Examen Extraordinario 1")
+    monkeypatch.setattr(quiz_drafts, "draft", lambda *args, **kwargs: pytest.fail("must not grade again"))
+    page = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
+    assert "Save these marks in Moodle." in page
+    done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/grading/apply",
+                       data={"csrf": routes_content._csrf(professor.id, course.id), "confirm_grading": "save"},
+                       headers={"HX-Request": "true"})
+    assert done.status_code == 200
+    run = wait(professor.email, kind=routes_grader.QUEUE_KIND)
+    assert run["params"]["live_grading"] and saved == [PLAN]
+    assert run["result"]["activities"][str(quiz.id)]["state"] == "moodle_captured"
+
+
+def test_a_preview_without_what_saving_needs_must_be_asked_again(course_queue, monkeypatch):  # noqa: F811
+    client, professor, course, _quiz, _ = course_queue
+    _drafts(monkeypatch, [], plans=({key: value for key, value in PLAN.items() if key != "matricula"},))
+    job = _ask(client, professor, course, "Grade the Examen Extraordinario 1")
+    refused = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/grading/apply",
+                          data={"csrf": routes_content._csrf(professor.id, course.id), "confirm_grading": "save"})
+    assert refused.status_code == 409 and "Ask again" in refused.text
 
 
 def test_a_changed_activity_refuses_the_saved_preview(course_queue, monkeypatch):  # noqa: F811

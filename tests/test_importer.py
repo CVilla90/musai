@@ -56,7 +56,7 @@ class TestLoadGradebook:
     def test_returns_dataframe(self):
         df = load_gradebook(SAMPLE_ODS)
         assert not df.empty
-        assert list(df.columns) == ["matricula", "activity", "pct"]
+        assert list(df.columns) == ["matricula", "activity", "pct", "blank"]
 
     def test_matricula_are_digits(self):
         df = load_gradebook(SAMPLE_ODS)

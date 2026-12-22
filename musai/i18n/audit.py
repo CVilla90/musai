@@ -228,7 +228,9 @@ def python_strings() -> set[str]:
     out |= set(gradebook_workbook.MARK_LABELS.values())
     out.add(inbox.UNAVAILABLE)
     out |= job_messages()
+    from musai.automation import sega_writer
     from musai.coursebuild import content_agent
+    out.add(sega_writer.SavePaused.MESSAGE)
     out.add(content_agent.InvalidProposal.MESSAGE)
     out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)
     out.add(content_agent.TITLES_NUMBERED)  # raised through super().__init__, which the scan skips
@@ -261,7 +263,7 @@ JOB_MESSAGE_MODULES = (
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",
                   "HTTPException", "MappingError", "progress", "_unique", "PictureRefused",
-                  "FileRefused", "DateError", "translate", "Question", "explain", "SavePaused"}
+                  "FileRefused", "DateError", "translate", "Question", "explain"}
 #: Elsewhere, only these calls' `error=` reach a page: the Course Assistant's mapping review.
 _ERROR_PAGES = {"musai/web/routes_course.py": {"_mapping_page"}}
 

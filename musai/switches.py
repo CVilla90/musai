@@ -59,4 +59,4 @@ def on(name: str) -> bool:
         return True
     from musai.desktop import account
 
-    return name not in account.told().get("off", ())
+    return name not in (account.told().get("off") or ())

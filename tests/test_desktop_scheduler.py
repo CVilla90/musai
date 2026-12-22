@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlmodel import Session, select
 
-from musai import jobs
+from musai import jobs, switches
 from musai.coursedates import late_windows, scheduled_grading
 from musai.db import engine
 from musai.desktop import preferences, scheduler as desk, win
@@ -241,3 +241,19 @@ def test_one_bad_look_does_not_end_the_scheduler(app, monkeypatch):
     monkeypatch.setattr(desk, "PAUSE", 0.01)
     app.run()
     assert len(looks) == 2
+
+
+def test_the_owners_switch_stops_scheduled_work_and_nothing_is_lost(world, app, monkeypatch):
+    """Asked, approved or light: while the cloud says stop, nothing starts. Afterwards it asks again."""
+    stopped = {switches.SCHEDULED}
+    monkeypatch.setattr(switches, "on", lambda name: name not in stopped)
+    run_id = world.run()
+    stopped.clear()
+    app.step()
+    assert app.start_now([f"grade:{run_id}"]) == 1
+    stopped.add(switches.SCHEDULED)
+    world.late(index=1, period=None)
+    assert app.step() is False and world.log == [] and app.waiting() == []
+    stopped.clear()
+    app.step()
+    assert f"grade:{run_id}" not in world.log and [task.id for task in app.waiting() if task.kind == desk.GRADE] == [run_id]

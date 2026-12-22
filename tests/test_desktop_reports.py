@@ -64,7 +64,7 @@ def test_the_apps_side_of_the_switches(monkeypatch):
     monkeypatch.setattr(sega_writer, "_browser_scope", lambda *a: pytest.fail("SEGA was opened"))
     with pytest.raises(sega_writer.SaveRefused, match="paused for everyone"):
         sega_writer._save_operation({}, "", "", actor="", headless=True, session=None, replacement_baseline=None, preserve_date=False)
-    saved["off"] = []
+    saved["off"] = None  # an answer without the switches stops nothing
     assert scheduled_work.enabled() is True and account.status() == "ok"
     saved["minimum"] = "99.0.0"
     assert account.status() == "outdated" and account.signed_in() is None
@@ -130,7 +130,7 @@ print(json.dumps(out))
 
 def test_the_clouds_side(tmp_path):
     seen = start("cloud", CLOUD, tmp_path, DATABASE_URL="sqlite:///./cloud.db", SESSION_SECRET="s" * 40, ADMIN_EMAIL="owner@uach.mx",
-                 GEMINI_API_KEY="x", GOOGLE_CLIENT_ID="x", GOOGLE_CLIENT_SECRET="y", ADMIN_PASSWORD="p" * 20)
+                 GEMINI_API_KEY="x", GOOGLE_CLIENT_ID="x", GOOGLE_CLIENT_SECRET="y", ADMIN_PANEL_PASSWORD_HASH="x")
     assert seen["read"] == [[9, 7], [9, 7]]
     jobs, events = seen["rows"]
     assert len(jobs) == 1 and jobs[0][:3] == ["ana@uach.mx", "course_backup", "failed"] and jobs[0][3] < 2999

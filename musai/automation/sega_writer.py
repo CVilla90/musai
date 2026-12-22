@@ -56,6 +56,8 @@ class SaveRefused(RuntimeError):
 class SavePaused(SaveRefused):
     """The owner stopped SEGA saves in every app (`musai/switches.py`)."""
 
+    MESSAGE = "Saving grades in SEGA is paused for everyone right now. Nothing was saved."
+
 
 def _partition_computed(computed: dict[str, float], statuses: dict[str, str]) -> tuple[dict, list[str]]:
     """Split the complete Moodle plan into active SEGA rows and deactivated skips."""
@@ -516,7 +518,7 @@ def _save_operation(operation, user, password, *, actor, headless, session, repl
     `keep_existing_date` (scheduled saves, the owner, December 20, 2026): when SEGA already has a date, it
     stays, whatever the operation's date; the operation's date is written only when SEGA has none."""
     if not switches.on(switches.SEGA):
-        raise SavePaused("Saving grades in SEGA is paused for everyone right now. Nothing was saved.")
+        raise SavePaused(SavePaused.MESSAGE)
     write_date = write_date or scheduled
 
     def open_exact_group(page):

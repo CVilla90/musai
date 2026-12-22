@@ -1,0 +1,20 @@
+# The small cloud (MUSAI_MODE=cloud): the public page, sign-in, admin and the Gemini relay.
+# No browser, spreadsheets, PDFs or pictures: fewer packages make it wake up faster.
+# Versions match requirements.txt; tests/test_run_modes.py keeps them the same.
+fastapi==0.133.1
+starlette==1.10.0
+uvicorn[standard]==0.32.1
+python-multipart==0.0.34
+jinja2==3.1.6
+markdown-it-py==3.0.0
+sqlmodel==0.0.22
+alembic==1.14.0
+psycopg2-binary==2.9.10
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+authlib==1.9.11
+itsdangerous==2.2.0
+cryptography==51.0.1
+httpx==0.28.1
+anyio==4.16.0
+certifi==2026.11.20

@@ -51,6 +51,29 @@ def test_the_cloud_serves_no_courses_and_loads_nothing_heavy(tmp_path):
     assert not [path for path in seen["paths"] if path.startswith(("/course", "/settings", "/webhook", "/cockpit", "/work"))]
 
 
+def test_the_clouds_packages_are_the_web_apps_same_versions():
+    def pins(name):
+        lines = (PROJECT / name).read_text(encoding="utf-8").splitlines()
+        return {line.strip() for line in lines if "==" in line and not line.startswith("#")}
+
+    assert pins("requirements-cloud.txt") < pins("requirements.txt")
+    assert not [pin for pin in pins("requirements-cloud.txt") if pin.startswith(("playwright", "pandas", "pillow", "pypdfium2"))]
+
+
+def test_the_measuring_page_is_only_in_the_cloud_and_locked(tmp_path):
+    seen = start("cloud", """
+import json
+from fastapi.testclient import TestClient
+from musai.web.app import app
+with TestClient(app) as client:
+    print(json.dumps([client.post("/probe?wait=0", content=b"x", headers=headers).status_code
+                      for headers in ({}, {"x-probe-key": "wrong"})]))
+""", tmp_path, DATABASE_URL="sqlite:///./cloud.db")
+    assert seen == [404, 404]
+    from musai.web.app import app
+    assert "/probe" not in {getattr(route, "path", "") for route in app.routes}
+
+
 def test_the_desktop_app_writes_only_in_its_data_folder(tmp_path):
     here, data = tmp_path / "somewhere else", tmp_path / "José Núñez 100% #1" / "MUSAI-data"
     here.mkdir()

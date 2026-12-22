@@ -476,6 +476,11 @@ if paths.MODE != paths.CLOUD:
                   routes_recovery, routes_messages, routes_special_exams):
         app.include_router(pages.router)
 
+if paths.MODE == paths.CLOUD:
+    from musai.web import routes_probe
+
+    app.include_router(routes_probe.router)
+
 if paths.MODE == paths.DESKTOP:
     from musai.web import routes_desktop
 

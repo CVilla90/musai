@@ -107,7 +107,9 @@
   {% for course in courses %}
   {% set host = moodle_course_host(course) %}
   <li>
-    <a href="/courses/{{ course.id }}" class="course-card">
+    {# 150° apart: twelve different hues, and the cards beside or below each other never look alike.
+       From the id, so a course keeps its color when the list is filtered. #}
+    <a href="/courses/{{ course.id }}" class="course-card tone" style="--h:{{ (100 + course.id * 150) % 360 }}">
       <div class="course-card-title">
         <span class="course-code">{{ course.group_code }}</span>
         {{ icon("next") }}

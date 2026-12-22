@@ -15,6 +15,10 @@ body:has(> .workspace-bar) {
   --menu-active: var(--brand);
   --menu-ink: var(--accent-on);
 }
+/* A color to remember a tab or a course by. The template sets the hue (`style="--h:250"`, degrees
+   in OKLCH), and every hue gets the same strength, so none stands out more than another. */
+.tone { --tone: oklch(45% .1 var(--h)); }
+[data-theme="dark"] .tone { --tone: oklch(82% .11 var(--h)); }
 .nav-icon { flex: none; }
 #workspace-menu {
   display: flex;
@@ -62,7 +66,7 @@ body:has(> .workspace-bar) {
 }
 .menu-link .nav-icon { color: var(--muted); }
 .menu-link[data-feature="content"] { font-weight: 680; min-height: 3rem; }
-.menu-link[data-feature="content"] svg { color: var(--brand); stroke-width: 3.4; }
+.menu-link[data-feature="content"] svg { stroke-width: 3.4; }
 .menu-link:hover, #show-menu:hover, #hide-menu:hover, .workspace-bar summary:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--ink);
@@ -72,6 +76,10 @@ body:has(> .workspace-bar) {
   background: var(--menu-active);
   font-weight: 680;
 }
+.menu-link.tone .nav-icon { color: var(--tone); }
+.menu-link.tone:hover { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+.menu-link.tone[aria-current] { background: color-mix(in srgb, var(--tone) 17%, var(--menu-paper)); color: var(--tone); }
+[data-theme="campus"] .menu-link.tone[aria-current] { background: var(--menu-active); color: var(--menu-ink); }
 .menu-link[aria-current] .nav-icon { color: inherit; }
 [data-theme="campus"] .menu-link[aria-current] .nav-icon { color: #ffdf94; }
 .menu-caption {
@@ -261,21 +269,21 @@ main.course-page { max-width: 88rem; }
   height: 100%;
   min-height: 11rem;
   gap: .4rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 20%, var(--line));
   border-radius: var(--radius);
   padding: 1.2rem;
   overflow-wrap: anywhere;
   box-shadow: var(--shadow);
 }
 .course-card-title { justify-content: space-between; margin-bottom: .25rem; color: var(--muted); }
-.course-code { color: var(--brand-ink); font-weight: 680; font-size: .875rem; }
+.course-code { color: var(--tone); font-weight: 680; font-size: .875rem; }
 .course-card strong { font-size: 1.2rem; line-height: 1.25; font-weight: 650; letter-spacing: -.025em; }
 .course-card p { font-size: .875rem; color: var(--ink-soft); }
 .course-host { margin-top: auto; padding-top: .8rem; color: var(--muted); font-size: .8rem; gap: .45rem; }
 .course-host svg { width: 1rem; }
-.course-card:is(:hover, :focus-visible) { border-color: var(--brand); }
-.course-card:is(:hover, :focus-visible) .course-card-title { color: var(--brand-ink); }
+.course-card:is(:hover, :focus-visible) { border-color: var(--tone); }
+.course-card:is(:hover, :focus-visible) .course-card-title { color: var(--tone); }
 .course-empty { padding: 3rem 1rem; display: grid; justify-items: center; gap: 1rem; text-align: center; }
 .course-empty svg { width: 2rem; height: 2rem; color: var(--brand); }
 @media (min-width: 45rem) {

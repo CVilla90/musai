@@ -14,7 +14,7 @@
                      'language': t('Language'), 'install': t('Install app'), 'computer': t('This computer')} %}
 <nav class="account-tabs" aria-label="{{ t('Settings') }}">
   {% for key in tabs %}
-  <a href="/settings?tab={{ key }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
+  <a href="/settings?tab={{ key }}" class="tone" style="--h:{{ {'passwords': 35, 'moodle': 250, 'usage': 140, 'language': 325, 'install': 85, 'computer': 190}[key] }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
   {% endfor %}
 </nav>
 

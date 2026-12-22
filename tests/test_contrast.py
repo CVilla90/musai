@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -162,3 +163,48 @@ def test_content_button_gradient_stops_have_contrast(theme):
     for foreground, background in pairs:
         actual = ratio(foreground, background)
         assert actual >= AA_NORMAL, f"{theme}: {foreground} on {background} is {actual:.2f}:1"
+
+
+# ── the color of each tab and course ─────────────────────────────────────────
+def _oklch(lightness: float, chroma: float, hue: float) -> tuple[float, ...]:
+    """sRGB, 0 to 1, as the browser paints `oklch()`."""
+    a, b = chroma * math.cos(math.radians(hue)), chroma * math.sin(math.radians(hue))
+    l, m, s = ((lightness + x * a + y * b) ** 3 for x, y in
+               ((.3963377774, .2158037573), (-.1055613458, -.0638541728), (-.0894841775, -1.2914855480)))
+    linear = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s,
+              -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+              -.0041960863 * l - .7034186147 * m + 1.7076147010 * s)
+    return tuple(min(1, max(0, 12.92 * c if c <= .0031308 else 1.055 * max(c, 0) ** (1 / 2.4) - .055)) for c in linear)
+
+
+def _hex(color) -> str:
+    return "#" + "".join(f"{round(c * 255):02x}" for c in color)
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_every_hue_of_a_tab_or_course_can_be_read(theme):
+    css = (TEMPLATES.parent / "ui_src" / "navigation.css").read_text(encoding="utf-8")
+    rule = r'\[data-theme="dark"\] \.tone' if theme == "dark" else r"\n\.tone"
+    lightness, chroma = re.search(rule + r" \{ --tone: oklch\((\d+)% (\.\d+) var\(--h\)\)", css).groups()
+    card = int(re.search(r"\.course-card \{[^}]*?background: color-mix\(in srgb, var\(--tone\) (\d+)%", css).group(1)) / 100
+    tab = int(re.search(r"\.menu-link\.tone\[aria-current\] \{ background: color-mix\(in srgb, var\(--tone\) (\d+)%", css).group(1)) / 100
+    colors = theme_palette(theme)
+    menu = colors["paper-sheen"] if theme == "dark" else "#faf4e8"
+    for hue in range(0, 360, 5):
+        tone = _oklch(int(lightness) / 100, float(chroma), hue)
+
+        def over(share, under):
+            return _hex(share * a + (1 - share) * b for a, b in zip(tone, _rgb(under)))
+
+        for text, back in ((_hex(tone), over(card, colors["surface"])), (colors["muted"], over(card, colors["surface"])),
+                           (colors["warning"], over(card, colors["surface"])),
+                           (_hex(tone), over(tab, menu)), (_hex(tone), over(tab, colors["paper"]))):
+            assert ratio(text, back) >= AA_NORMAL, f"{theme} hue {hue}: {text} on {back} is {ratio(text, back):.2f}:1"
+
+
+def test_neighboring_courses_get_different_colors():
+    formula = re.search(r"--h:\{\{ (.+?) \}\}", source("index.html")).group(1)
+    hues = [eval(formula.replace("course.id", str(number))) for number in range(1, 13)]  # noqa: S307  (our own template)
+    assert len(set(hues)) == 12
+    for step in (1, 2, 3):  # the card beside it, and the one below it in two or three columns
+        assert all(min(abs(a - b), 360 - abs(a - b)) >= 60 for a, b in zip(hues, hues[step:]))

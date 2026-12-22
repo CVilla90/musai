@@ -17,7 +17,7 @@
 {% set ADMIN_TABS = [('usage', t('Usage')), ('requests', t('Requests')), ('people', t('People')), ('settings', t('Settings'))] %}
 <nav class="account-tabs" aria-label="{{ t('Admin panel') }}">
   {% for key, label in ADMIN_TABS %}
-  <a href="/admin?tab={{ key }}"
+  <a href="/admin?tab={{ key }}" class="tone" style="--h:{{ {'usage': 140, 'requests': 85, 'people': 295, 'settings': 220}[key] }}"
      {% if tab == key %}aria-current="page"{% endif %}>{{ label }}{% if key == 'requests' and pending_count %} <span class="chip chip-warning ml-1">{{ pending_count }}</span>{% endif %}</a>
   {% endfor %}
 </nav>

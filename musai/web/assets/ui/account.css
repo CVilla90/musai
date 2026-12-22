@@ -30,6 +30,8 @@
 .account-tabs [aria-current], .account-page [hreflang][aria-current] {
   background: var(--accent-tint); color: var(--accent-deep); border-color: var(--accent-deep);
 }
+.account-tabs .tone:hover { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+.account-tabs .tone[aria-current] { background: color-mix(in srgb, var(--tone) 17%, var(--paper)); color: var(--tone); }
 .account-warning, .account-success {
   padding: .85rem 1rem; margin-bottom: 1rem; font-size: .92rem; border-radius: .85rem;
 }

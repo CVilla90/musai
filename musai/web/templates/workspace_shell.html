@@ -39,20 +39,20 @@
   {% block course_links %}{% endblock %}
   <nav class="menu-global" aria-label="{{ brand_name }}">
     {% if not cloud_app %}{# The cloud has no courses: only the owner's Admin. #}
-    <a href="/" class="menu-link"{% if not course and nav_section not in ('special-exams','settings','admin') %} aria-current="page"{% endif %}>
+    <a href="/" class="menu-link tone" style="--h:35"{% if not course and nav_section not in ('special-exams','settings','admin') %} aria-current="page"{% endif %}>
       {{ icon('courses') }} {{ t("Courses") }}
     </a>
-    <a href="/special-exams" class="menu-link"{% if nav_section == 'special-exams' %} aria-current="page"{% endif %}>{{ icon('exams') }} {{ t("Special Exams") }}</a>
+    <a href="/special-exams" class="menu-link tone" style="--h:295"{% if nav_section == 'special-exams' %} aria-current="page"{% endif %}>{{ icon('exams') }} {{ t("Special Exams") }}</a>
     {% endif %}
     {% if is_panel_owner(request) %}
-    <a href="/admin" class="menu-link"{% if nav_section == 'admin' %} aria-current="page"{% endif %}>{{ icon('admin') }} {{ t("Admin") }}</a>
+    <a href="/admin" class="menu-link tone" style="--h:250"{% if nav_section == 'admin' %} aria-current="page"{% endif %}>{{ icon('admin') }} {{ t("Admin") }}</a>
     {% elif desktop_app and desktop_owner() %}
-    <form method="post" action="/desktop/admin"><button class="menu-link w-full">{{ icon('admin') }} {{ t("Admin") }}</button></form>
+    <form method="post" action="/desktop/admin"><button class="menu-link tone w-full" style="--h:250">{{ icon('admin') }} {{ t("Admin") }}</button></form>
     {% endif %}
   </nav>
   {% if not cloud_app %}
   <div class="menu-bottom">
-    <a href="/settings" class="menu-link"{% if nav_section == 'settings' %} aria-current="page"{% endif %}>{{ icon('settings') }} {{ t("Settings") }}</a>
+    <a href="/settings" class="menu-link tone" style="--h:165"{% if nav_section == 'settings' %} aria-current="page"{% endif %}>{{ icon('settings') }} {{ t("Settings") }}</a>
   </div>
   {% endif %}
 </aside>

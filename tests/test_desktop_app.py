@@ -279,6 +279,7 @@ with TestClient(server.Lock(app, "key", 80), base_url="http://127.0.0.1:80", hea
                       post("/desktop/ask"), post("/desktop/ask", intent="start", back="home", task="grade:7")]
     out["asked"] = list(calls)
     out["settings"] = get("/settings?tab=computer").text
+    out["leaving_warns"] = "work-hold" in out["settings"] or "beforeunload" in out["settings"]
     out["saved"] = [post("/desktop/settings", dont_ask="yes"), preferences.read()["ask"],
                     post("/desktop/settings"), preferences.read()["ask"]]
     out["bad_keys"] = [post("/desktop/gemini-key", key=bad)[1] for bad in ("short", "x" * 30 + " y", "ñ" * 30)]
@@ -313,6 +314,7 @@ def test_the_desktop_pages(tmp_path):
     assert seen["answers"] == [[303, "/desktop/ask/done"]] * 3 + [[303, "/"]]
     assert seen["asked"] == [["grade:7", "late:8"], "later", "later", ["grade:7"]]  # no answer means later
     assert "ask for confirmation on scheduled tasks" in seen["settings"]
+    assert seen["leaving_warns"] is False  # work goes on whichever page is open
     assert seen["saved"][1::2] == [False, True] and all("notice" in saved[1] for saved in seen["saved"][::2])
     assert all("error" in address for address in seen["bad_keys"])
     assert "notice" in seen["key"][0] and seen["key"][1] == "A" * 39 and seen["key_hidden"]

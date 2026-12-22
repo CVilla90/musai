@@ -434,6 +434,7 @@
         document.body.addEventListener(name, disconnected);
       }
 
+      {% if not desktop_app %}{# On the desktop the work goes on whichever page is open: nothing to hold, nothing to warn about. #}
       const POLLING = '[hx-trigger^="every "], [hx-trigger*="delay:"]';
       const note = document.getElementById("keep-open");
       let holding = false;
@@ -474,6 +475,7 @@
         e.returnValue = "";   // browsers show their own "Leave site?" text
       });
       refresh();
+      {% endif %}
     })();
   </script>
   {% block body_extra %}{% endblock %}

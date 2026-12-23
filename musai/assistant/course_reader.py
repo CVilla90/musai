@@ -300,6 +300,13 @@ _SEGA_PREVIEW = re.compile(r"(?:c[oó]mo\s+(?:quedar\w*|se\s+ver\w*)|how\s+would
                            r".*\bsega\b", re.IGNORECASE)
 
 
+_ACTIVITY = r"(?:tareas?|quiz(?:zes)?|cuestionarios?|examen(?:es)?|ensayos?|foros?|homeworks?|assignments?|exams?|essays?|forums?)"
+#: "Dale 3 días más a la tarea 3", "give the essay two more days": the time goes to an activity, so to the whole group.
+#: The router read it now and then as one student's (December 23, 2026).
+_ACTIVITY_GETS_TIME = re.compile(rf"(?=.*\b(?:dias?|semanas?|horas?|tiempo|days?|weeks?|hours?|time)\b)"
+                                 rf"(?:dale\b.*\b(?:al|a la)\s+{_ACTIVITY}\b|give\s+(?:the\s+)?{_ACTIVITY}\b)")
+
+
 def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]:
     """`("question" | "dates" | "mapping" | "gradebook" | "partials" | "grading" | "weights" | "inbox" | "message"
     | "backup" | "restore" | "change", AiResult)`.
@@ -324,6 +331,8 @@ def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]
         return CHANGE, result
     if kind == PARTIALS and _SEGA_PREVIEW.search(prompt):
         return kind, result
+    if kind == QUESTION and _ACTIVITY_GETS_TIME.match(_plain(prompt)):
+        return DATES, result
     if kind in (DATES, MAPPING, GRADEBOOK, PARTIALS, GRADING, WEIGHTS, MESSAGE, BACKUP, RESTORE, HOME) and _asks(prompt):
         # "When does Parcial 2 close?" read as a date change by the fast model in 2 of 3 live runs:
         # a request that opens with an interrogative word asks about dates, where an activity

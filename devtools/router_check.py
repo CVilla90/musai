@@ -2,8 +2,8 @@
 
     python devtools/router_check.py        (about a minute; sends only these made-up requests to Gemini)
 
-Run it once per change: it is 336 paid requests on the owner's key, the same one professors use. Several runs in an
-afternoon reached the project's monthly spending cap (December 23, 2026).
+Every request is paid by the owner's key, the one professors use, under a monthly spending cap. While you work on one
+kind of request, name it (`router_check.py dates question`); run all of them once, at the end.
 
 `router_cases.json` holds every labelled request used since December 18, 2026. Add the ones you find wrong. A label
 is what today's router should answer; a request that only makes sense after another turn does not belong here.
@@ -22,8 +22,8 @@ from musai.assistant import course_reader  # noqa: E402
 
 def main() -> int:
     cases = json.loads((HERE / "router_cases.json").read_text(encoding="utf-8"))
-    pairs = [(prompt, kind) for kind, prompts in cases.items() for prompt in prompts]
-    with ThreadPoolExecutor(10) as pool:
+    pairs = [(prompt, kind) for kind, prompts in cases.items() for prompt in prompts if kind in (sys.argv[1:] or cases)]
+    with ThreadPoolExecutor(5) as pool:
         answers = list(pool.map(lambda pair: course_reader.route(pair[0]), pairs))
     if failed := sum(not result.ok for _, result in answers):
         reasons = sorted({str(result.reason) for _, result in answers if not result.ok})

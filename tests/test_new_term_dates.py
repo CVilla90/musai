@@ -11,7 +11,7 @@ import pytest
 from sqlmodel import Session
 
 from musai.ai import gemini
-from musai.assistant import course_dates
+from musai.assistant import course_dates, course_reader
 from musai.coursedates import current as moodle_dates
 from musai.coursedates import editor
 from musai.db import engine
@@ -19,6 +19,8 @@ import musai.web.app  # noqa: F401  (register routes before importing their modu
 from musai.web import routes_dates
 from tests.test_course_dates_chat import _dated_chat, course_already_read  # noqa: F401  (fixture)
 from tests.test_dates_from_moodle import _course_with_readings, _raw, _readings
+
+REAL_ROUTE = course_reader.route  # conftest replaces it in every test
 
 REGULAR = ("PARCIAL 1", "PARCIAL 2", "EXAMEN FINAL ORDINARIO")
 TERMS = [{"key": key, "label": key.title(), "special": False} for key in REGULAR] + [
@@ -299,3 +301,16 @@ def test_one_students_extra_days_never_move_the_whole_group(monkeypatch):
 ])
 def test_only_students_the_professor_named_are_singled_out(words, prompt, only_some):
     assert course_dates.singled_out(words, prompt) is only_some
+
+
+@pytest.mark.parametrize("prompt, kind", [
+    ("dale 3 días más a la tarea 3", "dates"), ("give the essay two more days", "dates"), ("Dale más tiempo al quiz 2", "dates"),
+    ("dale 3 días más a Pedro en la tarea 3", "question"), ("give Ana two more days on the essay", "question"),
+    ("dale otro título a la tarea 3", "question"),
+])
+def test_days_given_to_an_activity_are_for_the_group(monkeypatch, prompt, kind):
+    from musai.ai import gemini
+    from musai.ai.gemini import AiResult
+
+    monkeypatch.setattr(gemini, "generate", lambda **asked: AiResult(ok=True, text='{"kind": "question"}'))
+    assert REAL_ROUTE(prompt)[0] == kind

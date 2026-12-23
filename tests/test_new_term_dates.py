@@ -156,6 +156,8 @@ def test_weekly_homework_makes_a_period_of_all_its_weeks():
     """The first week used to be the whole period, so "grade Parcial 1 when it closes" meant after one week."""
     weeks = [(datetime(2026, 8, 10) + timedelta(weeks=n), datetime(2026, 8, 16, 23, 55) + timedelta(weeks=n)) for n in range(5)]
     assert moodle_dates._window_pair(weeks, (None, None)) == (weeks[0][0], weeks[-1][1])
+    # Two homeworks are weekly too (found in a live try, December 23, 2026: only the first counted).
+    assert moodle_dates._window_pair(weeks[:2], (None, None)) == (weeks[0][0], weeks[1][1])
     shared = [weeks[0]] * 3 + [weeks[1]]
     assert moodle_dates._window_pair(shared, (None, None)) == weeks[0]  # most of them share one: that is the period
 

@@ -200,10 +200,10 @@ def _most_common(pairs: list) -> Optional[tuple]:
 
 
 def _span(pairs: list) -> Optional[tuple]:
-    """From the first opening to the last close, when no window is shared by most of these activities: weekly
-    homework made the first week the whole period, so "grade Parcial 1 when it closes" meant after a week."""
+    """From the first opening to the last close, when no window is shared by more than half of these activities:
+    weekly homework made the first week the whole period, so "grade Parcial 1 when it closes" meant after a week."""
     full = [pair for pair in pairs if pair[0] and pair[1] and pair[0] < pair[1]]
-    if len(full) < 2 or 2 * max(Counter(full).values()) >= len(full):
+    if len(full) < 2 or 2 * max(Counter(full).values()) > len(full):
         return None
     return min(pair[0] for pair in full), max(pair[1] for pair in full)
 

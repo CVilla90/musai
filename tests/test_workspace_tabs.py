@@ -114,8 +114,9 @@ def test_the_choice_belongs_to_one_professor(work):
 
 
 def test_every_tab_has_its_own_color():
-    hues = sorted(workspace_tabs.HUES[key] for key in (*workspace_tabs.CORE, *workspace_tabs.OPTIONAL))
-    assert len(hues) == 11
+    keys = (*workspace_tabs.CORE, *workspace_tabs.OPTIONAL)
+    hues = sorted(workspace_tabs.HUES[key] for key in keys if key != "content")  # the Assistant wears the logo's blue
+    assert len(keys) == 11 and len(hues) == 10
     assert all(b - a >= 20 for a, b in zip(hues, hues[1:])) and hues[0] + 360 - hues[-1] >= 20
     assert set(course_history.HUES) == set(course_history.LABELS)
 

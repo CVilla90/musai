@@ -27,7 +27,7 @@ LISTED = 60
 #: The kinds of event, each with its color on the History tab: the hue of the tab where that work lives.
 CONTENT, DATES, GRADES, SEGA, MESSAGES, BACKUPS, SCHEDULE = (
     "content", "dates", "grades", "sega", "messages", "backups", "schedule")
-HUES = {CONTENT: 35, SCHEDULE: 325, GRADES: 140, SEGA: 220, DATES: 295, MESSAGES: 0, BACKUPS: 65}
+HUES = {CONTENT: 255, SCHEDULE: 325, GRADES: 140, SEGA: 220, DATES: 295, MESSAGES: 0, BACKUPS: 65}
 
 #: Every sentence, in English. The names in braces are data (a student, an activity, a period).
 SAY = {

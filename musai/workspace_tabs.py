@@ -19,7 +19,8 @@ OPTIONAL = ("overview", "activities", "weights", "dates", "grades", "gradebook",
 
 #: Each tab's color, as a hue in degrees, close to the color of the page it opens. Professors learn a tab by
 #: its color, so a hue never changes once it has shipped, and no two tabs of the menu are closer than 20°.
-HUES = {"content": 35, "scheduled": 325, "history": 162, "overview": 255, "activities": 185, "weights": 100,
+#: The Course Assistant is the exception: its icon is the logo, so it wears the logo's blue, next to Overview's.
+HUES = {"content": 255, "scheduled": 325, "history": 162, "overview": 255, "activities": 185, "weights": 100,
         "dates": 295, "grades": 140, "gradebook": 220, "transfer": 65, "messages": 0}
 
 

@@ -40,9 +40,9 @@
   --muted: #6F685E;
   /* The mark can be brighter than the same hue used for small text. */
   --mark: #3F74CB;
-  --brand: #BE391E;
-  --brand-ink: #AC321B;
-  --brand-tint: #FFF0E5;
+  --brand: #2F62B5;
+  --brand-ink: #28559F;
+  --brand-tint: #E8F0FB;
   --wordmark-ai-base: #26211F;
   --wordmark-ai-gold: #823D13;
   --accent-on: #FFFFFF;
@@ -75,9 +75,9 @@
   --ink-soft: #DBDAD6;
   --muted: #BDBDB9;
   --mark: #8FB9F0;
-  --brand: #FF8966;
-  --brand-ink: #FF9777;
-  --brand-tint: #432F2B;
+  --brand: #8FB9F0;
+  --brand-ink: #A6C8F5;
+  --brand-tint: #2B3644;
   --wordmark-ai-base: #FAF6ED;
   --wordmark-ai-gold: #F7CF81;
   --accent-on: #1C1D1F;

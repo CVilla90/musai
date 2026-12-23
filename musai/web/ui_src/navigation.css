@@ -3,7 +3,7 @@ body:has(> .workspace-bar) {
   --menu-width: clamp(16rem, 19.5vw, 18.25rem);
   --gutter: clamp(1rem, 3vw, 3.75rem);
   --menu-paper: #faf4e8;
-  --menu-active: #ffe3d2;
+  --menu-active: #dce8fa;
   --menu-ink: var(--brand-ink);
 }
 [data-theme="dark"] body:has(> .workspace-bar) {

@@ -17,8 +17,8 @@ from musai.desktop import database
 
 #: The migration each released desktop version shipped with. Add one line per release: the test
 #: below then proves that version's data still updates. The first, from December 13, 2026, stands in
-#: as an older database; beta.1 to beta.6 shipped with the second.
-RELEASED = ("a3b4c5d6e7f8", "d6e7f8a9b0c1")
+#: as an older database; beta.1 to beta.6 shipped with the second, beta.7 with the third.
+RELEASED = ("a3b4c5d6e7f8", "d6e7f8a9b0c1", "e7f8a9b0c1d2")
 
 
 @pytest.fixture(autouse=True)

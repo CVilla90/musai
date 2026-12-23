@@ -74,7 +74,7 @@ def update_progress():
 def install_update(request: Request):
     """Close, install the version that is ready and open again. Works signed out too: an app that is
     too old lets nobody in. The local server's lock is what guards it."""
-    if jobs.any_alive():
+    if control.working():
         return _settings(error="MUS+AI is working on something now. Wait for it to finish, then update.")
     if updates.restart():
         control.quit_app()
@@ -208,6 +208,18 @@ def save_gemini_key(request: Request, key: str = Form(""), intent: str = Form("s
     if not keys.save_gemini(key):
         return _settings(error="Windows did not allow this change.")
     return _settings("Your Gemini key was saved on this computer.")
+
+
+@router.post("/other-computers")
+def sign_out_others(request: Request):
+    _professor(request)
+    try:
+        count = account.sign_out_others()
+    except account.Unreachable:
+        count = None
+    if count is None:
+        return _settings(error="Your other computers could not be signed out. Check your internet connection and try again.")
+    return _settings("Your other computers are signed out." if count else "Your account isn't open on any other computer.")
 
 
 @router.post("/delete", response_class=HTMLResponse)

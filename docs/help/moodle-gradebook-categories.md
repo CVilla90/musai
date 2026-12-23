@@ -15,7 +15,7 @@ In the course choose **Calificaciones**, open the menu at the top left and choos
 1. Press **Añadir** → **Añadir categoría**. Name it, for example *Parcial 1* or *Exams*, and save.
 2. Put each activity in its category. The easiest way is in the activity itself: **Configuración** → **Calificación** → **Categoría de calificación**.
 3. Choose how the course adds up. On the course's row, open the menu under **Acciones**, press **Editar categoría** and set **Cálculo total (agregación)** to **Media ponderada de calificaciones**.
-4. Write each category's percentage in the **Ponderaciones** column and press **Guardar cambios**.
+4. Write each category's percentage in the **Ponderaciones** column as a plain number, such as 30, 30 and 40, and press **Guardar cambios**.
 
 ## Mind this
 

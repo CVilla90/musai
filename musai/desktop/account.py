@@ -285,6 +285,12 @@ def admin_address() -> str:
     return f"{settings.cloud_url}/app/admin?ticket={answer['ticket']}" if code == 200 else ""
 
 
+def sign_out_others() -> int | None:
+    """Sign out this professor's other computers. How many there were, or None when the server didn't do it."""
+    code, answer = call("/app/signout-others", {}, key=(_read() or {}).get("key", ""))
+    return answer["computers"] if code == 200 else None
+
+
 def sign_out() -> None:
     saved = _read()
     _keep(None)

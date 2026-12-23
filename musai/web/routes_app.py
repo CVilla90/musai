@@ -203,6 +203,21 @@ def sign_out(request: Request):
     return {"ok": True}
 
 
+@router.post("/signout-others")
+def sign_out_others(request: Request):
+    """For a lost, sold or shared computer: every key of this professor stops working, except the one that asks."""
+    with Session(engine) as sess:
+        device, professor = device_of(sess, request)
+        count = sess.execute(update(DesktopDevice).where(
+            DesktopDevice.professor_id == professor.id, DesktopDevice.id != device.id,
+            DesktopDevice.revoked_at.is_(None), DesktopDevice.secret_hash.is_not(None),
+        ).values(revoked_at=datetime.utcnow())).rowcount
+        audit.log(sess, "app.signed_out_others", actor=professor.email, target=f"device:{device.id}", dry_run=False,
+                  detail={"computers": count})
+        sess.commit()
+    return {"computers": count}
+
+
 @router.post("/admin-link")
 def admin_link(request: Request):
     """One use, one minute: opens Admin in the owner's app. Admin still asks for its password."""

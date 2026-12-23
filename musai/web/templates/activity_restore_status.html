@@ -46,8 +46,8 @@
     <div><dt class="text-muted">{{ t('Backup file') }}</dt><dd>{{ upload.filename }}</dd></div>
     <div><dt class="sr-only">{{ t('Quiz title') }}</dt><dd class="font-semibold">{{ upload.title }}</dd></div>
     <div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Quiz slots') }}</dt><dd>{{ upload.slots }}</dd></div>
-    {% if upload.timeopen %}<div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Opens') }}</dt><dd>{{ upload.timeopen }}</dd></div>{% endif %}
-    {% if upload.timeclose %}<div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Closes') }}</dt><dd>{{ upload.timeclose }}</dd></div>{% endif %}
+    {% if upload.timeopen %}<div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Opens') }}</dt><dd>{{ upload.timeopen | short_moment }}</dd></div>{% endif %}
+    {% if upload.timeclose %}<div class="flex flex-wrap justify-between gap-x-2"><dt class="text-muted">{{ t('Closes') }}</dt><dd>{{ upload.timeclose | short_moment }}</dd></div>{% endif %}
   </dl>
   {% endif %}
   {{ target() }}

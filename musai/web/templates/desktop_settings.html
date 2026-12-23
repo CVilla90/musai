@@ -41,6 +41,14 @@
 </section>
 
 <section class="card-flat account-panel max-w-2xl mb-5">
+  <h2 class="font-semibold text-ink">{{ t("Your other computers") }}</h2>
+  <p class="text-sm text-muted mt-1">{{ t("Did you lose or change a computer? This signs MUS+AI out of every computer except this one. The others notice the next time they have internet. What is already saved on them stays there, so change your Moodle and SEGA passwords too if one was stolen.") }}</p>
+  <form method="post" action="/desktop/other-computers" class="mt-3">
+    <button type="submit" class="btn btn-ghost">{{ t("Sign out my other computers") }}</button>
+  </form>
+</section>
+
+<section class="card-flat account-panel max-w-2xl mb-5">
   <h2 class="font-semibold text-ink">{{ t("Your data") }}</h2>
   <p class="text-sm text-muted mt-1">{{ t("MUS+AI version {version}", version=computer.version) }}</p>
   <p class="text-sm text-muted mt-1">{{ t("Your courses, students, grades and backups are saved on this computer, under your Windows account. Your passwords are encrypted. Anyone who uses your Windows account could read the rest, so lock your computer when you leave it.") }}</p>

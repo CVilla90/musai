@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from musai import jobs, switches
 from musai.coursedates import late_windows, scheduled_grading
 from musai.db import engine
-from musai.desktop import preferences, scheduler as desk, win
+from musai.desktop import control, preferences, scheduler as desk, win
 from musai.models import (Activity, AppSetting, Course, JobRequest, LateActivityWindow, Partial, Professor,
                           ScheduledGradingRun)
 
@@ -140,6 +140,17 @@ def test_opening_late_work_runs_alone_only_with_memory_to_spare(world, app, monk
     assert app.asked == (["ask"] if asks else [])
     if not asks:
         assert world.sleepless[-2:] == [True, False]  # awake for the task, then free to sleep
+
+
+def test_quitting_is_warned_while_late_work_opens(world, app, monkeypatch):
+    seen = []
+    monkeypatch.setattr(control, "scheduler", app)
+    monkeypatch.setattr(jobs, "any_alive", lambda: False)
+    monkeypatch.setattr(win, "free_memory_mb", lambda: 9000)
+    monkeypatch.setattr(late_windows, "check", lambda _: seen.append(control.working()))
+    world.late()
+    app.step()
+    assert seen == [True] and not control.working()
 
 
 def test_late_work_waits_for_its_period_to_be_graded(world, app):

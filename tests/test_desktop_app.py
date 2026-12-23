@@ -271,6 +271,13 @@ def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
     assert made[-1] == ("admin", "three")
 
     did.clear()
+    app.close_admin()  # signing out of the app
+    app.admin.events.closed[0]()
+    app.close_admin()
+    assert did == ["close admin"]
+    app.open_admin("four")
+
+    did.clear()
     monkeypatch.setattr(app, "_working", lambda: False)
     monkeypatch.setattr(window.threading, "Thread", lambda target, **_: types.SimpleNamespace(start=target))
     app.quit()

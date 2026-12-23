@@ -113,7 +113,7 @@ CATALOGUE: dict[str, str] = {
     "These grades stay in Moodle and MUS+AI. SEGA requires a whole period.":
         "Estas calificaciones quedan en Moodle y MUS+AI. SEGA requiere un periodo completo.",
     "After the Gradebook update succeeds, MUS+AI saves the grades using SEGA’s existing date or, if blank, the original deadline.":
-        "Después de actualizar el Calificador, MUS+AI guarda las calificaciones con la fecha que ya tiene SEGA. Si no hay fecha, usa la del cierre original.",
+        "Después de actualizar el libro de calificaciones, MUS+AI guarda las calificaciones con la fecha que ya tiene SEGA. Si no hay fecha, usa la del cierre original.",
     "Upcoming grading runs will be scheduled when the dates are verified.":
         "Las próximas calificaciones se programarán al verificar las fechas.",
     "MUS+AI will automatically save grades in SEGA for whole periods only.":
@@ -253,13 +253,13 @@ CATALOGUE: dict[str, str] = {
     "Close": "Cerrar",
     "Cancel": "Cancelar",
     "Save activity": "Guardar actividad",
-    "Activity saved. Enter marks in the Gradebook.": "Actividad guardada. Captura las calificaciones en el Calificador.",
+    "Activity saved. Enter marks in the Gradebook.": "Actividad guardada. Captura las calificaciones en el libro de calificaciones.",
     "Activity weight (%)": "Ponderación de la actividad (%)",
     "Bonus points (maximum)": "Puntos extra (máximo)",
     "Leave weight blank to share the category weight. Use bonus points for extra credit.":
         "Deja la ponderación en blanco para compartir la de la categoría. Usa puntos extra para dar crédito adicional.",
     "bonus points": "puntos extra",
-    "Enter marks in Gradebook": "Capturar en el Calificador",
+    "Enter marks in Gradebook": "Capturar en el libro de calificaciones",
     "Edit mark": "Editar calificación",
     "Mark history": "Historial de la calificación",
     "Restore this mark": "Restaurar esta calificación",
@@ -279,16 +279,16 @@ CATALOGUE: dict[str, str] = {
     "Current mark": "Calificación actual",
     "Proposed mark": "Calificación propuesta",
     "Activity": "Actividad",
-    "Update the Gradebook": "Actualizar el Calificador",
+    "Update the Gradebook": "Actualizar el libro de calificaciones",
     "Upload a workbook or ask to add an activity and record marks for this group.":
         "Sube un archivo de Excel o pide agregar una actividad y capturar calificaciones de este grupo.",
     "Gradebook Excel workbook": "Archivo de Excel del libro de calificaciones",
     "Upload Gradebook workbook": "Subir libro de calificaciones",
     "Review workbook changes": "Revisar cambios de Excel",
-    "Example Gradebook request": "Ejemplo de solicitud para el Calificador",
+    "Example Gradebook request": "Ejemplo de solicitud para el libro de calificaciones",
     "Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100":
-        "Calificador: actividad: Evento cultural; periodo: Parcial 1; categoría: Predeterminada; puntos extra: 1; 123456=100",
-    "MUS+AI Gradebook": "Calificador de MUS+AI",
+        "Libro de calificaciones: actividad: Evento cultural; periodo: Parcial 1; categoría: Predeterminada; puntos extra: 1; 123456=100",
+    "MUS+AI Gradebook": "Libro de calificaciones de MUS+AI",
     "Workspace": "Espacio de trabajo",
     "Subject": "Materia",
     "Course dates": "Fechas del curso",
@@ -306,9 +306,9 @@ CATALOGUE: dict[str, str] = {
     "Choose a Gradebook Excel workbook downloaded from MUS+AI.": "Elige un archivo de Excel descargado del libro de calificaciones de MUS+AI.",
     "This workbook belongs to a different course.": "Este archivo pertenece a otro curso.",
     "A mark changed since you opened the Gradebook. Reload it and try again.":
-        "Una calificación cambió desde que abriste el Calificador. Actualízalo e inténtalo de nuevo.",
+        "Una calificación cambió desde que abriste el libro de calificaciones. Actualízalo e inténtalo de nuevo.",
     "An activity changed since you opened the Gradebook. Reload it and try again.":
-        "Una actividad cambió desde que abriste el Calificador. Actualízalo e inténtalo de nuevo.",
+        "Una actividad cambió desde que abriste el libro de calificaciones. Actualízalo e inténtalo de nuevo.",
     "Enter a number between 0 and {limit}.": "Escribe un número entre 0 y {limit}.",
     "Use an activity name and separate the Gradebook details with semicolons.":
         "Escribe el nombre de la actividad y separa los datos con punto y coma.",
@@ -337,10 +337,10 @@ CATALOGUE: dict[str, str] = {
     "More than one activity uses that name.": "Más de una actividad tiene ese nombre.",
     "Only activities outside Moodle can be reconfigured here.": "Aquí puedes editar las actividades fuera de Moodle.",
     "Open the Gradebook for the requested group and try again.":
-        "Abre el Calificador del grupo solicitado e inténtalo de nuevo.",
+        "Abre el libro de calificaciones del grupo solicitado e inténtalo de nuevo.",
     "Refresh the special exam roster and use a registered student.":
         "Actualiza la lista del examen especial y elige un estudiante inscrito.",
-    "This workbook is missing its original Gradebook information.": "El archivo perdió los datos originales del Calificador.",
+    "This workbook is missing its original Gradebook information.": "El archivo perdió los datos originales del libro de calificaciones.",
     "This workbook is too large.": "El archivo es demasiado grande.",
     "Use a smaller student filter before downloading this workbook.":
         "Filtra a menos estudiantes antes de descargar el archivo.",
@@ -2438,7 +2438,7 @@ CATALOGUE: dict[str, str] = {
     '- **{name}**: no work is waiting to be graded': '- **{name}**: no hay trabajos pendientes de calificar',
     '- **{name}**: not available ({reason})': '- **{name}**: no disponible ({reason})',
     '- **{name}**: not available': '- **{name}**: no disponible',
-    '- **{name}**: graded in Moodle or by hand; MUS+AI reads its marks when the Gradebook refreshes': '- **{name}**: se califica en Moodle o a mano; MUS+AI lee sus calificaciones al actualizar el Calificador',
+    '- **{name}**: graded in Moodle or by hand; MUS+AI reads its marks when the Gradebook refreshes': '- **{name}**: se califica en Moodle o a mano; MUS+AI lee sus calificaciones al actualizar el libro de calificaciones',
     '- **{name}**: not mapped to a grading period yet; map it on the Activities page first': '- **{name}**: aún no está asignada a un periodo de evaluación; asígnala primero en la página de Actividades',
     '  - {student}: **{grade}/{maximum}**': '  - {student}: **{grade}/{maximum}**',
     '  - and {count} more': '  - y {count} más',
@@ -2483,7 +2483,7 @@ CATALOGUE: dict[str, str] = {
     'Partial grades go from 0 to 10. Say the grade on that scale.': 'Las calificaciones parciales van del 0 al 10. Indica la calificación en esa escala.',
     'Nothing would change in {period}.': 'Nada cambiaría en {period}.',
     'Say which grading period, and what to change in it.': 'Indica qué periodo de evaluación y qué cambiar en él.',
-    '**{period}** · recompute the exact grades from the Gradebook.': '**{period}** · recalcular las calificaciones exactas desde el Calificador.',
+    '**{period}** · recompute the exact grades from the Gradebook.': '**{period}** · recalcular las calificaciones exactas desde el libro de calificaciones.',
     '**{period}** · apply the square-root curve. Grades set by hand keep their value.': '**{period}** · aplicar la curva de raíz cuadrada. Las calificaciones puestas a mano conservan su valor.',
     '**{period}** · remove every curve and grade set by hand, back to the exact grades.': '**{period}** · quitar toda curva y calificación puesta a mano, de vuelta a las calificaciones exactas.',
     '**{period}** · set grades by hand.': '**{period}** · poner calificaciones a mano.',
@@ -2782,10 +2782,10 @@ CATALOGUE: dict[str, str] = {
     "Starting live grading…": "Iniciando la calificación en vivo…",
     "MUS+AI could not confirm whether grading started. Check Grades and Moodle before trying again.": "MUS+AI no pudo confirmar si se inició la calificación. Revisa Calificaciones y Moodle antes de volver a intentarlo.",
     "Live grading": "Calificación en vivo",
-    "Gradebook check": "Consulta del Calificador",
-    "Drafts and Gradebook check": "Borradores y consulta del Calificador",
+    "Gradebook check": "Consulta del libro de calificaciones",
+    "Drafts and Gradebook check": "Borradores y consulta del libro de calificaciones",
     "Activity status check": "Consulta del estado de las actividades",
-    "This check imports official Moodle marks into the Gradebook.": "Esta consulta importa las calificaciones oficiales de Moodle al Calificador.",
+    "This check imports official Moodle marks into the Gradebook.": "Esta consulta importa las calificaciones oficiales de Moodle al libro de calificaciones.",
     "{ready} of {total} ready to adjust": "{ready} de {total} con ajustes disponibles",
     "Details": "Detalles",
     "Open the latest preview in a new tab": "Abrir la vista previa más reciente en otra pestaña",
@@ -2802,7 +2802,7 @@ CATALOGUE: dict[str, str] = {
     "Extra credit set to {points}": "Puntos extra propuestos · {points}",
     "Remove extra credit": "Quitar puntos extra",
     "Exact grades that change": "Calificaciones exactas que cambian",
-    "Approval recalculates grades from the current Gradebook and keeps manual grades.": "Al aprobar, se recalculan las calificaciones con los datos actuales del Calificador y se respetan las calificaciones manuales.",
+    "Approval recalculates grades from the current Gradebook and keeps manual grades.": "Al aprobar, se recalculan las calificaciones con los datos actuales del libro de calificaciones y se respetan las calificaciones manuales.",
     "The curve applies to the group’s current grades. Manual grades stay in place.": "El ajuste se aplica a las calificaciones actuales del grupo. Se respetan las calificaciones manuales.",
     "Remaining changes ({count})": "Cambios restantes ({count})",
     "MUS+AI could not confirm the save. Check the partial before asking again.": "MUS+AI no pudo confirmar si se guardaron los cambios. Revisa el parcial antes de volver a pedirlos.",
@@ -2983,6 +2983,14 @@ CATALOGUE: dict[str, str] = {
     "Your data": "Tus datos",
     "Your data is being deleted": "Se están eliminando tus datos",
     "Your own Gemini key": "Tu propia clave de Gemini",
+    "Your other computers": "Tus otras computadoras",
+    "Did you lose or change a computer? This signs MUS+AI out of every computer except this one. The others notice the next time they have internet. What is already saved on them stays there, so change your Moodle and SEGA passwords too if one was stolen.":
+        "¿Perdiste o cambiaste una computadora? Esto cierra tu sesión de MUS+AI en todas menos en esta. Las otras se enteran la próxima vez que tengan internet. Lo que ya está guardado en ellas se queda ahí: si te robaron una, cambia también tus contraseñas de Moodle y SEGA.",
+    "Sign out my other computers": "Cerrar sesión en mis otras computadoras",
+    "Your other computers are signed out.": "Se cerró tu sesión en tus otras computadoras.",
+    "Your account isn't open on any other computer.": "Tu cuenta no está abierta en ninguna otra computadora.",
+    "Your other computers could not be signed out. Check your internet connection and try again.":
+        "No se pudo cerrar la sesión en tus otras computadoras. Revisa tu internet e inténtalo de nuevo.",
     "{n} GB free.": "{n} GB libres.",
     "Open MUS+AI": "Abrir MUS+AI",
     "Quit": "Salir",

@@ -168,7 +168,8 @@ class App:
         self._learn_language()
         self.main.load_url(self.server.door)
         self.scheduler = control.scheduler = Scheduler(identity.professor_id, ask=self.ask, stop_asking=self.stop_asking)
-        control.quit_app, control.show, control.open_admin = self.quit, self.show, self.open_admin
+        control.quit_app, control.show = self.quit, self.show
+        control.open_admin, control.close_admin = self.open_admin, self.close_admin
         threading.Thread(target=account.keep_checking, args=(self._ended,), name="musai-check-in", daemon=True).start()
         self._show_icon()
         threading.Thread(target=self.scheduler.run, name="musai-scheduler", daemon=True).start()
@@ -196,6 +197,10 @@ class App:
         width, height = _size()
         self.admin = webview.create_window(f"{TITLE} · Admin", address, width=width, height=height)
         self.admin.events.closed += self._admin_closed
+
+    def close_admin(self) -> None:
+        if self.admin is not None:
+            self.admin.destroy()
 
     def _admin_closed(self) -> None:
         self.admin = None
@@ -248,18 +253,16 @@ class App:
         def close():
             time.sleep(1.5 if delete else 0)  # let the goodbye page arrive
             self.stop_asking()
-            if self.admin is not None:  # one window left open would keep the whole program running
-                self.admin.destroy()
+            self.close_admin()  # one window left open would keep the whole program running
             self.main.destroy()
 
         threading.Thread(target=close, name="musai-quit", daemon=True).start()
 
     @staticmethod
     def _working() -> bool:
-        """Any job, also one started before a sign-out: quitting would cut it."""
-        from musai import jobs
+        from musai.desktop import control
 
-        return jobs.any_alive()
+        return control.working()
 
     def _sure(self) -> bool:
         self.show()

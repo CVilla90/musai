@@ -141,7 +141,7 @@ def inspect_archive(path):
             dates = {}
             for key in ("timeopen", "timeclose"):
                 stamp = int(quiz.findtext(key, "0"))
-                dates[key] = datetime.fromtimestamp(stamp, zone).strftime("%Y-%m-%d %H:%M %Z") if stamp else None
+                dates[key] = datetime.fromtimestamp(stamp, zone).strftime("%Y-%m-%d %H:%M") if stamp else None
             return {"module_path": module_path, "title": title, "slots": slots, **dates}
     except (ET.ParseError, EOFError, OSError, OverflowError, tarfile.TarError, UnicodeError, KeyError, ValueError) as exc:
         raise MoodleSourceError(UPLOAD_MESSAGES["readable"]) from exc

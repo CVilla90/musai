@@ -127,6 +127,7 @@ class Scheduler:
         self._asking = False
         self._wake = threading.Event()
         self._stop = False
+        self.opening = False  # late work in Moodle, now
 
     # ── called from pages and windows ────────────────────────────────────────
 
@@ -219,9 +220,11 @@ class Scheduler:
             scheduled_grading._launch(task.id)  # its own thread; the next looks wait for it
             return False
         win.keep_awake(True)
+        self.opening = True
         try:
             with browser_flags.gently():
                 late_windows.check(task.id)
         finally:
+            self.opening = False
             win.keep_awake(False)
         return True

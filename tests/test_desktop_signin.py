@@ -86,6 +86,14 @@ with Session(engine) as sess:
 out["idle"] = post("/app/checkin", {}, Authorization="Bearer " + key)
 out["idle_app"] = [account.check_in(), "account" in kept]
 out["again"] = trip(); key = json.loads(kept["account"])["key"]
+with Session(engine) as sess:
+    for name, owner in (("lost", 1), ("old", 1), ("colleague", 2)):
+        sess.add(DesktopDevice(professor_id=owner, secret_hash=routes_app.digest(name[0] * 43), last_seen_at=datetime.utcnow()))
+    sess.commit()
+out["others"] = [post("/app/signout-others", {}, Authorization="Bearer " + "q" * 43), account.sign_out_others(), account.sign_out_others(),
+                 post("/app/checkin", {}, Authorization="Bearer " + "l" * 43), post("/app/checkin", {}, Authorization="Bearer " + key)]
+with Session(engine) as sess:
+    out["colleague"] = sess.exec(select(DesktopDevice).where(DesktopDevice.professor_id == 2)).one().revoked_at is None
 account.sign_out(); time.sleep(.6)
 out["signed_out"] = [account.status(), "account" in kept, post("/app/checkin", {}, Authorization="Bearer " + key)]
 google.who = {"email": "a123456@uach.mx", "email_verified": True}
@@ -128,6 +136,8 @@ def test_the_whole_sign_in(tmp_path):
     assert seen["codes"] == [200, 401, 401, 401, 401, 401] and seen["keys"] == [401] * 4
     assert seen["idle"] == 401 and seen["idle_app"] == ["signed_out", False]
     assert seen["again"] == ["done", "ok"] and seen["signed_out"] == ["signed_out", False, 401]
+    # the idle one, the one that traded a good code, the lost and the old; then none are left. A colleague's stays.
+    assert seen["others"] == [401, 4, 0, 401, 200] and seen["colleague"]
     assert seen["student"][:2] == ["failed", "signed_out"] and seen["student"][2:] == ["/", True]
     assert seen["bad_links"] == [400, 400, 400, 400, 303] and seen["finish_alone"] == "/?auth_error=oauth"
     assert seen["late"] == ["auth_error=late", True, True, False]

@@ -390,9 +390,10 @@ async def logout(request: Request):
     request.session.pop("admin_csrf", None)
     email = user.get("email") if isinstance(user, dict) else None
     if paths.MODE == paths.DESKTOP:
-        from musai.desktop import account
+        from musai.desktop import account, control
 
         account.sign_out()
+        control.close_admin()
     if email:
         # Signing out of MUS+AI also ends the Moodle sessions kept for this professor's jobs.
         try:

@@ -21,13 +21,13 @@ from contextvars import ContextVar
 from sqlmodel import Session, select
 
 from musai.db import ro_engine
+from musai.grading import passing
 from musai.models import Course, Enrollment, Partial, PartialGrade, Student
 from musai.semesters import course_for_student
 
 # Set by the agent before each Gemini turn; read by the tools below.
 CURRENT_STUDENT_ID: ContextVar[int] = ContextVar("susai_student_id", default=0)
 COURSE_WEIGHTS = [0.30, 0.30, 0.40]  # Parcial 1 · Parcial 2 · Examen Final Ordinario
-PASS_MARK = 7.0
 
 
 def _bound() -> int:
@@ -64,7 +64,7 @@ def my_grades() -> dict:
             total = round(sum(COURSE_WEIGHTS[i] * v for i, v in enumerate(finals)), 1)
         return {"name": st.full_name if st else None, "enrolled": True,
                 "group": course.group_code,
-                "pass_mark": PASS_MARK, "partials": rows, "course_total": total}
+                "pass_mark": passing.mark(s, course), "partials": rows, "course_total": total}
 
 
 def my_partial_detail(partial: str) -> dict:

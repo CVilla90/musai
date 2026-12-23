@@ -11,7 +11,7 @@ from musai.db import engine
 from musai.models import (
     Course, Partial, Activity, Grade, Student, Enrollment, PartialGrade
 )
-from musai.grading import freshness, gradebook_changes, weights
+from musai.grading import freshness, gradebook_changes, passing, weights
 from musai.grading.engine import ActivityResult, one_decimal, pct_to_10
 from musai.grading.curve import square_root, STANDARD, PROTOCOL_LABELS
 from musai.sega_periods import is_special_period
@@ -162,11 +162,12 @@ def partial_view(request: Request, course_id: int, partial_id: int, refused: str
         setup = weights.settings_for(sess, course.id)
         plan = weights.for_period(setup, partial, mapped, sess)
         gaps = [Markup(freshness.say(gap, current(request))) for gap in freshness.gaps(sess, partial)]
+        pass_mark = passing.mark(sess, course)
 
     n_auto = sum(1 for r in rows if r["curve_mode"] == "auto")
     n_manual = sum(1 for r in rows if r["curve_mode"] == "manual")
     n_extra = sum(1 for r in rows if r["extra"])
-    n_pass = sum(1 for r in rows if r["final_10"] is not None and r["final_10"] >= 7.0)
+    n_pass = sum(1 for r in rows if r["final_10"] is not None and r["final_10"] >= pass_mark)
     graded = [r for r in rows if r["final_10"] is not None]
     return templates.TemplateResponse(request, "partial_grades.html", {
         "request": request,
@@ -183,6 +184,7 @@ def partial_view(request: Request, course_id: int, partial_id: int, refused: str
         "n_curved": n_auto + n_manual,
         "n_extra": n_extra,
         "n_pass": n_pass,
+        "pass_mark": pass_mark,
         "n_graded": len(graded),
         "n_editable": sum(1 for r in rows if r["editable"]),
         "refused": refused if refused in REFUSED else "",

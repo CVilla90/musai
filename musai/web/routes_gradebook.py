@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 
 from musai import i18n
 from musai.db import engine
-from musai.grading import gradebook_changes as changes, gradebook_sheet, gradebook_workbook, weights
+from musai.grading import gradebook_changes as changes, gradebook_sheet, gradebook_workbook, passing, weights
 from musai.models import GradebookMark, GradebookProposal, Professor
 from musai.web import activity_views
 from musai.web.deps import owned_course
@@ -72,7 +72,7 @@ def download(request: Request, course_id: int, view: str = "summary"):
         activities, periods, _ = changes.course_data(sess, course)
         sheet = gradebook_sheet.build_sheet(sess, course, partials=list(periods.values()),
                                            activities=list(activities.values()), view="summary" if view == "notes" else view)
-        selected = gradebook_sheet.filter_sheet(sheet, course.id, request.query_params)
+        selected = gradebook_sheet.filter_sheet(sheet, course.id, request.query_params, passing.mark(sess, course))
         try:
             body = gradebook_workbook.export(sess, course, sheet, selected,
                                             lambda label: i18n.translate(label, current(request)))

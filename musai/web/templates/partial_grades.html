@@ -35,7 +35,7 @@
   <div class="card-flat exam-panel">
     <div class="exam-counts">
       <strong>{{ t('{count} graded', count=n_graded) }}</strong>
-      <span>{{ t('{count} passing', count=n_pass) }} (≥ 7.0)</span>
+      <span>{{ t('{count} passing', count=n_pass) }} (≥ {{ pass_mark }})</span>
       <span>{{ t('{auto} adjusted automatically · {manual} manually', auto=n_auto, manual=n_manual) if n_curved else t('no curve applied') }}</span>
       {% if n_extra %}<span>{{ t('{count} with extra credit', count=n_extra) }}</span>{% endif %}
       {% if rows and n_editable is defined %}<span>{{ t('{ready} of {total} ready to adjust', ready=n_editable, total=rows|length) }}</span>{% endif %}

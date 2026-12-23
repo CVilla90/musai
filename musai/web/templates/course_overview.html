@@ -22,6 +22,22 @@
       <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
     </form>
   </details>
+  <details class="overview-faculty">
+    <summary>
+      {{ t("Passing grade") }} · {{ "%g" % pass_mark }}
+      {{ icon('down') }}
+    </summary>
+    <form method="post" action="/courses/{{ course.id }}/program">
+      <label>
+        {{ t("Program") }}
+        <select name="program" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
+          <option value="undergraduate"{% if not graduate %} selected{% endif %}>{{ t("Undergraduate: passes with 7") }}</option>
+          <option value="graduate"{% if graduate %} selected{% endif %}>{{ t("Graduate: passes with 8") }}</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-ghost">{{ t("Save") }}</button>
+    </form>
+  </details>
   {% if not course.catalog_only %}
   <details class="overview-faculty" id="sega-group"{% if course.needs_group or group_error %} open{% endif %}>
     <summary>

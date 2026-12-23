@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 from sqlmodel import Session, select
 
 from musai.db import engine
+from musai.grading import passing
 from musai.grading.engine import one_decimal
 from musai.models import Course, Semester, Student, Enrollment, Partial, PartialGrade
 from musai.sega_periods import is_special_period
@@ -84,7 +85,7 @@ def _gather(course_id: int) -> dict:
             "group": course.group_code, "subject": course.subject,
             "semester": semester.name if semester else "",
             "partials": [{"id": p.id, "name": p.name} for p in partials],
-            "rows": rows,
+            "rows": rows, "pass_mark": passing.mark(s, course),
         }
 
 
@@ -169,8 +170,8 @@ def build_group_workbook(course_id: int) -> Workbook:
                 cx.border = BORDER
                 if band:
                     cx.fill = band
-            _grade_cell(ws, r, c0 + 3, cell["final"])
-        _grade_cell(ws, r, total_col, row["course_total"], bold=True)
+            _grade_cell(ws, r, c0 + 3, cell["final"], d["pass_mark"])
+        _grade_cell(ws, r, total_col, row["course_total"], d["pass_mark"], bold=True)
 
     # ── sizing, freeze, footer ────────────────────────────────────────────────
     ws.column_dimensions["A"].width = 4.5
@@ -184,19 +185,20 @@ def build_group_workbook(course_id: int) -> Workbook:
     ws.merge_cells(start_row=foot, start_column=1, end_row=foot, end_column=total_col)
     fc = ws.cell(foot, 1,
                  "Final /10 = nota exacta + curva + crédito extra (transparente y auditado). "
-                 "Curso = P1·30% + P2·30% + Ordinario·40%. Aprobatoria 7.0.")
+                 "Curso = P1·30% + P2·30% + Ordinario·40%. "
+                 f"Aprobatoria {d['pass_mark']}.")
     fc.font = Font(size=8, italic=True, color=_argb(MUTED))
     return wb
 
 
-def _grade_cell(ws, r, c, value, bold: bool = False):
+def _grade_cell(ws, r, c, value, pass_mark: float, bold: bool = False):
     cell = ws.cell(r, c, value if value is not None else "—")
     cell.alignment = Alignment(horizontal="center", vertical="center")
     cell.border = BORDER
     if value is None:
         cell.font = Font(size=10, color=_argb(MUTED))
         return
-    hx = grade_hex(value)
+    hx = grade_hex(value, pass_mark)
     cell.fill = PatternFill("solid", fgColor=_argb(hx["fill"]))
     cell.font = Font(size=10, bold=True, color=_argb(hx["font"]))
     cell.number_format = "0.0"

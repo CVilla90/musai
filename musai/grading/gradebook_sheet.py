@@ -162,7 +162,7 @@ def build_sheet(sess, course, *, partials, activities, view):
     return {"view": view, "periods": periods, "groups": groups, "rows": rows}
 
 
-def filter_sheet(sheet, course_id, params):
+def filter_sheet(sheet, course_id, params, pass_mark):
     columns = [column for group in sheet["groups"] for column in group["columns"]]
     keys = {column["key"] for column in columns}
     totals = [column["key"] for column in columns if column["total"]]
@@ -183,7 +183,7 @@ def filter_sheet(sheet, course_id, params):
             value = row["scores"].get(grade_column)
             if grade_state == "missing":
                 return value is None
-            return value is not None and (value >= 7 if grade_state == "passing" else value < 7)
+            return value is not None and (value >= pass_mark if grade_state == "passing" else value < pass_mark)
         rows = [row for row in rows if matches(row)]
 
     if sort in {"student", "id"}:

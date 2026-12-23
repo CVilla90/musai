@@ -22,7 +22,7 @@ from musai.automation.credentials import CredentialsMissing
 from musai.coursedates import store as dates_store
 from musai.coursedates.scheduled_grading import local_time
 from musai.db import engine
-from musai.grading import gradebook_sheet, methods, queue, sega_preview, weights
+from musai.grading import gradebook_sheet, methods, passing, queue, sega_preview, weights
 from musai.grading.matrix import build_grade_matrix
 from musai.mapping import sega_group_of
 from musai.models import (Activity, Course, CourseFaculty,
@@ -153,12 +153,14 @@ def course_overview(request: Request, course_id: int):
         state = _course_state(sess, course)
         semester = sess.get(Semester, course.semester_id)
         faculty = sess.get(CourseFaculty, course_id)
+        graduate = passing.is_graduate(sess, course)
 
     return templates.TemplateResponse(request, "course_overview.html", {
         "request": request,
         "course": course,
         "semester": semester,
         "faculty_name": faculty.name if faculty else "",
+        "graduate": graduate, "pass_mark": passing.GRADUATE if graduate else passing.UNDERGRADUATE,
         "sega_group": sega_group_of(course), "group_error": request.query_params.get("group_error") == "1",
         "tab_badges": _tab_badges(state),
         "next_step": next_step(course, state, current(request)),
@@ -253,6 +255,18 @@ def save_course_faculty(request: Request, course_id: int, faculty: str = Form(""
             sess.add(record)
         elif record:
             sess.delete(record)
+        sess.commit()
+    return RedirectResponse(f"/courses/{course_id}/overview", status_code=303)
+
+
+@router.post("/{course_id}/program", response_class=RedirectResponse)
+def save_course_program(request: Request, course_id: int, program: str = Form("", max_length=20)):
+    """Undergraduate or graduate, for a course whose name doesn't say it: what the course is passed with."""
+    with Session(engine) as sess:
+        my_course(request, sess, course_id, allow_catalog=True)
+        if program not in {"undergraduate", "graduate"}:
+            raise HTTPException(422, "Choose undergraduate or graduate.")
+        passing.choose(sess, course_id, program == "graduate")
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/overview", status_code=303)
 
@@ -631,7 +645,7 @@ def grades_page(request: Request, course_id: int, view: str = "summary"):
         if view != "tools":
             sheet = gradebook_sheet.build_sheet(sess, course, partials=state["partials"],
                                                activities=state["activities"], view=view)
-            filters = gradebook_sheet.filter_sheet(sheet, course_id, request.query_params)
+            filters = gradebook_sheet.filter_sheet(sheet, course_id, request.query_params, passing.mark(sess, course))
             return templates.TemplateResponse(request=request, name="gradebook_sheet.html", context={
                 "course": course, "tab_badges": _tab_badges(state), "students": state["students"],
                 "exam_registrations_url": course_board_url(course),

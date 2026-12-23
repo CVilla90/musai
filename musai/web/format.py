@@ -1,9 +1,9 @@
 """Presentation helpers for the cockpit (grade colors, etc.).
 
-Grade color scale (UACH passing mark = 7.0):
-  • below 7.0  → red → orange  (failing)
-  • 7.0        → yellow        (just passing)  — a deliberate jump marks the pass line
-  • 7.0 → 10   → yellow → green (gradually greener toward a perfect 10)
+Grade color scale, around the course's passing mark (`musai/grading/passing.py`: 7, or 8 in graduate courses):
+  • below it      → red → orange  (failing)
+  • the mark      → yellow        (just passing)  — a deliberate jump marks the pass line
+  • from it to 10 → yellow → green (gradually greener toward a perfect 10)
 
 Soft/creamy palette: muted saturation, light tints — never neon.
 """
@@ -13,6 +13,8 @@ from __future__ import annotations
 import colorsys
 import re
 from datetime import date, datetime
+
+from musai.grading.passing import UNDERGRADUATE
 
 _DAYS = {"en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(),
          "es": "lunes martes miércoles jueves viernes sábado domingo".split()}
@@ -45,21 +47,19 @@ def recovery_deadline(value: str) -> str:
     """Preserved campus-local ISO date → compact professor-facing date."""
     return datetime.fromisoformat(value).strftime("%d/%m/%Y · %H:%M")
 
-PASS_MARK = 7.0
 
-
-def _hue(g: float) -> float:
+def _hue(g: float, pass_mark: float) -> float:
     g = max(0.0, min(10.0, g))
-    if g < PASS_MARK:
-        return (g / PASS_MARK) * 38.0          # 0 (red) → 38 (orange)
-    return 52.0 + ((g - PASS_MARK) / 3.0) * 76.0  # 52 (yellow) → 128 (green)
+    if g < pass_mark:
+        return (g / pass_mark) * 38.0          # 0 (red) → 38 (orange)
+    return 52.0 + ((g - pass_mark) / (10.0 - pass_mark)) * 76.0  # 52 (yellow) → 128 (green)
 
 
-def grade_colors(g: float | None) -> dict:
+def grade_colors(g: float | None, pass_mark: float = UNDERGRADUATE) -> dict:
     """Return soft CSS colors {text, bg, border} for a 0–10 grade (gray if None)."""
     if g is None:
         return {"text": "#9a948a", "bg": "#f3efe7", "border": "#e6e0d4"}
-    h = _hue(g)
+    h = _hue(g, pass_mark)
     return {
         "text": f"hsl({h:.0f} 58% 38%)",
         "bg": f"hsl({h:.0f} 68% 93%)",
@@ -67,9 +67,9 @@ def grade_colors(g: float | None) -> dict:
     }
 
 
-def grade_pill_style(g: float | None) -> str:
+def grade_pill_style(g: float | None, pass_mark: float = UNDERGRADUATE) -> str:
     """Inline CSS for a grade 'pill' (background + text + border) — used in templates."""
-    c = grade_colors(g)
+    c = grade_colors(g, pass_mark)
     return f"color:{c['text']};background:{c['bg']};border:1px solid {c['border']};"
 
 
@@ -79,11 +79,11 @@ def _hsl_hex(h: float, s: float, l: float) -> str:
     return f"{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
 
 
-def grade_hex(g: float | None) -> dict:
+def grade_hex(g: float | None, pass_mark: float = UNDERGRADUATE) -> dict:
     """Hex {fill, font} for a 0–10 grade — for the XLSX evidence export."""
     if g is None:
         return {"fill": "F3EFE7", "font": "9A948A"}
-    h = _hue(g)
+    h = _hue(g, pass_mark)
     return {"fill": _hsl_hex(h, 0.55, 0.90), "font": _hsl_hex(h, 0.55, 0.30)}
 
 

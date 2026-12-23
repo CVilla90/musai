@@ -87,6 +87,7 @@ DERIVED: tuple[tuple[str, str], ...] = (
     ("gradebook_proposal", "unconfirmed local gradebook updates"),
     ("course_schedule",   "per-group Cronograma — keyed by course id, MUST NOT outlive it"),
     ("course_faculty",    "faculty labels assigned to each course"),
+    ("course_program",    "undergraduate or graduate, as each professor said"),
     ("course_activity_view", "saved filters for a course's activity tabs"),
     ("message_batch",     "sent-message batches"),
     ("course",            "the course rows themselves — re-created by Update from Moodle"),

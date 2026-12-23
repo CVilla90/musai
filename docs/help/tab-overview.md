@@ -4,7 +4,7 @@ title: The course workspace and its tabs
 summary: Every course has three tabs — Course Assistant, Scheduled and History. The other tabs are hidden until you turn them on in Settings.
 applies_to: musai
 tab: Overview
-keywords: tabs, workspace, course page, navigation, sections, where is, hidden tab, missing tab, show tabs, scheduled, history
+keywords: passing grade, minimum grade, calificación mínima, aprobar, posgrado, maestría, licenciatura, tabs, workspace, course page, navigation, sections, where is, hidden tab, missing tab, show tabs, scheduled, history
 ---
 
 Open a course from the Cockpit to land on **Course Assistant**. The workspace header shows
@@ -53,6 +53,14 @@ it can help. Typically that is one of
 - no gradebook imported — go to **Grading** to refresh it;
 - activities read but not assigned to a partial — the grade engine cannot run until they are.
 
+
+## The passing grade
+
+At UACH an undergraduate course is passed with **7** and a graduate one with **8**. MUS+AI uses 8 when the course's
+name in Moodle says *maestría*, *doctorado* or *posgrado*, and 7 for the rest. If that is wrong for your course, open
+**Overview → Passing grade** (*Resumen → Calificación mínima aprobatoria*), choose the program and press **Save**. The
+number of students passing, the *Passing* and *Below passing* filters of the Gradebook, the colors of the exported
+file and the assistant's answers all follow it. No grade changes.
 
 ## The student count is a date, not a fact
 

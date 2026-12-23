@@ -204,6 +204,15 @@ class CourseFaculty(SQLModel, table=True):
     name: str
 
 
+class CourseProgram(SQLModel, table=True):
+    """The professor's word on what kind of program a course is in. No row: the course's name says it
+    (`musai/grading/passing.py`: undergraduate is passed with 7, graduate with 8)."""
+    __tablename__ = "course_program"
+
+    course_id: int = Field(foreign_key="course.id", primary_key=True, ondelete="CASCADE")
+    graduate: bool
+
+
 class Student(SQLModel, table=True):
     __tablename__ = "student"
 

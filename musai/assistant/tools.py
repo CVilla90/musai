@@ -4,7 +4,7 @@ RAIL: every tool here reads through ``ro_engine`` and only ever SELECTs. There i
 write path — the assistant is structurally incapable of changing grades. Each function has
 a clear docstring + simple-typed args so the SDK can build the schema and auto-call it.
 
-Grades are 0–10; passing is 7.0. "final" = the curved/overridden + extra value that uploads;
+Grades are 0–10; a course passes with `passing.mark` (7, or 8 when it is graduate). "final" = the curved/overridden + extra value that uploads;
 "exact" = the untouched machine grade. Course total weights partials 30/30/40.
 
 SEMESTER SCOPING: every tool defaults to the ACTIVE semester. The owner is the coordinator, so
@@ -46,21 +46,22 @@ from sqlmodel import Session, select
 
 from musai.assistant import help as help_docs
 from musai.db import ro_engine
+from musai.grading import passing
 from musai.grading.engine import one_decimal
 from musai.models import Activity, Grade, Course, Partial, PartialGrade, Semester, Student, Enrollment
 from musai.professors import courses_owned_by
 from musai.semesters import active_semester, resolve_semester
 
 COURSE_WEIGHTS = [0.30, 0.30, 0.40]  # P1 · P2 · Examen Final Ordinario
-PASS_MARK = 7.0
 
 
-def _stats(finals: list[float]) -> dict:
+def _stats(finals: list[float], pass_mark: float) -> dict:
+    # The tools return "passing grade", a plain label: the model repeated `pass_mark` to professors.
     if not finals:
         return {"graded": 0}
     finals = sorted(finals)
     n = len(finals)
-    passing = sum(1 for v in finals if v >= PASS_MARK)
+    passing = sum(1 for v in finals if v >= pass_mark)
     dist = {"<6": 0, "6-7": 0, "7-8": 0, "8-9": 0, "9-10": 0}
     for v in finals:
         if v < 6:      dist["<6"] += 1
@@ -168,13 +169,13 @@ def _group_status(professor_id: Optional[int], group_code: str, partial: str = "
         n_enrolled = len(s.exec(select(Enrollment).where(Enrollment.course_id == course.id)).all())
         partials = s.exec(select(Partial).where(Partial.course_id == course.id).order_by(Partial.id)).all()
         out = {"group_code": course.group_code, "subject": course.subject,
-               "enrolled": n_enrolled, "partials": []}
+               "enrolled": n_enrolled, "passing grade": passing.mark(s, course), "partials": []}
         for p in partials:
             if partial and partial.lower() not in p.name.lower():
                 continue
             finals = [pg.sega_value for pg in
                       s.exec(select(PartialGrade).where(PartialGrade.partial_id == p.id)).all()]
-            out["partials"].append({"partial": p.name, **_stats(finals)})
+            out["partials"].append({"partial": p.name, **_stats(finals, out["passing grade"])})
         return out
 
 
@@ -189,13 +190,13 @@ def _partial_trend(professor_id: Optional[int], group_code: str, semester: str =
         for p in partials:
             finals = [pg.sega_value for pg in
                       s.exec(select(PartialGrade).where(PartialGrade.partial_id == p.id)).all()]
-            st = _stats(finals)
+            st = _stats(finals, passing.mark(s, course))
             point = {"partial": p.name, "mean": st.get("mean"), "pass_rate_pct": st.get("pass_rate_pct")}
             if prev and st.get("mean") is not None and prev.get("mean") is not None:
                 point["mean_change"] = round(st["mean"] - prev["mean"], 2)
             series.append(point)
             prev = st
-        return {"group_code": course.group_code, "trend": series}
+        return {"group_code": course.group_code, "passing grade": passing.mark(s, course), "trend": series}
 
 
 def _student_status(professor_id: Optional[int], name_or_matricula: str,
@@ -334,7 +335,7 @@ def _course_for_my_student(s: Session, professor_id: Optional[int], student_id: 
 
 
 def _at_risk(professor_id: Optional[int], group_code: str, partial: str = "",
-             threshold: float = 7.0, semester: str = "") -> dict:
+             threshold: float = 0, semester: str = "") -> dict:
     with Session(ro_engine) as s:
         course = _my_course(s, professor_id, group_code, semester)
         if not course:
@@ -349,6 +350,7 @@ def _at_risk(professor_id: Optional[int], group_code: str, partial: str = "",
                 target = p  # keep advancing to the latest graded partial
         if not target:
             return {"error": "No graded partial found."}
+        threshold = threshold or passing.mark(s, course)
         risk = []
         for pg in s.exec(select(PartialGrade).where(PartialGrade.partial_id == target.id)).all():
             if pg.sega_value < threshold:
@@ -356,7 +358,7 @@ def _at_risk(professor_id: Optional[int], group_code: str, partial: str = "",
                 risk.append({"matricula": st.matricula if st else "?",
                              "name": st.full_name if st else "?", "final": pg.sega_value})
         risk.sort(key=lambda r: r["final"])
-        return {"group_code": course.group_code, "partial": target.name, "threshold": threshold,
+        return {"group_code": course.group_code, "partial": target.name, "listed below": threshold,
                 "at_risk_count": len(risk), "students": risk}
 
 
@@ -430,7 +432,8 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
 
     def group_status(group_code: str, partial: str = "", semester: str = "") -> dict:
         """Grade status for a group. Returns per-partial stats (students graded, passing count,
-        pass rate %, mean, min, max, grade distribution) using each student's FINAL grade.
+        pass rate %, mean, min, max, grade distribution) using each student's FINAL grade, and the
+        group's own passing grade.
         If `partial` is given (e.g. 'Parcial 1', 'Parcial 2', 'Examen Final Ordinario') only that
         one is returned; otherwise all partials. Defaults to the CURRENT semester; pass `semester`
         (e.g. '2026-1') for a previous one. Use for 'how is group X doing?'."""
@@ -470,9 +473,10 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         30.5 s/question. A tool whose description understates it is not a model problem."""
         return _student_status(professor_id, name_or_matricula, semester)
 
-    def at_risk(group_code: str, partial: str = "", threshold: float = 7.0,
+    def at_risk(group_code: str, partial: str = "", threshold: float = 0,
                 semester: str = "") -> dict:
-        """List students at risk (final grade below `threshold`, default 7.0) in a group. If
+        """List students at risk (final grade below `threshold`) in a group. Leave
+        `threshold` out to use the group's own passing grade, returned as `listed below`. If
         `partial` is given, checks that partial; otherwise checks the most advanced partial that
         has grades. Returns each at-risk student's matrícula, name and grade. Defaults to the
         CURRENT semester. Use for 'who is failing / at risk in group X?'."""

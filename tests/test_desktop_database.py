@@ -17,7 +17,7 @@ from musai.desktop import database
 
 #: The migration each released desktop version shipped with. Add one line per release: the test
 #: below then proves that version's data still updates. The first, from December 13, 2026, stands in
-#: as an older database; beta.1 to beta.5 shipped with the second.
+#: as an older database; beta.1 to beta.6 shipped with the second.
 RELEASED = ("a3b4c5d6e7f8", "d6e7f8a9b0c1")
 
 
@@ -37,6 +37,21 @@ def shape(file):
         return {table: ({column["name"]: column["nullable"] for column in look.get_columns(table)},
                         look.get_pk_constraint(table)["constrained_columns"])
                 for table in look.get_table_names() if table != "alembic_version"}
+    finally:
+        engine.dispose()
+
+
+def rules(file):
+    """What each table refuses twice, and the other columns it can search fast."""
+    engine = create_engine(database._url(file))
+    try:
+        look = inspect(engine)
+        unique, searched = set(), set()
+        for table in look.get_table_names():
+            unique |= {(table, *rule["column_names"]) for rule in look.get_unique_constraints(table)}
+            for index in look.get_indexes(table):
+                (unique if index["unique"] else searched).add((table, *index["column_names"]))
+        return unique, searched - unique
     finally:
         engine.dispose()
 
@@ -74,10 +89,34 @@ def test_a_first_start_that_was_cut_off_begins_again(data):
 
 def test_the_migrations_build_the_same_tables_as_the_models():
     command.upgrade(database._alembic(paths.DATABASE), "head")
-    migrated = shape(paths.DATABASE)
+    migrated = shape(paths.DATABASE), rules(paths.DATABASE)
     paths.DATABASE.unlink()
     database.prepare()
-    assert migrated == shape(paths.DATABASE)
+    assert migrated == (shape(paths.DATABASE), rules(paths.DATABASE))
+
+
+def test_a_computer_set_up_before_the_rules_existed_gets_them_and_keeps_its_data():
+    database.prepare()
+    complete = rules(paths.DATABASE)
+    with closing(sqlite3.connect(paths.DATABASE)) as connection, connection:
+        for index in ("ix_ai_usage_actor_day", "ix_professor_credential_unique", "ix_audit_log_created_at"):
+            connection.execute(f"DROP INDEX {index}")
+        connection.execute("UPDATE alembic_version SET version_num = 'd6e7f8a9b0c1'")
+        connection.executemany("INSERT INTO ai_usage (actor, day, requests, tokens_in, tokens_out, errors, blocked, updated_at) "
+                               "VALUES (?, ?, ?, 0, 0, 0, 0, '2026-12-22')",
+                               [("ana", "2026-12-22", 5), ("ana", "2026-12-22", 1), ("ana", "2026-12-21", 2)])
+        connection.execute("INSERT INTO professor (id, email, full_name, is_admin, is_coordinator, access, created_at, last_seen_at) "
+                           "VALUES (1, 'ana@uach.mx', 'Ana', 0, 0, '', '2026-12-22', '2026-12-22')")
+        connection.executemany("INSERT INTO professor_credential (professor_id, system, username, secret_enc, updated_at) "
+                               "VALUES (1, ?, 'ana', ?, '2026-12-22')",
+                               [("moodle", "old"), ("moodle", "new"), ("sega", "other")])
+    database.prepare()
+    assert rules(paths.DATABASE) == complete
+    with closing(sqlite3.connect(paths.DATABASE)) as connection:
+        assert connection.execute("SELECT day, requests FROM ai_usage ORDER BY day").fetchall() == [
+            ("2026-12-21", 2), ("2026-12-22", 5)]
+        assert connection.execute("SELECT system, secret_enc FROM professor_credential ORDER BY system").fetchall() == [
+            ("moodle", "new"), ("sega", "other")]
 
 
 @pytest.mark.parametrize("released", RELEASED)

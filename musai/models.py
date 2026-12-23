@@ -127,6 +127,7 @@ class ProfessorCredential(SQLModel, table=True):
     Nothing in code can check that; the delete button is what makes withdrawing it possible.
     """
     __tablename__ = "professor_credential"
+    __table_args__ = (Index("ix_professor_credential_unique", "professor_id", "system", unique=True),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     professor_id: int = Field(foreign_key="professor.id", index=True)
@@ -748,6 +749,7 @@ class SegaExamSnapshot(SQLModel, table=True):
 
 class AuditLog(SQLModel, table=True):
     __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_created_at", "created_at"),)
 
     id: Optional[int] = Field(default=None, primary_key=True)
     actor: str = Field(default="system")  # "system" | "susai" | "carlos"

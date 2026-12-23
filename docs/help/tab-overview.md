@@ -60,7 +60,8 @@ At UACH an undergraduate course is passed with **7** and a graduate one with **8
 name in Moodle says *maestría*, *doctorado* or *posgrado*, and 7 for the rest. If that is wrong for your course, open
 **Overview → Passing grade** (*Resumen → Calificación mínima aprobatoria*), choose the program and press **Save**. The
 number of students passing, the *Passing* and *Below passing* filters of the Gradebook, the colors of the exported
-file and the assistant's answers all follow it. No grade changes.
+file and the assistant's answers all follow it. No grade changes. Next term, a new course of the same subject starts
+with your choice.
 
 ## The student count is a date, not a fact
 

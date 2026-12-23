@@ -6,7 +6,9 @@ Every count, filter, color and answer about who passes asks here. A 7 written an
 
 import re
 
-from musai.models import CourseProgram
+from sqlmodel import select
+
+from musai.models import Course, CourseProgram
 from musai.sega_periods import normalized
 
 UNDERGRADUATE, GRADUATE = 7.0, 8.0
@@ -33,3 +35,14 @@ def choose(sess, course_id: int, graduate: bool) -> None:
     record = sess.get(CourseProgram, course_id) or CourseProgram(course_id=course_id, graduate=graduate)
     record.graduate = graduate
     sess.add(record)
+
+
+def inherit(sess, course) -> None:
+    """A new course starts with what its professor said about that subject before, so nobody corrects the same
+    subject every term. When their own choices for it disagree, the name decides. The caller commits."""
+    said = {choice.graduate for choice, subject in sess.exec(
+        select(CourseProgram, Course.subject).join(Course, Course.id == CourseProgram.course_id)
+        .where(Course.professor_id == course.professor_id, Course.id != course.id))
+        if normalized(subject) == normalized(course.subject)}
+    if len(said) == 1:
+        choose(sess, course.id, said.pop())

@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from musai.assistant import tools
 from musai.db import engine
@@ -116,3 +116,30 @@ def test_no_other_code_decides_what_passes():
     assert found == []
     assert all(fixed.search(line) for line in (  # each of these was in the code
         'if r["final_10"] >= 7.0', "(value >= 7 if", "else value < 7)", "PASS_MARK = 7.0", "passing is 7.0", "(passing 7.0)", "(≥ 7.0)"))
+
+
+def test_a_new_terms_course_keeps_what_its_professor_said_about_the_subject(group):
+    from musai.mapping import MappingPlan, Tile, apply_mapping
+
+    professor, first, _ = group()
+    _, second, _ = group()  # the same subject, another professor
+    marks = []
+
+    def new_term(owner, subject):
+        idc = uuid4().hex[:8]
+        with Session(engine, expire_on_commit=False) as sess:
+            tile = Tile(idc=idc, subject=subject, group_code=f"N-{idc}", level=2, cycle=None, server="virtual3", raw=subject)
+            apply_mapping(sess, MappingPlan(new=[tile]), professor_id=owner, semester_id=ensure_current_semester(sess).id)
+            course = sess.exec(select(Course).where(Course.moodle_course_id == idc)).one()
+            return course, passing.mark(sess, course)
+
+    with Session(engine) as sess:
+        passing.choose(sess, first.id, True)
+        sess.commit()
+    taught, mark = new_term(professor.id, "Inglés II")  # Moodle wrote it with an accent this time
+    marks += [mark, new_term(professor.id, "INGLES III")[1], new_term(second.professor_id, "INGLES II")[1]]
+    assert marks == [8, 7, 7]  # only that subject, and only that professor
+    with Session(engine) as sess:
+        passing.choose(sess, taught.id, False)
+        sess.commit()
+    assert new_term(professor.id, "INGLES II")[1] == 7  # one says graduate and the other not: the name decides

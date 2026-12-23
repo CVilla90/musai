@@ -27,6 +27,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from musai.grading import passing
 from musai.models import Course, Partial, Professor
 from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, source_host
 from musai.semesters import ZoneInfo, term_of
@@ -296,6 +297,7 @@ def apply_mapping(sess: Session, plan: MappingPlan, *, professor_id: int,
         sess.flush()
         for p in DEFAULT_PARTIALS:
             sess.add(Partial(course_id=course.id, **p))
+        passing.inherit(sess, course)
         created += 1
 
     for t, course in plan.updated:

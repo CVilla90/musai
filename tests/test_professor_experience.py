@@ -1,8 +1,10 @@
+import io
 from datetime import date
 from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from musai.automation.messaging import MessagingRefused
 from musai.messaging import inbox
@@ -127,3 +129,19 @@ def test_install_assets_work_signed_out():
         width, height = map(int, icon["sizes"].split("x"))
         assert png.headers["content-type"] == "image/png"
         assert (int.from_bytes(png.content[16:20], "big"), int.from_bytes(png.content[20:24], "big")) == (width, height)
+    # The browser tab shows the same file Windows shows: small sizes drawn on their own, not shrunk.
+    tab = client.get("/favicon.ico")
+    assert tab.status_code == 200 and tab.headers["content-type"] == "image/x-icon"
+    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= Image.open(io.BytesIO(tab.content)).ico.sizes()
+
+
+def test_the_desktop_app_uses_the_logo():
+    from musai import paths
+    from musai.desktop import window
+
+    assert Image.open(window.ICON).size == (64, 64)  # next to the clock
+    opening, problem = window._page("Abriendo…", working=True), window._page("Algo falló")
+    assert opening.count("<rect") == problem.count("<rect") == 10
+    assert 'class="working"' in opening and 'class="working"' not in problem
+    for recipe in ("installer/build.py", "installer/musai.spec"):
+        assert "app-icon.ico" in (paths.PROGRAM / recipe).read_text("utf-8")

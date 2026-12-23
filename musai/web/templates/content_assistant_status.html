@@ -1,4 +1,5 @@
-{% from "content_thread.html" import answer_body, dates_review, expired, inbox_review, mark, sega_review with context %}
+{% from "content_thread.html" import answer_body, dates_review, expired, inbox_review, sega_review with context %}
+{% from "chrome.html" import asterisk %}
 {% from "content_questions.html" import review_questions with context %}
 {% set result = content_job.result %}
 {% set moodle_origin = 'https://' ~ result.moodle_host if result.moodle_host else content_origin %}
@@ -102,7 +103,7 @@
   {% else %}
   {% set message_step = result.steps[-1].msg if result.steps and result.route in ('inbox', 'message') else '' %}
   <h3 id="content-proposal-title" class="flex items-center gap-2 font-semibold text-ink">
-    {{ mark() }}
+    {{ asterisk('chat-mark is-working') }}
     {{ msg(message_step) if message_step else t('Applying to Moodle…') if result.decision else t('Looking it up…') if result.route == 'question' else t('Working out the new dates…') if result.route == 'dates' else t('Checking where activities count…') if result.route == 'mapping' else t('Preparing your proposal…') }}
   </h3>
   {% endif %}

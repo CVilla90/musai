@@ -40,14 +40,19 @@
 </footer>
 {%- endmacro %}
 
+{# The logo: ten rounded bars. `is-working` lights them one after another while the professor waits. #}
+{% macro asterisk(classes="") -%}
+<svg{% if classes %} class="{{ classes }}"{% endif %} viewBox="0 0 40 40" fill="currentColor" aria-hidden="true" focusable="false">
+  {% for step in range(10) %}
+  <rect x="16.4" y=".5" width="7.2" height="21" rx="3.6" transform="rotate({{ step * 36 }} 20 20)" style="--step:{{ step }}"/>
+  {% endfor %}
+</svg>
+{%- endmacro %}
+
 {% macro wordmark() -%}
 {% set prefix, suffix = brand_name.split("+") -%}
 <span class="musai-wordmark">
-  <svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true" focusable="false">
-    {% for angle in range(0, 360, 36) %}
-    <rect x="16.4" y=".5" width="7.2" height="21" rx="3.6" transform="rotate({{ angle }} 20 20)"/>
-    {% endfor %}
-  </svg>
+  {{ asterisk() }}
   <span>{{ prefix }}<span class="musai-wordmark-plus">+</span><span class="musai-wordmark-ai">{{ suffix }}</span></span>
 </span>
 {%- endmacro %}

@@ -578,6 +578,8 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat--talking .content-attachments { max-height: 12dvh; overflow: auto; }
 .chat-thinking .chat-mark { transform-origin: 0 0; }
 @media (prefers-reduced-motion: no-preference) {
+  .is-working rect { animation: working 1.5s calc(var(--step) * .12s) ease-in-out infinite; }
+  @keyframes working { 45% { opacity: .22; } }
   .chat-empty .chat-mark:hover .chat-star { animation: chat-wink 1.45s ease-in-out; }
   .chat-empty .chat-mark:hover .chat-flow { animation: chat-flow 1.45s ease-in-out; }
   @keyframes chat-wink { 25%, 70% { opacity: 0; } }

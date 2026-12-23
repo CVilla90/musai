@@ -18,20 +18,25 @@ from musai import paths
 from musai.desktop import win
 
 TITLE = "MUS+AI"
-ICON = paths.PROGRAM / "musai" / "web" / "assets" / "app-icon-192.png"
+ICON = paths.PROGRAM / "musai" / "web" / "assets" / "tray-icon.png"
 FINISH_DELETING = paths.DATA / "delete-me"
 _log = logging.getLogger("uvicorn.error")
 
 _OPENING = """<!doctype html><meta charset="utf-8"><title>MUS+AI</title><style>
 body{{margin:0;height:100vh;display:grid;place-content:center;text-align:center;background:#18191a;color:#f4f1ea;
-font:17px "Segoe UI",sans-serif}}h1{{font:600 44px Georgia,serif;margin:0 0 12px}}p{{margin:0 auto;max-width:34rem;line-height:1.5}}
-</style><h1>MUS+AI</h1>{text}"""
+font:17px "Segoe UI",sans-serif}}h1{{font:700 40px "Segoe UI",sans-serif;letter-spacing:-.04em;margin:0 0 12px}}p{{margin:0 auto;max-width:34rem;line-height:1.5}}
+svg{{width:64px;margin:0 auto 18px;color:#8fb9f0}}.working rect{{animation:g 1.5s ease-in-out infinite}}@keyframes g{{45%{{opacity:.22}}}}
+@media(prefers-reduced-motion:reduce){{.working rect{{animation:none}}}}</style><div{working}>{logo}</div><h1>MUS+AI</h1>{text}"""
+_LOGO = '<svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true">%s</svg>' % "".join(
+    f'<rect x="16.4" y=".5" width="7.2" height="21" rx="3.6" transform="rotate({step * 36} 20 20)" style="animation-delay:{step * .12:.2f}s"/>'
+    for step in range(10))
 
 
-def _page(*lines: str) -> str:
+def _page(*lines: str, working: bool = False) -> str:
+    """The logo and a few words. It moves only while something is on its way, never beside a problem."""
     from html import escape
 
-    return _OPENING.format(text="".join(f"<p>{escape(line)}</p>" for line in lines))
+    return _OPENING.format(logo=_LOGO, working=' class="working"' if working else "", text="".join(f"<p>{escape(line)}</p>" for line in lines))
 
 
 def both(text: str, **params) -> tuple[str, str]:
@@ -62,7 +67,7 @@ class App:
         width, height = _size()
         webview.settings.update({"ALLOW_DOWNLOADS": True, "ALLOW_FILE_URLS": False, "OPEN_EXTERNAL_LINKS_IN_BROWSER": True})
         self.main = webview.create_window(
-            TITLE, html=_page("Abriendo… / Opening…"), width=width, height=height, min_size=(min(720, width), min(520, height)),
+            TITLE, html=_page("Abriendo… / Opening…", working=True), width=width, height=height, min_size=(min(720, width), min(520, height)),
             hidden=background, background_color="#18191a", text_select=True, zoomable=True)
         self.main.events.closing += self._closing
         self.main.events.before_show += self._let_windows_shut_down
@@ -178,7 +183,7 @@ class App:
         import pystray
         from PIL import Image
 
-        self.icon = pystray.Icon(TITLE, Image.open(ICON).resize((64, 64)), TITLE, pystray.Menu(
+        self.icon = pystray.Icon(TITLE, Image.open(ICON), TITLE, pystray.Menu(
             pystray.MenuItem(lambda _: self.say("Open MUS+AI"), lambda: self.show(), default=True),
             pystray.MenuItem(lambda _: self.say("Quit"), lambda: self.quit())))
         self.icon.run_detached()

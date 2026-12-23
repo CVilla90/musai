@@ -79,6 +79,11 @@ def manifest():
     }, media_type="application/manifest+json")
 
 
+@router.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(ASSETS / "app-icon.ico", media_type="image/x-icon")
+
+
 @router.get("/app-icon-{size}.png", include_in_schema=False)
 def icon(size: int):
     if size not in ICON_SIZES:

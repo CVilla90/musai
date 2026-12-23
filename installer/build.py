@@ -18,11 +18,6 @@ PRIVATE = re.compile(r"(^|/)\.env|\.(db|sqlite3?|mbz|pem|key|xlsx|csv)$|(^|/)(pr
 
 
 def build_program(version: str) -> Path:
-    from PIL import Image
-
-    (ROOT / "build").mkdir(exist_ok=True)
-    Image.open(ROOT / "musai/web/assets/app-icon-512.png").save(
-        ROOT / "build/musai.ico", sizes=[(size, size) for size in (16, 24, 32, 48, 64, 128, 256)])
     original = VERSION_FILE.read_bytes()
     stamped, count = re.subn(rb'^VERSION = "[^"]*"', b'VERSION = "%s"' % version.encode(), original, flags=re.M)
     assert count == 1
@@ -49,7 +44,7 @@ def main() -> None:
         return
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run(["vpk", "pack", "--packId", "MUSAI", "--packVersion", version, "--packDir", str(program),
-                    "--mainExe", "MUSAI.exe", "--packTitle", "MUS+AI", "--packAuthors", "MUS+AI", "--icon", str(ROOT / "build/musai.ico"),
+                    "--mainExe", "MUSAI.exe", "--packTitle", "MUS+AI", "--packAuthors", "MUS+AI", "--icon", str(ROOT / "musai/web/assets/app-icon.ico"),
                     "--framework", "webview2", "--shortcuts", "StartMenuRoot", "--outputDir", str(out)], cwd=ROOT, check=True)
     line = f"{version} {hashlib.sha256((out / 'releases.win.json').read_bytes()).hexdigest()}"
     (out / "line.txt").write_text(line, "utf-8")

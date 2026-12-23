@@ -24,5 +24,5 @@ a = Analysis(
                    "logging.config"],
     excludes=["tkinter", "pytest", "_pytest", "psycopg2", "IPython", "matplotlib"])
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="MUSAI", console=False, upx=False,
-          icon=os.path.join(ROOT, "build", "musai.ico"))
+          icon=os.path.join(ROOT, "musai", "web", "assets", "app-icon.ico"))
 COLLECT(exe, a.binaries, a.datas, name="MUSAI", upx=False)

@@ -1,4 +1,5 @@
 import io
+import subprocess
 from datetime import date
 from unittest.mock import MagicMock, Mock
 
@@ -133,6 +134,18 @@ def test_install_assets_work_signed_out():
     tab = client.get("/favicon.ico")
     assert tab.status_code == 200 and tab.headers["content-type"] == "image/x-icon"
     assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= Image.open(io.BytesIO(tab.content)).ico.sizes()
+
+
+def test_no_program_file_is_missing_from_the_repository():
+    """The installer is built from a clean copy: a file git ignores works here and is missing there."""
+    from musai import paths
+
+    if not (paths.PROGRAM / ".git").exists():
+        pytest.skip("not a git copy")
+    ignored = subprocess.run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "musai", "installer"],
+        cwd=paths.PROGRAM, capture_output=True, text=True, check=True).stdout.splitlines()
+    assert [name for name in ignored if "__pycache__" not in name and not name.endswith(".md")] == []
 
 
 def test_the_desktop_app_uses_the_logo():

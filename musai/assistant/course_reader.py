@@ -129,6 +129,11 @@ _HOME_WORDS = re.compile(r"\b(?:home ?page|portada|pagina de inicio|inicio del c
                          r"my photo|mi foto|bio|about me|sobre mi)\b")
 
 
+#: Words that can make a command about what the course is passed with ("pon este curso como maestría").
+_PASSING_WORDS = re.compile(r"\b(?:passing|aprobatori[ao]|aprobar|aprueban?|(?:under|post)?graduate|licenciatura|posgrado|"
+                            r"maestria|doctorado)\b")
+
+
 #: "Crea un cuestionario que cierre el 15 de enero": the date belongs to something new, not to the date plan.
 _NEW = re.compile(r"^(?:(?:please|por favor)[ ,]+)?(?:create|add|make|crea|creame|agrega|agregame|anade|haz|hazme)\s+(?:an?|una?)\s+"
                   r"(?:quiz|cuestionario|homework|assignment|tarea|forum|foro|page|pagina|book|libro|label|etiqueta)\b")
@@ -140,7 +145,8 @@ def needs_router(prompt: str) -> bool:
     return (not is_command(prompt) or mentions_dates(prompt) and not _NEW.match(plain) or bool(_MAPPING_WORDS.search(plain))
             or bool(_GRADEBOOK_WORDS.search(plain)) or bool(_PARTIAL_WORDS.search(plain))
             or bool(_WEIGHT_WORDS.search(plain)) or bool(_MESSAGE_WORDS.search(plain))
-            or bool(_BACKUP_WORDS.search(plain)) or bool(_HOME_WORDS.search(plain)))
+            or bool(_BACKUP_WORDS.search(plain)) or bool(_HOME_WORDS.search(plain))
+            or bool(_PASSING_WORDS.search(plain)))
 
 
 #: "¿En qué parcial cuenta el foro?", "In which period does Quiz 3 count?": a preposition, then a
@@ -257,7 +263,15 @@ the top of the course that MUS+AI's Home page makes, with the professor's name, 
 about them, how to ask for help, the course title and subtitle, the WhatsApp group link, the description, the
 topics by period, the weights shown on it, where to find things, its language or its color ("change the
 WhatsApp group link to …", "cambia mi foto de la portada", "make the home page green", "update the topics of
-Parcial 2 on the home page"). How much a category is worth in the grades is "weights", not "home". Asking which backups they have or when the last one was made ("what backups do I have?", "¿cuándo
+Parcial 2 on the home page"). How much a category is worth in the grades is "weights", not "home". What KIND
+of program the course belongs to and the grade it is PASSED with are always a "question", also when they state it or
+want it changed ("este curso es de maestría", "this is a graduate course", "se aprueba con 8", "change the passing
+grade to 8"): the answer says where to set it (one quiz's own grade to pass is a "change"). More time, other dates or another
+attempt for ONE student or only some of them ("give Ana two more days on homework 3", "dale a Juan otro intento en el
+quiz 2") is a "question" too: MUS+AI can't do it, and the answer gives the steps in Moodle. Only a student's name or
+words for some students make it so: days given to an activity or to everyone stay "dates" ("dale 3 días más a la tarea
+3", "dales dos días más en la tarea 5", "give everyone two more days on homework 3"), and telling a student about it is
+a "message" ("dile a Ana que tiene dos días más"). Asking which backups they have or when the last one was made ("what backups do I have?", "¿cuándo
 fue el último respaldo?") is a question. Answer "grading" when they want MUS+AI to grade now the work
 students submitted in an activity (an assignment or a quiz): "grade homework 2", "califica la tarea
 3", "I need you to grade the unit 3 essays", "revisa las entregas del foro 2 y califícalas". Grading
@@ -339,8 +353,15 @@ when, call course_changes, and say it covers only what was done through MUS+AI. 
 name each backup by its group, subject and date. MUS+AI's menu shows three tabs in a course, Course Assistant,
 Scheduled and History; the others (Overview, Activities, Weights, Dates, Grades, Gradebook, Management,
 Messages) appear only when turned on in Settings, Tabs, so say that when you send the professor to one of them.
+The grade this course is passed with depends on its
+program, 7 in undergraduate and 8 in graduate, and only the professor can correct it, on this course's Overview page:
+[Passing grade](/courses/{course_id}/overview). When they say what the program or the passing grade is, or want it
+changed, call group_status, tell them which one MUS+AI uses now and, if it differs from what they said, send them to
+that link to choose the program and press Save. The chat can't change it, and nothing else than 7 or 8 can be chosen.
+More time, other dates or another attempt for one student or some of them can't be prepared as a proposal: say so in one
+sentence and give the steps in Moodle from the help topic about one student (assignment or quiz).
 In this turn you only read: never say that something was created,
-changed, graded or sent. If the professor asks for a change, say in one sentence that you can
+changed, graded or sent, and never repeat what the professor said as if MUS+AI already had it. If the professor asks for any other change, say in one sentence that you can
 prepare it as a proposal for their approval, and suggest the exact request to send. When no help
 topic covers a question about doing something in Moodle by hand, say so plainly and point to
 Moodle's documentation, https://docs.moodle.org/ — never describe the steps from memory.
@@ -608,7 +629,7 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
     if not allowed:
         return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
 
-    system = agent.system_for(lang) + COURSE_NOTE.format(
+    system = agent.system_for(lang) + COURSE_NOTE.format(course_id=course.id,
         course=f"{course.subject} · {course.moodle_fullname or course.group_code}", group=course.group_code,
         semester=semester or "current", space=course_host(course) or "Moodle")
     if files:

@@ -143,3 +143,27 @@ def test_a_new_terms_course_keeps_what_its_professor_said_about_the_subject(grou
         passing.choose(sess, taught.id, False)
         sess.commit()
     assert new_term(professor.id, "INGLES II")[1] == 7  # one says graduate and the other not: the name decides
+
+
+@pytest.mark.parametrize("prompt", [
+    "Este curso es de maestría, se aprueba con 8", "cambia la calificación mínima aprobatoria a 8", "pon este curso como maestría",
+    "Set the passing grade to 8", "make this course graduate", "cambia este grupo a posgrado", "marca el curso como licenciatura",
+])
+def test_the_chat_never_builds_content_from_a_passing_grade_request(prompt):
+    from musai.assistant import course_reader
+
+    assert course_reader.needs_router(prompt)
+
+
+def test_the_chat_says_where_the_passing_grade_is_changed(group, monkeypatch):
+    """Found December 23, 2026: "este curso es de maestría" was answered as if MUS+AI had changed it."""
+    from musai.ai import gemini
+    from musai.ai.gemini import AiResult
+    from musai.assistant import course_reader
+
+    professor, course, _ = group()
+    seen = {}
+    monkeypatch.setattr(gemini, "generate", lambda **asked: seen.update(asked) or AiResult(ok=True, text="7"))
+    assert course_reader.answer(professor=professor, course=course, prompt="Es de maestría", lang="es", conversation=[],
+                                files=[], load_contents=lambda: ({}, 0))["ok"]
+    assert f"/courses/{course.id}/overview" in seen["system"] and "never repeat what the professor said" in seen["system"]

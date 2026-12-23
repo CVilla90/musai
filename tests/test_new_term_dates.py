@@ -4,6 +4,7 @@ Found December 23, 2026: a course with weekly homework could not be moved to Jan
 "classes start January 18 and end May 28", and the Dates page said an activity would close before it opens.
 """
 
+import json
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -270,3 +271,31 @@ def test_a_doubtful_date_is_not_proposed_when_the_second_reading_fails(monkeypat
     edits, result = course_dates.interpret(prompt="del 18 de enero al 28 de mayo", current=_fall(), definitions=TERMS,
                                            conversation=[], lang="es")
     assert edits is None and (result.reason, result.tokens_in, result.calls) == ("budget", 10, 1)
+
+
+def test_one_students_extra_days_never_move_the_whole_group(monkeypatch):
+    """Found December 23, 2026: "give Ana two more days on homework 3" extended it for everyone."""
+    from musai.ai import gemini
+    from musai.ai.gemini import AiResult
+
+    def answered(edits, lang="en"):
+        monkeypatch.setattr(gemini, "generate", lambda **asked: AiResult(ok=True, text=json.dumps(edits)))
+        now = editor.Schedule(starts=date(2026, 8, 10), ends=date(2026, 11, 22), windows={})
+        return course_dates.interpret(prompt="Give Ana two more days on homework 3", current=now, definitions=[], conversation=[],
+                                      lang=lang)[0]
+
+    change = {"periods": [], "activities": [{"activity": "7", "extend_days": 2}]}
+    refused = answered({**change, "only_students": "Ana"}, "es")
+    assert set(refused) == {"periods", "unclear"} and refused["periods"] == [] and "todo el grupo" in refused["unclear"]
+    assert answered(change) == change
+
+
+@pytest.mark.parametrize("words, prompt, only_some", [
+    ("Ana", "Give Ana two more days on homework 3", True), ("los que faltaron", "Dale a los que faltaron hasta el viernes", True),
+    ("Juan Perez y Ana", "Juan Pérez y Ana tienen hasta el lunes", True), ("alumnos que no entregaron", "dales más días a los alumnos que no entregaron", True),
+    ("la tarea 3", "dale 3 días más a la tarea 3", False), ("everyone", "give everyone two more days", False),
+    ("dales", "Dales dos días más en la tarea 5", False), ("students", "students can submit until Friday", False),
+    ("todos los alumnos", "una semana para todos los alumnos", False), ("Pedro", "dale 3 días más a la tarea 3", False), (None, "x", False),
+])
+def test_only_students_the_professor_named_are_singled_out(words, prompt, only_some):
+    assert course_dates.singled_out(words, prompt) is only_some

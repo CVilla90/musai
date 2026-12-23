@@ -2725,6 +2725,7 @@ CATALOGUE: dict[str, str] = {
     "Enter the change in whole days.": "Indica el cambio en días completos.",
     "This course still has last term's dates. Say the first and last day of classes this term, and every period and activity moves with them.": "Este curso todavía tiene las fechas del ciclo pasado. Di el primer y el último día de clases de este ciclo, y todos los periodos y actividades se mueven con ellos.",
     "Some periods would end before the new first day of classes. Say the first and last day of each period, and the course takes them.": "Algunos periodos terminarían antes del nuevo primer día de clases. Di el primer y el último día de cada periodo, y el curso los toma.",
+    "The dates here are for the whole group, so I didn't change anything. More time for one student is given in Moodle. Ask me how to give one student more time and I'll list the steps.": "Las fechas aquí son para todo el grupo, así que no cambié nada. El tiempo extra para un solo alumno se da en Moodle. Pregúntame cómo darle más tiempo a un alumno y te digo los pasos.",
     "I'm not sure I read those dates right. Please write them again with the year.": "No estoy seguro de haber leído bien esas fechas. Escríbelas otra vez con el año.",
     "Move the course by at most one year at a time.": "Mueve el curso como máximo un año a la vez.",
     "Move dates by at most 120 days at a time. Use the Dates page for bigger changes.": "Mueve las fechas como máximo 120 días a la vez. Para cambios mayores, usa la página Fechas.",

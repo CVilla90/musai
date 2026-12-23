@@ -14,7 +14,7 @@ report; failing the other way is a data breach.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from sqlmodel import Session, select
@@ -44,6 +44,10 @@ SYSTEM_INFO = {
 
 
 # ── identity ──────────────────────────────────────────────────────────────────
+#: How often "last seen" is written down. Admin shows only the day.
+SEEN_EVERY = timedelta(hours=1)
+
+
 def get_or_create(sess: Session, *, email: str, full_name: str = "",
                   picture: str | None = None) -> Professor:
     """The row for this signed-in address, created on first sign-in.
@@ -70,11 +74,13 @@ def get_or_create(sess: Session, *, email: str, full_name: str = "",
         )
     else:
         # Google is the source of truth for the display fields; refresh them quietly.
-        if full_name:
-            prof.full_name = full_name
-        if picture:
-            prof.picture = picture
-    prof.last_seen_at = datetime.utcnow()
+        named, pictured = full_name or prof.full_name, picture or prof.picture
+        now = datetime.utcnow()
+        # Reading a page writes nothing: SQLite has one writer, so a page used to wait for a job's write, and
+        # one drawn inside its own open write (weights over 100%) waited 30 seconds for itself.
+        if (named, pictured) == (prof.full_name, prof.picture) and abs(now - prof.last_seen_at) < SEEN_EVERY:
+            return prof
+        prof.full_name, prof.picture, prof.last_seen_at = named, pictured, now
     sess.add(prof)
     sess.commit()
     sess.refresh(prof)

@@ -2,6 +2,7 @@
 
 import json
 import socket
+import os
 import sys
 import time
 import types
@@ -143,10 +144,11 @@ def test_choices_start_safe_and_survive_a_damaged_row():
 @pytest.mark.skipif(not win.WINDOWS, reason="Windows only")
 def test_opening_it_again_shows_the_open_one_or_waits_for_the_one_closing():
     """The owner, December 22: after Quit, the first click on the icon did nothing."""
-    first = win.SingleInstance("MUSAI-pytest")
+    name = f"MUSAI-pytest-{os.getpid()}"  # one for the whole computer, so not shared by two test runs
+    first = win.SingleInstance(name)
     assert first.first and first.asked_to_show(0) is False
     with ThreadPoolExecutor(1) as other:  # Windows ties the lock to a thread, as to another program's
-        second = other.submit(win.SingleInstance, "MUSAI-pytest").result()
+        second = other.submit(win.SingleInstance, name).result()
         assert not second.first
         answer = other.submit(second.show_the_other, 5)
         assert first.asked_to_show(2) is True

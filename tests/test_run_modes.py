@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from musai import paths
+from musai.version import VERSION
 
 PROJECT = Path(__file__).resolve().parent.parent
 HEAVY = ("playwright", "pandas", "numpy", "openpyxl", "pypdfium2", "PIL", "google.genai", "musai.automation.sega")
@@ -31,6 +32,7 @@ SURVEY = f"""
 import json, sys
 from fastapi.testclient import TestClient
 from musai import paths
+from musai.version import VERSION
 from musai.config import settings
 from musai.web.app import app
 with TestClient(app, base_url="http://localhost") as client:
@@ -40,7 +42,7 @@ print(json.dumps({{
     "paths": sorted({{route.path for route in app.routes if hasattr(route, "path")}}), "pages": pages,
     "heavy": [name for name in {HEAVY!r} if name in sys.modules],
     "database": settings.database_url, "key": settings.gemini_api_key, "channel": settings.browser_channel,
-    "data": str(paths.DATA)}}))
+    "data": str(paths.DATA), "release": settings.diagnostics_release}}))
 """
 
 
@@ -103,6 +105,20 @@ def test_the_clouds_packages_are_the_web_apps_same_versions():
     assert not [pin for pin in pins("requirements-cloud.txt") if pin.startswith(("playwright", "pandas", "pillow", "pypdfium2"))]
 
 
+def test_the_installer_is_built_from_locked_packages():
+    """Every package of the build has a hash, and the versions are the ones the suite runs with."""
+    asked = "\n".join((PROJECT / name).read_text(encoding="utf-8") for name in
+                      ("requirements.txt", "requirements-desktop.txt", "installer/tools.txt"))
+    plain = lambda name: re.sub(r"[-_.]+", "-", name).lower()
+    wanted = {(plain(name), version) for name, version in re.findall(r"^([\w.-]+)(?:\[\w,]+)?==(\S+)", asked, re.M)}
+    entries = re.split(r"\n(?=\S)", (PROJECT / "installer/locked.txt").read_text(encoding="utf-8").strip())
+    locked = {(plain(name), version) for entry in entries for name, version in re.findall(r"^([\w.-]+)==(\S+)", entry)}
+    assert len(wanted) > 25 and wanted <= locked, f"Make installer/locked.txt again (see tools.txt): {wanted - locked}"
+    assert len(locked) == len(entries) and all("--hash=sha256:" in entry for entry in entries)
+    build = (PROJECT / ".github/workflows/desktop.yml").read_text(encoding="utf-8")
+    assert re.findall(r"pip install .*", build) == ["pip install -q --require-hashes -r installer/locked.txt"]
+
+
 def test_the_desktop_app_writes_only_in_its_data_folder(tmp_path):
     here, data = tmp_path / "somewhere else", tmp_path / "José Núñez 100% #1" / "MUSAI-data"
     here.mkdir()
@@ -116,6 +132,7 @@ def test_the_desktop_app_writes_only_in_its_data_folder(tmp_path):
     assert not [path for path in seen["paths"] if path.startswith(("/admin", "/webhook"))]
     assert any(path.startswith("/course") for path in seen["paths"])
     assert (data / "musai.db").is_file()
+    assert seen["release"] == VERSION  # each error it reports says which version had it
     assert [file.name for file in here.iterdir()] == [".env"]
     assert {file for file in PROJECT.iterdir()} == before
 
@@ -125,6 +142,7 @@ import importlib, json, pkgutil
 import musai
 from pathlib import Path
 from musai import paths
+from musai.version import VERSION
 found = {}
 for module in pkgutil.walk_packages(musai.__path__, "musai."):
     if module.name.startswith(("musai.runner", "musai.seed", "musai.susai")) or module.name.endswith("__main__"):

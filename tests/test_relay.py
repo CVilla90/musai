@@ -165,6 +165,22 @@ def test_a_model_without_a_price_counts_as_the_dearest():
     assert metering.price_micro_usd(tokens_in=1_000_000, model="gemini-9-new-lite") >= 1_500_000
 
 
+def test_what_a_question_without_an_answer_can_have_cost(monkeypatch):
+    import httpx
+
+    body = json.dumps({"contents": [{"role": "user", "parts": [{"text": "ñ" * 4000}, {"inlineData": {
+        "mimeType": "image/png", "data": "A" * 400_000}}]}], "generationConfig": {"maxOutputTokens": 1200}}, ensure_ascii=False).encode()
+    said = {}
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (_ for _ in ()).throw(said["error"]))
+    said["error"] = httpx.ReadTimeout("no answer")
+    status, _, result = gemini.forward("gemini-3.5-flash-lite", body, timeout=1)
+    assert status == 504 and 5000 <= result.tokens_in < 5100 and result.tokens_out == 1200 and not result.ok
+    for error in (httpx.ConnectTimeout("x"), httpx.WriteTimeout("x"), httpx.ConnectError("x")):  # Google never had it whole
+        said["error"] = error
+        _, _, result = gemini.forward("gemini-3.5-flash-lite", body, timeout=1)
+        assert result.tokens_in == result.tokens_out == 0
+
+
 def raw(cloud, body=None, key="k" * 43, model="gemini-3.5-flash-lite", **more):
     import httpx
 
@@ -218,6 +234,9 @@ def test_googles_troubles_never_blame_the_professor(app):
     app('google.update(say=None, wait=1.5)')
     app('[setattr(gemini, "RELAY_MARGIN", 0), setattr(routes_relay, "min", lambda *a: .5)] and 1')
     assert ask().reason == "transient"
+    # Google had the question and may bill it: counted as the most it can have cost, never as free.
+    kind, detail, tokens_in, tokens_out, _, costs = app("booked()")[-1]
+    assert (kind, detail, tokens_out, costs) == ("course_reader", "error:504 estimated", 400, True) and 20 < tokens_in < 200
     app('[setattr(gemini, "RELAY_MARGIN", 10), delattr(routes_relay, "min")] and 1')
 
 

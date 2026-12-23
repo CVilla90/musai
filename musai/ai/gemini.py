@@ -28,9 +28,11 @@ RETRY POLICY (the owner's rule: clear re-attempt numbers, clear fail status, no 
 Never more than 2 attempts, ever. `AiResult.calls` reports what was actually billed.
 """
 
+import json
 import logging
 from dataclasses import dataclass, field
 from functools import lru_cache
+from math import ceil
 from time import monotonic
 from typing import Any, Callable, Optional, Sequence
 
@@ -239,6 +241,16 @@ def _usage(resp) -> tuple[int, int]:
     return int(tin), int(tout)
 
 
+def _most(body: bytes) -> tuple[int, int]:
+    """(input, output) tokens a request can have cost when Google never said: about 4 letters a token, 100
+    characters of a file a token, and every token it was allowed to write."""
+    sent = json.loads(body)
+    files = sum(len((part.get("inlineData") or {}).get("data") or "")
+                for content in sent["contents"] for part in content.get("parts") or [])
+    letters = len(body.decode()) - files
+    return ceil(letters / 4) + ceil(files / 100), sent["generationConfig"]["maxOutputTokens"]
+
+
 def forward(model: str, body: bytes, *, timeout: float) -> tuple[int, bytes, AiResult]:
     """The relay's side: one request exactly as the desktop app wrote it, with the owner's key."""
     import httpx
@@ -247,7 +259,10 @@ def forward(model: str, body: bytes, *, timeout: float) -> tuple[int, bytes, AiR
     try:
         answer = httpx.post(f"{GOOGLE}/v1beta/models/{model}:generateContent", content=body, timeout=timeout,
                             headers={"x-goog-api-key": settings.gemini_api_key, "content-type": "application/json"})
-    except httpx.TimeoutException:
+    except httpx.ReadTimeout:  # Google had it all and may bill it, so it can't count as free
+        result.tokens_in, result.tokens_out = _most(body)
+        return 504, b"", result
+    except httpx.TimeoutException:  # it never got there whole
         return 504, b"", result
     except httpx.HTTPError:
         return 502, b"", result

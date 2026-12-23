@@ -568,6 +568,7 @@ CATALOGUE: dict[str, str] = {
     "AI failures": "Fallos de IA",
     "Verify in Moodle": "Verificar en Moodle",
     "Job #{id}": "Trabajo n.º {id}",
+    "Version {version}": "Versión {version}",
     "No issues recorded in this period.": "No se registraron incidencias en este periodo.",
     "Workflow trends": "Tendencias por flujo de trabajo",
     "Provider attempts": "Intentos con el proveedor",

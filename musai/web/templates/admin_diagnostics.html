@@ -59,6 +59,7 @@
       {% if event.error_code %}<code class="account-code">{{ event.error_code }}</code>{% endif %}
       {% if event.outcome == 'stalled' %}<span class="text-muted">{{ t("Possibly stalled") }}</span>{% endif %}
       {% if event.write_needs_verification %}<span class="chip chip-warning">{{ t("Verify in Moodle") }}</span>{% endif %}
+      {% if event.release != 'unlabeled' %}<span class="text-muted">{{ t("Version {version}", version=event.release) }}</span>{% endif %}
       {% if event.job_id %}<span class="text-muted">{{ t("Job #{id}", id=event.job_id) }}</span>
       {% elif event.request_id %}<code class="text-sm text-muted">{{ event.request_id }}</code>{% endif %}
     </li>

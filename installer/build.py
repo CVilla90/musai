@@ -1,6 +1,6 @@
 """Build the installer: `python installer/build.py 0.1.0 releases/this`.
 
-Needs `pip install -r requirements-desktop.txt pyinstaller` and the `vpk` tool, on Windows. Releases
+Needs `pip install --require-hashes -r installer/locked.txt` and the `vpk` tool, on Windows. Releases
 already in the folder are used to make the small update from them. `--program-only` stops before the
 installer. Prints the line for Admin, Settings.
 """

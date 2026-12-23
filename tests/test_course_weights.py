@@ -82,6 +82,29 @@ def test_custom_categories_and_default_are_used_in_gradebook(weighted_course):
     assert "Weights Fixture" not in preview.text
 
 
+def test_a_refused_save_never_waits_for_its_own_write(weighted_course):
+    """The page of a refused save is drawn while its write is open. Drawing any page also wrote "last seen",
+    so weights over 100% took 30 seconds to say so."""
+    from time import monotonic
+
+    from sqlalchemy import event
+
+    client, course_id, period, activities, token = weighted_course
+    base, form = f"/courses/{course_id}/weights", {"period": str(period), "csrf": token}
+    assert client.get(base).status_code == 200
+    writes = []
+    note = lambda conn, cursor, statement, *_: statement.lstrip()[:6] in ("UPDATE", "INSERT") and writes.append(statement)
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        assert client.get(base).status_code == 200 and writes == []  # looking at a page writes nothing
+        started = monotonic()
+        refused = client.post(base, data={**form, "weight_default": "101"})
+        assert refused.status_code == 422 and monotonic() - started < 10
+        assert not [statement for statement in writes if "professor" in statement.split("SET")[0]]
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+
+
 def test_default_only_and_special_period_configuration(weighted_course, monkeypatch):
     from musai.grading import sega_preview
 

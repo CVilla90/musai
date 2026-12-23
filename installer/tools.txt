@@ -1,0 +1,7 @@
+# What the installer is built with. `locked.txt` is every package of the build, direct or not, with the hash
+# of its files: a package replaced on PyPI, or a new version nobody tested, stops the build.
+# After changing a version here or in a requirements file (`pip install uv`):
+#   uv pip compile installer/tools.txt -o installer/locked.txt --python-version 3.11 --python-platform x86_64-pc-windows-msvc --generate-hashes --no-annotate --no-header
+# It keeps the versions already in `locked.txt`; add `--upgrade-package name` for a newer indirect one.
+-r ../requirements-desktop.txt
+pyinstaller==6.22.3

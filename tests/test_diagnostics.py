@@ -91,6 +91,7 @@ def test_diagnostics_export_is_owner_only_and_contains_safe_correlated_events(tm
     assert page.context["report"]["totals"]["stalled"] == 1
     assert page.context["report"]["totals"]["in_progress"] == 1
     assert page.context["report"]["totals"]["http_errors"] == 2
+    assert page.text.count("Version pilot-42") == 2  # the two errors; a job from before labels shows none
     assert client.post(path + "/export", data={"csrf": "wrong"}).status_code == 403
 
     response = client.post(path + "/export", data={"csrf": csrf})

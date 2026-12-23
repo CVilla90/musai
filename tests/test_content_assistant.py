@@ -862,7 +862,7 @@ def test_owned_cloud_course_updates_one_quiz_with_approval(pilot, monkeypatch, c
                 "timelimit[enabled]": None, "timelimit[timeunit]": ["60"], "coursecontentnotification": None}
     for prefix in ("timeopen", "timeclose"):
         controls[f"{prefix}[enabled]"] = None
-        for part, values in {"year": ["2027"], "month": ["7"], "day": ["1", "2"],
+        for part, values in {"year": ["2096"], "month": ["7"], "day": ["1", "2"],
                              "hour": ["9", "23"], "minute": ["0", "59"]}.items():
             controls[f"{prefix}[{part}]"] = values
     original = {"name": quiz["name"], "attempts": "0", "visible": "0", "timeopen[enabled]": "0",
@@ -901,7 +901,7 @@ def test_owned_cloud_course_updates_one_quiz_with_approval(pilot, monkeypatch, c
         assert payload["moodle_space"] == site_host and payload["only_quiz_settings"]
         return gemini.AiResult(ok=True, text=json.dumps({"message": "Ready", "actions": [
             {"kind": "edit_quiz", "target": "quiz:13", "section": "section:8902", "attempts": 1,
-             "opens": "2027-07-01T09:00", "closes": "2027-07-02T23:59", "limit_minutes": 10},
+             "opens": "2096-07-01T09:00", "closes": "2096-07-02T23:59", "limit_minutes": 10},
         ]}))
 
     monkeypatch.setattr(content_moodle, "connect", connect)
@@ -915,7 +915,7 @@ def test_owned_cloud_course_updates_one_quiz_with_approval(pilot, monkeypatch, c
     assert draft["result"]["moodle_host"] == site_host and draft["result"]["settings_version"]
     assert writes == [] and "decision" not in draft["result"]
     preview = client.get(f"{url}/{draft['id']}").text
-    assert "Attempts allowed: 1" in preview and "Time limit: 10 minutes" in preview and "Friday, July 2, 2027, 23:59" in preview
+    assert "Attempts allowed: 1" in preview and "Time limit: 10 minutes" in preview and "Monday, July 2, 2096, 23:59" in preview
     if changed == "host":
         with Session(engine) as sess:
             course = sess.get(Course, course_id)

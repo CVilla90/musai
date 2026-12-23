@@ -119,7 +119,8 @@ def _book(email: str, kind: str, result, *, status: int, seconds: float) -> dict
     """The answer is already paid for, so nothing here may lose it: without it the app would ask, and pay, again.
     The receipt goes first and by itself. Returns the credit left, or nothing when it can't be read."""
     def receipt(sess):
-        metering.record(sess, email, kind, detail="ok" if result.ok else f"error:{status}", seconds=seconds,
+        detail = "ok" if result.ok else f"error:{status}" + (" estimated" if result.tokens_in else "")
+        metering.record(sess, email, kind, detail=detail, seconds=seconds,
                         tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
 
     for write in (receipt, lambda sess: budget.record(sess, email, result)):

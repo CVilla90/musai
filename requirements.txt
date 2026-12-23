@@ -49,6 +49,8 @@ httpx==0.28.1
 anyio==4.16.0
 certifi==2026.11.20
 pyasn1==0.6.5
+# Three advisories in 2.7.0; it comes in through google-genai.
+urllib3==2.8.0
 
 # Testing
 pytest==9.2.0

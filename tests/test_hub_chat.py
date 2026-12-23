@@ -195,7 +195,8 @@ def test_a_capacitacion_course_gets_the_home_page_only_where_the_home_page_opens
         course.moodle_env, course.moodle_server = "staging", "capacitacion"
         sess.add(course)
         sess.commit()
-    monkeypatch.setattr(deps, "capacitacion_access", lambda professor, sess=None: True)
+    for module in (deps, routes_content):  # the owner's own .env must not decide this
+        monkeypatch.setattr(module, "capacitacion_access", lambda professor, sess=None: True)
     for module in (deps, moodle_spaces):
         monkeypatch.setattr(module, "capacitacion_testing", lambda professor, course: testing)
     job = _ask(client, course_id, answers, _set(("theme", "green")), prompt="Make the home page green")

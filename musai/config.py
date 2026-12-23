@@ -2,6 +2,7 @@ from pydantic_settings import BaseSettings, EnvSettingsSource, SettingsConfigDic
 from pydantic import field_validator
 
 from musai import paths
+from musai.version import VERSION
 
 _DESKTOP = paths.MODE == paths.DESKTOP
 _LOCAL_DB = f"sqlite:///{paths.DATABASE.as_posix()}" if _DESKTOP else "sqlite:///./musai_dev.db"
@@ -172,7 +173,8 @@ class Settings(BaseSettings):
     credential_key: str = ""
 
     # App
-    diagnostics_release: str = ""  # Optional deployment label or Git commit SHA for diagnostics.
+    # The version each job and error record carries. On a server: an optional deployment label or commit.
+    diagnostics_release: str = VERSION if _DESKTOP else ""
     cockpit_password: str = "changeme"
     app_secret_key: str = "changeme-dev-key"
     timezone: str = "America/Chihuahua"

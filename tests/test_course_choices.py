@@ -90,10 +90,10 @@ def test_the_template_helper_reads_the_signed_in_professor_and_the_page_course(w
     monkeypatch.setattr(navigation, "capacitacion_access", lambda professor, sess=None: False)
     template = templates.env.from_string(
         "{% for c in course_choices() %}{{ c.group_code }};{% endfor %}")
-    signed_in = SimpleNamespace(session={"user": {"email": "Choices-A@uach.mx"}})
+    signed_in = SimpleNamespace(state=SimpleNamespace(lang="es"), session={"user": {"email": "Choices-A@uach.mx"}})
     assert template.render(request=signed_in, course=world.b) == "CH-A;CH-B;"
-    other = SimpleNamespace(session={"user": {"email": "choices-b@uach.mx"}})
+    other = SimpleNamespace(state=SimpleNamespace(lang="es"), session={"user": {"email": "choices-b@uach.mx"}})
     assert template.render(request=other, course=world.b) == ""
-    signed_out = SimpleNamespace(session={})
+    signed_out = SimpleNamespace(state=SimpleNamespace(lang="es"), session={})
     assert template.render(request=signed_out, course=world.b) == ""
     assert template.render(request=signed_in) == ""

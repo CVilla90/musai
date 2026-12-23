@@ -121,7 +121,7 @@ def test_a_scanned_file_is_kept_and_gemini_hears_it_has_no_text(stored, monkeypa
     assert attachments.documents_for_prompt(7, [scanned])[0]["note"].startswith("No readable text")
 
     monkeypatch.setattr(attachments, "MAX_DOCUMENT", 10)
-    with pytest.raises(attachments.FileRefused, match="larger than 20 MB"):
+    with pytest.raises(attachments.FileRefused, match="larger than 17 MB"):
         attachments.save_document(7, "big.txt", b"x" * 11)
 
 

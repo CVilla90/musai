@@ -9,13 +9,14 @@ from musai.web.app import app
 PAGE = {"accept": "text/html,application/xhtml+xml"}
 
 
-def test_a_refusal_is_a_page_in_the_professors_language(sign_in, my_course):
+def test_a_refusal_is_a_page_in_the_professors_language(sign_in, my_course, monkeypatch):
+    from musai.web import language
+
+    monkeypatch.setattr(language, "current", lambda request: "es")
     client = sign_in(TestClient(app, base_url="http://testserver"))
-    client.cookies.set("musai_lang", "es")
-    client.get("/lang/es")
     page = client.get("/courses/999999/history", headers={**PAGE, "referer": "http://testserver/courses/1/history?kind=sega"})
     assert page.status_code == 404 and page.headers["content-type"].startswith("text/html")
-    assert '{"detail"' not in page.text and 'href="/courses/1/history?kind=sega"' in page.text
+    assert "Ese curso no existe." in page.text and '{"detail"' not in page.text and 'href="/courses/1/history?kind=sega"' in page.text
     other = client.get("/courses/999999/history", headers={**PAGE, "referer": "https://other.example/x"})
     assert "other.example" not in other.text
     twisted = client.get("/courses/999999/history", headers={**PAGE, "referer": "http://testserver//other.example/x"})

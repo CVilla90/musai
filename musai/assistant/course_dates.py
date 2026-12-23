@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -34,6 +35,8 @@ from musai.db import engine
 
 #: The longest move or extension one request may make. Past it, the professor uses the Dates page.
 MAX_DAYS = 120
+#: The whole course may move further: from one term to the same dates of the next one.
+MAX_COURSE_DAYS = 366
 #: The edits of a card that only finishes a change Moodle did not take completely. The model can't ask for it.
 FINISH = {"finish": True}
 
@@ -51,6 +54,15 @@ Use only the period keys given. Prefer relative edits, so you never do date arit
   Negative shortens it.
 - `course_move_days` moves the course's start, its end and every period together.
 - A week is 7 days.
+- When the professor says when classes start or end ("classes start on January 18 and end on May 28", "el
+  semestre va del 18 de enero al 28 de mayo", "set the dates for the new term, from X to Y"), set only
+  `course_starts` and `course_ends`, as exact dates. MUS+AI moves every period and activity with them, also
+  from last term's dates to a new term: never add `course_move_days`, `course_window` or periods for that.
+  With only the first day ("classes start on January 18"), set only `course_starts`: the course keeps its
+  length, so don't ask for the last day.
+- A date said without a year is the one inside the plan's dates; when there is none, the next one after today.
+- When they ask for a new term's dates and don't say the first day of classes, ask for the first and last
+  day in `unclear`. When they give the days of each period instead, set each period's `opens` and `closes`.
 Moving a period moves each of its activities by the same amount. To change one activity without its
 period, use `activities` with the activity's `id` from the list given and the same fields: `move_days`
 moves its open and close, `extend_days` only its close, `opens`/`closes` exact. Use it only when the
@@ -147,14 +159,16 @@ def schema(keys: list[str], activity_ids: list[str] = ()) -> dict:
 
 # ── the pure planner ──────────────────────────────────────────────────────────
 
-def _days(value) -> int:
+def _days(value, most: int = MAX_DAYS) -> int:
     from musai.coursedates.editor import DateError
 
     if value in (None, 0):
         return 0
     if isinstance(value, bool) or not isinstance(value, int):
         raise DateError("Enter the change in whole days.")
-    if abs(value) > MAX_DAYS:
+    if abs(value) > most and most == MAX_COURSE_DAYS:
+        raise DateError("Move the course by at most one year at a time.")
+    if abs(value) > most:
         raise DateError("Move dates by at most 120 days at a time. Use the Dates page for bigger changes.")
     return value
 
@@ -243,13 +257,60 @@ def _reframed(window, opens: datetime, closes: datetime):
                                      "late": _late_moved(window.late, closes - window.closes)})
 
 
+def _next_term(current, starts: date, ends: Optional[date], definitions: list[dict]) -> dict:
+    """The windows of a finished calendar in a new term. With the same length, every date moves by the same
+    days. With another one, each period keeps its share of the course, in whole weeks where it had them."""
+    old = (current.ends - current.starts).days + 1
+    new = (ends - starts).days + 1
+
+    def place(day: date) -> date:
+        offset = (day - current.starts).days
+        if new != old:
+            offset = 7 * round(offset * new / old / 7) if offset % 7 == 0 and offset < old else round(offset * new / old)
+        return starts + timedelta(days=offset)
+
+    after = timedelta(days=1)
+    windows = {}
+    for key, window in current.windows.items():
+        if _special(key, definitions):
+            windows[key] = _moved(window, ends - current.ends)
+            continue
+        begin = lambda when: datetime.combine(place(when.date()), when.time())
+        finish = lambda when: datetime.combine(place(when.date() + after) - after, when.time())
+        opens, closes = begin(window.opens), finish(window.closes)
+        exam_opens, exam_closes = window.exam_opens, window.exam_closes
+        if exam_opens:
+            length, exam_closes = exam_closes - exam_opens, finish(exam_closes)
+            exam_opens = max(opens, begin(exam_opens) if length >= timedelta(days=7) else exam_closes - length)
+        windows[key] = window.model_copy(update={
+            "opens": opens, "closes": closes, "exam_opens": exam_opens, "exam_closes": exam_closes,
+            "late": _late_moved(window.late, closes - window.closes)})
+    return windows
+
+
+def _inside(window, starts: date, ends: date):
+    """A period trimmed to the course's new first or last day, when part of it still fits."""
+    first, last = datetime.combine(starts, datetime.min.time()), datetime.combine(ends, datetime.min.time()).replace(hour=23, minute=59)
+    opens, closes = max(window.opens, first), min(window.closes, last)
+    return _reframed(window, opens, closes) if (opens, closes) != (window.opens, window.closes) and opens < closes else window
+
+
+#: A period named this long after the course's end is in another term, not an exam that runs a little over.
+ANOTHER_TERM = timedelta(days=14)
+LAST_TERM = ("This course still has last term's dates. Say the first and last day of classes this term, and every "
+             "period and activity moves with them.")
+ENDS_BEFORE = ("Some periods would end before the new first day of classes. Say the first and last day of each "
+               "period, and the course takes them.")
+REPEAT_DATES = "I'm not sure I read those dates right. Please write them again with the year."
+
+
 def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optional[dict] = None):
     """The saved plan with the edits applied, validated like the Dates page. Writes nothing.
 
     `dated` is `editor.dated_activities`: the activities a change may name. Raises `editor.DateError`
     (or the model's `ValueError`) with a sentence for the professor.
     """
-    from musai.coursedates.editor import DateError, Schedule, carry
+    from musai.coursedates.editor import NEW_TERM, DateError, Schedule, carry
 
     if edits == FINISH:  # the plan as it is: only what Moodle still lacks gets written
         return current
@@ -258,13 +319,22 @@ def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optio
     keys = {item["key"] for item in definitions}
     starts, ends, late = current.starts, current.ends, current.late
     windows = dict(current.windows)
-    shift = _days(edits.get("course_move_days"))
+    first, last = _day(edits.get("course_starts")), _day(edits.get("course_ends"))
+    new_term = bool(first and (first > current.ends or first - current.starts > NEW_TERM))
+    shift = 0 if new_term else _days(edits.get("course_move_days"), MAX_COURSE_DAYS)
     if shift:
         delta = timedelta(days=shift)
         starts, ends, late = starts + delta, ends + delta, _late_moved(late, delta)
         windows = {key: _moved(window, delta) for key, window in windows.items()}
-    starts = _day(edits.get("course_starts")) or starts
-    ends = _day(edits.get("course_ends")) or ends
+    if new_term:
+        last = last or first + (current.ends - current.starts)
+        if not 3 <= (last - first).days <= 366:
+            raise DateError("Choose a course end within one year of its start.")
+        windows, late = _next_term(current, first, last, definitions), _late_moved(late, first - current.starts)
+    starts, ends = first or starts, last or ends
+    if (first or last) and not new_term:
+        windows = {key: window if _special(key, definitions) else _inside(window, starts, ends)
+                   for key, window in windows.items()}
     if edits.get("course_late") is not None:
         # Every regular period follows the course's late work; a period's own `late` below still wins.
         late = _late_policy(late, edits["course_late"])
@@ -284,7 +354,10 @@ def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optio
             raise DateError("Give the exact first and last day for every activity of the course.")
         if opens >= closes:
             raise DateError("Each period must close after it opens.")
-        # The course grows to hold the window; it never shrinks without being asked.
+        # The course grows to hold the window; it never shrinks without being asked. A window in another
+        # term is the whole course: last term's first day means nothing there.
+        if opens.date() > current.ends or opens.date() - current.starts > NEW_TERM:
+            starts, ends = opens.date(), closes.date()
         starts, ends = min(starts, opens.date()), max(ends, closes.date())
         for item in definitions:
             if not item.get("special") and item["key"] in windows:
@@ -313,6 +386,7 @@ def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optio
                 raise DateError("Choose term and exam length for the whole course and late extensions for regular periods.")
             window = window.model_copy(update={"late": _late_policy(window.late or late, change["late"])})
         windows[key] = window
+    starts, ends, windows = _fitted(current, starts, ends, windows, changes, definitions, asked=bool(first or last))
     # "Every activity": dates of their own in those periods give way to the period's (the owner, December 20).
     base = current.model_copy(update={"activities": {cmid: own for cmid, own in current.activities.items()
                                                      if own.period not in every}})
@@ -322,6 +396,29 @@ def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optio
     if edits.get("grading_schedule") is not None:
         draft = _grading_schedule(draft, edits["grading_schedule"], definitions, dated or {})
     return draft
+
+
+def _fitted(current, starts, ends, windows, changes, definitions, *, asked: bool):
+    """`(starts, ends, windows)`: when every regular period was given its first and last day, the course takes
+    them (a new term told period by period). A plan left half in another term is refused with what to say."""
+    from musai.coursedates.editor import DateError
+
+    regular = [item["key"] for item in definitions if not item.get("special") and item["key"] in windows]
+    inside = all(windows[key].opens.date() >= starts and windows[key].closes.date() <= ends for key in regular)
+    given = {change["period"] for change in changes if change.get("opens") and change.get("closes")}
+    if not inside and set(regular) <= given and not asked:
+        starts = min(windows[key].opens for key in regular).date()
+        ends = max(windows[key].closes for key in regular).date()
+    elif not inside and any(windows[key].opens.date() > current.ends + ANOTHER_TERM for key in given if key in regular):
+        raise DateError(LAST_TERM)
+    elif not inside and asked and any(windows[key].closes.date() < starts for key in regular):
+        raise DateError(ENDS_BEFORE)
+    if ends != current.ends:
+        # Special exams nobody named stay after the course, as far from its end as they were.
+        named = {change["period"] for change in changes}
+        windows = {key: _moved(window, ends - current.ends) if _special(key, definitions) and key not in named
+                   and window.opens.date() <= ends else window for key, window in windows.items()}
+    return starts, ends, windows
 
 
 def _grading_schedule(draft, change, definitions: list[dict], dated: dict):
@@ -485,7 +582,8 @@ STALE = ("The course's dates changed since this chat proposal, so this page show
          "Ask in the chat again for a new proposal.")
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
-WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED,
+WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED, LAST_TERM, ENDS_BEFORE, REPEAT_DATES,
+    "Move the course by at most one year at a time.",
     "**The last date change was not finished.** Your plan has the new dates, but Moodle still has other dates for:",
     "**Those dates are already in your plan**, but Moodle still has other dates for:", "- and {count} more",
     "Confirm to write the plan's dates in those activities. Nothing moves any further.",
@@ -769,10 +867,71 @@ def _read_moodle_first(professor, course, on_step) -> tuple[str, str]:
     return read_at, error
 
 
+_EXACT = {"course_starts", "course_ends", "opens", "closes", "at"}
+_MONTHS = {name: number for number, names in enumerate((
+    "enero ene january jan", "febrero feb february", "marzo mar march", "abril abr april apr", "mayo may",
+    "junio jun june", "julio jul july", "agosto ago august aug", "septiembre setiembre sep sept september",
+    "octubre oct october", "noviembre nov november", "diciembre dic december dec"), 1) for name in names.split()}
+_MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_NAMED = re.compile(rf"\b(?P<d1>\d{{1,2}})(?:st|nd|rd|th|º|°)?\s*(?:de\s+|of\s+|-\s*)?(?P<m1>{_MONTH})\b"
+                    rf"|\b(?P<m2>{_MONTH})\.?\s+(?P<d2>\d{{1,2}})(?!\d|:)"
+                    r"|\b20\d\d-(?P<m3>\d{1,2})-(?P<d3>\d{1,2})\b|\b(?P<d4>\d{1,2})/(?P<m4>\d{1,2})(?!\d)", re.I)
+
+
+def _exact_dates(value, change=None):
+    """`(dates, value)`: every exact date in the edits, and the edits with `change` applied to each."""
+    found = []
+
+    def walk(item):
+        if isinstance(item, dict):
+            return {key: one(inner) if key in _EXACT and isinstance(inner, str) and inner else walk(inner)
+                    for key, inner in item.items()}
+        return [walk(inner) for inner in item] if isinstance(item, list) else item
+
+    def one(text):
+        day = date.fromisoformat(text[:10])
+        found.append(day)
+        return change(day) + text[10:] if change else text
+
+    out = walk(value)
+    return found, out
+
+
+def this_coming(edits: dict, prompt: str, starts: date, today: date) -> dict:
+    """The edits with a year Gemini got wrong put right: asked in December for "January 18", it has answered
+    the January already gone. Only when every exact date is past and before the plan, and no year was written."""
+    def next_year(day):
+        return day.replace(year=day.year + 1, day=28 if (day.month, day.day) == (2, 29) else day.day).isoformat()
+
+    try:
+        found, _ = _exact_dates(edits)
+        if not found or max(found) >= min(today, starts) or re.search(r"\b20\d\d\b", prompt):
+            return edits
+        return _exact_dates(edits, next_year)[1]
+    except ValueError:  # not a date: the planner says so
+        return edits
+
+
+def misread(edits: dict, prompt: str) -> bool:
+    """The professor named a day ("28 de mayo") the edits lost, and the edits hold one nobody named; or the
+    edits lost several (each period's days, answered with only the course's first and last)."""
+    named = set()
+    for match in _NAMED.finditer(prompt):
+        day, month = next((match[f"d{n}"], match[f"m{n}"]) for n in (1, 2, 3, 4) if match[f"d{n}"])
+        named.add((int(day), int(month) if month.isdecimal() else _MONTHS[month.lower()]))
+    try:
+        used = {(day.day, day.month) for day in _exact_dates(edits)[0]}
+    except ValueError:
+        return False
+    lost = named - used
+    return bool(used and lost and (used - named or len(lost) > 1))
+
+
 def interpret(*, prompt: str, current, definitions: list[dict], conversation: list[dict], lang: str = "en",
               dated: Optional[dict] = None):
     """`(edits | None, AiResult)`. Gemini sees the plan's dates, the dated activities' names and the
     request, nothing about students."""
+    from musai import i18n
     from musai.ai.gemini import generate
 
     plan = {
@@ -793,15 +952,31 @@ def interpret(*, prompt: str, current, definitions: list[dict], conversation: li
     contents = json.dumps({"today": datetime.now().strftime("%A %Y-%m-%d"), "plan": plan,
                            "reply_language": "Spanish" if lang == "es" else "English",
                            "conversation": conversation[-4:], "request": prompt[:4000]}, ensure_ascii=False)
-    result = generate(system=SYSTEM, contents=contents, profile=INTERPRETER,
-                      response_schema=schema([item["key"] for item in definitions], [cmid for cmid, _ in named]))
-    if not result.ok:
-        return None, result
-    try:
-        edits = json.loads(result.text)
-    except ValueError:
-        return None, result
-    return (edits if isinstance(edits, dict) else None), result
+    shape = schema([item["key"] for item in definitions], [cmid for cmid, _ in named])
+
+    def ask():
+        result = generate(system=SYSTEM, contents=contents, profile=INTERPRETER, response_schema=shape)
+        try:
+            edits = json.loads(result.text) if result.ok else None
+        except ValueError:
+            edits = None
+        return (this_coming(edits, prompt, current.starts, date.today()) if isinstance(edits, dict) else None), result
+
+    edits, result = ask()
+    if edits is not None and misread(edits, prompt):
+        # Measured live, December 23, 2026: once in 34 it read "28 de mayo" as February 28, and once in 18 it
+        # dropped the periods' days and kept only the course's. The same answer twice is meant ("a week after
+        # May 28"); two different ones are not good enough to move a course.
+        again, second = ask()
+        for name in ("tokens_in", "tokens_out", "calls"):
+            setattr(second, name, getattr(second, name) + getattr(result, name))
+        result = second
+        if again is None:  # no second reading: a date already in doubt is not proposed
+            return None, result
+        same = again == edits
+        edits = again if same or not misread(again, prompt) else {
+            "periods": [], "unclear": i18n.translate(REPEAT_DATES, lang)}
+    return edits, result
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], review_url: str,

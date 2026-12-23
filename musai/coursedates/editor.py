@@ -246,13 +246,19 @@ OVERTAKEN = ("A new close would come after the time set to grade an activity on 
              "graded. Ask the Course Assistant for a later time or to grade it when it closes, then change these dates.")
 
 
+#: A first day moved further than this is a new term, even when something of the old one was still open.
+NEW_TERM = timedelta(weeks=8)
+
+
 def carry(base: Schedule, new: Schedule) -> Schedule:
     """`new` with `base`'s activity dates moved by what their periods' windows moved.
 
     When a window moves (both ends by the same amount), each of its activities moves by that amount.
     When only one end changes, an activity on that end follows it, and one inside the old window
-    stays inside the new one; an activity outside the old window keeps its dates. `new`'s own
-    activity dates are replaced: a change asked for one activity is applied after this.
+    stays inside the new one; an activity outside the old window keeps its dates. When the new window
+    is in another term (no day in common, or `NEW_TERM` later), each activity keeps its place counted from the
+    start of its period, whatever the new length (`_in_new_window`). `new`'s own activity dates are
+    replaced: a change asked for one activity is applied after this.
     """
     out = {}
     for cmid, own in base.activities.items():
@@ -270,6 +276,8 @@ def carry(base: Schedule, new: Schedule) -> Schedule:
         if b0 - a0 == b1 - a1:
             delta = b0 - a0
             opens, closes = opens and opens + delta, closes and closes + delta
+        elif b0 > a1 or b1 < a0 or b0 - a0 > NEW_TERM:
+            opens, closes = _in_new_window(own, (a0, a1), (b0, b1))
         else:
             if opens and (opens == a0 or a0 <= opens < b0 <= a1):
                 opens = b0
@@ -280,6 +288,27 @@ def carry(base: Schedule, new: Schedule) -> Schedule:
                             "dates first.")
         out[cmid] = own.model_copy(update={"opens": opens, "closes": closes})
     return _grading_choice(base, new.model_copy(update={"activities": out}))
+
+
+def _in_new_window(own: ActivityDates, old: tuple, new: tuple) -> tuple:
+    """`(opens, closes)` of an activity whose period jumped to another part of the calendar with a different
+    length. Homework of the third week stays in the third week. An exam with no exam window of its own keeps
+    its distance to the period's end instead. What no longer fits a shorter period ends with it."""
+    (a0, a1), (b0, b1) = old, new
+    delta = (b1 - a1) if own.exam else (b0 - a0)
+    opens, closes = own.opens and own.opens + delta, own.closes and own.closes + delta
+    if own.opens == a0:
+        opens = b0
+    if own.closes == a1 and own.opens in (None, a0):
+        closes = b1  # it had the whole period, or only a due date on its last day
+    if own.exam and opens and opens < b0:
+        opens = b0
+    if closes and closes > b1 and own.closes <= a1:
+        length = closes - opens if opens else None
+        closes = b1
+        if opens and opens >= closes:
+            opens = max(b0, closes - length)
+    return opens, closes
 
 
 def kept_grading(schedule: Schedule) -> Schedule:
@@ -368,6 +397,8 @@ def parse(form, terms, *, recalculate=False):
     else:
         exam = duration(form.get("exam_duration", 0), form.get("exam_unit", "day"))
     late = policy(form)
+    if recalculate and end and end <= start:
+        end = None  # last term's last day, still in the form: the term's length gives the new one
     current = suggested(start, end, form.get("term", "semester"), exam, late, terms)
     scheduled_grading = form.get("scheduled_grading") == "yes"
     current = current.model_copy(update={"scheduled_grading": scheduled_grading,

@@ -12,11 +12,15 @@ from musai.coursebuild import content_agent, content_moodle
 from musai.web import routes_content
 
 
-def _professor(pid=1, email="prof@uach.mx", access="approved"):
+#: An id no other test can have saved Moodle spaces for: Capacitación access is read from the shared test database.
+NOBODY = 987_654_321
+
+
+def _professor(pid=NOBODY, email="prof@uach.mx", access="approved"):
     return SimpleNamespace(id=pid, email=email, access=access)
 
 
-def _course(env="prod", server="virtual3.uach.mx", owner=1):
+def _course(env="prod", server="virtual3.uach.mx", owner=NOBODY):
     return SimpleNamespace(moodle_env=env, moodle_server=server, professor_id=owner)
 
 

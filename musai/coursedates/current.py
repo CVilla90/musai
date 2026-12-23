@@ -199,11 +199,20 @@ def _most_common(pairs: list) -> Optional[tuple]:
     return min(pair for pair, count in counts.items() if count == best)  # ties: the earliest
 
 
+def _span(pairs: list) -> Optional[tuple]:
+    """From the first opening to the last close, when no window is shared by most of these activities: weekly
+    homework made the first week the whole period, so "grade Parcial 1 when it closes" meant after a week."""
+    full = [pair for pair in pairs if pair[0] and pair[1] and pair[0] < pair[1]]
+    if len(full) < 2 or 2 * max(Counter(full).values()) >= len(full):
+        return None
+    return min(pair[0] for pair in full), max(pair[1] for pair in full)
+
+
 def _window_pair(pairs: list, fallback: tuple) -> Optional[tuple]:
-    """The window most of these activities hold. When none has both dates (openings left off in
-    Moodle, say), the most common date of each end, the other end from `fallback`; activities that
-    differ keep their own dates, so the plan still holds what Moodle holds (Codex, December 19)."""
-    full = _most_common(pairs)
+    """The window most of these activities hold, or the one they span (`_span`). When none has both dates
+    (openings left off in Moodle, say), the most common date of each end, the other end from `fallback`;
+    activities that differ keep their own dates, so the plan still holds what Moodle holds (Codex, December 19)."""
+    full = _span(pairs) or _most_common(pairs)
     if full or not pairs:
         return full
     opens = Counter(pair[0] for pair in pairs if pair[0])
@@ -264,6 +273,15 @@ def schedule(sess, course, definitions: list[dict], data: dict, fallback):
                                      exam_closes=test[1] if test else None)
     if len(unread) == len(windows):
         return None
+    dated = [key for key in windows if key not in unread and key not in PERIODS[3:]]
+    if dated and max(windows[key].closes for key in dated).date() < fallback.starts:
+        # Last term's dates in a course of this one: a period nobody dated goes back to that term too.
+        # Else the plan would start last term and end in this one, and no new first day would fit it.
+        back = min(windows[key].opens.date() - fallback.windows[key].opens.date() for key in dated)
+        for key in unread:
+            if key not in PERIODS[3:]:
+                window = fallback.windows[key]
+                windows[key] = editor.Window(opens=window.opens + back, closes=window.closes + back)
     ordinary = [windows[key] for key in windows if key not in PERIODS[3:]]
     if not ordinary:
         return None

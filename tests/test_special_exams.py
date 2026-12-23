@@ -3,6 +3,7 @@
 from datetime import date, datetime
 import re
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,9 +69,10 @@ def test_roster_diff_keeps_last_verified_list_when_sega_is_unavailable():
 
 @pytest.fixture
 def exam_courses():
+    uid = uuid4().hex[:8]  # professors of their own: these courses and jobs stay in the shared test database
     with Session(engine, expire_on_commit=False) as sess:
-        owner = get_or_create(sess, email="exam.owner@uach.mx", full_name="Exam Professor")
-        other = get_or_create(sess, email="exam.other@uach.mx", full_name="Other Professor")
+        owner = get_or_create(sess, email=f"exam.owner.{uid}@uach.mx", full_name="Exam Professor")
+        other = get_or_create(sess, email=f"exam.other.{uid}@uach.mx", full_name="Other Professor")
         term = ensure_current_semester(sess)
         courses = [
             Course(professor_id=professor.id, semester_id=term.id, group_code=group,

@@ -13,9 +13,11 @@ dry run genuinely cannot persist anything and `drop_on_save` can reproduce Moodl
 value and not keeping it.
 """
 
+from contextlib import contextmanager
 import copy
 import json
 import re
+import time
 
 import pytest
 
@@ -90,6 +92,10 @@ class FakePage:
 
     def wait_for_timeout(self, *_a, **_kw):
         pass
+
+    @contextmanager
+    def expect_navigation(self, **_kw):
+        yield
 
     def screenshot(self, path=None, **_kw):
         self.shots.append(path)
@@ -469,3 +475,79 @@ def test_the_undo_file_is_flushed_before_the_save_it_undoes(fake):
     saved = json.loads(open(out["backup"], encoding="utf-8").read())
     assert [a["cmid"] for a in saved["activities"]] == ["101", "102"], \
         "the failed activity's prior state is recorded too"
+
+
+# ── saving and checking in a real browser ─────────────────────────────────────
+
+@pytest.fixture
+def moodle():
+    """A tiny Moodle: a form that saves (or refuses, or is held back by the browser) and a course page whose
+    picture never finishes loading. `(page, host, posts)`."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from playwright.sync_api import sync_playwright
+
+    from musai.automation._loop import ensure_subprocess_capable_loop
+
+    posts, release = [], threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, body, status=200, **headers):
+            self.send_response(status)
+            for name, value in {"Content-Type": "text/html; charset=utf-8", **headers}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_GET(self):
+            if self.path.startswith("/slow"):
+                release.wait(20)
+                return
+            if self.path.startswith("/course/view.php"):
+                return self.send("<h1>Course</h1><img src='/slow.png'>")
+            self.send(self.form(self.path.partition("update=")[2]))
+
+        def form(self, cmid, error=""):
+            held = "onsubmit='document.getElementById(\"id_error_name\").textContent=\"Falta el nombre\";return false'"
+            return (f"<form class='mform' method='post' action='/course/modedit.php' {held if cmid == '3' else ''}>"
+                    f"<input name='update' value='{cmid}'><input name='course' value='9023'><span id='id_error_name'>{error}</span>"
+                    "<img src='/slow.png'><button id='id_submitbutton2'>Save</button></form>")
+
+        def do_POST(self):
+            cmid = self.rfile.read(int(self.headers["Content-Length"])).decode().partition("update=")[2].partition("&")[0]
+            posts.append(cmid)
+            if cmid == "2":
+                return self.send(self.form(cmid, "La fecha límite debe ser posterior."))
+            self.send("", 303, Location="/course/view.php?id=9023")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    ensure_subprocess_capable_loop()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        try:
+            yield browser.new_page(), f"http://127.0.0.1:{server.server_port}", posts
+        finally:
+            release.set()
+            browser.close()
+            server.shutdown()
+
+
+def test_a_save_waits_for_moodles_answer_and_not_for_the_whole_page(moodle, monkeypatch):
+    page, host, posts = moodle
+    real = page.expect_navigation
+    monkeypatch.setattr(page, "expect_navigation", lambda **options: real(**{**options, "timeout": 1500}))
+    refused = {}
+    for cmid in ("1", "2", "3"):
+        page.goto(f"{host}/course/modedit.php?update={cmid}", wait_until="domcontentloaded")
+        started = time.monotonic()
+        applier._save(page)
+        refused[cmid] = page.evaluate(applier._SAVE_REFUSED_JS)
+        assert time.monotonic() - started < 10  # the pictures are still loading
+    assert refused == {"1": None, "2": ["La fecha límite debe ser posterior."], "3": ["Falta el nombre"]}
+    assert posts == ["1", "2"]  # the third never left the browser, and is not taken for a save

@@ -33,6 +33,7 @@ import json
 from datetime import datetime
 from typing import Callable, Dict, List, Optional
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 from musai import paths
@@ -429,8 +430,7 @@ def apply_plan(
                         step(f"{label} — SIMULACRO, no se guardó.")
                         continue
 
-                    vpage.click("#id_submitbutton2", timeout=30000)
-                    vpage.wait_for_load_state("networkidle", timeout=45000)
+                    _save(vpage)
                     refused = vpage.evaluate(_SAVE_REFUSED_JS)
                     if refused is not None:
                         raise RuntimeError(
@@ -469,6 +469,20 @@ def apply_plan(
             browser.close()
 
 
+def _save(vpage) -> None:
+    """Press save and wait for Moodle's answer: the course page, or the form again when it refused.
+
+    The answer is enough. Waiting for the course page to go quiet added about 3 s to every activity (measured
+    live, December 23, 2026). A form the browser itself holds back never navigates: the caller reads why.
+    """
+    try:
+        with vpage.expect_navigation(wait_until="domcontentloaded", timeout=45000):
+            vpage.click("#id_submitbutton2", timeout=30000)
+    except PlaywrightTimeout:
+        if vpage.evaluate(_SAVE_REFUSED_JS) is None:
+            raise
+
+
 def _verify(vpage, host: str, checks: List[dict], step) -> List[dict]:
     """Re-open every form that was written and confirm Moodle kept the values.
 
@@ -488,10 +502,10 @@ def _verify(vpage, host: str, checks: List[dict], step) -> List[dict]:
         try:
             vpage.goto(f"https://{host}/course/modedit.php?update={cmid}",
                        wait_until="domcontentloaded", timeout=60000)
-            vpage.wait_for_load_state("networkidle", timeout=25000)
-            vpage.evaluate("""(scope) => document.querySelectorAll(scope + ' [aria-expanded=false]')
-                .forEach(e => { try { e.click(); } catch (x) {} })""", EXPAND_SCOPE)
-            vpage.wait_for_timeout(300)
+            # What Moodle kept is in the page it sends, collapsed sections included, as in `current.read`.
+            # Only writing needs the form's scripts: waiting for them here cost about 4 s per activity.
+            if str(vpage.evaluate(_FORM_IDENTITY_JS).get("update") or "") != str(cmid):
+                raise RuntimeError("Moodle opened a different activity.")
             for c in group:
                 raw = vpage.evaluate(_READ_FIELD_JS, c["field"])
                 if not _same(raw, c["enable"], c["when"]):

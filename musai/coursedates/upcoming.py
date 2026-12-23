@@ -40,7 +40,7 @@ class Task:
     course: Course
     name: str              # the period, or the activity
     due: datetime          # local time
-    state: str             # scheduled | running | review | open
+    state: str             # scheduled | running | review | open | missed (late work that never opened)
     activities: list[str] = field(default_factory=list)
     sega: bool = False
     closes: datetime | None = None   # late work: until when
@@ -59,8 +59,8 @@ def tasks(sess: Session, professor: Professor, course: Course | None = None) -> 
         ScheduledGradingRun.professor_id == professor.id,
         ScheduledGradingRun.state.in_(("scheduled", "running", "needs_review")))
     windows = select(LateActivityWindow).where(
-        LateActivityWindow.professor_id == professor.id, LateActivityWindow.closes_at > now,
-        LateActivityWindow.state.in_(("waiting", "open")))
+        LateActivityWindow.professor_id == professor.id, LateActivityWindow.closes_at > now - timedelta(days=REVIEW_DAYS),
+        LateActivityWindow.state.in_(("waiting", "open", "expired")))
     if course is not None:
         runs = runs.where(ScheduledGradingRun.course_id == course.id)
         windows = windows.where(LateActivityWindow.course_id == course.id)
@@ -95,7 +95,9 @@ def tasks(sess: Session, professor: Professor, course: Course | None = None) -> 
         if home is None or activity is None or partial is None:
             continue
         opens = datetime.fromisoformat(window.scope["opens"]) if window.scope.get("opens") else _local(window.due_at)
-        state = "open" if window.state == "open" else "scheduled"
+        if window.closes_at <= now and window.state == "open":
+            continue  # it opened and closed as planned
+        state = "open" if window.state == "open" else "missed" if window.closes_at <= now else "scheduled"
         task = periods.setdefault((partial.id, state), Task(
             LATE, f"late-{partial.id}", home, partial.name, opens, state, closes=_local(window.closes_at), base=window.base))
         task.activities.append(activity.name)

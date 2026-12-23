@@ -60,11 +60,13 @@
         <p class="task-kind">{{ KINDS[task.kind] }}{% if everywhere %} · {{ task.course.group_code }}{% endif %}</p>
         <h3>{{ task.name }}</h3>
         <p class="task-when">
-          {% if task.kind == 'late' and task.state == 'open' %}{{ t('Open now, until {when}', when=moment(task.closes)) }}
+          {% if task.state == 'missed' %}{{ t('It ended {when}', when=moment(task.closes)) }}
+          {% elif task.kind == 'late' and task.state == 'open' %}{{ t('Open now, until {when}', when=moment(task.closes)) }}
           {% else %}<strong>{{ moment(task.due) }}</strong> <span>{{ distance(task.due.date()) }}</span>{% endif %}
         </p>
         <p class="task-note">
-          {% if task.kind == 'late' %}{% if task.state != 'open' %}{{ t('Opens again until {when}', when=moment(task.closes)) }} · {% endif %}{{ t('Worth {base}%', base=task.base) }}
+          {% if task.state == 'missed' %}{{ t('Late work never opened: some on-time work had no grade in the Gradebook in time. To still accept it, set new dates for it.') }}
+          {% elif task.kind == 'late' %}{% if task.state != 'open' %}{{ t('Opens again until {when}', when=moment(task.closes)) }} · {% endif %}{{ t('Worth {base}%', base=task.base) }}
           {% elif task.state == 'running' %}{{ t('MUS+AI is grading it now.') }}
           {% elif task.state == 'review' %}{{ t('It stopped before finishing. Look at what happened before you grade again.') }}
           {% elif task.overdue %}{{ t('Its time came. MUS+AI starts it when you say so.') if desktop_app else t('Its time came. It starts soon.') }}
@@ -79,7 +81,9 @@
         {% endif %}
       </div>
       <div class="task-actions">
-        {% if task.state == 'scheduled' %}
+        {% if task.state == 'missed' %}
+        <a class="work-link" href="{{ change(task) }}">{{ t('Set new dates') }}<span class="sr-only"> · {{ task.name }}</span></a>
+        {% elif task.state == 'scheduled' %}
         <a class="work-link" href="{{ change(task) }}">{{ t('Change it') }}<span class="sr-only"> · {{ task.name }}</span></a>
         <details class="task-remove">
           <summary class="work-link"><span class="when-closed">{{ t('Cancel it') }}<span class="sr-only"> · {{ task.name }}</span></span><span class="when-open">{{ t('Keep it') }}</span></summary>

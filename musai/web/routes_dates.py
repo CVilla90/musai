@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from musai import checklists, i18n, jobs, scheduled_work
+from musai import audit, checklists, i18n, jobs, scheduled_work
 from musai.config import settings
 from musai.coursedates import editor, periods, scheduled_grading, store, tabmap, upcoming
 from musai.db import engine
@@ -479,6 +479,16 @@ def _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, sche
     def progress(count, total):
         jobs.update(job_id, result={"processed": count, "total": total, "last_activity": plan.writable[count - 1].name})
 
+    def record(action, **detail):
+        with Session(engine) as sess:
+            audit.log(sess, action, actor=professor.email, env=course.moodle_env, dry_run=False,
+                      target=f"course:{course_id} idc:{scope[0]}", detail={"job": job_id, "host": scope[1], **detail})
+            sess.commit()
+
+    if plan.writable:  # written before Moodle is touched: a run cut off halfway still leaves its trace
+        record("course_dates_started", activities=[
+            {"cmid": item.cmid, "changes": {change.field: change.when.isoformat() if change.when else None
+                                            for change in item.changes}} for item in plan.writable])
     result = (apply_plan(idc=scope[0], plan=plan, dry_run=False, group_label=course.group_code,
                          expected_host=scope[1], exact_minutes=True, identity=identity,
                          direct_host="" if scope[1] == PORTAL else scope[1],
@@ -486,6 +496,8 @@ def _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, sche
               if plan.writable else {"ok": True, "failures": []})
     failed = {str(item["cmid"]) for item in result.get("failures", ())}
     verified = {act.cmid for act in plan.writable} - failed
+    if plan.writable:
+        record("course_dates_written", ok=bool(result.get("ok")), written=sorted(verified), failed=sorted(failed))
     with Session(engine, expire_on_commit=False) as sess:
         from musai.coursedates import current as moodle_dates
 

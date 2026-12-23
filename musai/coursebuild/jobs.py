@@ -22,6 +22,7 @@ from datetime import datetime
 from sqlmodel import Session, select
 
 from musai import jobs
+from musai.audit import acting_as
 from musai.automation._log import describe_exception, logger as log
 from musai.db import engine
 from musai.models import Course, JobRequest, Professor
@@ -81,11 +82,13 @@ def _run(job_id: int, course_id: int, html: str, section: int, dry_run: bool,
     t0 = time.monotonic()
     try:
         if dry_run:
-            _publish(job_id, course_id, html, section, True, target, overwrite_foreign, owner)
+            with acting_as(owner):
+                _publish(job_id, course_id, html, section, True, target, overwrite_foreign, owner)
             return
         with jobs.writing(course_id, job_id) as mine:
             if mine:
-                _publish(job_id, course_id, html, section, False, target, overwrite_foreign, owner)
+                with acting_as(owner):  # this thread is not `jobs.launch`'s, so the audit row said "system"
+                    _publish(job_id, course_id, html, section, False, target, overwrite_foreign, owner)
             else:
                 _update(job_id, status="failed", finished_at=datetime.utcnow(),
                         result={"ok": False, "refused": True, "error": jobs.COURSE_BUSY})

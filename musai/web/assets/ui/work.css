@@ -64,7 +64,7 @@
 .task-when strong::first-letter, .history-day h3::first-letter { text-transform: uppercase; }
 .task-when span { color: var(--muted); font-size: .88rem; margin-left: .35rem; }
 .task-note { color: var(--ink-soft); font-size: .9rem; margin-top: .1rem; }
-.task:is([data-state="review"], [data-state="overdue"]) .task-note { color: var(--warning); font-weight: 580; }
+.task:is([data-state="review"], [data-state="overdue"], [data-state="missed"]) .task-note { color: var(--warning); font-weight: 580; }
 .task-more > summary { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.25rem; font-size: .88rem; font-weight: 580; color: var(--ink-soft); }
 .task-more ul { list-style: disc; padding-left: 1.2rem; font-size: .9rem; color: var(--ink-soft); }
 .task-actions { display: flex; align-items: center; gap: 0 1.1rem; }

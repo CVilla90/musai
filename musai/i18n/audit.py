@@ -385,6 +385,9 @@ def spoken_messages() -> set[str]:
             elif isinstance(node, ast.Dict):
                 values += [value for key, value in zip(node.keys, node.values)
                            if isinstance(key, ast.Constant) and key.value == "error"]
+            elif isinstance(node, ast.Assign) and any(isinstance(target, ast.Subscript) and isinstance(
+                    target.slice, ast.Constant) and target.slice.value == "error" for target in node.targets):
+                values.append(node.value)
             elif isinstance(node, ast.FunctionDef) and node.name == "trouble":
                 values += [item.value for item in ast.walk(node) if isinstance(item, ast.Return)]
             values += [branch for value in values if isinstance(value, ast.IfExp) for branch in (value.body, value.orelse)]

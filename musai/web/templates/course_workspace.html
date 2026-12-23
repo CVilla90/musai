@@ -11,6 +11,8 @@
 {% block head_extra %}
 {{ super() }}
 {% if area == 'content' %}
+{# Answers can repeat what a student wrote: nothing in one may fetch an address by itself. #}
+<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob: https://*.googleusercontent.com">
 <style>
   .course-content-workspace {
     --content-primary-start: #6754A4;

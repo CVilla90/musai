@@ -13,7 +13,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from musai import jobs, paths
+from musai import audit, jobs, paths
 from musai.config import settings
 from musai.db import engine
 from musai.grading.recovery import score
@@ -174,6 +174,9 @@ def _open(activity_id):
                 LateActivityWindow.activity_id == activity_id, LateActivityWindow.job_id == window.job_id,
                 LateActivityWindow.state == "waiting"
             ).values(state="open", opened_at=opened_at))
+            audit.log(sess, "late_work_opened", actor=professor.email, env=course.moodle_env, dry_run=False,
+                      target=f"course:{course.id} cmid:{window.scope['cmid']}",
+                      detail={"activity": activity.name, "due": due.isoformat(), "closes": close.isoformat(), "job": window.job_id})
             sess.commit()
 
 

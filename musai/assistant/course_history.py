@@ -18,8 +18,8 @@ from datetime import datetime, timedelta
 from sqlmodel import select
 
 from musai import i18n
-from musai.models import (Activity, AuditLog, Course, JobRequest, MessageBatch, Partial, ScheduledGradingRun, Semester,
-                          Student)
+from musai.models import (Activity, AuditLog, Course, JobRequest, LateActivityWindow, MessageBatch, Partial,
+                          ScheduledGradingRun, Semester, Student)
 
 MAX_DAYS = 200
 LISTED = 60
@@ -82,6 +82,8 @@ SAY = {
     "ran_period": "Graded {name} on its own, as scheduled", "ran_activity": "Graded “{name}” on its own, as scheduled",
     "review_period": "The scheduled grading of {name} needs your review",
     "review_activity": "The scheduled grading of “{name}” needs your review",
+    "late_missed": "Late work never opened for “{name}”: some on-time work had no grade in the Gradebook in time",
+    "late_opened": "Opened late work for “{name}” in Moodle",
     # Approved work that did not finish (`stopped`).
     "stopped": "This request did not finish: “{request}”", "stopped_backup": "A backup of the course did not finish",
     "stopped_grading": "A grading run did not finish",
@@ -199,6 +201,8 @@ def _tell(sess, course, row, detail, partials, starts) -> list[Event]:
         return one(GRADES, say, href=f"/grader?job_id={detail['job_id']}" if auto and detail.get("job_id") else "", **values)
     if action == "coursebuild_publish_section":
         return one(CONTENT, "home_published") if detail.get("ok") and detail.get("section") == 0 else []
+    if action == "late_work_opened":
+        return one(DATES, "late_opened", href="/scheduled", name=detail.get("activity") or "?")
     if action == "course_backup":
         return one(BACKUPS, "backup", href="/transfer") if detail.get("ok") else []
     if action == "course_restore":
@@ -215,7 +219,8 @@ ACTIONS = ("content_apply_verified", "activity_mapping_changed", "curve_override
            "sega_save_unknown", "compute_partial", "curve_auto", "curve_clear", "grade_weights_saved",
            "moodle_auto_grade_verified", "moodle_assignment_zero_batch", "coursebuild_publish_section",
            "recovery.prepare", "recovery.open", "activity_restore_verified", "course_hub_saved",
-           "grade_category_created", "course_restore", "course_backup", "work_scheduled", "work_unscheduled")
+           "grade_category_created", "course_restore", "course_backup", "work_scheduled", "work_unscheduled",
+           "late_work_opened")
 
 
 def _message(when, job_id, params: dict, result: dict) -> Event:
@@ -298,6 +303,12 @@ def stopped(sess, course: Course, owner: str, days: int, *, now: datetime | None
                           ("ran_" if done else "review_") + ("activity" if activity else "period"), {"name": name},
                           run.job_id, "done" if done else "review",
                           f"/grader?job_id={run.job_id}" if run.job_id else "/scheduled"))
+    for window in sess.exec(select(LateActivityWindow).where(
+            LateActivityWindow.course_id == course.id, LateActivityWindow.closes_at >= since,
+            LateActivityWindow.closes_at <= (now or datetime.utcnow()), LateActivityWindow.state.in_(("waiting", "expired")))):
+        activity = sess.get(Activity, window.activity_id)
+        told.append(Event(window.closes_at, SCHEDULE, "late_missed", {"name": activity.name if activity else "?"},
+                          None, "review", "/scheduled"))
     for job in sess.exec(select(JobRequest).where(
             JobRequest.requested_by == owner, JobRequest.status == "failed", JobRequest.created_at >= since,
             JobRequest.kind.in_(("content_assistant", "course_backup", "activity_grading_queue")))):

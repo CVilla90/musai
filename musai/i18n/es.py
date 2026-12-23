@@ -724,6 +724,41 @@ CATALOGUE: dict[str, str] = {
     "Uploads partial grades. MUS+AI only ever clicks Guardar, never Confirmar.":
         "Sube calificaciones parciales. MUS+AI sólo hace clic en Guardar, nunca en Confirmar.",
     "Stored · not accepted last time": "Guardada · no aceptada la última vez",
+    "Moodle kept the previous page": "Moodle conservó la página anterior",
+    "Moodle kept the previous page. Nothing changed for your students; try publishing again.":
+        "Moodle conservó la página anterior. Nada cambió para tus estudiantes; vuelve a publicarla.",
+    "- {field}:": "- {field}:",
+    "- before: {line}": "- antes: {line}",
+    "- after: **{line}**": "- después: **{line}**",
+    "- removed: {line}": "- se quita: {line}",
+    "- added: **{line}**": "- se agrega: **{line}**",
+    "- and {count} more changes; the Home page shows them all.": "- y {count} cambios más; la Página de inicio los muestra todos.",
+    "**The last date change was not finished.** Your plan has the new dates, but Moodle still has other dates for:":
+        "**El último cambio de fechas no terminó.** Tu plan tiene las fechas nuevas, pero Moodle todavía tiene otras en:",
+    "**Those dates are already in your plan**, but Moodle still has other dates for:":
+        "**Esas fechas ya están en tu plan**, pero Moodle todavía tiene otras en:",
+    "- and {count} more": "- y {count} más",
+    "Confirm to write the plan's dates in those activities. Nothing moves any further.":
+        "Confirma para escribir las fechas del plan en esas actividades. Nada se recorre más.",
+    "If you want to move the dates again, ask for it after this one finishes.":
+        "Si quieres recorrer las fechas otra vez, pídelo cuando este cambio termine.",
+    "Moodle closes each of these assignments at its deadline. MUS+AI opens it again for late work once every on-time submission has its grade in the Gradebook.":
+        "Moodle cierra cada una de estas tareas en su fecha límite. MUS+AI la vuelve a abrir para entregas tardías cuando todas las entregas a tiempo ya tienen su nota en el libro de calificaciones.",
+    "Without late work, these assignments stay closed in Moodle after their deadline.":
+        "Sin entregas tardías, estas tareas quedan cerradas en Moodle después de su fecha límite.",
+    "It ended {when}": "Terminó el {when}",
+    "Late work never opened: some on-time work had no grade in the Gradebook in time. To still accept it, set new dates for it.":
+        "Las entregas tardías no se abrieron: alguna entrega a tiempo no tenía su nota en el libro de calificaciones. Si aún quieres aceptarlas, ponles fechas nuevas.",
+    "Set new dates": "Poner fechas nuevas",
+    "Late work never opened for “{name}”: some on-time work had no grade in the Gradebook in time":
+        "Las entregas tardías de «{name}» no se abrieron: alguna entrega a tiempo no tenía su nota en el libro de calificaciones",
+    "Opened late work for “{name}” in Moodle": "Se abrieron las entregas tardías de «{name}» en Moodle",
+    "No moodle_backup.xml — not a Moodle course backup.": "No contiene moodle_backup.xml: no es un respaldo de un curso de Moodle.",
+    "No such file: {path}": "No existe el archivo: {path}",
+    "Not a readable gzipped tar: {e}": "El archivo del respaldo no se puede leer: {e}",
+    "Refused: this section summary holds content MUS+AI did not write. Re-run with overwrite_foreign=True to replace it (a copy is at {value}).":
+        "MUS+AI se detuvo: esta sección tiene contenido que MUS+AI no escribió. Confirma que quieres reemplazarlo (hay una copia en {value}).",
+    "The SEGA save needs review.": "El guardado en SEGA necesita revisión.",
     "No courses there.": "No hay cursos ahí.",
     "Refresh my courses": "Actualizar mis cursos",
     "Get my courses": "Traer mis cursos",
@@ -3639,7 +3674,6 @@ CATALOGUE: dict[str, str] = {
     "Verifying saved quiz marks in Moodle…": "Verificando en Moodle las notas guardadas del examen…",
     "Verifying the grade and feedback on a freshly fetched Moodle page…": "Verificando la nota y la retroalimentación en una página de Moodle recién abierta…",
     "Verifying the scheduled grades and original deadline in SEGA…": "Verificando en SEGA las notas programadas y la fecha límite original…",
-    "WARNING: saved, but the marker was not found on the course page": "AVISO: se guardó, pero la marca no apareció en la página del curso",
     "What came back is not a gzip archive ({count} bytes). Moodle probably served an HTML page — a session that expired mid-download does exactly this. Nothing was written.": "Lo que llegó no es un respaldo ({count} bytes). Quizá Moodle mostró una página web porque la sesión caducó a media descarga. No se guardó nada.",
     "quickgrade_{user_id} changed after the fresh-page check.": "quickgrade_{user_id} cambió después de volver a leer la página.",
     "{backup_url} has no 'Saltar al paso final' button. Either this account lacks the backup capability on course {idc}, or the page is an error.": "{backup_url} no tiene el botón «Saltar al paso final». O la cuenta no puede respaldar el curso {idc}, o la página es un error.",

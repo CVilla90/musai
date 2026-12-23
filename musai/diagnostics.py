@@ -4,7 +4,7 @@ import csv
 import json
 import re
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO, StringIO
 from math import ceil
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -16,6 +16,7 @@ from sqlmodel import Session, select
 from musai import jobs, observability
 from musai.config import settings
 from musai.models import AuditLog, JobRequest, UsageEvent
+from musai.semesters import day_start
 
 ROW_LIMIT = 5000
 _PENDING = ("pending", "running")
@@ -192,8 +193,7 @@ def report(sess: Session, start: date, end: date, *, now: datetime | None = None
         zone = ZoneInfo(settings.timezone)
     except ZoneInfoNotFoundError:
         zone = timezone.utc
-    begin, after = (datetime.combine(day, time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
-                    for day in (start, end + timedelta(days=1)))
+    begin, after = day_start(start), day_start(end + timedelta(days=1))
     job_stamp = or_(and_(JobRequest.finished_at >= begin, JobRequest.finished_at < after),
                     and_(JobRequest.finished_at.is_(None), JobRequest.created_at >= begin, JobRequest.created_at < after))
     if begin <= now < after:

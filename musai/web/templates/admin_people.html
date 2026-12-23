@@ -45,7 +45,7 @@
       {% for person in people %}
         <tr class="border-b border-line">
           <th scope="row" class="text-left py-3 font-semibold">{{ person.name }}</th>
-          <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}{% if person.computers %}<span class="block text-sm text-muted">{{ t("App {version}, last seen {day}", version=person.version, day=person.last_seen.strftime("%d/%m/%Y")) }}</span>{% endif %}</td>
+          <td class="account-address"><span class="account-key" aria-hidden="true">{{ t("Email") }}</span>{{ person.email }}{% if person.computers %}<span class="block text-sm text-muted">{{ t("App {version}, last seen {day}", version=person.version, day=(person.last_seen | campus_time).strftime("%d/%m/%Y")) }}</span>{% endif %}</td>
           <td><span class="account-key" aria-hidden="true">{{ t("Status") }}</span><span class="chip whitespace-nowrap {{ 'chip-ok' if person.status == 'approved' else 'chip-warning' if person.status == 'pending' else 'chip-quiet' }}">{{ STATUS_TEXT[person.status] }}</span></td>
           <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Given") }}</span>${{ '%.2f'|format(person.given) }}</td>
           <td class="text-right"><span class="account-key" aria-hidden="true">{{ t("Used") }}</span>${{ '%.2f'|format(person.used) }}</td>

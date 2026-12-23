@@ -61,5 +61,12 @@ def test_existing_authentication_does_not_submit_credentials():
 def test_login_without_authenticated_tiles_refuses(monkeypatch):
     page = Page(login_succeeds=False)
     monkeypatch.setattr(E, '_shot', lambda *args: None)
-    with pytest.raises(RuntimeError, match='no course tiles'):
+    # The password form is still there: the account was turned down.
+    with pytest.raises(E.SignInRefused, match='did not accept'):
         E._login_campusvirtual(page, 'https://example.test', 'synthetic', 'fake')
+    # Signed in, but nothing to show: that says nothing about the password.
+    real = page.locator
+    page.locator = lambda selector: type('Gone', (), {'count': lambda self: 0})() if 'password' in selector and 'visible' in selector else real(selector)
+    with pytest.raises(RuntimeError, match='no course tiles') as told:
+        E._login_campusvirtual(page, 'https://example.test', 'synthetic', 'fake')
+    assert not isinstance(told.value, E.SignInRefused)

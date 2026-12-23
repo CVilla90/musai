@@ -105,7 +105,8 @@ class FakePage:
         self.shots.append(path)
 
     def content(self):
-        return (f"<!-- {MARKER_PREFIX}course-hub -->" if self.marker_after_save else "<html>")
+        """The course page: what was saved, or the page as it was when Moodle did not keep it."""
+        return self.saved_content if self.marker_after_save else self.summary
 
     def evaluate(self, script, arg=None):
         if "M.cfg.sesskey" in script:
@@ -188,7 +189,7 @@ def test_overwrite_foreign_is_the_deliberate_escalation(fake_browser):
 
     assert out["ok"] is True
     assert page.clicked == ["#id_submitbutton"]
-    assert page.saved_content == NEW_HTML
+    assert page.saved_content.startswith(NEW_HTML) and page.saved_content.count('musai:save:') == 1
 
 
 def test_updating_musais_own_page_needs_no_escalation(fake_browser):
@@ -266,9 +267,25 @@ def test_a_missing_marker_after_save_is_reported_not_swallowed(fake_browser):
     page = FakePage("", marker_after_save=False)
     out = run(fake_browser, page, dry_run=False)
 
-    assert out["ok"] is True
-    assert out["verified"] is False
-    assert any("not found" in s for s in out["steps"])
+    assert out["ok"] is False and out["verified"] is False
+    assert "Moodle kept the previous page" in out["error"]
+
+
+def test_an_older_page_of_ours_is_not_proof_of_this_save(fake_browser):
+    """Every version carries the same marker, so a save Moodle dropped used to be reported as published."""
+    page = FakePage(MUSAI_PAGE, marker_after_save=False)
+    out = run(fake_browser, page, dry_run=False)
+    assert MARKER_PREFIX in page.content() and out["ok"] is False and out["verified"] is False
+
+
+def test_a_save_the_course_page_hides_is_verified_in_the_form(fake_browser):
+    """Moodle can clean comments out of the course page; the form opened again still has what was saved."""
+    page = FakePage(MUSAI_PAGE)
+    page.content = lambda: "<html>"
+    real = page.evaluate
+    page.evaluate = lambda script, arg=None: page.saved_content if "getContent" in script and page.clicked else real(script, arg)
+    out = run(fake_browser, page, dry_run=False)
+    assert out["ok"] is True and out["verified"] is True
 
 
 # ── job routing ─────────────────────────────────────────────────────────────────────────

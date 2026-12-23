@@ -31,6 +31,7 @@ Overwriting it needs ``overwrite_foreign=True`` — see `_is_foreign`.
 """
 
 import re
+import secrets
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -271,6 +272,12 @@ def publish_section_summary(
 
             # 6 ── the only mutating step. By id: the first submit on this page is the
             #      course SEARCH box, and clicking that looks exactly like a failed save.
+            #      The proof is an invisible mark that only this save has: the page's own marker is
+            #      the same in every version, so finding it says nothing about which one Moodle kept.
+            proof = f"musai:save:{secrets.token_hex(6)}"
+            how = vpage.evaluate(_SET_SUMMARY_JS, f"{html}<!-- {proof} -->")
+            if how.startswith("err") or how == "no-editor":
+                raise RuntimeError(f"Could not set the summary content ({how}).")
             vpage.locator("#id_submitbutton").first.click(timeout=15000)
             try:
                 vpage.wait_for_load_state("networkidle", timeout=90000)
@@ -278,17 +285,21 @@ def publish_section_summary(
                 pass
             step("Saved")
 
-            # 7 ── verify our own marker came back on the course page
-            if marker_id:
-                vpage.goto(f"https://{host}/course/view.php?id={idc}&section={section}",
-                           wait_until="domcontentloaded", timeout=60000)
-                vpage.wait_for_load_state("networkidle", timeout=25000)
-                found = f"{MARKER_PREFIX}{marker_id}" in vpage.content()
-                step("Verified on the course page" if found
-                     else "WARNING: saved, but the marker was not found on the course page")
-                out["verified"] = found
-            out["ok"] = True
+            # 7 ── verify this save came back: on the course page, or in the form opened again
             out["course_url"] = f"https://{host}/course/view.php?id={idc}&section={section}"
+            vpage.goto(out["course_url"], wait_until="domcontentloaded", timeout=60000)
+            vpage.wait_for_load_state("networkidle", timeout=25000)
+            found = proof in vpage.content()
+            if not found:
+                vpage.goto(edit_url, wait_until="domcontentloaded", timeout=60000)
+                vpage.wait_for_load_state("networkidle", timeout=25000)
+                found = proof in (vpage.evaluate(_READ_SUMMARY_JS) or "")
+            out["verified"] = out["ok"] = found
+            if found:
+                step("Verified on the course page")
+            else:
+                step("Moodle kept the previous page")
+                out["error"] = "Moodle kept the previous page. Nothing changed for your students; try publishing again."
             return out
         except Exception as e:
             out["error"] = describe_exception(e)

@@ -34,6 +34,8 @@ from musai.db import engine
 
 #: The longest move or extension one request may make. Past it, the professor uses the Dates page.
 MAX_DAYS = 120
+#: The edits of a card that only finishes a change Moodle did not take completely. The model can't ask for it.
+FINISH = {"finish": True}
 
 INTERPRETER = Profile("course_dates", max_remote_calls=0, max_output_tokens=600, timeout_s=30,
                       temperature=0.0, retry_on_empty=False)
@@ -249,6 +251,8 @@ def plan_date_change(current, edits: dict, definitions: list[dict], dated: Optio
     """
     from musai.coursedates.editor import DateError, Schedule, carry
 
+    if edits == FINISH:  # the plan as it is: only what Moodle still lacks gets written
+        return current
     if not isinstance(edits, dict) or set(edits) - _TOP_FIELDS:
         raise DateError("That date change could not be read. Try saying it another way.")
     keys = {item["key"] for item in definitions}
@@ -482,6 +486,13 @@ STALE = ("The course's dates changed since this chat proposal, so this page show
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
 WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED,
+    "**The last date change was not finished.** Your plan has the new dates, but Moodle still has other dates for:",
+    "**Those dates are already in your plan**, but Moodle still has other dates for:", "- and {count} more",
+    "Confirm to write the plan's dates in those activities. Nothing moves any further.",
+    "If you want to move the dates again, ask for it after this one finishes.",
+    "Moodle closes each of these assignments at its deadline. MUS+AI opens it again for late work once every on-time "
+    "submission has its grade in the Gradebook.",
+    "Without late work, these assignments stay closed in Moodle after their deadline.",
     "These dates start from the ones Moodle holds now (read {when}).",
     "Moodle's current dates could not be read: {reason}",
     "**Proposed date changes.** Nothing is saved yet.", "- **Course**: {before} → {after}",
@@ -650,6 +661,11 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
         label = row["label"] if row["custom"] else t(row["label"])
         lines.append(t("- **{period}**, late work: {before} → {after}", period=label,
                        before=late_words(row["before"]), after=late_words(row["after"])))
+    if any(row["after"][0] for row in late):
+        lines.append(t("Moodle closes each of these assignments at its deadline. MUS+AI opens it again for late work "
+                       "once every on-time submission has its grade in the Gradebook."))
+    elif late:
+        lines.append(t("Without late work, these assignments stay closed in Moodle after their deadline."))
     for row in activities:
         parts = [t("{field} {before} → {after}", field=t(words), before=row[name][0], after=row[name][1])
                  for name, words in (("opens", "opens"), ("closes", "closes")) if row[name][0] != row[name][1]]
@@ -798,7 +814,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     from musai import access, i18n, metering
     from musai.ai import budget as bud
     from musai.assistant import agent
-    from musai.coursedates import editor
+    from musai.coursedates import editor, scheduled_grading
 
     def turn(text: str, memo: str, **extra) -> dict:
         answer = {"text": text, "sources": [], "tools": []}
@@ -875,6 +891,24 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                                    "it closes.", lang,
                                    activities=", ".join(_clip(dated[cmid]["name"], 80) for cmid in overtaken)),
                     "Said the new close passes an activity's grading time: " + prompt)
+    repeated = _by_amount(edits)
+    if saved and set(edits) - {"grading_schedule", "unclear"} and (repeated or draft == current):
+        with Session(engine, expire_on_commit=False) as sess:
+            pending = unfinished(sess, course, current, keys, after_failure=repeated)
+            asked = ({change.get("period") for change in edits.get("periods") or ()}
+                     | {change.get("activity") for change in edits.get("activities") or ()})
+            if asked:
+                pending = [item for item in pending if item.period in asked or item.cmid in asked]
+            if pending:
+                schedule = editor.within_scheduled_work(sess, current)
+                plan, late, _ = editor.preview(sess, course, schedule, keys)
+                planned = scheduled_grading.planned_runs(sess, course, schedule, keys, plan, late)
+                return turn(_finish_text(plan.writable, lang, repeated=repeated),
+                            "Offered to finish the last date change: " + prompt, review_url=review_url,
+                            dates={"edits": FINISH, "periods": [], "activities": [item.cmid for item in plan.writable],
+                                   "writable": len(plan.writable), "others": 0, "saved_plan": True, "source": source,
+                                   "approval": editor.approval(sess, course, schedule, plan, late, planned),
+                                   "base": fingerprint(current)})
     rows = changed_periods(current, draft, definitions)
     activity_rows = changed_activities(current, draft, edits, dated)
     named = {row["cmid"] for row in activity_rows}
@@ -887,7 +921,6 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return turn(i18n.translate("Those dates are already set. Nothing would change.", lang),
                     "No date change needed for: " + prompt)
     from musai import scheduled_work
-    from musai.coursedates import scheduled_grading
 
     with Session(engine, expire_on_commit=False) as sess:
         # While the owner's switch is off, nothing can be scheduled: the card says so and plans no runs.
@@ -966,6 +999,67 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                        "grading": grading["keys"] if grading else None, "sega_schedule": sega_schedule,
                        "graded_activities": grading["graded"] if grading else None,
                        "saved_plan": saved, "source": source, "approval": seal, "base": fingerprint(current)})
+
+
+def unfinished(sess, course, current, keys: dict, *, after_failure: bool) -> list:
+    """The activities whose dates in the saved plan never reached Moodle.
+
+    `after_failure`: only those the last date update could not write, or every one of them if it was cut off.
+    """
+    from sqlmodel import select
+
+    from musai import jobs
+    from musai.coursedates import editor
+    from musai.models import JobRequest
+
+    plan, _, has_inventory = editor.preview(sess, course, editor.within_scheduled_work(sess, current), keys)
+    if not has_inventory:
+        return []
+    if not after_failure:
+        return plan.writable
+    for row in sess.exec(select(JobRequest).where(JobRequest.kind == "course_dates", JobRequest.requested_by == _owner(sess, course))
+                         .order_by(JobRequest.id.desc()).limit(40)):
+        params, job = json.loads(row.params_json or "{}"), jobs.as_dict(row)
+        if params.get("target") != course.id or params.get("action") != "schedule":
+            continue
+        if job["running"] and not job["stale"] and not jobs.interrupted(job):
+            return []
+        failed = {str(item.get("cmid")) for item in job["result"].get("failures") or ()}
+        cut_off = job["running"]
+        return [item for item in plan.writable if cut_off or item.cmid in failed]
+    return []
+
+
+def _owner(sess, course) -> str:
+    from musai.models import Professor
+
+    owner = sess.get(Professor, course.professor_id) if course.professor_id else None
+    return owner.email if owner else ""
+
+
+def _by_amount(edits: dict) -> bool:
+    """Whether the request moves dates by some days, so asking it twice would move them twice."""
+    rows = [edits, *(edits.get("periods") or ()), *(edits.get("activities") or ())]
+    return any(row.get(name) for row in rows if isinstance(row, dict)
+               for name in ("move_days", "extend_days", "course_move_days"))
+
+
+def _finish_text(pending: list, lang: str, *, repeated: bool) -> str:
+    from musai import i18n
+
+    def t(text, **values):
+        return i18n.translate(text, lang, **values)
+
+    lines = [t("**The last date change was not finished.** Your plan has the new dates, but Moodle still has other "
+               "dates for:") if repeated else
+             t("**Those dates are already in your plan**, but Moodle still has other dates for:"), ""]
+    lines += [f"- {_clip(item.name, 120)}" for item in pending[:12]]
+    if len(pending) > 12:
+        lines.append(t("- and {count} more", count=len(pending) - 12))
+    lines += ["", t("Confirm to write the plan's dates in those activities. Nothing moves any further.")]
+    if repeated:
+        lines.append(t("If you want to move the dates again, ask for it after this one finishes."))
+    return "\n".join(lines)
 
 
 def _clip(text: str, limit: int) -> str:

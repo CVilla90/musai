@@ -267,9 +267,8 @@ def forward(model: str, body: bytes, *, timeout: float) -> tuple[int, bytes, AiR
     return answer.status_code, answer.content, result
 
 
-def _client(genai, types, profile: Profile):
-    """(client, reason there is none). The professor's own key goes straight to Google; without one,
-    the desktop app calls the cloud's relay."""
+def _access() -> tuple[str, str, str]:
+    """(Google key, this computer's key for the relay, why there is neither). Makes no AI call."""
     from musai import switches
 
     if not switches.on(switches.AI):
@@ -278,16 +277,33 @@ def _client(genai, types, profile: Profile):
 
             account.check_now(every=60)
         if not switches.on(switches.AI):
-            return None, "paused"
+            return "", "", "paused"
     if settings.gemini_api_key:
-        return genai.Client(api_key=settings.gemini_api_key), ""
+        return settings.gemini_api_key, "", ""
     if paths.MODE != paths.DESKTOP:
-        return None, "no_key"
+        return "", "", "no_key"
     from musai.desktop import account
 
     key, reason = account.for_ai()
+    return "", key, reason
+
+
+def stopped() -> str:
+    """Why an AI call would be refused right now, or "". Asked before slow work whose only use is an AI answer:
+    a chat request used to open Moodle for a minute to end in "AI features are paused"."""
+    return _access()[2]
+
+
+def _client(genai, types, profile: Profile):
+    """(client, reason there is none). The professor's own key goes straight to Google; without one,
+    the desktop app calls the cloud's relay."""
+    own, key, reason = _access()
+    if own:
+        return genai.Client(api_key=own), ""
     if not key:
         return None, reason
+    from musai.desktop import account
+
     return genai.Client(api_key="relay", http_options=types.HttpOptions(
         base_url=f"{settings.cloud_url}/app/gemini",
         headers={"Authorization": f"Bearer {key}", "X-MUSAI-Feature": profile.name},

@@ -54,6 +54,15 @@ def campus_time(utc: datetime) -> datetime:
     return utc.replace(tzinfo=timezone.utc).astimezone(zone).replace(tzinfo=None)
 
 
+def day_start(day: date) -> datetime:
+    """When that campus day began, in UTC with no zone: how stored times are compared with a day someone chose."""
+    try:
+        zone = ZoneInfo(settings.timezone)
+    except Exception:
+        zone = timezone.utc
+    return datetime(day.year, day.month, day.day, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+
+
 # ── Deriving a semester from the calendar ─────────────────────────────────────
 # UACH runs two terms a year and names them after the year plus an ordinal:
 #   Ene–Jun 2027  →  "2027-1"        Ago–Dic 2026  →  "2026-2"

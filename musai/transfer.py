@@ -376,6 +376,9 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
             f"gradebook. Re-fetch them first, or tick the override if you accept losing them.")
 
     identity = identity_for(professor)
+    # Before the browser exists: a restore cut off halfway has already deleted something.
+    _audit("course_restore_started", professor, course, {}, dry_run=False,
+           extra={"preflight": pf.as_dict(), "forced": force, "archive": manifest.get("fullname")})
     result = restore_course(
         idc=idc,
         backup_path=path,

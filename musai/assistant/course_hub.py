@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import time
+from difflib import SequenceMatcher
 
 from musai.ai.gemini import Profile
 from musai.assistant.course_gradebook import Question, turn as _turn
@@ -43,7 +44,9 @@ INLINE = "(inline picture)"
 AGAIN = "The home page already says that, but it was not published in Moodle last time."
 
 WORDS = (AGAIN, INLINE, GONE, CHANGED, UNSAFE, NO_MOODLE, UNAVAILABLE, NOTHING, ASK, CHOICE, LINK,
-         "**Course home page** · proposed changes.", "- {field}: {before} → **{after}**", "(blank)",
+         "**Course home page** · proposed changes.", "- {field}: {before} → **{after}**", "(blank)", "- {field}:",
+         "- before: {line}", "- after: **{line}**", "- removed: {line}", "- added: **{line}**",
+         "- and {count} more changes; the Home page shows them all.",
          "{fields}: part of your profile, so every course's home page shows it the next time that page is published.",
          "Approve saves these changes and publishes this course's home page in Moodle, at the top of the course.",
          "See the home page")
@@ -138,6 +141,37 @@ def _shown(value: str, t) -> str:
     return (text[:157] + "…" if len(text) > 160 else text) or t("(blank)")
 
 
+def _lines(value: str) -> list[str]:
+    return [" ".join(line.split()) for line in value.splitlines() if line.strip()]
+
+
+def _changed(before: str, after: str, t) -> list[str]:
+    """What changes in a long or many-line field, line by line: shown whole, both versions looked the same."""
+    old, new = _lines(before), _lines(after)
+    rows = []
+    for op, a, b, c, d in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        gone, come = old[a:b], new[c:d]
+        for was, now in zip(gone, come):  # a long line shows the part around its first difference
+            start = next((i for i, (x, y) in enumerate(zip(was, now)) if x != y), min(len(was), len(now)))
+            start = 0 if max(len(was), len(now)) <= SHOWN else max(0, start - 40)
+            rows += ["  " + t("- before: {line}", line=_part(was, start)), "  " + t("- after: **{line}**", line=_part(now, start))]
+        rows += ["  " + t("- removed: {line}", line=_part(line, 0)) for line in gone[len(come):]]
+        rows += ["  " + t("- added: **{line}**", line=_part(line, 0)) for line in come[len(gone):]]
+    if len(rows) > MAX_ROWS:
+        rows = [*rows[:MAX_ROWS], "  " + t("- and {count} more changes; the Home page shows them all.", count=len(rows) - MAX_ROWS)]
+    return rows
+
+
+#: A changed line shows this many characters, and a field this many lines.
+SHOWN, MAX_ROWS = 300, 24
+
+
+def _part(line: str, start: int) -> str:
+    return ("…" if start else "") + line[start:start + SHOWN] + ("…" if len(line) > start + SHOWN else "")
+
+
 def describe(card: dict, lang: str) -> str:
     from musai import i18n
 
@@ -154,6 +188,11 @@ def describe(card: dict, lang: str) -> str:
     lines = [t("**Course home page** · proposed changes."), ""]
     for row in card["changes"]:
         choices = row["key"] in ("lang", "theme")
+        texts = [str(row[side] or "") for side in ("before", "after")]
+        if not choices and all(text.strip() and not _inline(text) for text in texts) and any(
+                len(_lines(text)) > 1 or len(text) > 160 for text in texts):
+            lines += [t("- {field}:", field=t(row["label"])), *_changed(*texts, t)]
+            continue
         lines.append(t("- {field}: {before} → **{after}**", field=t(row["label"]),
                        before=_shown(row["before"], t), after=label(row) if choices else _shown(row["after"], t)))
     if not card["changes"]:

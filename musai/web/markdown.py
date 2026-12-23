@@ -194,7 +194,9 @@ def _render_chart(spec: dict[str, Any]) -> str:
 _MARKDOWN = MarkdownIt(
     "commonmark",
     {"html": False, "linkify": False, "typographer": False},
-).enable(["table", "strikethrough"])
+).enable(["table", "strikethrough"]).disable("image")
+# No pictures: the browser would fetch the address by itself, and a student's message the model read
+# could have asked it to put something private in that address. It becomes a link, which needs a click.
 _DEFAULT_FENCE = _MARKDOWN.renderer.rules["fence"]
 
 

@@ -1259,6 +1259,8 @@ def _routed(job_id, actor, prompt, memory):
                                tokens_out=result.tokens_out, model=result.model)
     trace(job_id, "request_routed", route=kind, ok=result.ok, reason=result.reason, tokens_in=result.tokens_in,
           tokens_out=result.tokens_out, elapsed_ms=round((monotonic() - started) * 1000))
+    if stop := refusals.explain(None if result.ok else result.reason, ""):
+        raise content_agent.ReviewError(stop)  # every later call would be refused too, after opening Moodle
     return kind
 
 
@@ -1515,7 +1517,10 @@ def _propose(job_id, professor_id, params):
         documents, files = _conversation_files(professor, course, job_id, params)
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
-            raise content_agent.ReviewError("You have reached today's AI limit. Try again tomorrow.")
+            raise content_agent.ReviewError(refusals.explain(reason, "You have reached today's AI limit. Try again tomorrow."))
+        if stop := refusals.explain(gemini.stopped(), ""):
+            trace(job_id, "proposal_ai_stopped", course_id=course.id)
+            raise content_agent.ReviewError(stop)
         plain = not params.get("picture") and not params.get("documents")
         if plain and is_grading_prompt(params["prompt"]):
             # "Grade …" / "Califica …" names its destination too (task 23 step 4).

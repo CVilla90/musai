@@ -18,6 +18,7 @@ from musai.config import settings
 from musai.db import engine
 from musai.models import AuditLog, DesktopDevice, JobRequest, Professor, UsageEvent, UsageGrant
 from musai.security import admin_password
+from musai.semesters import day_start
 from musai.web.auth import is_panel_owner
 from musai.web.deps import current_professor
 
@@ -67,9 +68,9 @@ def _require_csrf(request, csrf):
 
 def _jobs(sess, report, professor):
     query = select(JobRequest.kind, JobRequest.status, func.count(JobRequest.id)).where(
-        JobRequest.created_at < datetime.combine(report["end"] + timedelta(days=1), datetime.min.time()))
+        JobRequest.created_at < day_start(report["end"] + timedelta(days=1)))
     if report["start"]:
-        query = query.where(JobRequest.created_at >= datetime.combine(report["start"], datetime.min.time()))
+        query = query.where(JobRequest.created_at >= day_start(report["start"]))
     if professor:
         query = query.where(JobRequest.requested_by == professor)
     counts = {}

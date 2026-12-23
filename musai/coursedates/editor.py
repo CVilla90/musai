@@ -276,7 +276,7 @@ def carry(base: Schedule, new: Schedule) -> Schedule:
         if b0 - a0 == b1 - a1:
             delta = b0 - a0
             opens, closes = opens and opens + delta, closes and closes + delta
-        elif b0 > a1 or b1 < a0 or b0 - a0 > NEW_TERM:
+        elif _another_term((a0, a1), (b0, b1)):
             opens, closes = _in_new_window(own, (a0, a1), (b0, b1))
         else:
             if opens and (opens == a0 or a0 <= opens < b0 <= a1):
@@ -287,7 +287,26 @@ def carry(base: Schedule, new: Schedule) -> Schedule:
             raise DateError("That change would make an activity close before it opens. Change that activity's "
                             "dates first.")
         out[cmid] = own.model_copy(update={"opens": opens, "closes": closes})
-    return _grading_choice(base, new.model_copy(update={"activities": out}))
+    return _grading_times(base, _grading_choice(base, new.model_copy(update={"activities": out})))
+
+
+def _another_term(old: tuple, new: tuple) -> bool:
+    return new[0] > old[1] or new[1] < old[0] or new[0] - old[0] > NEW_TERM
+
+
+def _grading_times(base: Schedule, new: Schedule) -> Schedule:
+    """In a new term, the time to grade one activity on its own stays as long after its close as it was.
+    Last term's time would refuse the whole change (`overtaken`). A shorter move still asks the professor."""
+    moved = {}
+    for cmid, choice in new.graded_activities.items():
+        before, after = base.windows.get(choice.period), new.windows.get(choice.period)
+        if not choice.at or base.graded_activities.get(cmid) != choice or not before or not after \
+                or not _another_term((before.opens, before.closes), (after.opens, after.closes)):
+            continue
+        own, now = base.activities.get(cmid), new.activities.get(cmid)
+        delta = now.closes - own.closes if own and now and own.closes and now.closes else after.closes - before.closes
+        moved[cmid] = choice.model_copy(update={"at": choice.at + delta})
+    return new.model_copy(update={"graded_activities": {**new.graded_activities, **moved}}) if moved else new
 
 
 def _in_new_window(own: ActivityDates, old: tuple, new: tuple) -> tuple:

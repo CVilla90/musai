@@ -70,6 +70,22 @@ def test_every_way_to_ask_moves_the_course_with_its_activities(edits, ends):
     assert new.windows["EXTRAORDINARIO"].opens.date() == ends + timedelta(days=8)
 
 
+@pytest.mark.parametrize("edits", [WHOLE, {"course_starts": "2027-01-18", "periods": []}])  # another length, the same one
+def test_the_time_to_grade_one_activity_moves_to_the_new_term(edits):
+    old = _fall()
+    own, period = editor.ActivityGrading(period="PARCIAL 1", at=datetime(2026, 8, 25, 9)), editor.ActivityGrading(
+        period="PARCIAL 2", at=datetime(2026, 10, 20, 8))
+    old = editor.Schedule.model_validate(old.model_dump() | {"scheduled_grading": True, "grading_periods": [],
+                                                             "graded_activities": {"0.1": own.model_dump(), "77": period.model_dump()}})
+    new = course_dates.plan_date_change(old, edits, TERMS)
+    late = new.graded_activities["0.1"].at - new.activities["0.1"].closes
+    assert late == own.at - old.activities["0.1"].closes  # homework of its own: as long after its close
+    assert new.graded_activities["77"].at - new.windows["PARCIAL 2"].closes == period.at - old.windows["PARCIAL 2"].closes
+    assert not editor.overtaken(new, {"0.1": {"period": "PARCIAL 1", "exam": False}, "77": {"period": "PARCIAL 2", "exam": False}})
+    week = course_dates.plan_date_change(old, {"course_move_days": 7, "periods": []}, TERMS)
+    assert week.graded_activities["0.1"].at == own.at  # the same term: the professor is asked, as before
+
+
 def test_whole_weeks_stay_whole_weeks():
     new = course_dates.plan_date_change(_fall(), WHOLE, TERMS)
     assert [(w.opens.date(), w.closes.date()) for w in (new.windows[key] for key in REGULAR)] == [

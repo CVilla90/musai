@@ -400,5 +400,5 @@ def test_the_cockpit_lists_only_the_signed_in_professors_courses(sign_in):
     r = c.get("/")
     assert r.status_code == 200
     # A professor with no courses gets the empty state, not somebody else's group codes.
-    assert "No courses in" in r.text
+    assert "Bring in your Moodle courses" in r.text and 'action="/courses/bring"' in r.text
     assert "1-LED-A" not in r.text

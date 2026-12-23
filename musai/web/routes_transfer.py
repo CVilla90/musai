@@ -28,11 +28,13 @@ from sqlmodel import Session, select
 from musai import activitysync, checklists, jobs, mapping, transfer
 from musai.automation._log import safe_summary
 from musai.automation.credentials import CredentialsMissing
+from musai.automation.moodle_direct import SignInRefused, trouble
 from musai.db import engine
 from musai.models import Course, Professor, Semester
 from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, source_host, source_preferences
-from musai.professors import courses_owned_by
-from musai.semesters import ensure_current_semester, resolve_semester, semester_label, semester_window
+from musai.professors import MOODLE, courses_owned_by, credential_status, store_credential
+from musai.security import vault
+from musai.semesters import ensure_current_semester, ensure_semester, resolve_semester, semester_label, semester_window
 from musai.web.deps import current_professor, owned_course
 
 router = APIRouter(tags=["transfer"])
@@ -92,6 +94,8 @@ def _render_work(request: Request, job: dict, *, job_id: int | None, kind: str =
         sync = job["result"].get("activity_sync", {})
         if sync.get("status") == "synced":
             headers["HX-Trigger-After-Swap"] = f"musai-activities-synced-{sync['course_id']}"
+    if context["kind"] == "map_courses" and not context["job_id"]:
+        headers["HX-Trigger-After-Swap"] = "musai-courses-refreshed"
     if context["kind"] == "gradebook_import" and job["status"] == "done":
         headers["HX-Trigger-After-Swap"] = f"musai-gradebook-imported-{job['params']['target']}"
     return _templates().TemplateResponse(request=request, name="work_progress.html",
@@ -183,17 +187,43 @@ def _refresh_sources(job_id: int, professor_id: int, semester_id: int, semester_
     if len(sources) == 1:
         return _map_work(job_id, professor_id, semester_id, semester_name, source=sources[0])
 
-    results = []
+    results, others, upcoming, refused = [], [], {}, False
     for source in sources:
         result = _map_work(job_id, professor_id, semester_id, semester_name, source=source)
-        results.append({"source": source, "ok": result["ok"], "error": result.get("error"),
+        results.append({"source": source, "ok": result["ok"], "error": result.get("error"), "empty": bool(result.get("empty")),
                         "created": result.get("created", 0), "updated": result.get("updated", 0),
                         "unchanged": result.get("unchanged", 0)})
+        others += result.get("others", [])
+        refused = refused or bool(result.get("refused_password"))
+        for term in result.get("upcoming", []):
+            seen = upcoming.setdefault(term["semester_name"], {**term, "created": 0, "total": 0})
+            seen["created"] += term["created"]
+            seen["total"] += term["total"]
         jobs.update(job_id, result={"source_results": results})
+        if refused:
+            break  # every space uses the same password, and repeated wrong tries can lock the account
 
-    return {"ok": any(row["ok"] for row in results), "source_results": results,
-            "semester": semester_name,
+    return {"ok": any(row["ok"] for row in results), "source_results": results if len(results) > 1 else [],
+            "refused_password": refused,
+            "error": results[-1]["error"] if refused else None,
+            "semester": semester_name, "upcoming": list(upcoming.values()), "others": others[:MAX_OTHERS],
             **{key: sum(row[key] for row in results) for key in ("created", "updated", "unchanged")}}
+
+
+def lock_courses(sess: Session, professor_id: int) -> None:
+    """One writer at a time for a professor's course list, so two refreshes never add the same course twice."""
+    sess.rollback()  # the lock has to be the first thing in its transaction
+    if engine.dialect.name == "sqlite":
+        sess.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        sess.exec(select(Professor.id).where(Professor.id == professor_id).with_for_update()).one()
+
+
+def _password_refused(professor_id: int) -> None:
+    from musai.professors import mark_used
+
+    with Session(engine) as sess:
+        mark_used(sess, professor_id, "moodle", ok=False)
 
 
 def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: str, *,
@@ -213,45 +243,35 @@ def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: s
     except Exception as exc:
         # Playwright errors can contain the AJAX session key. Store the selected host and a
         # safe error type, and give the professor one action to take.
-        step(f"{source}: {type(exc).__name__}")
         _browser_log.warning("Course read failed on %s: %s", source, safe_summary(exc))
-        return {"ok": False, "error": f"Could not read {source}. Check the Moodle space "
-                "and your saved sign-in in Settings. Your saved courses are still here."}
+        if isinstance(exc, SignInRefused):
+            _password_refused(professor_id)
+        return {"ok": False, "refused_password": isinstance(exc, SignInRefused), "error": trouble(exc, source)}
 
     if not tiles:
         # An empty dashboard is a real state (a professor between semesters), not a crash — but
         # it is also what a silently-failed login looks like, so it is reported as neither
         # success nor failure but as a fact with the account named.
-        return {"ok": False, "created": 0,
+        return {"ok": False, "created": 0, "empty": True,
                 "error": f"Signed in to {source}, but Moodle listed no courses. "
                          "Your saved courses are still here."}
 
     with Session(engine) as sess:
-        # Two refresh jobs for the same professor can overlap. Read and apply under one
-        # write lock, so neither plans an insert against the other's uncommitted course list.
-        if engine.dialect.name == "sqlite":
-            sess.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        else:
-            sess.exec(select(Professor.id).where(Professor.id == professor_id).with_for_update()).one()
         period = sess.get(Semester, semester_id)
         if period is None:
             return {"ok": False, "error": "The selected academic period is unavailable."}
-        existing = courses_owned_by(sess, professor_id, semester_id=semester_id)
-        if source == PORTAL:
-            existing = [course for course in existing if course_host(course) != CAPACITACION]
-        else:
-            existing = [course for course in existing if course_host(course) == source]
-            current = period.name == semester_window()[0]
-            known = {str(course.moodle_course_id) for course in existing}
-            tiles = [tile for tile in tiles if tile.idc in known or (
-                period.starts_on <= tile.starts_on <= period.ends_on if tile.starts_on else current
-            )]
-        if not tiles:
-            return {"ok": False, "error": f"No courses from {source} match {semester_name}. "
-                    "Your saved courses are still here."}
-        plan = mapping.plan_mapping(tiles, existing)
-        counts = mapping.apply_mapping(sess, plan, professor_id=professor_id,
-                                       semester_id=semester_id)
+        later, others = {}, []
+        if source != PORTAL:
+            mine = [course for course in courses_owned_by(sess, professor_id) if course_host(course) == source]
+            tiles, later, others = mapping.by_term(
+                tiles, semester_name, current=period.name == semester_window()[0],
+                known={str(course.moodle_course_id) for course in mine if course.semester_id == semester_id},
+                elsewhere={str(course.moodle_course_id) for course in mine if course.semester_id != semester_id})
+        plan, counts = _save_courses(sess, professor_id, semester_id, tiles, source)
+        upcoming = []
+        for name, courses in sorted(later.items()):
+            _, added = _save_courses(sess, professor_id, ensure_semester(sess, name).id, courses, source)
+            upcoming.append({"semester_name": name, "created": added["created"], "total": len(courses)})
 
     step(f"{counts['created']} new · {counts['updated']} updated · {counts['unchanged']} unchanged")
     with Session(engine) as sess:
@@ -259,13 +279,79 @@ def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: s
 
         mark_used(sess, professor_id, "moodle", ok=True)
 
-    step(f"{semester_name}: {counts['created']} course(s) added")
+    for row in ({"semester_name": semester_name, "created": counts["created"]}, *upcoming):
+        step(f"{row['semester_name']}: {row['created']} course(s) added")
     if plan.vanished:
         # Reported, never acted on — deleting a Course takes its grades with it.
         step(f"⚠ {len(plan.vanished)} previously mapped course(s) are not on the dashboard "
              f"today; they were kept.")
     return {"ok": True, **counts, "semester": semester_name, "source": source,
-            "groups": [t.group_code for t in plan.new]}
+            "groups": [t.group_code for t in plan.new], "upcoming": upcoming,
+            "others": [tile.as_dict() for tile in others[:MAX_OTHERS]]}
+
+
+#: Courses of other terms listed after a refresh, the most recent first.
+MAX_OTHERS = 40
+
+
+def _save_courses(sess: Session, professor_id: int, semester_id: int, tiles: list, source: str):
+    """Match these Moodle courses with the ones in this term, add the new ones and save. `(plan, counts)`."""
+    lock_courses(sess, professor_id)
+    existing = [course for course in courses_owned_by(sess, professor_id, semester_id=semester_id)
+                if (course_host(course) != CAPACITACION if source == PORTAL else course_host(course) == source)]
+    plan = mapping.plan_mapping(tiles, existing)
+    return plan, mapping.apply_mapping(sess, plan, professor_id=professor_id, semester_id=semester_id)
+
+
+@router.post("/courses/bring")
+def bring_courses(request: Request, semester: str = Form(""), username: str = Form(""), password: str = Form("")):
+    """My courses → "Save and get my courses": keep the Moodle password if one was typed, then read the spaces."""
+    from musai.web.app import _cockpit
+
+    with Session(engine) as sess:
+        prof = current_professor(request, sess)
+        current = ensure_current_semester(sess)
+        enabled, _ = source_preferences(sess, prof)
+        portal = PORTAL in enabled
+        period = (resolve_semester(sess, semester) if semester and not portal else None) or current
+        error = "" if enabled else "Choose at least one supported UACH Moodle space."
+        if not error and (username or password):
+            try:
+                store_credential(sess, prof.id, MOODLE, username=username, password=password)
+            except (vault.VaultUnavailable, ValueError) as exc:
+                error = str(exc)
+        elif not error and not credential_status(sess, prof.id)[MOODLE]["stored"]:
+            error = "Save your Moodle password before refreshing courses."
+        prof_id, email, period_id, name = prof.id, prof.email, period.id, period.name
+    if error:
+        return _cockpit(request, semester or None, error=error, username=username)
+    job_id = start_course_refresh(prof_id, email, period_id, name, [PORTAL] if portal else enabled)
+    return RedirectResponse(f"/?semester={quote(name)}&refresh_job={job_id}", status_code=303)
+
+
+@router.post("/courses/bring/{job_id}/others")
+def add_other_courses(request: Request, job_id: int, course: list[str] = Form([])):
+    """Add courses a refresh left out because their Moodle dates are from another term.
+
+    They come from that refresh's own result, so nothing typed into the form becomes a course.
+    """
+    with Session(engine) as sess:
+        prof = current_professor(request, sess)
+        job = jobs.get(job_id, owner=prof.email)
+        if job is None or job["kind"] != jobs.MAP_COURSES or job["running"]:
+            return RedirectResponse("/", status_code=303)
+        result = job.get("result") or {}
+        period = ensure_semester(sess, result["semester"]) if result.get("others") else ensure_current_semester(sess)
+        prof_id, period_id, name = prof.id, period.id, period.name
+        chosen: dict[str, list] = {}
+        for data in result.get("others") or []:
+            tile = mapping.Tile.from_dict(data)
+            host = source_host(tile.server)
+            if f"{host}:{tile.idc}" in course:
+                chosen.setdefault(host, []).append(tile)
+        for host, tiles in chosen.items():
+            _save_courses(sess, prof_id, period_id, tiles, host)
+    return RedirectResponse(f"/?semester={quote(name)}", status_code=303)
 
 
 # ── the transfer page ─────────────────────────────────────────────────────────

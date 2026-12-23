@@ -31,7 +31,7 @@ from musai import paths
 from musai.config import settings
 from musai.automation._log import logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.automation.moodle_direct import MoodleSourceError, open_course
+from musai.automation.moodle_direct import MoodleSourceError, SignInRefused, open_course
 from musai.moodle_spaces import PORTAL
 from musai.audit import current_actor
 
@@ -130,6 +130,9 @@ def _login_campusvirtual(page: Page, base_url: str, user: str, pwd: str) -> None
 
     if not _tiles_present(page):
         _shot(page, "login_no_tiles")
+        # The form is still there: Campus Virtual did not let this account in.
+        if page.locator("input[type='password']:visible").count():
+            raise SignInRefused("Campus Virtual did not accept the saved username or password.")
         raise RuntimeError("Login submitted but no course tiles appeared. Screenshot saved.")
     log.success("Logged in to campusvirtual.")
 

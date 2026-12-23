@@ -58,8 +58,9 @@ DURATION = {
 
 CHECKLISTS: dict[str, tuple[Step, ...]] = {
     "map_courses": (
-        Step("signin", "Sign in to the selected Moodle space", ("signing in to",)),
-        Step("dashboard", "Read your dashboard", ("reading the dashboard", "course tile")),
+        # "Signed in", never "signing in": a refused password used to leave a green check here.
+        Step("signin", "Sign in to the selected Moodle space", ("signed in — reading",)),
+        Step("dashboard", "Read your dashboard", ("course tile",)),
         Step("save", "Save your courses", ("course(s) added", "new ·")),
     ),
     "course_backup": (
@@ -104,8 +105,8 @@ CHECKLISTS: dict[str, tuple[Step, ...]] = {
         Step("verify", "Read the dates back", ("verificando lo guardado", "listo:")),
     ),
     "credential_check": (
-        Step("signin", "Sign in as you", ("signing in", "signed in")),
-        Step("read", "Read what the account can see", ("course tile", "dashboard")),
+        Step("signin", "Sign in as you", ("signed in — reading",)),
+        Step("read", "Read what the account can see", ("course tile",)),
     ),
     # Reads the course's tab strip once and feeds BOTH the Activities tab and the Cronograma,
     # which is why "read every tab" is its own visible milestone: it is the slow part, one

@@ -162,6 +162,8 @@ def credential_status(sess: Session, professor_id: int) -> dict[str, dict]:
             "updated_at": cred.updated_at if cred else None,
             "last_used_at": cred.last_used_at if cred else None,
             "last_ok_at": cred.last_ok_at if cred else None,
+            # The site turned it down the last time it was used (`mark_used(ok=False)`).
+            "refused": bool(cred and cred.last_used_at and (cred.last_ok_at is None or cred.last_used_at > cred.last_ok_at)),
             **SYSTEM_INFO[system],
         }
     return out
@@ -192,7 +194,7 @@ def store_credential(sess: Session, professor_id: int, system: str, *,
     cred.updated_at = datetime.utcnow()
     # A replaced password has not authenticated yet, so the old verdict must not carry over —
     # a green "verified" badge above a password that was never tried is worse than no badge.
-    cred.last_ok_at = None
+    cred.last_ok_at = cred.last_used_at = None
     sess.add(cred)
     sess.commit()
     sess.refresh(cred)
@@ -232,7 +234,8 @@ def forget_moodle_sessions(sess: Session, email: str) -> None:
 
 
 def mark_used(sess: Session, professor_id: int, system: str, *, ok: bool) -> None:
-    """Record that a credential was just used, and whether it authenticated.
+    """Record that a credential was just used, and whether it authenticated. `ok=False` only when the site
+    refused it: a page that did not load says nothing about the password.
 
     `last_ok_at` is what lets the UI distinguish *"stored"* from *"stored and known to work"*.
     A password that stopped working (UACH forces a change every term) otherwise looks identical

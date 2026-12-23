@@ -8,7 +8,7 @@
 
 {% block content %}
 {% set control = "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" %}
-<header class="course-list-head">
+<header class="course-list-head" id="courses-head">
   <div>
     <h1>{{ t("My courses") }}</h1>
     <p class="mt-1 text-sm text-muted">
@@ -22,11 +22,10 @@
     </p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
-    {% if refresh_ready and refresh_sources %}
-    <form method="post" action="/settings/moodle" title="{{ refresh_sources | join(', ') }}">
-      {% for host in refresh_sources %}<input type="hidden" name="sources" value="{{ host }}">{% endfor %}
+    {% if refresh_ready and refresh_sources and (courses or filters_active) %}
+    <form method="post" action="/courses/bring" title="{{ refresh_sources | join(', ') }}">
       <input type="hidden" name="semester" value="{{ semester.name }}">
-      <button type="submit" name="intent" value="refresh" class="btn btn-accent">{{ t("Save and refresh courses") }}</button>
+      <button type="submit" class="btn btn-accent">{{ t("Refresh my courses") }}</button>
     </form>
     {% endif %}
     <a href="/settings?tab=moodle&amp;semester={{ semester.name|urlencode }}"
@@ -36,6 +35,19 @@
 
 {% if desktop_app %}{% include "desktop_waiting.html" %}{% endif %}
 
+{% if refresh %}
+<div id="moodle-refresh" class="home-refresh" aria-live="polite">
+  {% with job=refresh.job, job_id=refresh.job_id, kind=refresh.kind, checklist=refresh.checklist,
+          duration=refresh.duration %}
+  {% include "work_progress.html" %}
+  {% endwith %}
+</div>
+{% endif %}
+
+{# Fetched again when a refresh ends, so the courses appear without another click. #}
+<div id="my-courses" hx-get="/?semester={{ semester.name|urlencode }}" hx-select="#my-courses" hx-select-oob="#courses-head" hx-swap="outerHTML"
+     hx-trigger="musai-courses-refreshed from:body">
+{% if courses or filters_active or other_terms %}
 <details class="course-filters">
   <summary class="course-filter-toggle">
     {{ icon("weights") }} {{ t("Filters") }}
@@ -101,6 +113,7 @@
     </div>
   </form>
 </details>
+{% endif %}
 
 {% if courses %}
 <ul class="course-grid">
@@ -135,9 +148,44 @@
   <button type="submit" form="course-filters" name="intent" value="clear" class="btn btn-tint">
     {{ t("Clear filters") }}
   </button>
+  {% elif refresh and refresh.job_id %}
+  <p>{{ t("Your courses will appear here.") }}</p>
   {% else %}
+  {% if refresh_ready and not moodle_login.refused and not error %}
   <p>{{ t("No courses in {sem}.", sem=semester_label) }}</p>
+  <form method="post" action="/courses/bring">
+    <input type="hidden" name="semester" value="{{ semester.name }}">
+    <button type="submit" class="btn btn-accent">{{ t("Get my courses") }}</button>
+  </form>
+  {% else %}
+  <h2>{{ t("Bring in your Moodle courses") }}</h2>
+  <p>{{ t("Type the username and password you use in Moodle. MUS+AI signs in as you and only reads your course list.") }}</p>
+  {% if error %}<p class="text-danger" role="alert">{{ msg(error) }}</p>
+  {% elif moodle_login.refused %}<p class="text-danger" role="alert">{{ t("Moodle didn't accept the saved password. Type it again.") }}</p>
+  {% elif not vault_ready %}<p class="text-danger" role="alert">{{ t("Password storage is unavailable. Contact your administrator.") }}</p>{% endif %}
+  <form method="post" action="/courses/bring" class="course-start">
+    <input type="hidden" name="semester" value="{{ semester.name }}">
+    <label>{{ t("Moodle username") }}
+      <input type="text" name="username" value="{{ username }}" autocomplete="off" autocapitalize="none" spellcheck="false" required
+             {% if not vault_ready %}disabled{% endif %}>
+    </label>
+    <label>{{ t("Password") }}
+      <input type="password" name="password" autocomplete="new-password" required {% if not vault_ready %}disabled{% endif %}>
+    </label>
+    <button type="submit" class="btn btn-accent" {% if not vault_ready %}disabled{% endif %}>{{ t("Save and get my courses") }}</button>
+  </form>
+  <p class="text-sm">{{ t("Your password is stored encrypted, and you can remove it in Settings.") }}</p>
+  {% endif %}
+  <p class="text-sm">{{ t("MUS+AI looks in {spaces}.", spaces=refresh_sources | join(", ")) }}
+    <a class="job-link" href="/settings?tab=moodle">{{ t("My courses are in another space") }}</a></p>
   {% endif %}
 </div>
 {% endif %}
+{% if other_terms and not filters_active %}
+<p class="course-terms">
+  {{ t("Other terms:") }}
+  {% for term in other_terms %}<a href="/?semester={{ term.name|urlencode }}">{{ period_name(term.name) }}</a>{% endfor %}
+</p>
+{% endif %}
+</div>
 {% endblock %}

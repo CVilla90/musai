@@ -15,6 +15,7 @@ from sqlmodel import Session, select
 from musai.coursedates import periods, tabmap
 from musai.coursedates.plan import CoursePlan, build_plan
 from musai.models import Course, CourseSchedule, Semester
+from musai.semesters import active_semester, teaching_start
 
 # The owner's own shape, used when nothing is saved yet: three parcials, whole Mon–Sun weeks,
 # fifteen weeks of teaching, exams in the last week of their period.
@@ -47,7 +48,7 @@ def suggest_window(semester: Optional[Semester]) -> Tuple[str, str]:
     ⚠️ Snapping to Monday goes **forward**, never back: a semester that opens mid-week must
     not produce a calendar whose first period begins before the university's own start date.
     """
-    start = semester.starts_on if semester is not None else date.today()
+    start = teaching_start(semester) if semester is not None else date.today()
     if start.weekday():
         start += timedelta(days=7 - start.weekday())
     return start.isoformat(), (start + timedelta(days=DEFAULT_TEACHING_WEEKS * 7 - 1)).isoformat()
@@ -69,13 +70,10 @@ def load(sess: Session, course: Course, semester: Optional[Semester] = None) -> 
     row = _row(sess, course.id)
     data = {**DEFAULTS, **json.loads(row.data_json or "{}")}
     if not data["starts"] or not data["ends"]:
-        # 🔴 Resolve the semester HERE rather than falling back to "today" when the caller
-        # did not pass one. The page passes it and the background job does not, so a
-        # today-based default would let the job apply a different calendar from the one the
-        # professor read and approved — the worst possible disagreement in this feature.
-        if semester is None:
-            from musai.semesters import active_semester
-            semester = active_semester(sess)
+        # 🔴 The COURSE's own term, whoever asks. The page passes a semester and the background job
+        # does not, and "today's" would let the job apply a different calendar from the one the
+        # professor read and approved. January's courses are prepared in December, too.
+        semester = (sess.get(Semester, course.semester_id) if course.semester_id else None) or semester or active_semester(sess)
         data["starts"], data["ends"] = suggest_window(semester)
         data["suggested"] = True
     data["read_at"] = row.read_at

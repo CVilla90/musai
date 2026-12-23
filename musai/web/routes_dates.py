@@ -52,7 +52,7 @@ def _value(rule) -> str:
 
 def _context(request: Request, course: Course, **extra) -> dict:
     with Session(engine, expire_on_commit=False) as sess:
-        semester = active_semester(sess)
+        semester = (sess.get(Semester, course.semester_id) if course.semester_id else None) or active_semester(sess)
         try:
             data, cal, tmap, plan = store.compose(sess, course, semester)
             error = None

@@ -21,7 +21,7 @@ Gemini tool modules, and stringized hints break the SDK's schema builder (the to
 themselves must keep real annotations). Keeping this file consistent avoids the trap.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 from sqlmodel import Session, select
@@ -85,6 +85,26 @@ def semester_window(d: Optional[date] = None) -> tuple[str, date, date]:
     return f"{d.year}-{term}", date(d.year, sm, sd), date(d.year, em, ed)
 
 
+def term_of(starts_on: date, ends_on: Optional[date] = None) -> str:
+    """The term a Moodle course is taught in, from the dates on its Moodle page.
+
+    January's courses are opened in December, so the start alone would file them under the term
+    that is ending. The middle of the course decides when its end is believable (Moodle fills in a
+    year by default); otherwise, a month after the start.
+    """
+    days = (ends_on - starts_on).days if ends_on else 0
+    return semester_window(starts_on + timedelta(days=days // 2 if 0 < days <= 200 else 31))[0]
+
+
+def teaching_start(semester: Semester) -> date:
+    """The first day of classes: the second Monday of August or January when the row only has the calendar's bounds."""
+    start = semester.starts_on
+    if (start.month, start.day) not in ((1, 1), (7, 1)):
+        return start
+    first = date(start.year, 1 if start.month == 1 else 8, 1)
+    return first + timedelta(days=(7 - first.weekday()) % 7 + 7)
+
+
 def semester_label(name: str) -> str:
     """`"2026-2"` → `"Ago–Dic 2026"`. What a professor calls it; `name` is what SEGA calls it."""
     try:
@@ -105,11 +125,17 @@ def ensure_current_semester(sess: Session) -> Semester:
     rule 2 of `active_semester()`, and flipping it here would silently retire a semester that a
     colleague in a different faculty is still teaching.
     """
-    name, starts_on, ends_on = semester_window()
+    return ensure_semester(sess, semester_window()[0])
+
+
+def ensure_semester(sess: Session, name: str) -> Semester:
+    """The term called `name` ("2027-1"), created from the calendar if the DB has never seen it. Commits."""
     existing = sess.exec(select(Semester).where(Semester.name == name)).first()
     if existing is not None:
         return existing
-    sem = Semester(name=name, starts_on=starts_on, ends_on=ends_on, is_active=True)
+    year, term = name.split("-")
+    name, starts_on, ends_on = semester_window(date(int(year), 1 if term == "1" else 7, 1))
+    sem = Semester(name=name, starts_on=starts_on, ends_on=ends_on, is_active=name == semester_window()[0])
     sess.add(sem)
     sess.commit()
     sess.refresh(sem)

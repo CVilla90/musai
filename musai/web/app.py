@@ -17,7 +17,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
-from musai import access, i18n, metering, observability, paths, workspace_tabs
+from musai import access, i18n, jobs, metering, observability, paths, workspace_tabs
 from musai.config import settings
 from musai.db import init_db, engine
 from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
@@ -32,7 +32,7 @@ from musai.web import language as lang_mod
 from musai.web import pwa
 from musai.web.navigation import course_choices, shown_tabs
 from musai.web.deps import current_professor
-from musai.web.format import grade_pill_style, grade_colors, long_day, recovery_deadline
+from musai.web.format import grade_pill_style, grade_colors, long_day, month_year, recovery_deadline
 from musai.web.markdown import render_markdown
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -132,10 +132,20 @@ def moment(ctx, value) -> str:
     return f"{day_name(ctx, when)}, {when:%H:%M}"
 
 
+@pass_context
+def month_name(ctx, value) -> str:
+    """`{{ month_name("2025-08-11") }}`: "August 2025", or "agosto de 2025"."""
+    request = ctx.get("request")
+    return month_year(datetime.fromisoformat(str(value)), lang_mod.current(request) if request is not None else i18n.DEFAULT)
+
+
 templates.env.globals["day_name"] = day_name
+templates.env.globals["month_name"] = month_name
+templates.env.globals["source_host"] = source_host
 templates.env.globals["moment"] = moment
 templates.env.globals["t"] = t
 templates.env.globals["msg"] = msg
+templates.env.filters["without_class"] = i18n.without_class
 templates.env.globals["lang"] = lang
 templates.env.globals["LANGUAGES"] = i18n.LANGUAGES
 templates.env.globals["LANGUAGE_NAMES"] = i18n.LANGUAGE_NAMES
@@ -412,7 +422,7 @@ def save_cockpit_filters(request: Request, semester: str = Form(""), space: str 
     return RedirectResponse(f"/?{query}" if query else "/", status_code=303)
 
 
-def _cockpit(request: Request, semester: str | None = None):
+def _cockpit(request: Request, semester: str | None = None, *, error: str = "", username: str = ""):
     """Cockpit home for ONE professor, scoped to one semester.
 
     🔴 Two scopes, and both are load-bearing:
@@ -433,14 +443,21 @@ def _cockpit(request: Request, semester: str | None = None):
         if any(key in query for key in COCKPIT_FILTERS):
             filters = {key: query.get(key, "").strip()[:150] for key in COCKPIT_FILTERS}
         else:
-            saved = sess.get(ProfessorCockpitFilters, prof.id)
+            saved = sess.get(ProfessorCockpitFilters, prof.id) if "refresh_job" not in query else None
             filters = {key: getattr(saved, key, "") for key in COCKPIT_FILTERS}
             if semester is None and saved:
                 semester = saved.semester
         # The calendar decides which semester it is, so a professor signing in for the first
         # time on a fresh database still lands somewhere real. Existing rows are never rewritten.
         current = ensure_current_semester(sess)
-        shown = resolve_semester(sess, semester) or current
+        shown = resolve_semester(sess, semester) if semester else None
+        with_courses = semester_ids_with_courses(sess, prof.id)
+        if shown is None:
+            shown = current
+            if current.id not in with_courses:
+                # Between terms: January's courses are already here in December.
+                shown = sess.exec(select(Semester).where(Semester.id.in_(with_courses), Semester.starts_on > current.starts_on)
+                                  .order_by(Semester.starts_on)).first() or current
         capacitacion = capacitacion_access(prof, sess)
         courses = [course for course in courses_owned_by(sess, prof.id, semester_id=shown.id)
                    if course.moodle_env != "staging" or capacitacion]
@@ -449,14 +466,24 @@ def _cockpit(request: Request, semester: str | None = None):
         from musai import professors as prof_store
         from musai.security import vault
 
-        refresh_ready = vault.key_configured() and prof_store.credential_status(sess, prof.id)[prof_store.MOODLE]["stored"]
+        moodle_login = prof_store.credential_status(sess, prof.id)[prof_store.MOODLE]
+        refresh_ready = vault.key_configured() and moodle_login["stored"]
+        # A refresh that is running, or the one this page was just asked for: its progress goes above the courses.
+        asked = query.get("refresh_job", "")
+        work = jobs.get(int(asked), owner=prof.email) if asked.isdecimal() else jobs.running_for(prof.email, jobs.MAP_COURSES)
+        if work and work["kind"] == jobs.MAP_COURSES:
+            from musai.web.routes_transfer import _work_context
+
+            work = _work_context(request, work, job_id=work["id"])
+        else:
+            work = None
         faculty_names = {entry.course_id: entry.name for entry in sess.exec(
             select(CourseFaculty).where(CourseFaculty.course_id.in_([c.id for c in courses]))
         )} if courses else {}
 
         # Only semesters this professor actually taught in — offering someone a dropdown of
         # terms they have no history in is an invitation to a blank page they cannot explain.
-        mine = semester_ids_with_courses(sess, prof.id) | {current.id, shown.id}
+        mine = with_courses | {current.id, shown.id}
         all_semesters = sorted(
             (s for s in sess.exec(select(Semester)).all() if s.id in mine),
             key=lambda s: s.starts_on, reverse=True,
@@ -485,6 +512,14 @@ def _cockpit(request: Request, semester: str | None = None):
             "moodle_hosts": hosts,
             "refresh_sources": enabled,
             "refresh_ready": refresh_ready,
+            "vault_ready": vault.key_configured(),
+            "moodle_login": moodle_login,
+            "username": username or moodle_login["username"] or prof.moodle_username_guess,
+            "error": error,
+            "refresh": work,
+            # Terms with courses besides the one on screen, so an empty one never looks like a loss.
+            "other_terms": [term for term in all_semesters if term.id in with_courses and term.id != shown.id],
+            "current_name": current.name,
             "development_host": CAPACITACION,
             "filters": filters,
             "filters_active": filters_active,

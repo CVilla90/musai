@@ -310,6 +310,91 @@ def job_messages() -> set[str]:
     return out
 
 
+#: Modules whose steps, refusals and errors a professor reads as finished sentences, with the names and
+#: numbers already in them. `i18n.translate` finds the entry through its `{placeholders}`.
+SPOKEN_MODULES = tuple("musai/" + name + ".py" for name in """
+    activitysync mapping transfer professors
+    automation/backup automation/credentials automation/moodle_direct automation/moodle_export automation/restore
+    automation/sega_exams automation/sega_session automation/sega_writer
+    assistant/course_messages assistant/course_reader assistant/course_sega
+    coursebuild/content_activities coursebuild/content_lesson coursebuild/content_moodle coursebuild/content_resume
+    coursebuild/jobs coursebuild/publish_section coursebuild/syllabus
+    coursedates/discover coursedates/editor coursedates/late_windows coursedates/scheduled_grading
+    grading/activity_grader grading/activity_submission grading/activity_submission_writer grading/activity_writer
+    grading/assignment_drafts grading/automatic grading/forum_drafts grading/importer grading/quiz_drafts
+    grading/quiz_writer grading/status
+    web/routes_content web/routes_course web/routes_dates web/routes_gradebook web/routes_grader web/routes_messages
+    web/routes_partial web/routes_recovery web/routes_settings web/routes_special_exams web/routes_transfer
+    web/routes_weights web/routes_work
+""".split())
+_SPOKEN_CALLS = {"step", "on_step", "progress", "require", "_unique"}
+_SPOKEN_ERRORS = re.compile(r"^[A-Z]\w*(?:Error|Aborted|Refused|Unavailable|Missing|Opened|Unresolved|Paused|Exception|Unverified)$")
+#: Said to whoever runs a script here, or already in Spanish: no professor's page shows these in English.
+_NOT_SPOKEN = re.compile(r"\.env\b|UACH_|`identity`|scratchpad|force=True|M\.cfg|#id_|#section|sesskey|no moodle_course_id"
+                         r"|as_user|<strong>|^\w+$|did not reopen|^Abriendo |^Revisa y |\bas another professor\b|colleague|[áéíóúñ¿¡«]|\b(?:curso|actividades|envío)\b", re.I)
+
+
+def _slot(node) -> str:
+    """The placeholder an f-string value gets in the catalogue: `{course.group_code}` is `{group_code}`."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+        return node.slice.value
+    if isinstance(node, ast.Call):
+        if getattr(node.func, "id", "") == "len":
+            return "count"
+        if node.args:
+            return _slot(node.args[0])
+        if isinstance(node.func, ast.Attribute):
+            return _slot(node.func.value)
+    return "value"
+
+
+def sentence(node) -> str | None:
+    """A literal, or an f-string as its catalogue key: `f"Opening {name}…"` is `Opening {name}…`."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if not isinstance(node, ast.JoinedStr):
+        return None
+    out, seen = "", {}
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            out += part.value
+        else:
+            name = re.sub(r"\W", "", _slot(part.value)).strip("_").lower() or "value"
+            seen[name] = seen.get(name, 0) + 1
+            out += "{" + name + (str(seen[name]) if seen[name] > 1 else "") + "}"
+    return out
+
+
+def spoken_messages() -> set[str]:
+    """Steps, refusals and errors in SPOKEN_MODULES, f-strings included. Scanned, so none ships English-only."""
+    root = Path(__file__).resolve().parents[2]
+    out: set[str] = set()
+    for name in SPOKEN_MODULES:
+        for node in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
+            values = []
+            if isinstance(node, ast.Call):
+                called = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+                owner = getattr(getattr(node.func, "value", None), "id", "")
+                if called in _SPOKEN_CALLS and owner not in ("log", "_log", "logger") or _SPOKEN_ERRORS.match(called):
+                    values += node.args
+                values += [kw.value for kw in node.keywords if kw.arg in ("step", "message", "error")]
+            elif isinstance(node, ast.Dict):
+                values += [value for key, value in zip(node.keys, node.values)
+                           if isinstance(key, ast.Constant) and key.value == "error"]
+            elif isinstance(node, ast.FunctionDef) and node.name == "trouble":
+                values += [item.value for item in ast.walk(node) if isinstance(item, ast.Return)]
+            values += [branch for value in values if isinstance(value, ast.IfExp) for branch in (value.body, value.orelse)]
+            for text in map(sentence, values):
+                words = re.sub(r"\{\w+\}", " ", text or "")
+                if len(re.findall(r"[A-Za-z]{2,}", words)) >= 2 and not _NOT_SPOKEN.search(text):
+                    out.add(text)
+    return out
+
+
 def desktop_messages() -> set[str]:
     """What the desktop app says from Python: `say(…)`, `both(…)`, a Settings notice, a job's `error`
     and the reason its database can't be opened."""
@@ -333,7 +418,7 @@ def desktop_messages() -> set[str]:
 
 def all_calls() -> set[str]:
     """Every translatable string in the app: template literals plus the Python-side tables."""
-    used: set[str] = set(python_strings()) | desktop_messages()
+    used: set[str] = set(python_strings()) | desktop_messages() | {i18n.norm(text) for text in spoken_messages()}
     for path in templates():
         used |= calls(path.read_text(encoding="utf-8"))
     return used

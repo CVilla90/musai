@@ -34,6 +34,8 @@ is safe even though the translated string itself is trusted markup.
 
 from __future__ import annotations
 
+import re
+from functools import lru_cache
 from typing import Optional
 
 #: The languages MUSAI has a complete catalogue for. Adding one is a new module in this package
@@ -108,13 +110,76 @@ def translate(text: str, lang: Optional[str] = None, /, **params) -> str:
     breaks the page for the reader punishes the wrong person.
     """
     lang = lang or DEFAULT
-    out = _catalogue(lang).get(norm(text), norm(text)) if lang != DEFAULT else norm(text)
+    key = norm(text)
+    out = key if lang == DEFAULT else _catalogue(lang).get(key)
+    if out is None:
+        # A finished sentence with a name or a number in it, from a job, a step or an error.
+        out = key if params else _finished(key, lang)
     if params:
         from markupsafe import escape
 
         # The catalogue is ours and may carry markup; the VALUES are data and never may.
         out = out.format(**{k: escape(v) for k, v in params.items()})
     return out
+
+
+#: `SignInRefused: Moodle sign-in failed…`, `ERROR: …`: the class is for the log, not for the reader.
+_CLASS = re.compile(r"^(?:ERROR: )?(?:[A-Z]\w*(?:Error|Refused|Unavailable|Missing|Aborted|Opened|Unverified|Timeout): )?")
+_SLOT = re.compile(r"\{(\w+)\}")
+#: Letters a pattern needs of its own. Fewer ("{a}: {b}") and it would claim sentences that aren't its.
+_OWN_LETTERS = 9
+_PATTERNS: dict[str, list[tuple[str, str, re.Pattern, str]]] = {}
+
+
+def without_class(text) -> str:
+    """An error's sentence, without the exception class some jobs store in front of it."""
+    return _CLASS.sub("", str(text or ""))
+
+
+def _patterns(lang: str) -> list[tuple[str, str, re.Pattern, str]]:
+    """Every entry with `{placeholders}`, as `(start, end, pattern, translation)`; the most specific first."""
+    if lang not in _PATTERNS:
+        found = []
+        for key, value in _catalogue(lang).items():
+            words = _SLOT.split(key)[::2]
+            own = sum(char.isalpha() for word in words for char in word)
+            if len(words) == 1 or own < _OWN_LETTERS or "<" in key:
+                continue
+            seen: set[str] = set()
+
+            def slot(match):
+                name = match[1]
+                if name in seen:
+                    return f"(?P={name})"
+                seen.add(name)
+                return f"(?P<{name}>.*?)"
+
+            pattern = "".join(slot(_SLOT.fullmatch(part)) if _SLOT.fullmatch(part) else re.escape(part)
+                              for part in re.split(r"(\{\w+\})", key))
+            found.append((own, words[0], words[-1], re.compile(pattern), value))
+        _PATTERNS[lang] = [item[1:] for item in sorted(found, key=lambda item: -item[0])]
+    return _PATTERNS[lang]
+
+
+@lru_cache(maxsize=4096)
+def _finished(text: str, lang: str) -> str:
+    """A sentence whose names and numbers are already filled in, through the entry it was made from.
+
+    Jobs store finished sentences ("Signing in to aulas1.uach.mx as ana.torres…"), so the exact
+    lookup misses and a Spanish page used to show them in English. The values are kept as they are,
+    unless one is itself a sentence we know ("… could not finish: {reason}").
+    """
+    if len(text) > 700:
+        return text
+    bare = without_class(text)
+    if bare != text and (found := _catalogue(lang).get(bare)):
+        return found
+    for start, end, pattern, translation in _patterns(lang):
+        if bare.startswith(start) and bare.endswith(end) and (match := pattern.fullmatch(bare)):
+            values = {name: _catalogue(lang).get(value) or (_finished(value, lang) if " " in value else value)
+                      for name, value in match.groupdict().items()}
+            return translation.format(**values)
+    return text
 
 
 def missing(lang: str, used: set[str]) -> list[str]:

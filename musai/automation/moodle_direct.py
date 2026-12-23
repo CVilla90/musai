@@ -15,6 +15,7 @@ where a check must not share the writer's session (an independent readback).
 """
 
 import hashlib
+import re
 import threading
 import time
 from collections import Counter
@@ -38,6 +39,35 @@ stats: Counter = Counter()
 
 class MoodleSourceError(RuntimeError):
     pass
+
+
+class SignInRefused(MoodleSourceError):
+    """Moodle answered, and did not accept the saved username and password."""
+
+
+class MoodleUnavailable(MoodleSourceError):
+    """Moodle answered with an error page."""
+
+
+#: Chromium's words for "this computer has no internet", against a server that does not answer.
+_OFFLINE = re.compile(r"ERR_(?:INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_|ADDRESS_UNREACHABLE|PROXY_)")
+_SILENT = re.compile(r"ERR_(?:CONNECTION_|TIMED_OUT|EMPTY_RESPONSE|SSL_|HTTP)|Timeout \d+ms exceeded")
+
+
+def trouble(exc: Exception, host: str) -> str:
+    """Why Moodle could not be used, in one sentence a professor can act on.
+
+    A wrong password, no internet and a Moodle that is down used to share one message about the
+    password, so people replaced a password that was fine.
+    """
+    text = str(exc)
+    if isinstance(exc, SignInRefused):
+        return f"{host} didn't accept your saved Moodle username or password. Check them in Settings → Passwords."
+    if _OFFLINE.search(text):
+        return f"This computer couldn't reach {host}. Check your internet connection and try again."
+    if isinstance(exc, MoodleUnavailable) or _SILENT.search(text):
+        return f"{host} isn't answering right now. Try again in a few minutes; your saved password was not the problem."
+    return f"MUS+AI couldn't read {host}. Try again, or check the Moodle space in Settings → Moodle spaces."
 
 
 def _key(host: str, identity) -> tuple[str, str, str]:
@@ -91,6 +121,8 @@ def origin_for(host: str) -> str:
 
 def open_page(page, url: str, *, origin: str):
     response = page.goto(url, wait_until="domcontentloaded", timeout=25000)
+    if response is not None and response.status >= 500:
+        raise MoodleUnavailable("The selected Moodle page is unavailable.")
     if response is None or not response.ok or not page.url.startswith(origin + "/"):
         raise MoodleSourceError("The selected Moodle page is unavailable.")
     return response
@@ -154,11 +186,13 @@ def sign_in(page, *, host: str, identity, fresh: bool = False, landing: str | No
                      "logintoken": form.locator("[name=logintoken]").input_value()},
         max_redirects=0, timeout=25000,
     )
+    if response.status >= 500:
+        raise MoodleUnavailable("The selected Moodle page is unavailable.")
     if response.status >= 400:
         raise MoodleSourceError("The selected Moodle space refused the sign-in request.")
     open_page(page, origin + "/my/courses.php", origin=origin)
     if not page.locator(_SIGNED_IN).count():
-        raise MoodleSourceError("Moodle sign-in failed. Check the saved password and selected space.")
+        raise SignInRefused("Moodle sign-in failed. Check the saved password and selected space.")
     stats["signed_in"] += 1
     try:
         _remember(key, page.context.cookies(origin + "/"))

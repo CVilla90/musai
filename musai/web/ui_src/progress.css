@@ -145,6 +145,12 @@ body:has(.job-card[hx-get]) #keep-open { display: none; }
 .job-footer p { flex-basis: 100%; }
 .job-link { color: var(--brand-ink); font-weight: 600; text-decoration: underline; text-underline-offset: .18rem; padding-block: .7rem; }
 .job-card .btn { min-height: 2.75rem; white-space: normal; }
+.job-others { padding: .9rem var(--job-pad); border-top: 1px solid var(--line); font-size: .9rem; }
+.job-others summary { cursor: pointer; font-weight: 600; }
+.job-others form { display: grid; gap: .6rem; margin-top: .6rem; justify-items: start; }
+.job-others label { display: flex; align-items: flex-start; gap: .6rem; overflow-wrap: anywhere; }
+.job-others input { margin-top: .3rem; }
+.job-others small { color: var(--ink-soft); }
 .job-sync { padding: 0 var(--job-pad) 1rem; }
 .job-source-error { color: var(--danger); }
 .job-warning { padding: 1rem var(--job-pad); background: var(--warning-tint); color: var(--warning); }

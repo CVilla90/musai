@@ -337,7 +337,7 @@ def run_backup(professor: Professor, course: Course, *, on_step=None,
         expect_host=expected_host(course) or None,
     )
     _audit("course_backup", professor, course, result, dry_run=False)
-    _mark(professor, ok=bool(result.get("ok")))
+    _mark(professor, result)
     return result
 
 
@@ -394,7 +394,7 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
            extra={"preflight": pf.as_dict(), "forced": force,
                   "archive": manifest.get("fullname"),
                   "archive_activities": manifest.get("activities")})
-    _mark(professor, ok=bool(result.get("ok")))
+    _mark(professor, result)
     return result
 
 
@@ -419,9 +419,13 @@ def _audit(action: str, professor: Professor, course: Course, result: dict, *,
         sess.commit()
 
 
-def _mark(professor: Professor, *, ok: bool) -> None:
-    """Record that the stored Moodle password was just used, and whether it worked."""
+def _mark(professor: Professor, result: dict) -> None:
+    """Record that the stored Moodle password worked, or was refused. Any other failure says nothing about it."""
     from musai.professors import mark_used
+
+    ok = bool(result.get("ok"))
+    if not ok and "sign-in failed" not in str(result.get("error") or ""):
+        return
 
     try:
         with Session(engine) as sess:

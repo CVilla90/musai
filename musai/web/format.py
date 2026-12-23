@@ -71,3 +71,8 @@ def grade_hex(g: float | None) -> dict:
         return {"fill": "F3EFE7", "font": "9A948A"}
     h = _hue(g)
     return {"fill": _hsl_hex(h, 0.55, 0.90), "font": _hsl_hex(h, 0.55, 0.30)}
+
+
+def month_year(day, lang: str) -> str:
+    """"August 2025", or "agosto de 2025"."""
+    return f"{_MONTHS[lang][day.month - 1]}{' de ' if lang == 'es' else ' '}{day.year}"

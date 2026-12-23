@@ -46,8 +46,8 @@
         <p class="text-sm text-muted mt-0.5">{{ t(c.why) }}</p>
       </div>
       {% if c.stored %}
-      <span class="chip {{ 'chip-ok' if c.last_ok_at else 'chip-warning' }}" data-login-state>
-        {% if c.last_ok_at %}{{ t("Stored · previously verified") }}{% else %}{{ t("Stored · not tested yet") }}{% endif %}
+      <span class="chip {{ 'chip-ok' if c.last_ok_at and not c.refused else 'chip-warning' }}" data-login-state>
+        {% if c.refused %}{{ t("Stored · not accepted last time") }}{% elif c.last_ok_at %}{{ t("Stored · previously verified") }}{% else %}{{ t("Stored · not tested yet") }}{% endif %}
       </span>
       {% else %}
       <span class="chip chip-quiet">{{ t("Not stored") }}</span>

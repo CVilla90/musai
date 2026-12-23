@@ -299,6 +299,19 @@ main.course-page { max-width: 88rem; }
 .course-card:is(:hover, :focus-visible) .course-card-title { color: var(--tone); }
 .course-empty { padding: 3rem 1rem; display: grid; justify-items: center; gap: 1rem; text-align: center; }
 .course-empty svg { width: 2rem; height: 2rem; color: var(--brand); }
+.course-empty h2 { font: 650 1.35rem/1.2 var(--sans); letter-spacing: -.02em; }
+.course-empty > p { max-width: 34rem; }
+.course-start { display: grid; gap: .9rem; width: min(100%, 22rem); text-align: left; }
+.course-start label { font-size: .9rem; font-weight: 580; }
+.course-start input { display: block; width: 100%; min-height: 2.75rem; margin-top: .3rem; padding: .5rem .75rem; border: 1px solid var(--line-strong, var(--line)); border-radius: .6rem; background: var(--surface); }
+.course-terms { margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: .4rem 1rem; color: var(--ink-soft); font-size: .9rem; }
+.course-empty + .course-terms { justify-content: center; margin-top: 0; }
+.course-terms a { color: var(--brand-ink); font-weight: 600; text-decoration: underline; text-underline-offset: .18rem; }
+/* The courses it would open are already below it. */
+.home-refresh { margin-bottom: 1.5rem; }
+.home-refresh .job-footer, .home-refresh [data-job-state="done"] :is(.job-checklist, .job-log) { display: none; }
+/* The form under it says the same and is where to type the password again. */
+.home-refresh:has([data-refused-password]) { display: none; }
 @media (min-width: 45rem) {
   .filter-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

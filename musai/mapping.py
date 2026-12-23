@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import faulthandler
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from typing import Optional
 
@@ -29,7 +29,7 @@ from sqlmodel import Session, select
 
 from musai.models import Course, Partial, Professor
 from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, source_host
-from musai.semesters import ZoneInfo
+from musai.semesters import ZoneInfo, term_of
 
 # The three partials an English course runs. Kept as the DEFAULT rather than the truth: a
 # course in another faculty may evaluate differently, and `PLAN §6` already reads the scheme
@@ -71,6 +71,39 @@ class Tile:
     #: The title said which group this is. Only a direct tile can lack it.
     identified: bool = True
     starts_on: Optional[date] = None
+    ends_on: Optional[date] = None
+
+    def as_dict(self) -> dict:
+        """For a job's result: the professor may add this course later without reading Moodle again."""
+        return {**asdict(self), "starts_on": self.starts_on and self.starts_on.isoformat(),
+                "ends_on": self.ends_on and self.ends_on.isoformat()}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Tile":
+        return cls(**{**data, "starts_on": data["starts_on"] and date.fromisoformat(data["starts_on"]),
+                      "ends_on": data["ends_on"] and date.fromisoformat(data["ends_on"])})
+
+
+def by_term(tiles: list[Tile], term: str, *, known: set[str], elsewhere: set[str],
+            current: bool) -> tuple[list[Tile], dict[str, list[Tile]], list[Tile]]:
+    """`(this term's, {later term: its courses}, the others)`, by each course's Moodle dates. Pure.
+
+    A course already in this term stays, whatever its dates say, and one without dates belongs to
+    the term being taught. Later courses go to their own term only while refreshing the current one.
+    The others are reported, never dropped in silence: many professors reuse one Moodle course every
+    term, so its start is years old. `elsewhere` holds the ones MUS+AI already has in another term.
+    """
+    mine, later, others = [], {}, []
+    for tile in tiles:
+        own = term_of(tile.starts_on, tile.ends_on) if tile.starts_on else None
+        if tile.idc in known or own == term or (own is None and current):
+            mine.append(tile)
+        elif current and own and own > term:
+            later.setdefault(own, []).append(tile)
+        elif tile.idc not in elsewhere:
+            others.append(tile)
+    others.sort(key=lambda tile: tile.starts_on or date.min, reverse=True)
+    return mine, later, others
 
 
 def normalize_group_code(raw: str) -> str:
@@ -317,6 +350,9 @@ def _direct_tiles(rows: list[dict], host: str) -> list[Tile]:
         start = row.get("startdate")
         if isinstance(start, int) and start > 0:
             tile.starts_on = datetime.fromtimestamp(start, local_zone).date()
+        end = row.get("enddate")
+        if isinstance(end, int) and end > 0:
+            tile.ends_on = datetime.fromtimestamp(end, local_zone).date()
         tile.direct = True
         tiles.append(tile)
     return tiles

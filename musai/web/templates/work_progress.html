@@ -67,6 +67,8 @@
         <p class="job-hint">{{ t('Check the dates on each affected activity in Moodle before applying them again.') }}</p>
         {% elif kind == 'credential_check' %}
         <p class="job-hint">{{ t('Check the saved sign-in details in Settings.') }}</p>
+        {% elif kind == 'map_courses' and r.refused_password %}
+        <p class="mt-2" data-refused-password><a class="btn btn-accent" href="/settings?tab=passwords">{{ t('Check my Moodle password') }}</a></p>
         {% elif kind == 'map_courses' %}
         <p class="job-hint">{{ t('Check your course list and the selected Moodle spaces in Settings.') }}</p>
         {% elif kind == 'restore_check' %}
@@ -163,10 +165,32 @@
       {% if source.ok %}
       <p class="job-hint">{{ t("{added} added · {updated} updated · {unchanged} unchanged",
           added=source.created, updated=source.updated, unchanged=source.unchanged) }}</p>
+      {% elif source.empty %}<p class="job-hint">{{ t("No courses there.") }}</p>
       {% else %}<p class="job-source-error">{{ msg(source.error) }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>
+  {% endif %}
+
+  {% if kind == 'map_courses' and state == 'done' %}
+    {% for term in r.upcoming or [] %}
+    <div class="job-body"><p>{{ t('Your courses for {term} are ready too:', term=period_name(term.semester_name)) }}
+      <a class="job-link" href="/?semester={{ term.semester_name|urlencode }}">{{ t('see them ({count})', count=term.total) }}</a></p></div>
+    {% endfor %}
+    {% if r.others %}
+    <details class="job-others"{% if not r.created and not r.unchanged and not r.updated %} open{% endif %}>
+      <summary>{{ t('1 course left out: its Moodle dates are from another term') if r.others|length == 1
+                  else t('{count} courses left out: their Moodle dates are from other terms', count=r.others|length) }}</summary>
+      <form method="post" action="/courses/bring/{{ job.id }}/others">
+        <p class="job-hint">{{ t('Do you still use one of them? Choose it and MUS+AI adds it to {term}.', term=period_name(r.semester)) }}</p>
+        {% for tile in r.others %}
+        <label><input type="checkbox" name="course" value="{{ source_host(tile.server) }}:{{ tile.idc }}">
+          <span>{{ tile.raw or tile.subject }}{% if tile.starts_on %} <small>{{ t('started {date}', date=month_name(tile.starts_on)) }}</small>{% endif %}</span></label>
+        {% endfor %}
+        <button type="submit" class="btn btn-tint">{{ t('Add the chosen courses') }}</button>
+      </form>
+    </details>
+    {% endif %}
   {% endif %}
 
   {% if state in ('done', 'failed') %}

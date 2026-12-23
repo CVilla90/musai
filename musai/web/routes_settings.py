@@ -293,9 +293,16 @@ def _check_moodle(job_id: int, professor_id: int, email: str, *, source: str = P
         tiles = read_tiles(prof, source=source, headless=True, on_step=step)
     except Exception as exc:
         _browser_log.warning("Moodle sign-in check failed on %s: %s", source, safe_summary(exc))
-        with Session(engine) as sess:
-            prof_store.mark_used(sess, professor_id, prof_store.MOODLE, ok=False)
-        return {"ok": False, "error": f"Could not sign in to {source} with the saved Moodle login."}
+        from musai.automation.credentials import CredentialsMissing
+        from musai.automation.moodle_direct import SignInRefused, trouble
+
+        if isinstance(exc, CredentialsMissing):
+            return {"ok": False, "error": str(exc)}
+        # Only Moodle's own refusal counts against the password: no internet says nothing about it.
+        if isinstance(exc, SignInRefused):
+            with Session(engine) as sess:
+                prof_store.mark_used(sess, professor_id, prof_store.MOODLE, ok=False)
+        return {"ok": False, "error": trouble(exc, source)}
 
     with Session(engine) as sess:
         prof_store.mark_used(sess, professor_id, prof_store.MOODLE, ok=True)

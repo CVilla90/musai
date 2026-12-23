@@ -333,7 +333,8 @@ def _problem(request: Request, status: int, sentence: str, *, headers=None, refe
     if "text/html" not in request.headers.get("accept", "") or request.headers.get("hx-request"):
         return None
     came_from = urlsplit(request.headers.get("referer", ""))
-    back = f"{came_from.path}?{came_from.query}".rstrip("?") if came_from.netloc == request.url.netloc else ""
+    back = (f"/{came_from.path.lstrip('/')}?{came_from.query}".rstrip("?")  # never "//other.site"
+            if came_from.netloc == request.url.netloc else "")
     here = f"{request.url.path}?{request.url.query}".rstrip("?") if request.method == "GET" else ""
     try:
         return templates.TemplateResponse(request, "problem.html", {

@@ -18,6 +18,8 @@ def test_a_refusal_is_a_page_in_the_professors_language(sign_in, my_course):
     assert '{"detail"' not in page.text and 'href="/courses/1/history?kind=sega"' in page.text
     other = client.get("/courses/999999/history", headers={**PAGE, "referer": "https://other.example/x"})
     assert "other.example" not in other.text
+    twisted = client.get("/courses/999999/history", headers={**PAGE, "referer": "http://testserver//other.example/x"})
+    assert 'href="//' not in twisted.text
     missing = client.get("/no-such-address", headers=PAGE)
     assert missing.status_code == 404 and "problem-title" in missing.text
 

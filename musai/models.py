@@ -763,7 +763,8 @@ class AppSetting(SQLModel, table=True):
     """An app-wide switch the owner sets in the admin panel (Settings tab).
 
     One row per key; ``value`` is JSON. ``scheduled_work`` (`musai/scheduled_work.py`), and
-    in the cloud ``desktop_switches`` (`musai/switches.py`).
+    in the cloud ``desktop_switches`` (`musai/switches.py`) and ``usage_monthly_totals``
+    (`musai/retention.py`: no professor in them).
     """
     __tablename__ = "app_setting"
 

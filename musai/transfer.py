@@ -277,7 +277,7 @@ def preflight(professor: Professor, course: Course, backup_path: str | Path | No
     )
 
 
-def consume_preflight(job_id: int, *, owner: str, course_id: int) -> Preflight:
+def consume_preflight(job_id: int, *, owner: str, course_id: int, asked_at: float | None = None) -> Preflight:
     """Fetch a pre-flight result and prove it licenses **this** restore. Raises otherwise.
 
     🔴 This is what makes the live path unreachable without a look first. Four things are
@@ -302,7 +302,8 @@ def consume_preflight(job_id: int, *, owner: str, course_id: int) -> Preflight:
             "That safety check was run against a different course. Run it again on this one — "
             "a restore deletes the destination, so the check has to be about the course you "
             "are restoring into.")
-    age = time.time() - (pf.checked_at or 0)
+    # A restore first makes its safety backup, which can take longer than the check lasts: `asked_at` is before it.
+    age = (asked_at or time.time()) - (pf.checked_at or 0)
     if age > PREFLIGHT_TTL_S:
         raise TransferRefused(
             f"The safety check is {int(age // 60)} minutes old. It measured what was in the "
@@ -343,7 +344,7 @@ def run_backup(professor: Professor, course: Course, *, on_step=None,
 
 def run_restore(professor: Professor, course: Course, backup_path: str | Path, *,
                 preflight_job_id: int, on_step=None, headless: bool = True,
-                force: bool = False) -> dict:
+                force: bool = False, asked_at: float | None = None) -> dict:
     """Restore an archive into this professor's course. 🔴 Destroys the course's contents first.
 
     Every refusal here happens **before** a browser exists, so a refused restore costs seconds
@@ -364,7 +365,7 @@ def run_restore(professor: Professor, course: Course, backup_path: str | Path, *
         raise TransferRefused(f"That file is not a readable Moodle backup: {manifest.get('error')}")
     _guard_archive(manifest, into_course=course)
 
-    pf = consume_preflight(preflight_job_id, owner=professor.email, course_id=course.id)
+    pf = consume_preflight(preflight_job_id, owner=professor.email, course_id=course.id, asked_at=asked_at)
     if {"idc": pf.idc, "host": pf.host} != target_of(course):
         raise TransferRefused(MOVED)
     # A same-name download, or a new upload, could have replaced the file since the check read it.

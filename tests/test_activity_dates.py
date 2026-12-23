@@ -132,7 +132,7 @@ def test_the_chat_moves_one_activity_and_can_confirm_it(my_course, sign_in, monk
     dates = result["dates"]
     assert dates["activities"] == ["11"] and dates["periods"] == []
     assert dates["writable"] == 1 and dates["others"] == 0 and dates["approval"]
-    assert "**Short essay**: opens 2026-08-10 00:00 → 2026-08-11 00:00" in result["answer"]["text"]
+    assert "**Short essay**: opens Mon 10 Aug 2026, 00:00 → Tue 11 Aug 2026, 00:00" in result["answer"]["text"]
     done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply", data={"csrf": csrf},
                        headers={"HX-Request": "true"})
     assert done.status_code == 200 and len(launched) == 1

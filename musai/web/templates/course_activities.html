@@ -47,7 +47,7 @@
   {% endif %}
   {% if course.moodle_course_id %}
   {% if snapshot_read_label %}
-  <span>{{ t('Last full Moodle read {time} · campus time', time=snapshot_read_label) }}</span>
+  <span>{{ t('Last full Moodle read {time} · campus time', time=snapshot_read_label | short_moment) }}</span>
   {% else %}
   <span>{{ t('Saved Moodle tabs · last read time unavailable') if has_snapshot else t('No saved Moodle tabs') }}</span>
   {% endif %}

@@ -5,6 +5,7 @@ a list of single activities MUS+AI grades on its own, at their close or at a lat
 run grades only that activity, the work sent by its close, and never saves to SEGA (SEGA takes whole
 periods). The Dates page's one switch keeps the list while it stays on and clears it when turned off.
 """
+import re
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -58,8 +59,8 @@ def test_the_planner_grades_one_activity_at_its_close_or_later_never_with_sega()
     text = course_dates.describe(_plan(), later, [], 0, "en", grading=change,
                                  runs=[{"activity": "Second essay", "time": "2027-04-09 18:00", "label": "Partial 2",
                                         "late": False, "sega": False}])
-    assert "- **Second essay**, graded on its own: off → on 2027-04-09 18:00" in text
-    assert "- Second essay: on 2027-04-09 18:00" in text and "SEGA takes grades only for a whole period" in text
+    assert "- **Second essay**, graded on its own: off → on Fri 9 Apr 2027, 18:00" in text
+    assert "- Second essay: on Fri 9 Apr 2027, 18:00" in text and "SEGA takes grades only for a whole period" in text
     assert "Scheduled grading**" not in text  # the periods did not change
 
 
@@ -215,7 +216,7 @@ def test_the_chat_grades_one_activity_when_it_closes_without_a_second_confirmati
     result = job["result"]
     text, dates = result["answer"]["text"], result["dates"]
     assert "- **Second essay**, graded on its own: off → when it closes" in text
-    assert "MUS+AI would grade on its own:" in text and "- Second essay: on 2096-" in text
+    assert "MUS+AI would grade on its own:" in text and re.search(r"- Second essay: on \w{3} \d+ \w{3} 2096", text)
     assert "Then saved to SEGA" not in text and dates["graded_activities"] == ["21"]
     assert not dates["sega_schedule"] and dates["approval"]
     assert "Second essay graded on its own close" in result["proposal"]["memo"]

@@ -24,6 +24,7 @@ from musai.professors import get_credential, semester_ids_with_courses
 from musai.sega_periods import normalized
 from musai.semesters import ensure_current_semester, semester_label, today_local
 from musai.web.deps import current_professor, owned_course
+from musai.web.language import current as language
 
 router = APIRouter(tags=["special exams"])
 _PRIVATE = {"Cache-Control": "private, no-store"}
@@ -142,8 +143,8 @@ def all_exams(request: Request, semester_id: int | None = None, refresh_job_id: 
     return templates.TemplateResponse(request=request, name="special_exams.html", context={
         "exams": results, "total_exams": len(exams), "registrations": sum(exam["count"] or 0 for exam in results),
         "filters": filters, "options": options,
-        "current_term": term_id == current.id, "term": term, "term_label": semester_label(term.name),
-        "semesters": [(item.id, semester_label(item.name)) for item in semesters.values()],
+        "current_term": term_id == current.id, "term": term, "term_label": semester_label(term.name, language(request)),
+        "semesters": [(item.id, semester_label(item.name, language(request))) for item in semesters.values()],
         "running": running, "failed": failed, "refresh_result": refresh_result,
         "interrupted": bool(latest and latest.status in ("pending", "running") and not running),
         "partial": any(not exam["current"] for exam in exams),

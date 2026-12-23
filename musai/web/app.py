@@ -5,9 +5,11 @@ from datetime import datetime
 from pathlib import Path
 from time import monotonic
 from unicodedata import normalize
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, FastAPI, Form, Request
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
@@ -16,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from musai import access, i18n, jobs, metering, observability, paths, workspace_tabs
 from musai.config import settings
@@ -32,7 +35,7 @@ from musai.web import language as lang_mod
 from musai.web import pwa
 from musai.web.navigation import course_choices, shown_tabs
 from musai.web.deps import current_professor
-from musai.web.format import grade_pill_style, grade_colors, long_day, month_year, recovery_deadline
+from musai.web.format import grade_pill_style, grade_colors, long_day, month_year, recovery_deadline, short_moment
 from musai.web.markdown import render_markdown
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -63,7 +66,23 @@ def _gap_count(text) -> int:
 
 templates.env.filters["gap_count"] = _gap_count
 templates.env.globals["moodle_course_host"] = course_host
-templates.env.globals["period_name"] = semester_label
+
+
+@pass_context
+def _period_name(context, name: str) -> str:
+    return semester_label(name, lang_mod.current(context["request"]))
+
+
+templates.env.globals["period_name"] = _period_name
+
+
+@pass_context
+def _short_moment(context, value):
+    request = context.get("request")
+    return short_moment(value, lang_mod.current(request) if request is not None else i18n.DEFAULT)
+
+
+templates.env.filters["short_moment"] = _short_moment
 COCKPIT_FILTERS = ("space", "subject", "level", "faculty")
 
 
@@ -308,11 +327,45 @@ async def capture_http_errors(request: Request, call_next):
         return response
 
 
+def _problem(request: Request, status: int, sentence: str, *, headers=None, reference: str = ""):
+    """A page for the person who opened an address or sent a form. None for a script, htmx or the desktop app,
+    which read the plain answer."""
+    if "text/html" not in request.headers.get("accept", "") or request.headers.get("hx-request"):
+        return None
+    came_from = urlsplit(request.headers.get("referer", ""))
+    back = f"{came_from.path}?{came_from.query}".rstrip("?") if came_from.netloc == request.url.netloc else ""
+    here = f"{request.url.path}?{request.url.query}".rstrip("?") if request.method == "GET" else ""
+    try:
+        return templates.TemplateResponse(request, "problem.html", {
+            "status": status, "sentence": sentence, "reference": reference, "back": "" if back == here else back,
+            "signed_out": auth_mod.current_user(request) is None,
+        }, status_code=status, headers={**(headers or {}), "Cache-Control": "no-store"})
+    except Exception:  # the page about a problem must not be a second one
+        return None
+
+
+@app.exception_handler(StarletteHTTPException)
+async def refused(request: Request, error: StarletteHTTPException):
+    if error.status_code >= 400 and not (error.headers or {}).get("Location"):
+        said = "This page doesn't exist." if error.detail == "Not Found" else str(error.detail or "")
+        if page := _problem(request, error.status_code, said, headers=error.headers):
+            return page
+    return await http_exception_handler(request, error)
+
+
+@app.exception_handler(RequestValidationError)
+async def not_valid(request: Request, error: RequestValidationError):
+    return (_problem(request, 422, "MUS+AI didn't understand that address or form. Go back, reload the page and try again.")
+            or await request_validation_exception_handler(request, error))
+
+
 @app.exception_handler(Exception)
 async def internal_error(request: Request, error: Exception):
     reference = getattr(request.state, "diagnostics_request_id", None)
     headers = {"X-Request-ID": reference} if reference else {}
-    return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
+    return (_problem(request, 500, "MUS+AI had a problem and couldn't finish. Try again in a moment.",
+                     headers=headers, reference=reference or "")
+            or PlainTextResponse("Internal Server Error", status_code=500, headers=headers))
 
 
 @app.get("/health")
@@ -507,7 +560,7 @@ def _cockpit(request: Request, semester: str | None = None, *, error: str = "", 
             "courses": courses,
             "professor": prof,
             "semester": shown,
-            "semester_label": semester_label(shown.name),
+            "semester_label": semester_label(shown.name, lang_mod.current(request)),
             "semesters": all_semesters,
             "moodle_hosts": hosts,
             "refresh_sources": enabled,

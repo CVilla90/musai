@@ -78,7 +78,7 @@ _TERM_BOUNDS = {
     2: ((7, 1), (12, 31)),
 }
 
-_TERM_LABEL = {1: "Ene–Jun", 2: "Ago–Dic"}
+_TERM_LABEL = {"es": {1: "Ene–Jun", 2: "Ago–Dic"}, "en": {1: "Jan–Jun", 2: "Aug–Dec"}}
 
 
 def semester_window(d: Optional[date] = None) -> tuple[str, date, date]:
@@ -114,11 +114,11 @@ def teaching_start(semester: Semester) -> date:
     return first + timedelta(days=(7 - first.weekday()) % 7 + 7)
 
 
-def semester_label(name: str) -> str:
-    """`"2026-2"` → `"Ago–Dic 2026"`. What a professor calls it; `name` is what SEGA calls it."""
+def semester_label(name: str, lang: str = "es") -> str:
+    """`"2026-2"` → `"Ago–Dic 2026"` (`"Aug–Dec 2026"` in English). What a professor calls it; `name` is SEGA's."""
     try:
         year, term = name.split("-")
-        return f"{_TERM_LABEL[int(term)]} {year}"
+        return f"{_TERM_LABEL[lang if lang in _TERM_LABEL else 'es'][int(term)]} {year}"
     except (ValueError, KeyError):
         return name
 

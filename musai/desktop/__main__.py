@@ -66,7 +66,9 @@ def main() -> int:
     from musai.desktop import window
 
     if window.FINISH_DELETING.exists():
-        window.finish_deleting()
+        if not window.finish_deleting() and not window.forget_deleting():
+            win.message("MUS+AI could not finish deleting its data on this computer. Restart it and open MUS+AI again.")
+            return 1
     _write_logs()
     from musai.desktop import updates
 

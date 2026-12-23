@@ -231,7 +231,7 @@ def save_password(request: Request, system: str,
             return _page(request, error=str(e))
     label = prof_store.SYSTEM_INFO[system]["label"]
     return RedirectResponse(
-        url=f"/settings?notice={_q(f'{label} password saved. Test it to be sure it works.')}",
+        url=f"/settings?notice={_q(i18n.translate('{system} password saved. Test it to be sure it works.', current_language(request), system=label))}",
         status_code=303)
 
 
@@ -241,7 +241,8 @@ def delete_password(request: Request, system: str):
         prof = current_professor(request, sess)
         had = prof_store.delete_credential(sess, prof.id, system)
     label = prof_store.SYSTEM_INFO.get(system, {}).get("label", system)
-    msg = f"{label} password deleted." if had else f"No {label} password was stored."
+    msg = (i18n.translate("{system} password deleted.", current_language(request), system=label) if had else
+           i18n.translate("No {system} password was stored.", current_language(request), system=label))
     return RedirectResponse(url=f"/settings?notice={_q(msg)}", status_code=303)
 
 

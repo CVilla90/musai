@@ -47,7 +47,7 @@ DOCUMENTS = {
     ".csv": ("text/csv", "CSV"),
 }
 DOCUMENT_ACCEPT = ",".join(DOCUMENTS)
-MAX_DOCUMENT = 20 * 1024 * 1024
+MAX_DOCUMENT = 17 * 1024 * 1024  # in base64, what the cloud passes on to Google at most (`routes_relay.MAX_BYTES`)
 MAX_DOCUMENTS = 5
 #: Text kept per file, and text Gemini reads from all of a request's files together. Past these
 #: the text is cut and Gemini is told so; the file itself is still posted whole.
@@ -363,7 +363,7 @@ def save_document(professor_id: int, filename: str, data: bytes) -> dict:
     if not data:
         raise FileRefused("The file is empty. Choose it again.")
     if len(data) > MAX_DOCUMENT:
-        raise FileRefused("The file is larger than 20 MB. Choose a smaller one.")
+        raise FileRefused("The file is larger than 17 MB. Choose a smaller one.")
     if extension == ".pdf" and b"%PDF-" not in data[:1024]:
         raise FileRefused("The PDF could not be opened. Export a fresh copy and attach it again.")
     try:

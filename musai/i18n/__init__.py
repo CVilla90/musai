@@ -120,7 +120,17 @@ def translate(text: str, lang: Optional[str] = None, /, **params) -> str:
 
         # The catalogue is ours and may carry markup; the VALUES are data and never may.
         out = out.format(**{k: escape(v) for k, v in params.items()})
+        if any(value in (1, "1") for value in params.values()):
+            out = _ONE.sub(lambda match: f"1 {_SINGULAR[match[1]]}", out)
     return out
+
+
+_SINGULAR = {"actividades": "actividad", "activities": "activity", "alumnos": "alumno", "cambios": "cambio",
+             "changes": "change", "courses": "course", "cursos": "curso", "días": "día", "days": "day",
+             "docentes": "docente", "estudiantes": "estudiante", "minutes": "minute", "minutos": "minuto",
+             "professors": "professor", "secciones": "sección", "sections": "section", "students": "student"}
+#: Only where the word stands alone: "1 actividades asignadas" needs a sentence of its own.
+_ONE = re.compile(rf"(?<![\d.,/])\b1 ({'|'.join(_SINGULAR)})(?= (?:·|con|with|en|in|de|of)\b| ·|[.,;:)]|$)")
 
 
 #: `SignInRefused: Moodle sign-in failed…`, `ERROR: …`: the class is for the log, not for the reader.

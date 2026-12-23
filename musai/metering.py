@@ -99,6 +99,7 @@ KINDS = {
     "course_restore": ("Course restore", "Restoring an archive into a course — the big one."),
     "credential_check": ("Password test", "Signing in once to check a stored password."),
     "messages": ("Messages sent", "Sending a message to a group's students."),
+    "earlier": ("Earlier usage", "Everything older than six months, kept as one total."),
 }
 
 

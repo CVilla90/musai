@@ -15,15 +15,16 @@ from musai.models import Course, Professor, Semester
 from musai.moodle_spaces import capacitacion_access, course_host
 from musai.professors import by_email, courses_owned_by
 from musai.semesters import semester_label
+from musai.web.language import current
 
 
-def choices_for(sess: Session, professor: Professor | None, course: Course | None) -> list[dict]:
+def choices_for(sess: Session, professor: Professor | None, course: Course | None, *, lang: str = "es") -> list[dict]:
     """The courses `professor` may switch to from `course`, ordered by group code."""
     if professor is None or course is None or course.professor_id != professor.id:
         return []
     allowed = capacitacion_access(professor, sess)
     semester = sess.get(Semester, course.semester_id) if course.semester_id else None
-    label = semester_label(semester.name) if semester else ""
+    label = semester_label(semester.name, lang) if semester else ""
     return [{
         "id": other.id, "subject": other.subject, "group_code": other.group_code,
         "semester_label": label, "moodle_space": course_host(other),
@@ -43,7 +44,7 @@ def course_choices(context, course: Course | None = None) -> list[dict]:
     if not user or not isinstance(course, Course):
         return []
     with Session(engine, expire_on_commit=False) as sess:
-        return choices_for(sess, by_email(sess, user["email"]), course)
+        return choices_for(sess, by_email(sess, user["email"]), course, lang=current(request))
 
 
 @pass_context

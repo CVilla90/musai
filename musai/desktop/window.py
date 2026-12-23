@@ -311,6 +311,15 @@ class App:
         finish_deleting()
 
 
+def forget_deleting(folder: Path = paths.DATA) -> bool:
+    """Drop the mark when only the window's or a log's locked files are left. Kept, a later start would delete
+    what the professor had saved since. False while the database itself is still there."""
+    if any(folder.glob("musai.db*")):
+        return False
+    (folder / FINISH_DELETING.name).unlink(missing_ok=True)
+    return True
+
+
 #: Everything MUS+AI creates in its data folder. Only these are ever deleted.
 OURS = ("musai.db*", "database_copies", "screenshots", "backups", "course_backups", "downloads", "uploads",
         ".musai-cache", "updates", "browsers", "window", "logs", "port.txt")

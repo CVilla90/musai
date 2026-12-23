@@ -219,7 +219,6 @@ def python_strings() -> set[str]:
     # The course home editor keeps the field descriptions alongside the saved field names.
     out |= {text for field in hub.FIELDS for text in (field.label, field.help)}
     out |= {label for labels in hub.CHOICE_LABELS.values() for label in labels.values()}
-    out |= {label for _, label in routes_dates.SPECIAL_CHOICES}
     # settings.html ▸ Passwords — what each stored credential is used for.
     out |= {info["why"] for info in professors.SYSTEM_INFO.values()}
     # settings.html ▸ Usage — the metered-kind names and their one-line explanations, plus the
@@ -307,6 +306,13 @@ def job_messages() -> set[str]:
                 if values and all(value.endswith("…") for value in values):
                     texts += values  # the per-operation step tables in routes_content
             out |= {text for text in texts if isinstance(text, str) and " " in text and text[:1].isupper()}
+    # Every refusal has a page now (`problem.html`), whichever file raises it.
+    for path in (root / "musai/web").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("HTTPException", "_problem"):
+                out |= {arg.value for arg in (*node.args, *(kw.value for kw in node.keywords if kw.arg == "detail"))
+                        if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and " " in arg.value}
+    out.add("This page doesn't exist.")
     return out
 
 

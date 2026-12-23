@@ -188,3 +188,24 @@ def test_admins_day_is_the_campus_day():
     from musai.semesters import day_start
 
     assert day_start(date(2026, 12, 22)) == datetime(2026, 12, 22, 6) and day_start(date(2026, 12, 23)) > datetime(2026, 12, 23, 4)
+
+
+def test_the_check_counts_from_when_the_restore_was_asked_for(my_course, monkeypatch):
+    """The safety backup made first took longer than the check lasts, so an approved restore was refused."""
+    import time
+
+    from musai import transfer
+
+    checked = time.time() - transfer.PREFLIGHT_TTL_S - 300
+    with Session(engine) as sess:
+        row = JobRequest(kind="restore_check", requested_by="professor@uach.mx",
+                         status="done", params_json="{}", result_json=json.dumps(
+                             {"preflight": {"ok": True, "course_id": my_course[1], "idc": "1", "checked_at": checked}}))
+        sess.add(row)
+        sess.commit()
+        check = row.id
+    allowed = {"owner": "professor@uach.mx", "course_id": my_course[1]}
+    assert transfer.consume_preflight(check, **allowed, asked_at=checked + 60).ok
+    for late in ({}, {"asked_at": time.time()}):
+        with pytest.raises(transfer.TransferRefused):
+            transfer.consume_preflight(check, **allowed, **late)

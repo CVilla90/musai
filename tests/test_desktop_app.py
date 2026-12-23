@@ -223,6 +223,17 @@ def test_a_locked_file_leaves_the_mark_for_the_next_start(tmp_path):
     assert window.finish_deleting(tmp_path, seconds=1) is True and list(tmp_path.iterdir()) == []
 
 
+def test_an_old_mark_never_deletes_what_came_after(tmp_path):
+    """A locked log used to keep the mark, and the start after next deleted the professor's new courses."""
+    window = pytest.importorskip("musai.desktop.window")
+    (tmp_path / "delete-me").touch()
+    (tmp_path / "musai.db").write_text("old")
+    assert window.forget_deleting(tmp_path) is False and (tmp_path / "delete-me").exists()  # not deleted yet: try again
+    (tmp_path / "musai.db").unlink()
+    (tmp_path / "logs").mkdir()  # only something like a log is left
+    assert window.forget_deleting(tmp_path) is True and not (tmp_path / "delete-me").exists()
+
+
 def test_every_folder_the_app_saves_in_is_deleted_too():
     window = pytest.importorskip("musai.desktop.window")
     from pathlib import Path

@@ -70,7 +70,7 @@ bullet lists, numbered steps and **bold**. It never writes raw HTML.
 ## Pictures and files
 
 Use the paperclip, or paste or drop, to attach one picture (up to 10 MB) and up to five files
-(PDF, Word, Excel, PowerPoint, Markdown, text or CSV, up to 20 MB each).
+(PDF, Word, Excel, PowerPoint, Markdown, text or CSV, up to 17 MB each).
 
 - **A picture** goes into the label, page or activity you ask for. The Assistant never sees
   the picture itself.

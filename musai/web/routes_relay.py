@@ -47,7 +47,18 @@ def _error(status: int, message: str, headers=None) -> JSONResponse:
     return JSONResponse({"error": {"code": status, "message": message, "status": "REFUSED"}}, status, headers=headers)
 
 
-def _checked(body: bytes) -> None:
+_PART = {"text", "inlineData", "functionCall", "functionResponse", "thought", "thoughtSignature"}
+
+
+def _plain(content) -> bool:
+    """Only the parts the app writes. A file by address or a result with files inside would be read with the owner's key."""
+    return set(content) <= {"role", "parts"} and all(
+        set(part) <= _PART and set(part.get("functionResponse") or {}) <= {"id", "name", "response"}
+        for part in content.get("parts") or [])
+
+
+def _checked(body: bytes) -> bytes:
+    """What was checked, written again: a name sent twice could be read one way here and another way by Google."""
     try:
         sent = json.loads(body)
         config = sent.get("generationConfig") or {}
@@ -55,11 +66,12 @@ def _checked(body: bytes) -> None:
                 and type(config.get("maxOutputTokens")) is int and 0 < config["maxOutputTokens"] <= MAX_OUTPUT
                 and config.get("candidateCount") in (None, 1)
                 and all(set(tool) <= {"functionDeclarations"} for tool in sent.get("tools") or [])
-                and not any("fileData" in part for turn in sent["contents"] for part in turn.get("parts") or []))
+                and all(_plain(content) for content in [*sent["contents"], sent.get("systemInstruction") or {}]))
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         fine = False
     if not fine:
         raise Refused(400, "INVALID_ARGUMENT")
+    return json.dumps(sent, ensure_ascii=False).encode()
 
 
 def _credit(sess: Session, email: str) -> dict[str, str]:
@@ -128,7 +140,7 @@ def _book(email: str, kind: str, result, *, status: int, seconds: float) -> dict
 
 def _relay(request: Request, model: str, body: bytes, email: str) -> Response:
     try:
-        _checked(body)
+        body = _checked(body)
     except Refused as refused:
         return _error(refused.status, refused.reason)
     started = time.monotonic()

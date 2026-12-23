@@ -11,6 +11,7 @@ Soft/creamy palette: muted saturation, light tints — never neon.
 from __future__ import annotations
 
 import colorsys
+import re
 from datetime import date, datetime
 
 _DAYS = {"en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(),
@@ -25,6 +26,19 @@ def long_day(day: date, lang: str = "en") -> str:
     name, month = _DAYS[lang][day.weekday()], _MONTHS[lang][day.month - 1]
     year = "" if day.year == date.today().year else f" de {day.year}" if lang == "es" else f", {day.year}"
     return f"{name} {day.day} de {month}{year}" if lang == "es" else f"{name}, {month} {day.day}{year}"
+
+
+_MOMENT = re.compile(r"(\d{4}-\d\d-\d\d)(?:[ T](\d\d:\d\d))?")
+
+
+def short_moment(value, lang: str = "en"):
+    """`2027-02-22 00:00` as people read it: "lun 22 feb 2027, 00:00". Anything that isn't a date comes back as it was."""
+    found = _MOMENT.fullmatch(str(value))
+    if not found:
+        return value
+    day, lang = date.fromisoformat(found[1]), lang if lang in _DAYS else "en"
+    text = f"{_DAYS[lang][day.weekday()][:3]} {day.day} {_MONTHS[lang][day.month - 1][:3]} {day.year}"
+    return f"{text}, {found[2]}" if found[2] else text
 
 
 def recovery_deadline(value: str) -> str:

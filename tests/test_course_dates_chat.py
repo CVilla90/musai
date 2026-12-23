@@ -92,7 +92,7 @@ def test_the_proposal_text_is_spanish_for_a_spanish_professor():
     current = _plan()
     draft = course_dates.plan_date_change(current, {"periods": [{"period": "PARCIAL 2", "move_days": 7}]}, DEFINITIONS)
     text = course_dates.describe(current, draft, course_dates.changed_periods(current, draft, DEFINITIONS), 4, "es")
-    assert "Cambios de fechas propuestos" in text and "**Parcial 2**" in text and "abre 2027-02-22 00:00 → 2027-03-01 00:00" in text
+    assert "Cambios de fechas propuestos" in text and "**Parcial 2**" in text and "abre lun 22 feb 2027, 00:00 → lun 1 mar 2027, 00:00" in text
     assert "4 actividades de Moodle" in text and "Proposed" not in text and "would" not in text
 
 
@@ -389,8 +389,8 @@ def test_a_period_gets_its_own_late_window_and_base():
                      "before": (False, "", None), "after": (True, "2027-04-07 23:59", 70)}]
     assert course_dates.changed_periods(current, draft, DEFINITIONS) == []
     text = course_dates.describe(current, draft, [], 2, "en", late=rows)
-    assert "- **Partial 2**, late work: off → until 2027-04-07 23:59, worth 70%" in text
-    assert "- **Parcial 2**, entregas tardías: desactivada → hasta 2027-04-07 23:59, valen 70%" in course_dates.describe(
+    assert "- **Partial 2**, late work: off → until Wed 7 Apr 2027, 23:59, worth 70%" in text
+    assert "- **Parcial 2**, entregas tardías: desactivada → hasta mié 7 abr 2027, 23:59, valen 70%" in course_dates.describe(
         current, draft, [], 2, "es", late=rows)
 
 

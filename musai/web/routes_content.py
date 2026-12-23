@@ -260,8 +260,8 @@ def recent_activity_backups(professor, course):
     return items
 
 
-def _redirect(course_id, job_id):
-    return RedirectResponse(f"/courses/{course_id}/workspace/content?proposal={job_id}#content-proposal",
+def _redirect(course_id, job_id, *, busy=False):
+    return RedirectResponse(f"/courses/{course_id}/workspace/content?proposal={job_id}{'&busy=1' * busy}#content-proposal",
                             status_code=303)
 
 
@@ -401,8 +401,8 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
             params["file_error"] = str(exc)
     with _start_lock:
         running = jobs.running_for(professor.email, KIND, target=str(course_id))
-        if running:
-            return _redirect(course_id, running["id"])
+        if running:  # sent from a second window; the same request twice is only a double click
+            return _redirect(course_id, running["id"], busy=(running["params"] or {}).get("prompt") != prompt)
         job_id = jobs.start(KIND, owner=professor.email, params=params,
                             work=lambda job_id: _propose(job_id, professor.id, params))
     return _redirect(course_id, job_id)

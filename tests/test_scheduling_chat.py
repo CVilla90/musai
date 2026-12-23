@@ -6,6 +6,7 @@ planner sets which periods MUS+AI grades on its own when they close, and whether
 date change. Saving to SEGA with no one watching needs the card's second, distinct confirmation.
 """
 import json
+import re
 from datetime import datetime
 
 import pytest
@@ -206,7 +207,7 @@ def test_the_chat_schedules_one_period_with_sega_after_a_second_confirmation(my_
     result = job["result"]
     text, dates = result["answer"]["text"], result["dates"]
     assert "- **Scheduled grading**: off → Partial 2" in text and "- **Then saved to SEGA**: no → yes" in text
-    assert "MUS+AI would grade on its own:" in text and "- Partial 2: on 2096-" in text and "then saved to SEGA" in text
+    assert "MUS+AI would grade on its own:" in text and re.search(r"- Partial 2: on \w{3} \d+ \w{3} 2096", text) and "then saved to SEGA" in text
     assert "Partial 1:" not in text and "never confirmed" in text
     assert dates["grading"] == ["PARCIAL 2"] and dates["sega_schedule"] and dates["approval"]
     assert "scheduled grading Partial 2 then SEGA" in result["proposal"]["memo"]

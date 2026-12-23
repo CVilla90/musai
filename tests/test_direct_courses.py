@@ -176,8 +176,10 @@ def test_saving_dates_signs_in_to_the_courses_own_space(unnamed, monkeypatch):
     monkeypatch.setattr("musai.automation.credentials.resolve_for_professor",
                         lambda *a, **k: SimpleNamespace(username="u", password="p", is_self=True))
     monkeypatch.setattr("musai.coursedates.apply.apply_plan", lambda **kw: seen.update(kw) or {"ok": True})
-    monkeypatch.setattr(routes_dates.store, "compose", lambda *_: (None, None, None, object()))
+    for name in ("current.record_written", "late_windows.arm", "scheduled_grading.arm"):
+        monkeypatch.setattr(f"musai.coursedates.{name}", lambda *a, **k: None)
+    plan = SimpleNamespace(writable=[SimpleNamespace(cmid="1", name="Quiz 1", changes=[])])
     with Session(engine) as sess:
         professor_id = sess.get(Course, unnamed).professor_id
-    assert routes_dates._dates_work(0, professor_id, unnamed)["ok"]
+    assert routes_dates._apply_editor_steps(0, professor_id, unnamed, ("778899", HOST), plan, {}, {})["ok"]
     assert seen["direct_host"] == HOST and seen["idc"] == "778899"

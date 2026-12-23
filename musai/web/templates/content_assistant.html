@@ -65,6 +65,9 @@
         {{ t('Paste a syllabus here or ask to attach a file.') }}
         {% if content_authoring %}{{ t('Attach a picture or a file (PDF, Word, Excel, PowerPoint, text): the Assistant can read it to create content, or post it in a tab.') }}{% endif %}
       </p>
+      {% if request.query_params.busy and active_job %}
+      <p class="content-busy" role="status">{{ t("Your new request wasn't sent: MUS+AI was still working on this one. Send it again when it finishes.") }}</p>
+      {% endif %}
       <div class="card content-composer-field">
         <textarea id="content-prompt" name="prompt" rows="2" required maxlength="{{ content_input_limit }}"
                   class="content-prompt text-base text-ink"
@@ -108,7 +111,7 @@
       <p class="text-sm text-muted" data-reattaching hidden>{{ t('Restoring attachments…') }}</p>
       <p class="mt-2 text-sm text-danger" role="status" data-content-attach-error hidden
          data-big-picture="{{ t('The picture is larger than 10 MB. Choose a smaller one.') }}"
-         data-big-file="{{ t('The file is larger than 20 MB. Choose a smaller one.') }}"
+         data-big-file="{{ t('The file is larger than 17 MB. Choose a smaller one.') }}"
          data-too-many="{{ t('Attach up to five files per request.') }}"
          data-old-office="{{ t('Save older Word, Excel or PowerPoint files in the current format (.docx, .xlsx or .pptx) and attach them again.') }}"
          data-wrong-type="{{ t('Attach a PDF, Word, Excel, PowerPoint, Markdown, text or CSV file.') }}"
@@ -217,7 +220,7 @@
     const form = document.getElementById('content-prompt-form');
     const prompt = form.elements.prompt;
     const count = form.querySelector('[data-content-count]');
-    const numberFormat = new Intl.NumberFormat(document.documentElement.lang);
+    const numberFormat = new Intl.NumberFormat(document.documentElement.lang === 'es' ? 'es-MX' : 'en-US');
     const submit = form.querySelector('button[type=submit]');
     const newButton = document.querySelector('[data-chat-new]');
     const restoring = form.querySelector('[data-reattaching]');
@@ -320,7 +323,7 @@
             message = /\.(doc|xls|ppt)$/i.test(file.name) ? problem.dataset.oldOffice : problem.dataset.wrongType;
             continue;
           }
-          if (file.size > (picture ? 10 : 20) * 1024 * 1024) {
+          if (file.size > (picture ? 10 : 17) * 1024 * 1024) {
             message = picture ? problem.dataset.bigPicture : problem.dataset.bigFile;
             continue;
           }

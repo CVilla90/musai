@@ -662,3 +662,4 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 body.chat-keyboard .site-footer { display: none; }
 body.chat-keyboard .chat-empty { margin-block: .25rem .6rem; }
 body.chat-keyboard .chat-empty .chat-mark { width: 3.5rem; margin-bottom: .4rem; }
+.content-busy { margin: 0 0 .6rem; padding: .6rem .85rem; border-radius: .75rem; font-size: .9rem; color: var(--warning); background: var(--warning-tint); }

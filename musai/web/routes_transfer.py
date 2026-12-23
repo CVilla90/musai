@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-
+from datetime import timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -30,7 +30,7 @@ from musai.automation._log import safe_summary
 from musai.automation.credentials import CredentialsMissing
 from musai.automation.moodle_direct import SignInRefused, trouble
 from musai.db import engine
-from musai.models import Course, Professor, Semester
+from musai.models import Course, JobRequest, Professor, Semester
 from musai.moodle_spaces import CAPACITACION, PORTAL, course_host, source_host, source_preferences
 from musai.professors import MOODLE, courses_owned_by, credential_status, store_credential
 from musai.security import vault
@@ -551,10 +551,12 @@ def _restore_work(job_id: int, professor_id: int, course_id: int, path: str,
     with Session(engine) as sess:
         prof = sess.get(Professor, professor_id)
         course = sess.get(Course, course_id)
+        job = sess.get(JobRequest, job_id)
+    asked_at = job.created_at.replace(tzinfo=timezone.utc).timestamp() if job else None
 
     try:
         result = transfer.run_restore(prof, course, path, preflight_job_id=preflight_job,
-                                      on_step=step, headless=True, force=force)
+                                      on_step=step, headless=True, force=force, asked_at=asked_at)
     except transfer.TransferRefused as e:
         # A refusal is not a crash: nothing was uploaded and the course is untouched. Reported
         # as a failed job so the row and the audit trail both carry it.

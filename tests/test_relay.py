@@ -186,10 +186,23 @@ def test_nothing_else_gets_through(app):
                {**part, "generationConfig": {"maxOutputTokens": 5}, "tools": [{"googleSearch": {}}]},
                {**part, "generationConfig": {"maxOutputTokens": 5}, "cachedContent": "x"},
                {"contents": [{"parts": [{"fileData": {"fileUri": "x"}}]}], "generationConfig": {"maxOutputTokens": 5}},
+               {"contents": [{"parts": [{"file_data": {"file_uri": "x"}}]}], "generationConfig": {"maxOutputTokens": 5}},
+               {**part, "systemInstruction": {"parts": [{"fileData": {"fileUri": "x"}}]}, "generationConfig": {"maxOutputTokens": 5}},
+               {"contents": [{"parts": [{"functionResponse": {"name": "f", "response": {}, "parts": [{"fileData": {}}]}}]}],
+                "generationConfig": {"maxOutputTokens": 5}},
                b"not json", b"[]", b"[" * 100_000, b""]
     assert [raw(app, body) for body in refused] == [400] * len(refused)
     assert raw(app, b"x" * (24 * 1024 * 1024 + 1)) == 413
     assert app('google["seen"]') == []
+
+
+def test_a_name_sent_twice_reaches_google_once():
+    """Python keeps the last one; Google could read the first. What was checked is what goes out."""
+    from musai.web import routes_relay
+
+    twice = b'{"contents":[{"parts":[{"fileData":{"fileUri":"x"}}]}],"contents":[{"parts":[{"text":"hola \xc3\xb1"}]}],"generationConfig":{"maxOutputTokens":5}}'
+    out = routes_relay._checked(twice)
+    assert b"fileData" not in out and out.count(b'"contents"') == 1 and "hola ñ".encode() in out
 
 
 def test_googles_troubles_never_blame_the_professor(app):

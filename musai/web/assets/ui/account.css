@@ -91,7 +91,7 @@
 #moodle-source-options label:has(:is([type=checkbox],[type=radio])) {
   border-radius: .75rem; cursor: pointer; padding: .72rem .8rem; min-height: 2.75rem; font-size: .92rem;
 }
-#moodle-source-options label:has(:checked) { background: var(--accent-tint); color: var(--accent-deep); }
+#moodle-source-options label:has(input:checked) { background: var(--accent-tint); color: var(--accent-deep); }
 #moodle-direct-spaces { margin-block: .5rem 1.2rem; }
 .account-hosts, .account-db { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
 .account-hosts label { border: 1px solid var(--line); }

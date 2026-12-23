@@ -95,7 +95,7 @@
       </p>
       {% if moodle_reading %}
       <p class="dates-hint" data-moodle-read data-fresh="{{ 'yes' if moodle_reading.fresh else 'no' }}">
-        {{ t('Moodle read {when}.', when=moodle_reading.at) }}
+        {{ t('Moodle read {when}.', when=moodle_reading.at | short_moment) }}
         {% if not moodle_reading.fresh %}{{ t('The reading may be out of date.') }}{% endif %}
         {% if moodle_reading.errors %}{{ t('Activities that could not be read: {count}', count=moodle_reading.errors) }}{% endif %}
       </p>
@@ -261,7 +261,7 @@
             {% else %}
             <span>{{ run.name }} · {{ t('Original deadline') if run.stage == 'original' else t('Late window close') }}</span>
             {% endif %}
-            <span class="text-muted"><time>{{ run.time }}</time> ·
+            <span class="text-muted"><time>{{ run.time | short_moment }}</time> ·
               {% if run.state == 'scheduled' %}{{ t('Scheduled') }}
               {% elif run.state == 'running' %}{{ t('Grading in progress') }}
               {% elif run.state == 'done' %}{{ t('Finished') }}

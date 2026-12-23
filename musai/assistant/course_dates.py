@@ -635,13 +635,16 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
     """
     from musai import i18n
 
+    from musai.web.format import short_moment
+
     def t(text, **values):
-        return i18n.translate(text, lang, **values)
+        return i18n.translate(text, lang, **{name: short_moment(value, lang) for name, value in values.items()})
 
     lines = [t("**Proposed date changes.** Nothing is saved yet."), ""]
     if (current.starts, current.ends) != (draft.starts, draft.ends):
         lines.append(t("- **Course**: {before} → {after}",
-                       before=f"{current.starts} – {current.ends}", after=f"{draft.starts} – {draft.ends}"))
+                       before=f"{short_moment(current.starts, lang)} – {short_moment(current.ends, lang)}",
+                       after=f"{short_moment(draft.starts, lang)} – {short_moment(draft.ends, lang)}"))
     for row in rows:
         label = row["label"] if row["custom"] else t(row["label"])
         parts = []

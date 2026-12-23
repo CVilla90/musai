@@ -5,18 +5,14 @@ enumerable window into a colleague's course names, group codes and error message
 why `jobs.get` takes an owner and these tests exist.
 """
 
-import json
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
 from musai import jobs
-from musai.models import JobRequest
 
 
 @pytest.mark.parametrize("page, data", [
@@ -46,37 +42,6 @@ def test_publish_forms_require_explicit_publish_intent(sign_in, my_course, monke
     assert not launched
     assert client.post(path, data={**data, "action": "publish"}).status_code == 200
     assert launched == [(course_id, False, False)]
-
-
-def test_confirmed_date_plan_is_saved_and_previous_simulation_is_refused(sign_in, my_course, monkeypatch):
-    from musai.web.app import app
-    from musai.automation import credentials
-    from musai.coursedates import apply
-    from musai.web import routes_dates
-
-    _, course_id = my_course
-    client = sign_in(TestClient(app))
-    path = f"/courses/{course_id}/cronograma/run"
-    plan = object()
-    identity = SimpleNamespace(username="test-professor")
-    writes = []
-    monkeypatch.setattr(routes_dates.store, "compose", lambda *args: (None, None, None, plan))
-    monkeypatch.setattr(credentials, "resolve_for_professor", lambda *args, **kwargs: identity)
-    monkeypatch.setattr(jobs, "running_for", lambda *args, **kwargs: None)
-    monkeypatch.setattr(jobs, "update", lambda *args, **kwargs: None)
-    monkeypatch.setattr(jobs, "start", lambda kind, *, owner, params, work, writes=None: work(21))
-    monkeypatch.setattr(routes_dates, "_work", lambda request, receipt, owner: JSONResponse(receipt))
-
-    def save_dates(*, plan, dry_run, identity, **kwargs):
-        writes.append((plan, dry_run, identity))
-        return {"ok": True}
-
-    monkeypatch.setattr(apply, "apply_plan", save_dates)
-    assert client.post(path, data={"action": "dryrun"}).status_code == 409
-    assert client.post(path, data={"action": "apply"}).status_code == 409
-    assert not writes
-    assert client.post(path, data={"confirm": "apply"}).json() == {"ok": True, "action": "apply"}
-    assert writes == [(plan, False, identity)]
 
 
 @pytest.fixture

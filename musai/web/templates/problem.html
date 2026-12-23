@@ -1,0 +1,15 @@
+{# What a page or a form answers when it can't go on: the sentence and a way back, never raw JSON. #}
+{% extends "base.html" %}
+{% set title = t("Page not found") if status == 404 and not signed_out else t("Something needs your attention") %}
+{% block title %}{{ title }} · {% endblock %}
+{% block content %}
+<section class="card problem" aria-labelledby="problem-title">
+  <h1 id="problem-title">{{ title }}</h1>
+  <p>{{ msg(sentence) }}</p>
+  {% if reference %}<p class="text-muted">{{ t("Reference: {id}", id=reference) }}</p>{% endif %}
+  <p class="problem-ways">
+    {% if back %}<a class="btn btn-accent" href="{{ back }}">{{ t("Go back") }}</a>{% endif %}
+    <a class="btn {{ 'btn-ghost' if back else 'btn-accent' }}" href="/">{{ t("Sign in") if signed_out else t("Courses") }}</a>
+  </p>
+</section>
+{% endblock %}

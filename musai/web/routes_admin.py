@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import update
 from sqlmodel import Session, func, select
 
-from musai import access, audit, diagnostics, metering, scheduled_work, switches
+from musai import access, audit, diagnostics, metering, retention, scheduled_work, switches
 from musai.config import settings
 from musai.db import engine
 from musai.models import AuditLog, DesktopDevice, JobRequest, Professor, UsageEvent, UsageGrant
@@ -149,6 +149,7 @@ def panel(request: Request, usage_window: str = "30", professor: str = "",
         current_professor(request, sess)
         if not _unlocked(request):
             return _page(request)
+        retention.now_and_then(engine)
         shared = {"unlocked": True, "tab": tab, "done": done,
                   "pending_count": access.pending_count(sess),
                   "grant_choices": [(micro, micro / 1e6) for micro in access.GRANT_CHOICES]}

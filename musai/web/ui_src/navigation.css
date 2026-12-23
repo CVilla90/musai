@@ -357,3 +357,8 @@ main.course-page { max-width: 88rem; }
   .overview-totals a { padding: .8rem; }
   .overview-head { gap: .25rem; margin-bottom: 1rem; }
 }
+
+/* A page or a form that can't go on (problem.html). */
+.problem { max-width: 38rem; margin: clamp(1.5rem, 8vh, 5rem) auto; padding: clamp(1.4rem, 4vw, 2.4rem); display: grid; gap: .8rem; }
+.problem h1 { font-size: 1.6rem; font-weight: 650; line-height: 1.2; }
+.problem-ways { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: .6rem; }

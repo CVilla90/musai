@@ -5,5 +5,5 @@
   {% if archive.level %}{{ t('Level {n}', n=archive.level) }} · {% endif %}
   {% if archive.semester %}{{ archive.semester }} · {% endif %}{{ archive.moodle_space or '' }}
 </span>
-<span>{{ archive.made_at }}{% if archive.activities is number %} · {{ t('{count} activities', count=archive.activities) }}{% endif %} · {{ archive.mb }} MB</span>
+<span>{{ archive.made_at | short_moment }}{% if archive.activities is number %} · {{ t('{count} activities', count=archive.activities) }}{% endif %} · {{ archive.mb }} MB</span>
 {% endmacro %}

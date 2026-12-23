@@ -20,6 +20,7 @@ _session_kwargs: dict = {"expire_on_commit": False}
 engine = create_engine(
     settings.database_url,
     echo=False,
+    hide_parameters=True,  # an error in a log names the query, never the student in it
     pool_pre_ping=not _SQLITE,
     connect_args=_connect_args,
 )
@@ -39,6 +40,7 @@ if _DESKTOP:
 ro_engine = create_engine(
     settings.database_url_readonly,
     echo=False,
+    hide_parameters=True,  # an error in a log names the query, never the student in it
     pool_pre_ping=not _SQLITE,
     connect_args=_connect_args,
 )

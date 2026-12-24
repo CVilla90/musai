@@ -196,6 +196,13 @@ def save_settings(request: Request, dont_ask: str = Form(""), startup: str = For
     return _settings("Saved.")
 
 
+@router.post("/share-use")
+def share_use(request: Request, share: str = Form("")):
+    _professor(request)
+    preferences.save(share_use=share == "yes")
+    return _settings("Saved.")
+
+
 @router.post("/gemini-key")
 def save_gemini_key(request: Request, key: str = Form(""), intent: str = Form("save")):
     _professor(request)

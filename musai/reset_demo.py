@@ -193,6 +193,7 @@ def _plan(clear_audit: bool, forget_password: bool, forget_me: bool):
         plan.append(("professor_cockpit_filters", "your saved cockpit filters"))
         plan.append(("professor_special_exam_filters", "your saved Special Exams filters"))
         plan.append(("professor_content_preferences", "your Course Assistant visibility and approval defaults"))
+        plan.append(("use_count", "how MUS+AI was used, in numbers per day"))
         plan.append(("desktop_device", "computers signed in to the desktop app — sign in again"))
         plan.append(("professor", "your professor row — recreated on the next Google sign-in"))
     return plan

@@ -98,7 +98,7 @@ def test_diagnostics_export_is_owner_only_and_contains_safe_correlated_events(tm
     assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
     assert response.headers["content-type"] == "application/zip"
     with ZipFile(BytesIO(response.content)) as zipped:
-        assert set(zipped.namelist()) == {"summary.csv", "events.jsonl", "manifest.json", "README.txt"}
+        assert set(zipped.namelist()) == {"summary.csv", "use.csv", "events.jsonl", "manifest.json", "README.txt"}
         files = {name: zipped.read(name).decode() for name in zipped.namelist()}
     assert all(private not in text and owner not in text for text in files.values())
     assert json.loads(files["manifest.json"])["release"] == "pilot-42"

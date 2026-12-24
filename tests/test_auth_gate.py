@@ -302,3 +302,13 @@ def test_public_paths_are_matched_as_prefixes_not_substrings():
     # A route that merely *contains* a public word is not public.
     assert not auth.is_public_path("/courses/1/health")
     assert not auth.is_public_path("/courses")
+
+
+def test_the_terms_are_open_and_linked_under_the_sign_in():
+    from musai.web.app import app
+
+    visitor = TestClient(app, follow_redirects=False)
+    assert visitor.get("/").text.count('<a href="/terms">') == 1
+    terms = visitor.get("/terms")
+    assert terms.status_code == 200 and "In short" in terms.text and "AI makes mistakes" in terms.text
+    assert auth.is_public_path("/terms")

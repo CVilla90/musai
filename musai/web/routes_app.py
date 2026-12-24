@@ -13,7 +13,7 @@ import logging
 import re
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlencode
 
@@ -22,7 +22,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select, update
 
-from musai import access, audit, i18n, metering, observability, switches
+from musai import access, audit, i18n, metering, observability, switches, use_counts
 from musai.config import settings
 from musai.db import engine
 from musai.models import AuditLog, DesktopDevice, JobRequest, Professor
@@ -109,6 +109,7 @@ class CheckIn(BaseModel):
     jobs_to: int = Field(default=0, ge=0, lt=2**31)
     events: list[Event] = Field(default=[], max_length=200)
     events_to: int = Field(default=0, ge=0, lt=2**31)
+    use: dict[date, dict[str, int]] = Field(default={}, max_length=31)
 
 
 def _card(sess: Session, professor: Professor, device: DesktopDevice) -> dict:
@@ -172,6 +173,7 @@ def _write_down(sess: Session, professor: Professor, device: DesktopDevice, body
             sess.add(AuditLog(actor=professor.email, action=event.action, target=f"device:{device.id}", dry_run=False,
                               created_at=moment(event.at), detail_json=json.dumps(observability.shareable(event.detail))))
         device.events_read = body.events_to
+    use_counts.write_down(sess, professor.email, device.id, body.use)
 
 
 @router.post("/checkin")

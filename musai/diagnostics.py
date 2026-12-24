@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import and_, or_
 from sqlmodel import Session, select
 
-from musai import jobs, observability
+from musai import jobs, observability, use_counts
 from musai.config import settings
 from musai.models import AuditLog, JobRequest, UsageEvent
 from musai.semesters import day_start
@@ -233,7 +233,7 @@ def report(sess: Session, start: date, end: date, *, now: datetime | None = None
             "release": observability.identifier(settings.diagnostics_release, "unlabeled"),
             "limited": limited, "events": events, "daily": _rollups(events, by_day=True), "workflows": workflows,
             "totals": {key: sum(row[key] for row in workflows) for key in COUNTERS},
-            "problems": problems[:15]}
+            "problems": problems[:15], "use": use_counts.summary(sess, start, end), "use_daily": use_counts.daily(sess, start, end)}
 
 
 def archive(data):
@@ -247,6 +247,9 @@ def archive(data):
     buffer = BytesIO()
     with ZipFile(buffer, "w", ZIP_DEFLATED) as zipped:
         zipped.writestr("summary.csv", summary.getvalue())
+        use = StringIO()
+        csv.writer(use).writerows([("day", "what", "count"), *data["use_daily"]])
+        zipped.writestr("use.csv", use.getvalue())
         zipped.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
         with zipped.open("events.jsonl", "w") as output:
             for event in reversed(data["events"]):
@@ -257,6 +260,8 @@ def archive(data):
             "Job durations are in milliseconds. p95 is the 95th percentile of finished job durations.\n"
             "Token and estimated cost totals use UsageEvent receipts. AI events describe individual "
             "provider turns and should not be added to the receipts. Output includes thinking tokens.\n"
+            "use.csv has how MUS+AI was used, everyone together: chat.<kind>.<how it ended>, vote, why, mood and page. "
+            "not_done means that the chat asked back or could not do it.\n"
             "events.jsonl has chronological job snapshots, HTTP errors, AI turns and usage receipts. "
             "Event timestamps are UTC. Job IDs and request IDs can link related events.\n"
             "A stalled job has no recorded progress for over an hour. Older jobs use creation time "

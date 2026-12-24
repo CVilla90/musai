@@ -164,7 +164,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 }
 .chat .content-status-card[data-answer] .content-run-details { display: none; }
 .chat .content-status-card[data-state="working"] .content-run-step { background: transparent; }
-.chat .content-status-card:has(.content-run-details) > h3:not(.sr-only) { padding-inline-end: 2.5rem; }
+.chat .content-status-card:has(.content-run-details) > h3:not(.sr-only) { padding-inline-end: 3.5rem; }
 /* Saved and declined local changes retain the original proposal for reference. */
 .chat-local-proposal { border-inline-start: 3px solid var(--line-strong); padding-inline-start: .9rem; }
 .chat-local-proposal summary { cursor: pointer; font-size: .9rem; font-weight: 620; padding-block: .7rem; }
@@ -762,3 +762,14 @@ body.chat-keyboard .site-footer { display: none; }
 body.chat-keyboard .chat-empty { margin-block: .25rem .6rem; }
 body.chat-keyboard .chat-empty .chat-mark { width: 3.5rem; margin-bottom: .4rem; }
 .content-busy { margin: 0 0 .6rem; padding: .6rem .85rem; border-radius: .75rem; font-size: .9rem; color: var(--warning); background: var(--warning-tint); }
+
+/* Thumbs under the newest reply: quiet until someone looks for them. */
+.chat-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin: .5rem 0 0 -.6rem; color: var(--muted); font-size: .9rem; }
+.chat-feedback [role="group"] { display: inline-flex; flex-wrap: wrap; gap: .35rem; margin-inline: .35rem; }
+.chat-feedback > span:first-of-type:not([role]) { margin-left: .6rem; }
+.chat-feedback button { min-height: 2.25rem; padding: .2rem .8rem; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.chat-feedback button:hover { background: var(--line-soft); }
+.chat-feedback .feedback-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; color: var(--muted); }
+.feedback-icon svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.feedback-icon:hover, .feedback-icon[aria-pressed="true"] { color: var(--ink); }
+.feedback-icon[aria-pressed="true"] path { fill: color-mix(in srgb, currentColor 28%, transparent); }

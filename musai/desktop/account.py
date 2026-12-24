@@ -220,10 +220,12 @@ def _report(saved: dict) -> dict:
     if saved.get("access") != "approved" or not saved.get("read"):
         return {}
     try:
+        from musai import use_counts
         from musai.desktop import report
 
         since = datetime.utcfromtimestamp(saved["since"]) if saved.get("since") else None
-        return report.batch(*saved["read"], email=saved["email"], since=since)
+        return {**report.batch(*saved["read"], email=saved["email"], since=since),
+                "use": use_counts.totals(saved["email"], since=since)}
     except Exception as error:
         _log.warning("the report could not be prepared (%s)", type(error).__name__)
         return {}

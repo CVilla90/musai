@@ -1,0 +1,31 @@
+{# Under the newest reply: thumbs, or the one short question every two weeks (`musai/use_counts.py`). Only the choice is
+   kept, never the words of the chat. #}
+<form class="chat-feedback" method="post" action="{{ assistant_url }}/{{ content_job.id }}/feedback"
+      hx-post="{{ assistant_url }}/{{ content_job.id }}/feedback" hx-swap="outerHTML" hx-disabled-elt="find button" data-feedback>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if feedback.mood %}
+  <span id="mood-{{ content_job.id }}">{{ t('How is MUS+AI working for you?') }}</span>
+  <span role="group" aria-labelledby="mood-{{ content_job.id }}">
+    <button name="mood" value="bad">{{ t('Not well') }}</button>
+    <button name="mood" value="ok">{{ t('So-so') }}</button>
+    <button name="mood" value="good">{{ t('Well') }}</button>
+  </span>
+  <button class="feedback-icon" name="mood" value="dismissed" title="{{ t('Not now') }}" aria-label="{{ t('Not now') }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  {% else %}
+  {% set thumb = 'M7 10v11H3V10h4Zm0 0 4.5-8c1.5 0 2.7 1.3 2.4 2.8L13 9h6a2 2 0 0 1 2 2.3l-1.2 7.500A2.600 2.600 0 0 1 17.200 21H7' %}
+  <button class="feedback-icon" name="vote" value="up" aria-pressed="{{ 'true' if feedback.vote == 'up' else 'false' }}"
+          title="{{ t('Good answer') }}" aria-label="{{ t('Good answer') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ thumb }}"/></svg></button>
+  <button class="feedback-icon" name="vote" value="down" aria-pressed="{{ 'true' if feedback.vote == 'down' else 'false' }}"
+          title="{{ t('Bad answer') }}" aria-label="{{ t('Bad answer') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(180 12 12)" d="{{ thumb }}"/></svg></button>
+  {% if feedback.ask_why %}
+  <span role="group" aria-label="{{ t('What went wrong? Optional.') }}">
+    <button name="why" value="not_understood">{{ t("It didn't understand me") }}</button>
+    <button name="why" value="wrong">{{ t('Something is wrong') }}</button>
+    <button name="why" value="cannot">{{ t("It can't do it") }}</button>
+    <button name="why" value="slow">{{ t('Too slow') }}</button>
+  </span>
+  {% endif %}
+  {% endif %}
+  <span role="status">{% if feedback.thanks %}{{ t('Thanks!') }}{% endif %}</span>
+</form>

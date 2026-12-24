@@ -1,0 +1,73 @@
+{% extends "base.html" if signed_in else "landing.html" %}
+{# What a professor agrees to, and the privacy notice (Mexico's data law, LFPDPPP articles 14 to 16). Everything here has to be
+   true: a change in what MUS+AI keeps or sends changes this page and its date. #}
+{% from "chrome.html" import founder_name %}
+{% block title %}{{ t("Terms and privacy") }} · {% if not signed_in %}MUS+AI{% endif %}{% endblock %}
+{% block main_classes %}{{ " terms-main" }}{% endblock %}
+{% block head_extra %}
+<style>
+  .terms { width: min(100%, 44rem); margin-inline: auto; padding-block: clamp(1.5rem, 4svh, 3rem); }
+  .terms h1 { font: 680 clamp(2rem, 4.6vw, 3rem)/1.08 var(--sans); letter-spacing: -.045em; margin: 0 0 .4rem; }
+  .terms h2 { font: 660 1.3rem/1.25 var(--sans); letter-spacing: -.02em; margin: 2.4rem 0 .7rem; }
+  .terms p, .terms li { color: var(--ink-soft); line-height: 1.6; text-wrap: pretty; }
+  .terms p { margin: 0 0 .8rem; }
+  .terms ul { display: grid; gap: .55rem; margin: 0 0 .8rem; padding-left: 1.2rem; list-style: disc; }
+  .terms strong { color: var(--ink); font-weight: 650; }
+  .terms a { color: var(--ink); text-decoration: underline; text-underline-offset: .15em; }
+  .terms-short { margin-top: 1.4rem; padding: 1.1rem 1.3rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--line-soft); }
+  .terms-short h2 { margin-top: 0; }
+  .terms-short ul { margin-bottom: 0; }
+</style>
+{% endblock %}
+{% block content %}
+<article class="terms" aria-labelledby="terms-title">
+  <h1 id="terms-title">{{ t("Terms and privacy") }}</h1>
+  <p>{{ t("Last changed on {date}.", date="2026-12-24" | short_moment) }}</p>
+
+  <section class="terms-short" aria-labelledby="terms-short">
+    <h2 id="terms-short">{{ t("In short") }}</h2>
+    <ul>
+      <li>{{ t("MUS+AI is a non-profit project, free for UACH professors. It has no ads and never sells data.") }}</li>
+      <li>{{ t("Your courses, students, grades and passwords stay on your computer.") }}</li>
+      <li>{{ t("The server only keeps your account, how much AI you use, errors, and numbers about how MUS+AI is used, to run it and improve it.") }}</li>
+      <li>{{ t("You review what MUS+AI prepares, and you use it in good faith.") }}</li>
+    </ul>
+  </section>
+
+  <h2>{{ t("Who is responsible") }}</h2>
+  <p>{{ t('<strong>{name}</strong>, English professor at UACH and creator of MUS+AI, is responsible for the data described here. For any question or request, write on <a href="https://www.linkedin.com/in/carlosvilla90" target="_blank" rel="noopener noreferrer">LinkedIn</a>.', name=founder_name) }}</p>
+
+  <h2 id="data">{{ t("What is kept, and where") }}</h2>
+  <ul>
+    <li>{{ t("<strong>On your computer:</strong> your courses, students, grades, files, chats and backups. Your Moodle and SEGA passwords are encrypted there, and MUS+AI uses them only to sign in as you.") }}</li>
+    <li>{{ t("<strong>On MUS+AI's server:</strong> your name, email and picture, your app version, how much AI you use, which tasks finished or failed, how long they took, and error codes.") }}</li>
+    <li>{{ t("<strong>Numbers about use, also on the server:</strong> each day, what kinds of things you asked the assistant for and how they ended, your thumbs up or down, and which pages you opened. Never what you write, your courses or your students. You can turn this off.") }}</li>
+    <li>{{ t("<strong>With Google:</strong> when you use an AI feature, your request and the course or student information it needs pass through the server to Google's Gemini. The server doesn't save them. MUS+AI uses Gemini's paid plan, where Google doesn't use them to improve its products and keeps them only for a limited time, to detect misuse.") }}</li>
+  </ul>
+
+  <h2>{{ t("What it is used for") }}</h2>
+  <p>{{ t("To sign you in and approve your access, run MUS+AI, keep the cost of AI under control, find errors and decide what to improve. Nothing else. Google (sign-in and AI) and Replit (the server) process data for MUS+AI, and their servers can be outside Mexico. It isn't shared with anyone else, unless the law requires it.") }}</p>
+
+  <h2>{{ t("How long it is kept") }}</h2>
+  <p>{{ t("Details of use, 6 months. Error reports, 90 days. Your account, while you use MUS+AI. What is on your computer stays until you delete it.") }}</p>
+
+  <h2>{{ t("What you can do about your data") }}</h2>
+  <ul>
+    <li>{{ t("In <strong>Settings → This computer</strong>, stop sharing numbers about use, or delete everything MUS+AI saved on your computer.") }}</li>
+    <li>{{ t("Ask to see, correct or delete what the server has about you, or object to its use. You can also withdraw your consent and stop using MUS+AI at any time.") }}</li>
+  </ul>
+
+  <h2>{{ t("Using MUS+AI in good faith") }}</h2>
+  <ul>
+    <li>{{ t("Use it with your own UACH account and only for the courses you teach. Don't share your access.") }}</li>
+    <li>{{ t("AI makes mistakes. Read what it prepares before you approve it: the grades, dates and messages you approve are yours.") }}</li>
+    <li>{{ t("Your students' information is their own. Use it only for your teaching, and follow the university's rules.") }}</li>
+    <li>{{ t("Don't try to see other people's information, get around the limits, or resell MUS+AI.") }}</li>
+    <li>{{ t("MUS+AI is a beta made by a professor, not an official UACH system. It can fail or stop, and it comes with no guarantee. Keep your own copy of what matters.") }}</li>
+    <li>{{ t("Access can be paused for anyone who misuses it.") }}</li>
+  </ul>
+
+  <h2>{{ t("If this changes") }}</h2>
+  <p>{{ t("Changes are published on this page with their date. If you don't agree with them, you can stop using MUS+AI and ask for your data to be deleted.") }}</p>
+</article>
+{% endblock %}

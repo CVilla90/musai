@@ -139,6 +139,7 @@
         {% endif %}
         <p class="gate" id="gate"><span>{{ t("Windows 10 or 11. You sign in inside the app with your <b>@{domain}</b> account.", domain=allowed_domain) }}</span></p>
         <p class="gate"><a href="/install">{{ t("How to install it, and where your data goes") }}</a></p>
+        <p class="terms-line">{{ t('By using MUS+AI, you agree to the <a href="/terms">terms and privacy notice</a>.') }}</p>
         {% elif auth_configured %}
         <a class="gbtn" href="/auth/login?next={{ next|urlencode }}" aria-describedby="gate">
           <svg class="google-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
@@ -158,6 +159,7 @@
           </svg>
           <span>{{ t("Use your <b>@{domain}</b> faculty account.", domain=allowed_domain) }}</span>
         </p>
+        <p class="terms-line">{{ t('By signing in, you agree to the <a href="/terms">terms and privacy notice</a>.') }}</p>
         {% else %}
         <span class="gbtn" aria-disabled="true">{{ t("Sign-in unavailable") }}</span>
         {% endif %}

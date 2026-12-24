@@ -752,6 +752,22 @@ class DesktopDevice(SQLModel, table=True):
     events_read: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
 
+class UseCount(SQLModel, table=True):
+    """How many times something happened in a day (`musai/use_counts.py`): never what, when or about whom.
+
+    On a professor's computer `device_id` is 0. In the cloud it is the computer that told it.
+    """
+    __tablename__ = "use_count"
+    __table_args__ = (UniqueConstraint("actor", "device_id", "day", "what", name="uq_use_count"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    actor: str
+    device_id: int = 0
+    day: date = Field(index=True)
+    what: str
+    count: int = 0
+
+
 class JobRequest(SQLModel, table=True):
     """Phase 4: cockpit → local runner job queue."""
     __tablename__ = "job_request"

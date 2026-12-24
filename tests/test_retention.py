@@ -41,7 +41,7 @@ def _numbers(sess):
 def test_old_records_go_and_no_credit_comes_back(cloud):
     with Session(cloud) as sess:
         before = _numbers(sess)
-        assert retention.clear(sess, today=TODAY) == {"usage_events": 6, "error_reports": 2}
+        assert retention.clear(sess, today=TODAY) == {"usage_events": 6, "error_reports": 2, "use_counts": 0}
         sess.commit()
         assert _numbers(sess) == before
         rows = sess.exec(select(UsageEvent).where(UsageEvent.actor == "ana@uach.mx").order_by(UsageEvent.day)).all()

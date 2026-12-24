@@ -101,7 +101,7 @@ from sqlmodel import Session, select
 from musai import switches
 from musai.config import settings
 from musai.db import engine, init_db
-from musai.models import AuditLog, DesktopDevice, JobRequest, Professor
+from musai.models import AuditLog, DesktopDevice, JobRequest, Professor, UseCount
 from musai.web import auth, routes_app
 from musai.web.app import app
 init_db()
@@ -113,7 +113,8 @@ with Session(engine) as sess:
 now = datetime.utcnow().isoformat()
 job = {"kind": "course_backup", "status": "failed", "created": now, "finished": "2999-01-01T00:00:00", "code": "TimeoutError", "release": "x"}
 event = {"action": "diagnostics.http_error", "at": now, "detail": {"route": "/x", "note": "SECRET", "status_code": 500, "error_code": "Key Error SECRET"}}
-sent = {"version": "0.1.0", "jobs": [job], "jobs_to": 9, "events": [event], "events_to": 7}
+sent = {"version": "0.1.0", "jobs": [job], "jobs_to": 9, "events": [event], "events_to": 7,
+        "use": {now[:10]: {"chat.dates.approved": 2, "Ana SECRET": 1}}}
 def rows():
     with Session(engine) as sess:
         return [[r.requested_by, r.kind, r.status, r.finished_at.year, r.result_json] for r in sess.exec(select(JobRequest))], [
@@ -122,6 +123,8 @@ with TestClient(app, base_url="https://cloud", follow_redirects=False) as c:
     post = lambda path, key, body={}: c.post(path, json=body, headers=headers(key))
     first = post("/app/checkin", "a", sent); second = post("/app/checkin", "a", sent)  # the answer was lost: sent again
     out["read"] = [first.json()["read"], second.json()["read"]]; out["rows"] = rows()
+    with Session(engine) as sess:
+        out["use"] = [[r.actor, r.device_id > 0, r.what, r.count] for r in sess.exec(select(UseCount))]
     out["pending"] = [post("/app/checkin", "n", sent).status_code, len(rows()[0])]
     out["bad"] = [post("/app/checkin", "a", {"jobs": [{**job, "status": "running"}], "jobs_to": 20}).status_code,
                   post("/app/checkin", "a", {"events": [{**event, "action": "sega.saved"}], "events_to": 20}).status_code,
@@ -159,6 +162,7 @@ def test_the_clouds_side(tmp_path):
     jobs, events = seen["rows"]
     assert len(jobs) == 1 and jobs[0][:3] == ["ana@uach.mx", "course_backup", "failed"] and jobs[0][3] < 2999
     assert "TimeoutError" in jobs[0][4] and events == [["ana@uach.mx", '{"route": "/x", "status_code": 500}']]
+    assert seen["use"] == [["ana@uach.mx", True, "chat.dates.approved", 2]], "told twice, counted once"
     assert seen["pending"] == [200, 1] and seen["bad"] == [422] * 3
     assert seen["links"] == [403, 401] and seen["no_ticket"] == "/" and seen["trade_a_ticket"] == 401
     assert seen["opened"] == "/admin" and seen["still_locked"] and seen["ticket_twice"] == ["/", 303]

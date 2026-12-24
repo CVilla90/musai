@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from musai import access, i18n, jobs, metering, my_courses, observability, paths, workspace_tabs
+from musai import access, i18n, jobs, metering, my_courses, observability, paths, use_counts, workspace_tabs
 from musai.config import settings
 from musai.db import init_db, engine
 from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
@@ -260,6 +260,8 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        with suppress(Exception):  # the pages opened since the last check-in
+            use_counts.keep()
         if late_monitor is not None:
             late_monitor.cancel()
             with suppress(asyncio.CancelledError):
@@ -319,6 +321,9 @@ async def capture_http_errors(request: Request, call_next):
             await report(response.status_code)
         _log_if_slow(request, monotonic() - started)
         response.headers["X-Request-ID"] = reference
+        if (request.method == "GET" and response.status_code == 200 and not request.headers.get("hx-request")
+                and (user := (request.scope.get("session") or {}).get("user"))):
+            use_counts.opened(user.get("email", ""), getattr(request.scope.get("route"), "path", None))
         # Scheduled grading and late windows are checked after a signed-in request, at most once
         # a minute, while the database is already awake for that visit. The session is read
         # after the inner middleware has decoded it.
@@ -407,19 +412,24 @@ def home(request: Request, semester: str | None = None):
     return _cockpit(request, semester)
 
 
+def _inside(request: Request) -> bool:
+    """Whether a public page gets the cockpit's menu. A professor still in review sees the public layout: the menu
+    would only lead back to the "request sent" page."""
+    if paths.MODE == paths.CLOUD or auth_mod.current_user(request) is None:
+        return False
+    with Session(engine) as sess:
+        return access.may_use(sess, current_professor(request, sess).email)
+
+
 @app.get("/about", response_class=HTMLResponse)
 def about(request: Request):
-    # A professor still in review sees the public layout: the cockpit nav would only lead back
-    # to the "request sent" page.
-    signed_in = False
-    if paths.MODE != paths.CLOUD and auth_mod.current_user(request) is not None:
-        with Session(engine) as sess:
-            prof = current_professor(request, sess)
-            signed_in = access.may_use(sess, prof.email)
-    return templates.TemplateResponse(
-        request=request, name="about.html",
-        context={"signed_in": signed_in},
-    )
+    return templates.TemplateResponse(request=request, name="about.html", context={"signed_in": _inside(request)})
+
+
+@app.get("/terms", response_class=HTMLResponse)
+def terms(request: Request):
+    """What a professor agrees to by using MUS+AI, and what happens with their data. Linked under every sign-in button."""
+    return templates.TemplateResponse(request=request, name="terms.html", context={"signed_in": _inside(request)})
 
 
 if paths.MODE == paths.CLOUD:

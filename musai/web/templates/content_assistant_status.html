@@ -629,5 +629,6 @@
   {% if result.activity_sync and (not content_job.running or content_job.stale) %}
     {% with sync=result.activity_sync %}{% include 'activity_sync_status.html' %}{% endwith %}
   {% endif %}
+  {% if content_job.feedback %}{% with feedback=content_job.feedback %}{% include 'content_feedback.html' %}{% endwith %}{% endif %}
 </section>
 {% endif %}

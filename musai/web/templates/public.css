@@ -247,3 +247,5 @@ button.gbtn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
   .topbar .theme-toggle button { min-width: 2.1rem; }
   .lang-pick a { width: 2rem; }
 }
+.terms-line { margin: 1rem auto 0; text-wrap: balance; color: var(--ink-soft); font-size: .84rem; line-height: 1.4; text-align: center; }
+.terms-line a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }

@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session
 
-from musai import access, activitymap, activitysync, audit, i18n, jobs, metering
+from musai import access, activitymap, activitysync, audit, i18n, jobs, metering, use_counts
 from musai.ai import budget, gemini, refusals
 from musai.assistant import course_dates, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
@@ -203,6 +203,7 @@ def _present(job):
         job["result"] = {**job["result"], "ok": False, "check_moodle": True,
                          "error": "MUS+AI restarted while this proposal was being applied."}
     job["can_continue"] = _can_continue(job)
+    job["feedback"] = use_counts.strip(job, job.get("owner", ""))
     with _pausing_lock:
         job["pausing"] = job["id"] in _pausing
     job["can_pause"] = (job["running"] and not job["stale"] and not job["pausing"]
@@ -592,6 +593,36 @@ def apply_passing(request: Request, course_id: int, job_id: int, csrf: str = For
     return templates.TemplateResponse(request, "content_passing_result.html",
                                       {"course": course, "error": error, "mark": card.get("after")},
                                       headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/feedback")
+def give_feedback(request: Request, course_id: int, job_id: int, csrf: str = Form(...), vote: str = Form(""), why: str = Form(""),
+                  mood: str = Form("")):
+    """A thumb, what went wrong, or the short question. Pressing the same thumb again takes it back."""
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    before = _job(professor.email, course.id, job_id)["result"]
+    shown = {"vote": before.get("vote") or "", "why": before.get("why") or ""}
+    if mood in use_counts.MOODS:
+        use_counts.mood(professor.email, mood)
+        shown["thanks"] = mood != "dismissed"
+    elif vote in ("up", "down"):
+        shown = {"vote": "" if vote == shown["vote"] else vote, "why": ""}
+        shown["ask_why"] = shown["vote"] == "down"
+        shown["thanks"] = shown["vote"] == "up"
+    elif why in use_counts.REASONS and shown["vote"] == "down":
+        shown.update(why=why, thanks=True)
+    if not mood:
+        jobs.update(job_id, result={name: shown[name] for name in ("vote", "why")})
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/workspace/content?proposal={job_id}#content-proposal", status_code=303)
+    return templates.TemplateResponse(request, "content_feedback.html", {
+        "feedback": shown, "assistant_url": f"/courses/{course_id}/content-assistant", "content_job": {"id": job_id}, "csrf": csrf,
+    }, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/{job_id}/student-dates/apply")

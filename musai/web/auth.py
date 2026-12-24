@@ -78,7 +78,7 @@ google_router = APIRouter(prefix="/auth", tags=["auth"])
 
 PENDING_PATH = "/pending"
 # What a professor awaiting review (or banned) may still open.
-PENDING_OPEN_PATHS = frozenset({PENDING_PATH, "/install", "/about", "/about/", "/about/portrait.jpg",
+PENDING_OPEN_PATHS = frozenset({PENDING_PATH, "/install", "/terms", "/about", "/about/", "/about/portrait.jpg",
                                 "/manifest.webmanifest", "/app-icon-192.png", "/app-icon-512.png",
                                 "/favicon.ico", "/health"})
 PENDING_OPEN_PREFIXES = ("/auth/", "/lang/", "/app/")
@@ -101,7 +101,7 @@ def may_use_cockpit(email: str) -> bool:
 
 def is_public_path(path: str) -> bool:
     """True for public pages, the About portrait, and the existing public prefixes."""
-    if path in ("/", "/install", "/about", "/about/", "/about/portrait.jpg",
+    if path in ("/", "/install", "/terms", "/about", "/about/", "/about/portrait.jpg",
                 "/manifest.webmanifest", "/app-icon-192.png", "/app-icon-512.png"):
         return True
     return any(path == p.rstrip("/") or path.startswith(p) for p in PUBLIC_PREFIXES)

@@ -1,6 +1,6 @@
 """How long the cloud keeps what it records (the owner's decision, December 18, 2026).
 
-Detailed usage stays 6 months and error reports 90 days. Before old usage goes, two totals are kept: one plain
+Detailed usage and the daily counts of use stay 6 months, and error reports 90 days. Before old usage goes, two totals are kept: one plain
 row per account, because the pilot credit is the sum of its usage and deleting would give credit back, and
 monthly totals by kind with no professor in them, so semesters can still be compared.
 
@@ -15,7 +15,7 @@ from sqlalchemy import delete
 from sqlmodel import Session, func, select
 
 from musai import audit, observability, paths
-from musai.models import AppSetting, AuditLog, UsageEvent
+from musai.models import AppSetting, AuditLog, UsageEvent, UseCount
 from musai.semesters import today_local
 
 MONTHS, DAYS = 6, 90
@@ -61,7 +61,8 @@ def clear(sess: Session, *, today: date | None = None) -> dict:
     reports = sess.exec(delete(AuditLog).where(
         AuditLog.action.in_((observability.HTTP_ERROR, observability.AI_TURN)),
         AuditLog.created_at < datetime.combine(today - timedelta(days=DAYS), datetime.min.time()))).rowcount
-    told = {"usage_events": sum(row[2] for row in detailed), "error_reports": reports}
+    counts = sess.exec(delete(UseCount).where(UseCount.day < before)).rowcount
+    told = {"usage_events": sum(row[2] for row in detailed), "error_reports": reports, "use_counts": counts}
     if any(told.values()):
         audit.log(sess, "retention_cleared", dry_run=False, detail={**told, "usage_before": before.isoformat()})
     return told

@@ -53,7 +53,18 @@
   <p class="text-sm text-muted mt-1">{{ t("MUS+AI version {version}", version=computer.version) }}</p>
   <p class="text-sm text-muted mt-1">{{ t("Your courses, students, grades and backups are saved on this computer, under your Windows account. Your passwords are encrypted. Anyone who uses your Windows account could read the rest, so lock your computer when you leave it.") }}</p>
   <p class="text-sm text-muted mt-1">{{ t("AI features send Google only what each request needs.") }}</p>
-  <p class="text-sm text-muted mt-1">{{ t("MUS+AI's server keeps your account, how much AI you use, and which tasks finished or failed. AI requests pass through it on their way to Google and aren't saved. With your own Gemini key, they go straight to Google.") }}</p>
+  <p class="text-sm text-muted mt-1">{{ t("MUS+AI's server keeps your account, how much AI you use, which tasks finished or failed, and the numbers below. AI requests pass through it on their way to Google and aren't saved. With your own Gemini key, they go straight to Google.") }}</p>
+  <form method="post" action="/desktop/share-use" class="mt-3">
+    <label class="flex items-start gap-3 py-2 text-sm text-ink">
+      <input class="mt-1" type="checkbox" name="share" value="yes"{% if computer.share_use %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <span>
+        <strong>{{ t("Help improve MUS+AI") }}</strong>
+        <span class="block text-muted">{{ t("Sends numbers per day: what kinds of things you ask for and how they end, your thumbs up or down, and which pages you open. Never what you write, your courses or your students.") }}
+          <a class="underline" href="/terms#data">{{ t("Terms and privacy") }}</a></span>
+      </span>
+    </label>
+    <noscript><button type="submit" class="btn btn-ghost">{{ t("Save") }}</button></noscript>
+  </form>
   <div class="account-actions mt-3">
     <a href="/desktop/checkup" class="btn btn-ghost">{{ t("Check this computer") }}</a>
     <button type="button" class="btn btn-ghost account-remove" aria-haspopup="dialog" onclick="document.getElementById('delete-data').showModal()">{{ t("Delete my data from this computer") }}</button>

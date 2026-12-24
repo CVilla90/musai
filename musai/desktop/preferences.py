@@ -13,7 +13,8 @@ DEFAULTS = {
     "ask": True,       # ask before scheduled work starts
     "checked": False,  # the first-start checkup was shown
     "tray_told": False,  # told once that closing the window leaves MUS+AI running
-    "who": "",         # who chose `ask`
+    "share_use": True,  # tell the cloud how MUS+AI is used, in numbers per day (`musai/use_counts.py`)
+    "who": "",         # who chose `ask` and `share_use`
 }
 
 
@@ -31,10 +32,10 @@ def read() -> dict:
 
 
 def belong_to(email: str) -> None:
-    """Another professor signed in on this computer: they are asked before scheduled work until they say otherwise."""
+    """Another professor signed in on this computer: the choices that are personal start again."""
     before = read()["who"]
     if before != email:
-        save(who=email, **({"ask": True} if before else {}))
+        save(who=email, **({"ask": True, "share_use": True} if before else {}))
 
 
 def save(**changes) -> dict:

@@ -8,6 +8,9 @@ per-activity action menu → *Editar ajustes*):
 
     GET /course/modedit.php?update=<cmid>     ← the whole settings form, any module type
 
+`forms.Sheet` reads and posts that form without loading the page; `forms.Screen` opens it in the browser. The
+rules below hold for both, except the third, which is about the browser's own checkbox.
+
 Five things here are load-bearing, and each has a scar behind it:
 
 1. **The form is checked against the cmid AND the module type before anything is typed.**
@@ -41,6 +44,7 @@ from musai.automation._log import describe_exception, logger as log
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.config import settings
 from musai.coursebuild.publish import enter_course
+from musai.coursedates.forms import Screen, Sheet
 from musai.coursedates.plan import (
     ALLOWED_FIELD_NAMES, ActivityPlan, CoursePlan, carry_forward,
 )
@@ -304,19 +308,17 @@ def apply_plan(
             if expected_host and host != expected_host:
                 raise RuntimeError("Moodle opened a different course space.")
             step(f"Curso abierto ({len(targets)} actividades por escribir).")
+            screen = Screen(vpage, host)
+            # Straight to Moodle's own host, a form is read and posted without loading its page (`forms.Sheet`).
+            sheet = Sheet(vpage, host) if direct_host and not dry_run else None
 
             for i, act in enumerate(targets, 1):
                 label = f"[{i}/{len(targets)}] §{act.section} {act.name[:38]}"
                 try:
-                    vpage.goto(f"https://{host}/course/modedit.php?update={act.cmid}",
-                               wait_until="domcontentloaded", timeout=60000)
-                    vpage.wait_for_load_state("networkidle", timeout=25000)
-                    # Moodle ships the time section collapsed; the fields must exist in the DOM.
-                    vpage.evaluate("""(scope) => document.querySelectorAll(scope + ' [aria-expanded=false]')
-                        .forEach(e => { try { e.click(); } catch (x) {} })""", EXPAND_SCOPE)
-                    vpage.wait_for_timeout(400)
-
-                    ident = vpage.evaluate(_FORM_IDENTITY_JS)
+                    form = sheet if sheet and sheet.open(act.cmid) else screen
+                    if form is screen:
+                        screen.open(act.cmid)
+                    ident = form.identity()
                     if expected_host and str(ident.get("course")) != str(idc):
                         raise RuntimeError("Moodle opened an activity outside the selected course.")
                     if str(ident.get("update") or "") != str(act.cmid):
@@ -335,7 +337,7 @@ def apply_plan(
                     # this run may still have to move one, and an undo file missing it could
                     # not put it back.
                     fields_to_read = {c.field for c in act.changes} | set(act.dependents) | set(act.expected_dates)
-                    before = {f: vpage.evaluate(_READ_FIELD_JS, f) for f in fields_to_read}
+                    before = {f: form.read(f) for f in fields_to_read}
                     if any(_as_datetime(before[field]) not in expected
                            for field, expected in act.expected_dates.items()):
                         raise RuntimeError("The original Moodle dates no longer match the approved plan.")
@@ -357,10 +359,7 @@ def apply_plan(
                     # what was asked for — see the 5-minute step on assignment forms.
                     effective: Dict[str, Optional[datetime]] = {}
                     for c in pending:
-                        outcome = vpage.evaluate(_WRITE_FIELD_JS, {
-                            "field": c.field, "enable": c.enable,
-                            "parts": _parts(c.when) if c.when else {},
-                        })
+                        outcome = form.write(c.field, c.enable, _parts(c.when) if c.when else {})
                         status = (outcome or {}).get("status")
                         if status not in ("set", "disabled"):
                             extra = (outcome or {}).get("options")
@@ -389,8 +388,7 @@ def apply_plan(
                                 f"{dep} está en {was:%d/%m/%Y} y quedaría antes del nuevo "
                                 f"cierre, pero no había fecha previa para calcular el margen. "
                                 f"Ajústalo a mano o usa --cutoff.")
-                        outcome = vpage.evaluate(_WRITE_FIELD_JS, {
-                            "field": dep, "enable": True, "parts": _parts(moved)})
+                        outcome = form.write(dep, True, _parts(moved))
                         if (outcome or {}).get("status") != "set":
                             raise RuntimeError(f"{dep}: {(outcome or {}).get('status')}")
                         got = _applied(outcome)
@@ -404,7 +402,7 @@ def apply_plan(
 
                     # In-page read-back: proves the selects took the value before we save.
                     for c in pending:
-                        after = vpage.evaluate(_READ_FIELD_JS, c.field)
+                        after = form.read(c.field)
                         if not _same(after, c.enable, effective.get(c.field)):
                             raise RuntimeError(
                                 f"{c.field} no quedó como se pidió (quedó {after!r}).")
@@ -430,9 +428,10 @@ def apply_plan(
                         step(f"{label} — SIMULACRO, no se guardó.")
                         continue
 
-                    _save(vpage)
-                    refused = vpage.evaluate(_SAVE_REFUSED_JS)
+                    refused = form.save()
                     if refused is not None:
+                        # Moodle said no and why: its old dates are expected, not a second and third failure.
+                        checks[:] = [c for c in checks if c["cmid"] != act.cmid]
                         raise RuntimeError(
                             "Moodle rechazó el formulario"
                             + (f": {' / '.join(refused)}" if refused else
@@ -452,7 +451,7 @@ def apply_plan(
 
             if verify and not dry_run and checks:
                 step("Verificando lo guardado…")
-                bad = _verify(vpage, host, checks, step)
+                bad = _verify(sheet, screen, checks, step)
                 result["verified"] = len(checks) - len(bad)
                 result["mismatched"] = bad
                 for m in bad:
@@ -483,7 +482,7 @@ def _save(vpage) -> None:
             raise
 
 
-def _verify(vpage, host: str, checks: List[dict], step) -> List[dict]:
+def _verify(sheet, screen, checks: List[dict], step) -> List[dict]:
     """Re-open every form that was written and confirm Moodle kept the values.
 
     The in-page read-back already proved *we* set the selects; this proves Moodle did not
@@ -500,14 +499,13 @@ def _verify(vpage, host: str, checks: List[dict], step) -> List[dict]:
 
     for cmid, group in by_cmid.items():
         try:
-            vpage.goto(f"https://{host}/course/modedit.php?update={cmid}",
-                       wait_until="domcontentloaded", timeout=60000)
-            # What Moodle kept is in the page it sends, collapsed sections included, as in `current.read`.
-            # Only writing needs the form's scripts: waiting for them here cost about 4 s per activity.
-            if str(vpage.evaluate(_FORM_IDENTITY_JS).get("update") or "") != str(cmid):
+            form = sheet if sheet and sheet.open(cmid) else screen
+            if form is screen:
+                screen.look(cmid)
+            if str(form.identity().get("update") or "") != str(cmid):
                 raise RuntimeError("Moodle opened a different activity.")
             for c in group:
-                raw = vpage.evaluate(_READ_FIELD_JS, c["field"])
+                raw = form.read(c["field"])
                 if not _same(raw, c["enable"], c["when"]):
                     bad.append({"cmid": cmid, "name": c["name"], "section": c["section"],
                                 "field": c["field"], "found": str(_as_datetime(raw))})

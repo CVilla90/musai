@@ -551,3 +551,145 @@ def test_a_save_waits_for_moodles_answer_and_not_for_the_whole_page(moodle, monk
         assert time.monotonic() - started < 10  # the pictures are still loading
     assert refused == {"1": None, "2": ["La fecha límite debe ser posterior."], "3": ["Falta el nombre"]}
     assert posts == ["1", "2"]  # the third never left the browser, and is not taken for a save
+
+
+# ── the form posted without opening its page ──────────────────────────────────
+
+def moodle_page(cmid, saved, *, error="", extra="", modname="assign"):
+    """A settings form as Moodle sends it: an "enabled" tick, five menus, a hidden zero before a tick, a text."""
+    def menu(name, values, chosen):
+        return f"<select name='{name}'>" + "".join(f"<option value='{v}'{' selected' if v == chosen else ''}>{v}</option>" for v in values) + "</select>"
+
+    dates = ""
+    for field, when in saved.items():
+        on, at = when is not None, when or datetime(2026, 5, 1)
+        dates += (f"<input type='checkbox' name='{field}[enabled]' value='1'{' checked' if on else ''}>"
+                  + menu(f"{field}[day]", range(1, 32), at.day) + menu(f"{field}[month]", range(1, 13), at.month)
+                  + menu(f"{field}[year]", range(2020, 2031), at.year) + menu(f"{field}[hour]", range(24), at.hour)
+                  + menu(f"{field}[minute]", range(0, 60, 5), at.minute))
+    return f"""<form action='/lib/search.php'><input name='q'><button name='submitbutton2'>Search</button></form>
+      <form class='mform' method='post' action='https://moodle.test/course/modedit.php'>
+      <input type='hidden' name='update' value='{cmid}'><input type='hidden' name='course' value='9023'>
+      <input type='hidden' name='modulename' value='{modname}'><input type='hidden' name='sesskey' value='k3y'>
+      <input name='name' value='Tarea «uno» &amp; más'><textarea name='intro[text]'>Línea 1
+Línea 2</textarea><input type='hidden' name='showdescription' value='0'><input type='checkbox' name='showdescription' value='1'>
+      <input type='checkbox' name='other' value='1' checked><input name='locked' value='x' disabled>{dates}{extra}
+      <span id='id_error_duedate'>{error}</span>
+      <button type='submit' name='submitbutton' value='Save and display'>A</button>
+      <button type='submit' name='submitbutton2' value='Save and return'>B</button><button type='submit' name='cancel' value='Cancel'>C</button></form>"""
+
+
+@pytest.fixture
+def parsed(moodle):
+    """A real browser page whose requests go to a Moodle in memory: `(page, saved, posts, answers)`."""
+    from types import SimpleNamespace
+    from urllib.parse import parse_qsl
+
+    page, _host, _posts = moodle
+    saved = {"201": {"allowsubmissionsfromdate": datetime(2026, 5, 4), "duedate": datetime(2026, 5, 22),
+                     "cutoffdate": datetime(2026, 5, 24, 23, 55), "gradingduedate": None}}
+    posts, answers = [], {}
+
+    def reply(status, body="", **headers):
+        return SimpleNamespace(status=status, text=lambda: body, headers=headers)
+
+    def get(url, **options):
+        assert options["max_redirects"] == 0 and url.startswith("https://moodle.test/course/modedit.php?update=")
+        cmid = url.partition("update=")[2]
+        return answers.get("get") or reply(200, moodle_page(cmid, saved[cmid], extra=answers.get("extra", "")))
+
+    def post(url, *, data, **options):
+        assert url == "https://moodle.test/course/modedit.php" and options["max_redirects"] == 0
+        pairs = parse_qsl(data, keep_blank_values=True)
+        posts.append(pairs)
+        values = dict(pairs)
+        if "post" in answers:
+            return answers["post"]
+        fields = saved[values["update"]]
+        new = {field: datetime(*(int(values[f"{field}[{part}]"]) for part in ("year", "month", "day", "hour", "minute")))
+               if values.get(f"{field}[enabled]") == "1" else None for field in fields}
+        if new["cutoffdate"] and new["cutoffdate"] < new["duedate"]:
+            return reply(200, moodle_page(values["update"], fields, error="Cut-off date must be after the due date."))
+        fields.update(new)
+        return reply(303, location="https://moodle.test/course/view.php?id=9023#module-201")
+
+    fake_page = SimpleNamespace(request=SimpleNamespace(get=get, post=post), evaluate=page.evaluate)
+    return fake_page, saved, posts, answers, reply
+
+
+def test_a_posted_form_changes_the_dates_and_sends_the_rest_as_it_was(parsed):
+    from musai.coursedates.forms import Sheet
+
+    page, saved, posts, _answers, _reply = parsed
+    sheet = Sheet(page, "moodle.test")
+    assert sheet.open("201")
+    assert sheet.identity() == {"update": "201", "course": "9023", "modulename": "assign", "has_save": True,
+                                "title": "Tarea «uno» & más"}
+    assert sheet.read("timeopen") is None and sheet.write("timeopen", True, {}) == {"status": "missing"}
+    assert sheet.read("gradingduedate")["enabled"] is False
+    untouched = list(sheet.form["values"])
+    assert applier._applied(sheet.write("duedate", True, applier._parts(datetime(2026, 11, 22, 23, 59)))) == datetime(2026, 11, 22, 23, 55)
+    assert sheet.write("cutoffdate", False, {}) == {"status": "disabled"}
+    assert sheet.write("gradingduedate", True, applier._parts(datetime(2026, 12, 1)))["status"] == "set"
+    assert sheet.write("allowsubmissionsfromdate", True, applier._parts(datetime(2019, 1, 1)))["status"] == "rejected:year"
+    assert applier._as_datetime(sheet.read("duedate")) == datetime(2026, 11, 22, 23, 55)
+    assert sheet.read("cutoffdate")["enabled"] is False
+    assert sheet.save() is None
+    assert saved["201"] == {"allowsubmissionsfromdate": datetime(2026, 5, 4), "duedate": datetime(2026, 11, 22, 23, 55),
+                            "cutoffdate": None, "gradingduedate": datetime(2026, 12, 1)}
+    dated = ("duedate", "cutoffdate", "gradingduedate")
+    rest = lambda pairs: [pair for pair in pairs if not pair[0].startswith(dated)]
+    # One button; a line break as a browser sends it; nothing locked, unticked or invented.
+    assert rest(posts[0]) == [(key, value.replace("\n", "\r\n")) for key, value in rest(untouched)] + [("submitbutton2", "Save and return")]
+    assert ("showdescription", "0") in posts[0] and ("showdescription", "1") not in posts[0] and ("other", "1") in posts[0]
+    assert "locked" not in dict(posts[0]) and "cutoffdate[enabled]" not in dict(posts[0])
+
+
+def test_a_direct_run_posts_verifies_and_reports_a_refusal_once(fake, parsed, monkeypatch):
+    page, saved, posts, _answers, _reply = parsed
+    monkeypatch.setattr("musai.automation.moodle_direct.open_course", lambda *args, **kwargs: "https://moodle.test")
+    monkeypatch.setattr(applier, "Screen", lambda *args: None)  # nothing may open the page
+    fake["page"] = page
+
+    def go(plan):
+        return apply_plan(idc="9023", plan=plan, dry_run=False, expected_host="moodle.test", direct_host="moodle.test", identity=object())
+
+    out = go(assign_plan(201))
+    assert (out["ok"], out["written"], out["carried"], out["verified"]) == (True, 1, 1, 3) and len(posts) == 1
+    assert saved["201"]["cutoffdate"] == datetime(2026, 11, 24, 23, 55)
+    assert go(assign_plan(201))["unchanged"] == 1 and len(posts) == 1
+
+    refused = assign_plan(201)
+    refused.activities[0].changes[1] = FieldChange("duedate", True, datetime(2026, 12, 20))
+    refused.activities[0].dependents = ()
+    out = go(refused)
+    assert (out["failed"], out["written"], out["mismatched"] if "mismatched" in out else []) == (1, 0, [])
+    assert [("Cut-off date must be after" in item["error"]) for item in out["failures"]] == [True]
+
+    wrong = assign_plan(201)
+    wrong.activities[0].modname = "quiz"
+    sent = len(posts)
+    assert go(wrong)["failed"] == 1 and len(posts) == sent
+
+
+def test_an_answer_that_is_not_the_form_is_never_posted_or_called_a_save(parsed):
+    from musai.coursedates.forms import Sheet
+
+    page, saved, posts, answers, reply = parsed
+    before, sheet = dict(saved["201"]), Sheet(page, "moodle.test")
+    form = moodle_page("201", saved["201"])
+    for answer in (reply(303, location="https://moodle.test/login/index.php"), reply(200, "<h1>Maintenance</h1>"),
+                   reply(200, moodle_page("999", saved["201"])), reply(200, form + form),
+                   reply(200, form.replace("https://moodle.test/course", "https://other.test/course")),
+                   reply(200, form.replace("name='submitbutton2' value='Save", "name='else' value='Save")),
+                   reply(200, form.replace("<span", "<input type='file' name='f'><span"))):
+        answers["get"] = answer
+        assert sheet.open("201") is False and sheet.form is None  # the browser takes this activity
+    del answers["get"]
+    for answer in (reply(303, location="https://moodle.test/login/index.php"), reply(303, location="https://other.test/course/view.php"),
+                   reply(303), reply(500)):
+        answers["post"] = answer
+        assert sheet.open("201")
+        with pytest.raises(RuntimeError, match="did not confirm"):
+            sheet.save()
+    assert saved["201"] == before

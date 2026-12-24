@@ -33,6 +33,8 @@ Use this when the student also needs to **start** at another time.
 
 ## In MUS+AI
 
-MUS+AI moves dates for the whole group, or opens late work for a period. For one student use Moodle's extension.
+Say it in the **Course Assistant**: *"Give Ana López two more days on Homework 3"* or *"Let Juan Pérez hand in the essay until Friday"*. The card shows that student's dates before and after, and Moodle changes only when you approve. *"Remove Ana López's extra days on Homework 3"* takes them back.
+
+Everyone else keeps the group's dates, and MUS+AI doesn't message anyone about it. Opening again something a student already handed in is done in Moodle, in **Envíos**.
 
 Moodle's own guide: [Using Assignment](https://docs.moodle.org/404/en/Using_Assignment) · [Assignment settings](https://docs.moodle.org/405/en/Assignment_settings)

@@ -556,6 +556,43 @@ def apply_passing(request: Request, course_id: int, job_id: int, csrf: str = For
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/student-dates/apply")
+def apply_student_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve other dates for one student: a Moodle job starts, and the card follows it."""
+    from musai.assistant import course_student_dates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get("student_dates") or {}
+    error = "" if card.get("job") else course_student_dates.start(professor, course, job_id, card)[1]
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/workspace/content?proposal={job_id}#content-proposal", status_code=303)
+    return _student_dates_result(request, professor, course, job_id, error)
+
+
+@router.get("/{job_id}/student-dates/status")
+def student_dates_status(request: Request, course_id: int, job_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+    return _student_dates_result(request, professor, course, job_id, "")
+
+
+def _student_dates_result(request, professor, course, job_id, error):
+    from musai.web.app import templates
+
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get("student_dates") or {}
+    run = jobs.get(card["job"], owner=professor.email) if card.get("job") else None
+    if not error and (run is None or run["kind"] != "student_dates"):
+        raise HTTPException(404, "No such change.")
+    places = dict.fromkeys((row["cmid"], row["module"], row["activity"]) for row in card.get("rows") or [])
+    return templates.TemplateResponse(request, "content_student_dates_result.html",
+                                      {"course": course, "job_id": job_id, "job": run, "error": error,
+                                       "host": course_host(course), "places": list(places)},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/home/apply")
 def apply_home(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
     """Approve the chat's home page card: saved as the Home page saves it, then published (the pilot core)."""
@@ -1318,31 +1355,32 @@ def _routed(job_id, actor, prompt, memory):
     return kind
 
 
+def _contents(professor, course):
+    """`(what the course has, how many seconds ago it was read)`, from the copy when it is fresh."""
+    snapshot_key = _snapshot_key(professor, course)
+    cached = content_snapshots.get(snapshot_key)
+    if cached:
+        return cached["snapshot"], cached.get("age_s", 0)
+    snapshot, chooser = _read_course(professor, course)
+    content_snapshots.put(snapshot_key, snapshot, chooser)
+    return snapshot, 0
+
+
 def _answer(job_id, professor, course, params, memory, files):
     """A question: read-only tools, an answer turn in the chat, nothing written anywhere."""
     started = monotonic()
     trace(job_id, "answer_started", course_id=course.id, result={"route": course_reader.QUESTION},
           message="Looking it up…")
-    snapshot_key = _snapshot_key(professor, course)
-
-    def load_contents():
-        cached = content_snapshots.get(snapshot_key)
-        if cached:
-            return cached["snapshot"], cached.get("age_s", 0)
-        snapshot, chooser = _read_course(professor, course)
-        content_snapshots.put(snapshot_key, snapshot, chooser)
-        return snapshot, 0
-
     result = course_reader.answer(professor=professor, course=course, prompt=params["prompt"],
                                   lang=params.get("language") or "en", conversation=memory,
-                                  files=files, load_contents=load_contents)
+                                  files=files, load_contents=lambda: _contents(professor, course))
     trace(job_id, "answer_finished", ok=result["ok"], tools=(result.get("answer") or result).get("tools", []),
           sources=[source["id"] for source in (result.get("answer") or {}).get("sources", [])],
           elapsed_ms=round((monotonic() - started) * 1000))
     return result
 
 
-def _dates(job_id, professor, course, params, memory):
+def _dates(job_id, professor, course, params, memory, *, handed=False):
     """A date change: the plan's new windows in the chat, applied on the Dates page. Nothing is written."""
     started = monotonic()
     trace(job_id, "dates_started", course_id=course.id, result={"route": course_reader.DATES},
@@ -1353,8 +1391,30 @@ def _dates(job_id, professor, course, params, memory):
                                   review_url=f"/courses/{course.id}/cronograma?draft={job_id}",
                                   on_step=lambda message: trace(job_id, "dates_read", message=message),
                                   chat_job=job_id)
+    if result.get("some_students"):  # read as the group's, but it names only some students
+        return _student_dates(job_id, professor, course, params, memory, handed=True)
     trace(job_id, "dates_finished", ok=result["ok"], periods=(result.get("dates") or {}).get("periods", []),
           writable=(result.get("dates") or {}).get("writable"), elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
+def _student_dates(job_id, professor, course, params, memory, *, handed=False):
+    """Other dates, time or attempts for one student: a card, written in Moodle on Approve."""
+    from musai.assistant import course_student_dates
+
+    started = monotonic()
+    trace(job_id, "student_dates_started", course_id=course.id, result={"route": "student_dates"},
+          message="Reading the course…")
+    result = course_student_dates.propose(
+        professor=professor, course=course, prompt=params["prompt"], lang=params.get("language") or "en", conversation=memory,
+        chat_job=job_id, load_contents=lambda: _contents(professor, course),
+        on_step=lambda message: trace(job_id, "student_dates_read", message=message))
+    if result.get("everyone"):
+        if not handed:
+            return _dates(job_id, professor, course, params, memory)
+        raise content_agent.ReviewError("Say whether it is for the whole group or for one student, by name.")
+    trace(job_id, "student_dates_finished", ok=result["ok"], rows=len((result.get("student_dates") or {}).get("rows") or []),
+          elapsed_ms=round((monotonic() - started) * 1000))
     return result
 
 
@@ -1620,6 +1680,8 @@ def _propose(job_id, professor_id, params):
                 return _restore(job_id, professor, course, params)
             if kind == course_reader.PASSING:
                 return _passing(job_id, professor, course, params)
+            if kind == course_reader.STUDENT_DATES:
+                return _student_dates(job_id, professor, course, params, memory)
             if kind == course_reader.HOME:
                 return _home(job_id, professor, course, params, memory)
             if kind == course_reader.GRADING:

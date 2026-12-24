@@ -26,6 +26,8 @@ Moodle calls this an **override** (*anulación*): different settings for one stu
 
 ## In MUS+AI
 
-MUS+AI changes a quiz's dates, time limit and attempts for the **whole group**, not for one student. Use Moodle's override for one student.
+Say it in the **Course Assistant**: *"Give Juan Pérez another attempt on Quiz 2 until Friday"* or *"30 more minutes for María Soto on the exam"*. The card shows what that student has now and what they would have, and Moodle changes only when you approve. If the quiz already closed, say until when they can take it.
+
+Here **another attempt** is added to the ones the student has. Everyone else keeps the group's settings, and MUS+AI doesn't message anyone about it.
 
 Moodle's own guide: [Quiz overrides](https://docs.moodle.org/503/en/Quiz_overrides) · [Quiz settings](https://docs.moodle.org/405/en/Quiz_settings)

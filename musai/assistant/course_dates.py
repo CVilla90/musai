@@ -310,8 +310,6 @@ LAST_TERM = ("This course still has last term's dates. Say the first and last da
              "period and activity moves with them.")
 ENDS_BEFORE = ("Some periods would end before the new first day of classes. Say the first and last day of each "
                "period, and the course takes them.")
-SOME_STUDENTS = ("The dates here are for the whole group, so I didn't change anything. More time for one student is given in "
-                 "Moodle. Ask me how to give one student more time and I'll list the steps.")
 REPEAT_DATES = "I'm not sure I read those dates right. Please write them again with the year."
 
 
@@ -593,7 +591,7 @@ STALE = ("The course's dates changed since this chat proposal, so this page show
          "Ask in the chat again for a new proposal.")
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
-WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED, LAST_TERM, ENDS_BEFORE, SOME_STUDENTS, REPEAT_DATES,
+WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED, LAST_TERM, ENDS_BEFORE, REPEAT_DATES,
     "Move the course by at most one year at a time.", "**The message isn't ready.** {reason}",
     "Apply these dates first, and then ask for the message.",
     "**The last date change was not finished.** Your plan has the new dates, but Moodle still has other dates for:",
@@ -988,7 +986,7 @@ def interpret(*, prompt: str, current, definitions: list[dict], conversation: li
         if not isinstance(edits, dict):
             return None, result
         if singled_out(edits.pop("only_students", None), prompt):  # else one student's extra days went to everyone
-            return {"periods": [], "unclear": i18n.translate(SOME_STUDENTS, lang)}, result
+            return {"some_students": True}, result
         return this_coming(edits, prompt, current.starts, date.today()), result
 
     edits, result = ask()
@@ -1079,6 +1077,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
                 else agent.i18n_error(reason, lang)}
 
+    if edits.get("some_students"):  # `course_student_dates` takes it: here the dates are the whole group's
+        return {"some_students": True}
     tell = edits.pop("tell_students", False) is True and chat_job is not None
 
     def message_only():

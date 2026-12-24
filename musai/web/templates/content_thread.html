@@ -211,6 +211,7 @@
       {% endif %}
       {% else %}
       {% set local = result.gradebook or result.mapping %}
+      {% if result.student_dates and result.student_dates.job %}<div hx-get="/courses/{{ course.id }}/content-assistant/{{ job.id }}/student-dates/status" hx-trigger="load" hx-swap="outerHTML" class="sega-status"><p role="status">{{ t('Loading…') }}</p></div>{% endif %}
       {% if result.passing and result.passing.saved %}{% with error='', mark=result.passing.after %}{% include "content_passing_result.html" %}{% endwith %}{% endif %}
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}

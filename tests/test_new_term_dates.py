@@ -287,8 +287,7 @@ def test_one_students_extra_days_never_move_the_whole_group(monkeypatch):
                                       lang=lang)[0]
 
     change = {"periods": [], "activities": [{"activity": "7", "extend_days": 2}]}
-    refused = answered({**change, "only_students": "Ana"}, "es")
-    assert set(refused) == {"periods", "unclear"} and refused["periods"] == [] and "todo el grupo" in refused["unclear"]
+    assert answered({**change, "only_students": "Ana"}) == {"some_students": True}  # `course_student_dates` takes it from here
     assert answered(change) == change
 
 

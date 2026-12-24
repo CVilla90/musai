@@ -22,9 +22,12 @@ Courses page (**Save and refresh courses**) so they appear.
 
 - **Create**: tabs, quizzes, labels, forums, books, homework, check-in polls, pages and the
   other Moodle activities the Assistant lists.
-- **Show or hide** one activity or one tab.
-- **Remove** one activity, or one tab that is already empty.
+- **Show, hide, rename or move** activities and tabs, one or many at a time: *hide everything in Week 4 and move the
+  forum to Review*. The card lists each change before you approve.
+- **Remove** activities or tabs, one or many. It asks you twice, and deleting many offers a safety backup first.
 - **Change a quiz**: dates, time limit, attempts, its name, more questions, or its place in its tab.
+- **One student's dates**: more days, another attempt or more minutes only for them: *give Ana López two more days on
+  Homework 3*, *let Juan Pérez take Quiz 2 again until Friday*. The group's dates stay as they are.
 - **Back up** one activity to a Moodle file, or **restore** a quiz from a Moodle backup file
   (it arrives hidden).
 - **Move an activity to another period or category**, or say it does not count. This changes
@@ -39,7 +42,10 @@ Courses page (**Save and refresh courses**) so they appear.
   each category is worth.
 - **SEGA**: see how a period would look, check it against SEGA, and save it there. You confirm it in SEGA yourself.
 - **Messages**: read what students wrote to you in Moodle, or write to the group, some students, or the ones
-  missing an activity.
+  missing an activity. Now, or later: *on Monday at 8 remind everyone about the quiz*, or right after a date change:
+  *open Parcial 2 on January 25 and then tell my students*. A message for later waits in **Scheduled**, where you can cancel
+  it; it is sent from your computer, with MUS+AI open.
+- **The passing grade**: *this is a graduate course* changes it to 8; undergraduate courses use 7.
 - **Back up the course**, or **restore** a backup into it. A restore replaces what the course has, so it asks you
   to type a phrase and offers a safety backup first.
 - **The home page**: its links, text, topics, photo or color.

@@ -301,8 +301,8 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .partial-approval button { min-height: 2.75rem; border-radius: 2rem; }
 .partial-approval [role=status] { flex-basis: 100%; }
 .partial-approval .chat-grading-warning, .partial-result { padding: .8rem 1rem; border-radius: .9rem; }
-.partial-result:is([data-partials-saved],[data-weights-saved]) { background: var(--success-tint); color: var(--success); }
-.partial-result:is([data-partials-refused],[data-weights-refused],[data-message-refused]) { background: var(--danger-tint); color: var(--danger-deep); }
+.partial-result:is([data-partials-saved],[data-weights-saved],[data-passing-saved],[data-student-dates-result=done]) { background: var(--success-tint); color: var(--success); }
+.partial-result:is([data-partials-refused],[data-weights-refused],[data-message-refused],[data-passing-refused],[data-student-dates-result=failed],[data-student-dates-result=refused]) { background: var(--danger-tint); color: var(--danger-deep); }
 .chat .partial-result a { color: inherit; }
 .partial-result:focus-visible, .partial-approval [role=status]:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
 /* Compare changed categories and the share left for Default. */

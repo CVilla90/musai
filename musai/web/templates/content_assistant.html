@@ -80,6 +80,13 @@
         <ul class="content-attachments" data-content-attachments aria-label="{{ t('Attachments') }}" hidden></ul>
         {% endif %}
         <div class="content-composer-toolbar">
+          {% if chat_actions %}
+          <details class="content-options chat-actions-menu">
+            <summary title="{{ t('Actions that work without AI') }}" aria-label="{{ t('Actions') }}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>{{ t('Actions') }}</span></summary>
+            <div class="card-flat content-option-panel">{% include "content_actions.html" %}
+              <p class="text-xs text-muted">{{ t("These don't use your AI allowance.") }}</p></div>
+          </details>
+          {% endif %}
           {% if content_authoring %}
           <label class="btn btn-ghost content-attach min-h-11" title="{{ t('Attach pictures or files') }}">
             <input type="file" name="files" multiple class="sr-only" data-content-attach
@@ -161,15 +168,6 @@
           </div>
         </details>
         {% endif %}
-        <details class="content-options">
-          <summary class="text-sm font-medium text-ink-soft">{{ t('Update the Gradebook') }}</summary>
-          <div class="card-flat content-option-panel space-y-3">
-            <p class="text-sm text-muted">{{ t('Upload a workbook or ask to add an activity and record marks for this group.') }}</p>
-            <a href="/courses/{{ course.id }}/grades/upload" class="btn btn-ghost">{{ t('Upload Gradebook workbook') }}</a>
-            <p class="text-xs text-muted">{{ t('Example Gradebook request') }}</p>
-            <code class="block text-xs break-words">{{ t('Gradebook: activity: Cultural event; period: Partial 1; category: Default; bonus: 1; 123456=100') }}</code>
-          </div>
-        </details>
         <span role="status" class="text-sm text-muted" data-content-submitting hidden>
           <span class="spin inline-block align-middle" aria-hidden="true"></span>
           {{ t('Preparing your proposal…') }}
@@ -211,7 +209,9 @@
     {% endif %}
   </div>
   <p id="content-announcement" class="sr-only" aria-live="polite"></p>
-  <template id="chat-pending-template">
+  <template id="chat-form-template"><li class="chat-turn chat-form-turn chat-enter"><div class="chat-reply content-exchange">
+  <div class="card content-status-card p-4 sm:p-5" data-chat-form-place></div></div></li></template>
+<template id="chat-pending-template">
     <li class="chat-turn chat-turn--current chat-enter">
       <div class="chat-bubble chat-bubble--user">
         <img class="chat-bubble-picture" alt="{{ t('Your picture') }}" hidden>
@@ -997,9 +997,153 @@
             previous.replaceWith(outcome);
           }
         }
+        showAiState(card);
+        openFirst(card);
         announce(card.hasAttribute('data-answer') ? root.querySelector('[data-answer-ready]').textContent :
           card.querySelector('h3')?.textContent.trim());
       };
+      // ── the actions that need no AI: a form in the chat, and then the usual card ──
+      const badge = document.querySelector('[data-ai-off-badge]');
+      // The label at the top right follows the last request, without waiting for the next page.
+      const showAiState = (card) => {
+        if (!badge || !card.closest('.chat-turn--current') || card.dataset.statusUrl) return;
+        const off = card.querySelector('template[data-ai-off]');
+        if (off || badge.childElementCount) badge.innerHTML = off ? off.innerHTML : '';
+      };
+      const follow = (form) => {
+        const now = [...form.querySelectorAll('.chat-form-choices :checked')].map(choice => choice.value);
+        form.querySelectorAll('[data-when]').forEach(part => { part.hidden = !part.dataset.when.split(' ').some(when => now.includes(when)); });
+        const option = [...form.querySelectorAll('select[name=period],select[name=activity]')]
+          .find(select => !select.closest('[hidden]'))?.selectedOptions[0];
+        const day = form.elements.day;
+        if (option?.dataset.day && day && day.dataset.from !== option.value) {
+          day.dataset.from = option.value;
+          day.value = option.dataset.day;
+          form.elements.time.value = option.dataset.time;
+        }
+        const line = form.querySelector('[data-now-line]');
+        if (line) {
+          line.hidden = !option?.dataset.now;
+          line.textContent = line.dataset.text.replace('%s', option?.dataset.now || '');
+        }
+        const inside = form.querySelector('[data-count-line]');
+        if (inside && !inside.hidden) {
+          inside.hidden = !Number(option?.dataset.count);
+          inside.textContent = inside.dataset.text.replace('%s', option?.dataset.count || '');
+        }
+      };
+      // A name written in full in the request is chosen in its list. Dates and amounts are never read from the words.
+      const plain = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/\bpartial\b/g, 'parcial')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const choose = (opened, words) => {
+        const said = ` ${plain(words)} `;
+        const name = option => plain(option.dataset.name || option.textContent);
+        for (const select of opened.querySelectorAll('select')) {
+          const found = [...select.options].filter(option => said.includes(` ${name(option)} `))
+            .sort((one, other) => name(other).length - name(one).length);
+          if (!found.length || !found.every(option => name(found[0]).includes(name(option)))
+              || found.filter(option => name(option) === name(found[0])).length > 1) continue;
+          select.value = found[0].value;
+          const scope = opened.querySelector(`:is([name=scope][value="${select.name}"], [name=who][value="${select.name}s"])`);
+          if (scope) scope.checked = true;
+        }
+        const quoted = /["“«]([^"“”«»]+)["”»]/.exec(words);  // a message they wrote in quotes, as they wrote it
+        if (quoted && opened.elements.text) opened.elements.text.value = quoted[1].trim();
+        if (/^ (show|unhide|muestra) /.test(said)) opened.querySelector('[name=to][value=show]')?.click();
+      };
+      const openForm = async (action, place, focus = true) => {
+        const mine = place.dataset.opening = String(Date.now()) + action;
+        const wait = document.getElementById('chat-pending-template').content.querySelector('.chat-thinking').cloneNode(true);
+        place.replaceChildren(wait);
+        try {
+          const response = await fetch(form.action.replace(/propose$/, 'form/' + action), {cache: 'no-store'});
+          if (response.redirected) return location.assign(response.url);
+          if (!response.ok) throw new Error();
+          const html = await response.text();
+          if (place.dataset.opening !== mine || !place.isConnected) return;
+          place.innerHTML = html;
+          const opened = place.querySelector('[data-chat-form]');
+          if (place.dataset.words) choose(opened, place.dataset.words);
+          follow(opened);
+          if (!focus) return;
+          if (opened.hasAttribute('data-at-once')) return opened.requestSubmit();  // nothing to fill in: straight to its card
+          reveal(place.closest('.chat-turn'));
+          opened.querySelector('h3').focus({preventScroll: true});
+        } catch {
+          if (place.dataset.opening === mine) showError(place, genericError);
+        }
+      };
+      const openFirst = (card) => {
+        const place = card.querySelector('[data-chat-form-place][data-first]');
+        if (!place) return;
+        const action = place.dataset.first;
+        place.removeAttribute('data-first');
+        openForm(action, place, false);
+      };
+      const closeForm = (source) => {
+        const off = source.closest('[data-chat-off]');
+        if (off) {
+          off.querySelector('[data-chat-form-place]').replaceChildren();
+          off.querySelector('[data-chat-off-list]').hidden = false;
+        } else {
+          source.closest('.chat-turn').remove();
+          if (!thread.children.length) setTalking(false);
+        }
+      };
+      root.addEventListener('click', event => {
+        const pick = event.target.closest('[data-chat-action]');
+        if (pick) {
+          const off = pick.closest('[data-chat-off]');
+          if (off) {
+            off.querySelector('[data-chat-off-list]').hidden = true;
+            return openForm(pick.dataset.chatAction, off.querySelector('[data-chat-form-place]'));
+          }
+          pick.closest('details').open = false;
+          thread.querySelector('.chat-form-turn')?.remove();
+          const turn = document.getElementById('chat-form-template').content.firstElementChild.cloneNode(true);
+          thread.append(turn);
+          setTalking(true);
+          reveal(turn);
+          return openForm(pick.dataset.chatAction, turn.querySelector('[data-chat-form-place]'));
+        }
+        if (event.target.closest('[data-chat-form-back]')) {
+          const source = event.target.closest('[data-chat-form]');
+          const list = source.closest('[data-chat-off]')?.querySelector('[data-chat-off-list]');
+          closeForm(source);
+          (list?.querySelector('button') || prompt).focus();
+        }
+      });
+      root.addEventListener('change', event => {
+        const changed = event.target.closest('[data-chat-form]');
+        if (changed) follow(changed);
+      });
+      async function sendForm(event) {
+        const source = event.target;
+        const data = new FormData(source);
+        if (newField.value) data.set('new_conversation', newField.value);
+        const button = source.querySelector('[type=submit]');
+        const note = source.querySelector('[data-chat-form-note]');
+        button.disabled = true;
+        note.hidden = true;
+        try {
+          const html = await post(source.action, data);
+          if (html === null) return;
+          newField.value = '';
+          try { sessionStorage.removeItem(courseKey); } catch {}
+          const turn = document.getElementById('chat-pending-template').content.firstElementChild.cloneNode(true);
+          thread.querySelector('.chat-turn--current')?.classList.remove('chat-turn--current');
+          retire(document.getElementById('content-proposal'));
+          closeForm(source);
+          thread.append(turn);
+          setTalking(true);
+          placeCard(turn.querySelector('.chat-reply'), html);
+          reveal(turn);
+        } catch (error) {
+          button.disabled = false;
+          note.textContent = error.message || genericError;
+          note.hidden = false;
+        }
+      }
       const placeCard = (reply, html) => {
         const fragment = document.createElement('template');
         fragment.innerHTML = html;
@@ -1146,16 +1290,24 @@
       // Registered before the page's other submit listeners, so a handled form stops here.
       document.addEventListener('submit', (event) => {
         const target = event.target;
-        const handled = target === form || (target.method === 'post' && !target.matches('[data-syllabus-edit]') && !target.matches(cardRequests)
+        const chosen = target.matches('[data-chat-form]');
+        const handled = target === form || chosen || (target.method === 'post' && !target.matches('[data-syllabus-edit]') && !target.matches(cardRequests)
           && target.closest('#content-thread .chat-reply'));
         if (!handled || !window.fetch || event.defaultPrevented) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         const running = document.getElementById('content-proposal')?.dataset.statusUrl;
-        if (sending || (target === form && submit.disabled) || (running && !target.closest('#content-proposal'))) return;
+        if (sending || (target === form && submit.disabled) || (running && !target.closest('#content-proposal'))) {
+          if (chosen) {
+            const note = target.querySelector('[data-chat-form-note]');
+            note.textContent = {{ t('MUS+AI is still working on your last request. Wait for it to finish.') | tojson }};
+            note.hidden = false;
+          }
+          return;
+        }
         sending = true;
         syncSubmit();
-        (target === form ? send(event) : act(event)).finally(() => { sending = false; syncSubmit(); });
+        (target === form ? send(event) : chosen ? sendForm(event) : act(event)).finally(() => { sending = false; syncSubmit(); });
       });
       if (thread.children.length && !location.hash.startsWith('#syllabus-task-')) {
         requestAnimationFrame(() => {
@@ -1176,6 +1328,13 @@
         panel.querySelector('summary').focus();
       });
       // A write makes the server drop its copy of the course: read it again for the next request.
+      const menu = document.querySelector('.chat-actions-menu');
+      menu?.addEventListener('toggle', () => {  // never under the header, whatever the window's height
+        const top = document.querySelector('.workspace-bar')?.getBoundingClientRect().bottom || 0;
+        if (menu.open) menu.querySelector('.content-option-panel').style.maxHeight = `${menu.getBoundingClientRect().top - top - 16}px`;
+      });
+      const first = document.getElementById('content-proposal');
+      if (first && !first.dataset.statusUrl) openFirst(first);
       const rewarm = () => { warmedAt = 0; warm(); };
       return {announceCard, rewarm, closeShortcuts: () => { if (empty.hidden) setShortcuts(false); }};
     })();

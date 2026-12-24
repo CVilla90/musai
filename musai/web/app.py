@@ -205,6 +205,31 @@ def usage_meter(request: Request):
 
 
 templates.env.globals["usage_meter"] = usage_meter
+
+
+def ai_off(request: Request) -> dict | None:
+    """`{"reason", "label", "why"}` when the AI can't be used now, for the label at the top right. Like the meter, it
+    never raises, and it only looks at what this computer knows."""
+    cached = getattr(request.state, "_ai_off", ...)
+    if cached is not ...:
+        return cached
+    off = None
+    try:
+        if auth_mod.current_user(request):
+            from musai.ai import budget, gemini, refusals
+
+            with Session(engine) as sess:
+                prof = current_professor(request, sess)
+                reason = gemini.known_stop() or budget.used_up(sess, prof.email, is_admin=prof.is_admin)
+            if reason in refusals.SHORT:
+                off = {"reason": reason, "label": refusals.SHORT[reason], "why": refusals.EXPLAINED[reason]}
+    except Exception:                                            # noqa: BLE001
+        off = None
+    request.state._ai_off = off
+    return off
+
+
+templates.env.globals["ai_off"] = ai_off
 templates.env.globals["desktop_app"] = paths.MODE == paths.DESKTOP
 templates.env.globals["cloud_app"] = paths.MODE == paths.CLOUD
 

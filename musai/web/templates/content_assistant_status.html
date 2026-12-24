@@ -1,5 +1,5 @@
 {% from "content_thread.html" import answer_body, dates_review, expired, inbox_review, sega_review with context %}
-{% from "chrome.html" import asterisk %}
+{% from "chrome.html" import ai_off_badge, asterisk with context %}
 {% from "content_questions.html" import review_questions with context %}
 {% set result = content_job.result %}
 {% set moodle_origin = 'https://' ~ result.moodle_host if result.moodle_host else content_origin %}
@@ -60,7 +60,7 @@
 {% set backup = proposal and proposal.actions and proposal.actions[0].kind == 'backup_activity' %}
 {% set formats = {'topics': t('Custom sections (Topics)'), 'weeks': t('Weekly sections'),
     'onetopic': t('One topic per tab'), 'tiles': t('Tiles')} %}
-{% set state = 'paused' if result.paused and not content_job.running else 'error' if content_job.stale or (not content_job.running and not result.ok)
+{% set state = 'off' if result.ai_off and not content_job.running else 'paused' if result.paused and not content_job.running else 'error' if content_job.stale or (not content_job.running and not result.ok)
               else 'working' if content_job.running else 'success' if result.completed else 'review' %}
 {% set reviewing = actions and not result.decision and state == 'review' %}
 {% set answer = state == 'review' and proposal and not proposal.actions and not result.syllabus_plan_id %}
@@ -103,6 +103,9 @@
     {% if content_job.running and not content_job.stale %}
     data-status-url="{{ assistant_url }}/{{ content_job.id }}" aria-busy="true"
     {% endif %}>
+  {# Whether the AI can be used now, for the label at the top right: any finished reply keeps it current. #}
+  {% set off = ai_off(request) or ({'reason': result.ai_off, 'label': ai_off_labels[result.ai_off], 'why': result.error} if result.ai_off) %}
+  {% if off and not content_job.running %}<template data-ai-off>{{ ai_off_badge(off) }}</template>{% endif %}
   {% if result.syllabus_plan_id %}
   <a class="mb-3 inline-block text-sm underline" href="/courses/{{ course.id }}/workspace/content?plan={{ result.syllabus_plan_id }}#syllabus-workflow">
     {{ t('Back to syllabus checklist') }}
@@ -143,6 +146,14 @@
     <h3 id="content-proposal-title" class="font-semibold">{{ t('MUS+AI restarted during this request') }}</h3>
     <p class="mt-2 text-sm">{{ t('{done} of {total} steps were verified before it stopped. Continue checks Moodle first.',
         done=result.completed | length, total=actions | length) }}</p>
+  </div>
+  {% elif result.ai_off %}
+  {# The AI can't be used now: the form its words suggest opens here, or the list of what works without it. #}
+  <h3 id="content-proposal-title" class="sr-only">{{ t(off.label) }}</h3>
+  <div class="chat-off" data-chat-off>
+    <p role="status">{% if result.ai_off in ('daily_requests', 'daily_tokens') %}{{ t(ai_off_labels[result.ai_off]) }}.{% else %}{{ msg(result.error) }}{% endif %}{% if chat_actions %} {{ t('You can do this without AI:') if result.form in chat_actions else t('This still works without AI:') }}{% endif %}</p>
+    <div data-chat-form-place{% if result.form in chat_actions %} data-first="{{ result.form }}" data-words="{{ content_job.params.prompt }}"{% endif %}></div>
+    <div data-chat-off-list{% if result.form in chat_actions %} hidden{% endif %}>{% include "content_actions.html" %}</div>
   </div>
   {% elif not result.ok %}
   <div role="alert">

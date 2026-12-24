@@ -141,7 +141,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         return turn(i18n.translate("Import this course's activities first.", lang),
                     "Could not map activities, none imported yet: " + prompt)
     if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+        return agent.refused(why, lang)
 
     started = time.monotonic()
     result = generate(system=mapping_prompt.SYSTEM, profile=mapping_prompt.PROFILE,
@@ -156,8 +156,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         sess.commit()
     if not result.ok:
         reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
+        return agent.refused(reason, lang)
     try:
         proposal = mapping_prompt.validated(result.text, state)
     except MappingError as exc:

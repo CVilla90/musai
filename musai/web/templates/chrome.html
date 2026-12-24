@@ -2,9 +2,19 @@
 {# Where people write about the terms and their data. The owner chose to publish it (December 23, 2026). #}
 {% set founder_email = "cavilla@uach.mx" %}
 
-{% macro usage_badge() -%}
+{# The AI can't be used now: what the label at the top right says instead of the usage left. `off` is `app.ai_off`. #}
+{% macro ai_off_badge(off) -%}
+  <a href="/settings?tab=usage" class="chip chip-ai-off {{ 'chip-empty' if off.reason == 'credit_used_up' else 'chip-warning' }} hover:opacity-80 transition" title="{{ t(off.why) }}">
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4.500M12 17h.01M10.300 3.900 2.200 18a2 2 0 0 0 1.700 3h16.200a2 2 0 0 0 1.700-3L13.700 3.900a2 2 0 0 0-3.400 0Z"/></svg>
+    <span>{{ t(off.label) }}</span>
+  </a>
+{%- endmacro %}
+
+{% macro usage_badge(warn=true) -%}
   {% set meter = usage_meter(request) %}
-  {% if meter %}
+  {% set off = ai_off(request) if warn %}
+  {% if off %}{{ ai_off_badge(off) }}
+  {% elif meter %}
   {# Green, then yellow, red and black as the one-time pilot usage runs down. No amounts:
      the owner decided professors see a share, not dollars (December 13, 2026). #}
   <a href="/settings?tab=usage" class="chip {{ 'chip-empty' if meter.state == 'empty' else 'chip-danger' if meter.state == 'low' else 'chip-warning' if meter.pct_left < 25 else 'chip-ok' }} hover:opacity-80 transition"

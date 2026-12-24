@@ -70,6 +70,8 @@ def outcome(status: str, result: dict) -> tuple[str, str] | None:
     """`(kind, how it ended)` of one finished chat request, from what its card already keeps."""
     if status not in ("done", "failed"):
         return None
+    if result.get("ai_off"):
+        return None  # the AI was stopped: what the professor did next is its own request
     proposal, kind = result.get("proposal") or {}, result.get("route") or "change"
     if kind not in KINDS:
         kind = "change"

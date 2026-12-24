@@ -309,6 +309,19 @@ def stopped() -> str:
     return _access()[2]
 
 
+def known_stop() -> str:
+    """The same from what this computer already knows, without asking anyone: for a page that must open at once."""
+    from musai import switches
+
+    if not switches.on(switches.AI):
+        return "paused"
+    if settings.gemini_api_key or paths.MODE != paths.DESKTOP:
+        return ""
+    from musai.desktop import account
+
+    return account.NO_AI.get(account.status(), "")
+
+
 def _client(genai, types, profile: Profile):
     """(client, reason there is none). The professor's own key goes straight to Google; without one,
     the desktop app calls the cloud's relay."""

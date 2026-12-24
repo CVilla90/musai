@@ -10,7 +10,6 @@ from __future__ import annotations
 import hmac
 import json
 import re
-import time
 from datetime import datetime, timedelta
 
 from musai.ai.gemini import Profile
@@ -291,14 +290,12 @@ def _notes(sess, course, rows: list[dict], answer: dict, now: datetime, lang: st
 # ── the planner ──────────────────────────────────────────────────────────────
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int, load_contents,
-            on_step=lambda message: None) -> dict:
-    """One turn: a card to approve, or a question. `{"everyone": True}` when it is a change for the whole group."""
+            on_step=lambda message: None, given: dict | None = None) -> dict:
+    """One turn: a card to approve, or a question. `given` is a form's answer (`course_forms`). `{"everyone": True}` when it is a change for the whole group."""
     from sqlmodel import Session, select
 
-    from musai import access, i18n, metering
-    from musai.ai import budget as bud
-    from musai.ai.gemini import generate
-    from musai.assistant import agent
+    from musai import i18n
+    from musai.assistant import asking
     from musai.automation.credentials import resolve_for_professor
     from musai.coursebuild import content_moodle
     from musai.coursedates.scheduled_grading import local_time
@@ -322,35 +319,20 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     listed = {str(item["id"]): item for item in snapshot.get("activities", []) if item["module"] in MODULES}
     if not listed:
         return turn(i18n.translate(NO_ACTIVITIES, lang), "Said there are no assignments or quizzes: " + prompt)
-    actor, is_admin = professor.email, access.is_owner(professor.email)
-    with Session(engine) as sess:
-        allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
-        sess.commit()
-    if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
-    started, now = time.monotonic(), datetime.fromisoformat(local_time(datetime.utcnow()))
-    result = generate(system=SYSTEM, profile=PROFILE, response_schema=_schema(list(listed)), contents=json.dumps({
-        "request": prompt[:2000], "today": now.strftime("%A %Y-%m-%d %H:%M"), "language": "Spanish" if lang == "es" else "English",
-        "activities": [{"id": key, "name": item["name"], "type": "quiz" if item["module"] == "quiz" else "assignment",
-                        "tab": tabs.get(item.get("section"))} for key, item in listed.items()],
-        "conversation": (conversation or [])[-4:]}, ensure_ascii=False))
-    with Session(engine) as sess:
-        bud.record(sess, actor, result)
-        metering.record(sess, actor, PROFILE.name, seconds=time.monotonic() - started,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model or "")
-        sess.commit()
-    if not result.ok:
-        reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES else agent.i18n_error(reason, lang)}
-    try:
-        answer = json.loads(result.text)
-    except ValueError:
-        answer = {}
-    answer = answer if isinstance(answer, dict) else {}
+    now = datetime.fromisoformat(local_time(datetime.utcnow()))
+    answer, failed = (given, {}) if given is not None else asking.ask(
+        professor=professor, lang=lang, system=SYSTEM, profile=PROFILE, schema=_schema(list(listed)), action=PROFILE.name,
+        contents=json.dumps({
+            "request": prompt[:2000], "today": now.strftime("%A %Y-%m-%d %H:%M"), "language": "Spanish" if lang == "es" else "English",
+            "activities": [{"id": key, "name": item["name"], "type": "quiz" if item["module"] == "quiz" else "assignment",
+                            "tab": tabs.get(item.get("section"))} for key, item in listed.items()],
+            "conversation": (conversation or [])[-4:]}, ensure_ascii=False))
+    if failed:
+        return failed
     said = _fold(prompt + " " + json.dumps(conversation or [], ensure_ascii=False))
-    named = [name for name in answer.get("students") or [] if isinstance(name, str) and name.strip() and _fold(name) in said]
+    # Gemini may only name someone the professor named. A form sends the student's ID, from its own list.
+    named = [name for name in answer.get("students") or [] if isinstance(name, str) and name.strip()
+             and (given is not None or _fold(name) in said)]
     if answer.get("everyone") is True and not named:
         return {"everyone": True}
     try:

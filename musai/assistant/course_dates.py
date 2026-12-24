@@ -1006,12 +1006,12 @@ def interpret(*, prompt: str, current, definitions: list[dict], conversation: li
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], review_url: str,
-            on_step=None, chat_job: int | None = None) -> dict:
+            on_step=None, chat_job: int | None = None, given: dict | None = None) -> dict:
     """One dates turn for the chat. The job result shape of an answer turn, plus `dates`.
 
     `answer.review_url` opens the Dates page with these edits in Preview; the edits ride in
     `dates.edits` and are applied again there, as long as the plan is still the one they were
-    planned on (`dates.base`).
+    planned on (`dates.base`). `given` is a form's answer (`course_forms`): the same edits, without Gemini.
     """
     from sqlmodel import Session
 
@@ -1048,13 +1048,14 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         if first:
             return first
     actor, is_admin = professor.email, access.is_owner(professor.email)
-    with Session(engine, expire_on_commit=False) as sess:
-        allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
-        sess.commit()
-    if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+    if given is None:
+        with Session(engine, expire_on_commit=False) as sess:
+            allowed, why = bud.check(sess, actor, is_admin=is_admin)
+            if allowed:
+                allowed, why = metering.check(sess, actor, is_admin=is_admin)
+            sess.commit()
+        if not allowed:
+            return agent.refused(why, lang)
     # `on_step` is the chat job's progress: only a chat turn reads Moodle (a minute or two).
     moodle_read, read_error = _read_moodle_first(professor, course, on_step) if on_step else ("", "")
     with Session(engine, expire_on_commit=False) as sess:
@@ -1063,18 +1064,20 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     saved = source == "saved"
     moodle_read = moodle_read if source == "moodle" else ""
 
-    started = time.monotonic()
-    edits, result = interpret(prompt=prompt, current=current, definitions=definitions, conversation=conversation,
-                              lang=lang, dated=dated)
-    with Session(engine) as sess:
-        bud.record(sess, actor, result)
-        metering.record(sess, actor, "assistant_dates", seconds=time.monotonic() - started,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model or "")
-        sess.commit()
-    if edits is None:
-        reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
+    if given is not None:
+        edits = dict(given)
+    else:
+        started = time.monotonic()
+        edits, result = interpret(prompt=prompt, current=current, definitions=definitions, conversation=conversation,
+                                  lang=lang, dated=dated)
+        with Session(engine) as sess:
+            bud.record(sess, actor, result)
+            metering.record(sess, actor, "assistant_dates", seconds=time.monotonic() - started,
+                            tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model or "")
+            sess.commit()
+        if edits is None:
+            reason = result.reason or "error"
+            return agent.refused(reason, lang)
 
     if edits.get("some_students"):  # `course_student_dates` takes it: here the dates are the whole group's
         return {"some_students": True}

@@ -678,7 +678,7 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
         mark = passing.mark(sess, course)
         semester = term.name if term else ""
     if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+        return agent.refused(why, lang)
 
     system = agent.system_for(lang) + COURSE_NOTE.format(course_id=course.id,
         course=f"{course.subject} · {course.moodle_fullname or course.group_code}", group=course.group_code,
@@ -704,8 +704,7 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
         if reason == "empty" and result.last_tool_result:
             text = f"{result.last_tool_result}\n\n({agent._say('empty', lang)})"
         else:
-            return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                    else agent.i18n_error(reason, lang), "tools": result.tools}
+            return agent.refused(reason, lang) | {"tools": result.tools}
     return {
         "ok": True,
         "answer": {"text": text, "sources": sources, "tools": result.tools, **({"charts": charts} if charts else {})},

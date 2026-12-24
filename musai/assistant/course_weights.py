@@ -13,7 +13,6 @@ from decimal import Decimal, DecimalException
 import hashlib
 import hmac
 import json
-import time
 
 from musai.ai.gemini import Profile
 from musai.assistant import course_mapping
@@ -288,14 +287,13 @@ def _memo(card: dict) -> str:
 
 # ── the turn ──────────────────────────────────────────────────────────────────
 
-def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int) -> dict:
-    """One weights turn: a card to approve, or a question. Nothing is saved here."""
+def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int,
+            given: dict | None = None) -> dict:
+    """One weights turn: a card to approve, or a question. Nothing is saved here. `given` is a form's answer (`course_forms`)."""
     from sqlmodel import Session
 
-    from musai import access, i18n, metering
-    from musai.ai import budget as bud
-    from musai.ai.gemini import generate
-    from musai.assistant import agent
+    from musai import i18n
+    from musai.assistant import asking
     from musai.grading import weights
     from musai.moodle_spaces import dates_and_gradebook
 
@@ -314,34 +312,14 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                       if key not in (weights.DEFAULT, weights.UNASSIGNED)}
     if not periods:
         return turn(i18n.translate(NO_PERIODS, lang), "Said the course has no grading periods: " + prompt)
-    actor, is_admin = professor.email, access.is_owner(professor.email)
-    with Session(engine) as sess:
-        allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
-        sess.commit()
-    if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
-    started = time.monotonic()
-    contents = json.dumps({"request": prompt[:2000], "language": "Spanish" if lang == "es" else "English",
-                           "periods": shown, "categories": [{"key": k, "name": n} for k, n in categories.items()],
-                           "conversation": (conversation or [])[-4:]}, ensure_ascii=False)
-    result = generate(system=SYSTEM, profile=PROFILE, response_schema=_schema(list(periods), list(categories)),
-                      contents=contents)
-    with Session(engine) as sess:
-        bud.record(sess, actor, result)
-        metering.record(sess, actor, "weights_chat", seconds=time.monotonic() - started,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model or "")
-        sess.commit()
-    if not result.ok:
-        reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
-    try:
-        answer = json.loads(result.text)
-    except ValueError:
-        answer = {}
-    answer = answer if isinstance(answer, dict) else {}
+    answer, failed = (given, {}) if given is not None else asking.ask(
+        professor=professor, lang=lang, system=SYSTEM, profile=PROFILE, schema=_schema(list(periods), list(categories)),
+        action="weights_chat", contents=json.dumps({
+            "request": prompt[:2000], "language": "Spanish" if lang == "es" else "English", "periods": shown,
+            "categories": [{"key": k, "name": n} for k, n in categories.items()], "conversation": (conversation or [])[-4:]},
+            ensure_ascii=False))
+    if failed:
+        return failed
     try:
         with Session(engine, expire_on_commit=False) as sess:
             card = plan(sess, course, answer, periods=periods)

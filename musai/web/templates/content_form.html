@@ -1,0 +1,90 @@
+{# One action's form in the chat (`musai/assistant/course_forms.py`). It gives the answer the AI would have given, so what
+   follows is the usual card. Loaded by `GET /content-assistant/form/<action>`. #}
+{% macro choose(name, label, rows, first=none) %}
+<label class="chat-form-field" data-for="{{ name }}"><span>{{ label }}</span>
+  <select name="{{ name }}">
+    {% if first %}<option value="{{ first[0] }}">{{ first[1] }}</option>{% endif %}
+    {% for row in rows %}<option value="{{ row.id }}"{% if row.now %} data-now="{{ row.now | short_moment }}" data-day="{{ row.now[:10] }}" data-time="{{ row.now[11:] }}"{% endif %}{% if row.count is defined %} data-count="{{ row.count }}"{% endif %}>{{ row.name }}</option>{% endfor %}
+  </select></label>
+{% endmacro %}
+{% macro moment() %}
+<label class="chat-form-field" data-for="day"><span>{{ t('Closes on') }}</span><input type="date" name="day"></label>
+<label class="chat-form-field" data-for="time"><span>{{ t('At') }}</span><input type="time" name="time" value="23:59"></label>
+{% endmacro %}
+{% macro choices(name, rows) %}
+<div class="chat-form-choices" role="radiogroup">
+  {% for value, label in rows %}<label><input type="radio" name="{{ name }}" value="{{ value }}" {% if loop.first %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+</div>
+{% endmacro %}
+<form class="chat-form" method="post" action="{{ assistant_url }}/form/{{ action }}" data-chat-form="{{ action }}"{% if action == 'backup' and not error %} data-at-once{% endif %} aria-labelledby="chat-form-title-{{ action }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3 id="chat-form-title-{{ action }}" tabindex="-1">{{ t(chat_action_labels[action]) }}</h3>
+  {% if error %}<p role="alert">{{ msg(error) }}</p>
+  {% elif action == 'dates' %}
+  {{ choices('scope', [('period', t('A partial'))] + ([('activity', t('One activity'))] if lists.activities else []) + [('course', t('The whole course'))]) }}
+  <div class="chat-form-row" data-when="period activity">
+    <div data-when="period">{{ choose('period', t('Partial'), lists.periods) }}</div>
+    {% if lists.activities %}<div data-when="activity">{{ choose('activity', t('Activity'), lists.activities) }}</div>{% endif %}
+    {{ moment() }}
+  </div>
+  <div class="chat-form-row" data-when="course">
+    <label class="chat-form-field"><span>{{ t('How many days') }}</span><input name="days" type="number" inputmode="numeric" min="1" max="366" value="7"></label>
+    <label class="chat-form-field"><span>{{ t('Which way') }}</span>
+      <select name="direction"><option value="later">{{ t('Later') }}</option><option value="earlier">{{ t('Earlier') }}</option></select></label>
+  </div>
+  <p class="chat-form-now" data-when="period activity"><span data-now-line data-text="{{ t('Now it closes: {when}.', when='%s') }}" hidden></span>
+    <span data-count-line data-when="period" data-text="{{ t('Its activities move with it: {count}.', count='%s') }}" hidden></span></p>
+  <p class="chat-form-now" data-when="course">{{ t('Every date of the course moves by the same number of days.') }}</p>
+  {% elif action == 'student-dates' %}
+  <div class="chat-form-row">
+    {{ choose('student', t('Student'), lists.students) }}
+    {{ choose('activity', t('Activity'), lists.activities) }}
+  </div>
+  {{ choices('change', [('extra_days', t('More days')), ('closes', t('A new date')), ('extra_attempts', t('More attempts')), ('extra_minutes', t('More minutes'))]) }}
+  <div class="chat-form-row" data-when="extra_days extra_attempts extra_minutes">
+    <label class="chat-form-field"><span>{{ t('How many') }}</span><input name="count" type="number" inputmode="numeric" min="1" max="366" value="1"></label>
+  </div>
+  <div class="chat-form-row" data-when="closes">{{ moment() }}</div>
+  {% elif action == 'gradebook' %}
+  <p>{{ t('MUS+AI reads the students and grades again from Moodle. It changes nothing there.') }}</p>
+  {% elif action == 'partial' %}
+  <div class="chat-form-row">{{ choose('period', t('Partial'), lists.periods) }}</div>
+  {% elif action == 'weights' %}
+  <div class="chat-form-row">
+    {{ choose('period', t('Partial'), lists.periods, first=('every', t('Every partial')) if lists.periods | length > 1 else none) }}
+    {{ choose('category', t('Category'), lists.categories) }}
+    <label class="chat-form-field"><span>{{ t('Worth (%)') }}</span><input name="percent" inputmode="decimal" autocomplete="off"></label>
+  </div>
+  {% elif action == 'message' %}
+  {{ choices('who', [('all', t('The whole group'))] + ([('missing', t("Who hasn't turned in…"))] if lists.activities else []) + [('students', t('One student'))]) }}
+  {% if lists.activities %}<div class="chat-form-row" data-when="missing">{{ choose('activity', t('Activity'), lists.activities) }}</div>{% endif %}
+  <div class="chat-form-row" data-when="students">{{ choose('student', t('Student'), lists.students) }}</div>
+  <label class="chat-form-field"><span>{{ t('Message') }}</span><textarea name="text" rows="4" maxlength="2000"></textarea></label>
+  {{ choices('send', [('now', t('Now')), ('later', t('On another day'))]) }}
+  <div class="chat-form-row" data-when="later">
+    <label class="chat-form-field"><span>{{ t('Day') }}</span><input type="date" name="day"></label>
+    <label class="chat-form-field"><span>{{ t('At') }}</span><input type="time" name="time" value="08:00"></label>
+  </div>
+  {% elif action == 'visibility' %}
+  {{ choices('to', [('hide', t('Hide from students')), ('show', t('Show to students'))]) }}
+  <div class="chat-form-row">
+    <label class="chat-form-field"><span>{{ t('Tab or activity') }}</span>
+      <select name="item">
+        {% for tab in lists.tabs %}
+        <optgroup label="{{ tab.name }}">
+          <option value="{{ tab.id }}" data-name="{{ tab.name }}">{{ t('The whole tab') }}{% if not tab.visible %} · {{ t('hidden') }}{% endif %}</option>
+          {% for row in tab['items'] %}<option value="{{ row.id }}" data-name="{{ row.name }}">{{ row.name }}{% if not row.visible %} · {{ t('hidden') }}{% endif %}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select></label>
+  </div>
+  {% elif action == 'backup' %}
+  <p>{{ t('MUS+AI makes a backup of the whole course and keeps it on this computer.') }}</p>
+  {% endif %}
+  <div class="chat-form-buttons">
+    {% if not error %}<button class="btn btn-accent min-h-11" type="submit">{{ t('Update now') if action == 'gradebook' else t('Review the message') if action == 'message' else t('Review the backup') if action == 'backup' else t('Review the changes') }}</button>{% endif %}
+    {% if action == 'gradebook' %}<a class="btn btn-ghost min-h-11" href="/courses/{{ course.id }}/grades/upload">{{ t('Upload Gradebook workbook') }}</a>{% endif %}
+    <button class="btn btn-ghost min-h-11" type="button" data-chat-form-back>{{ t('Back') }}</button>
+  </div>
+  <p role="status" data-chat-form-note hidden></p>
+</form>

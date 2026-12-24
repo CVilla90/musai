@@ -61,6 +61,19 @@ def usage_today(sess: Session, actor: str) -> AiUsage:
     return _row(sess, actor)
 
 
+def used_up(sess: Session, actor: str, *, is_admin: bool = False) -> str:
+    """Why `check` would refuse now, or "". Only looks: a page that says so is not a request that was refused."""
+    from musai import metering
+
+    budget = Budget(is_admin)
+    row = sess.exec(select(AiUsage).where(AiUsage.actor == actor, AiUsage.day == today_local())).first()
+    if (row.requests if row else 0) >= budget.max_requests:
+        return "daily_requests"
+    if (row.tokens_in + row.tokens_out if row else 0) >= budget.max_tokens:
+        return "daily_tokens"
+    return metering.check(sess, actor, is_admin=is_admin)[1]
+
+
 def check(sess: Session, actor: str, *, is_admin: bool = False, max_requests: int = 0) -> tuple[bool, str]:
     """(allowed, reason). Call BEFORE spending. Records a block when it refuses."""
     budget = Budget(is_admin)

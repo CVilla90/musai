@@ -665,6 +665,50 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   overflow: auto;
 }
 .chat .content-option-panel label { min-height: 2.75rem; }
+/* Actions: what the chat does without AI, in the menu and in the reply of a request the AI couldn't read. */
+.chat .chat-actions-menu { flex: none; }
+.chat .content-options.chat-actions-menu > summary {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; padding: 0 .95rem 0 .75rem; border: 1px solid var(--line);
+  border-radius: 2rem; background: var(--line-soft); color: var(--ink); font-size: .95rem; font-weight: 550; cursor: pointer;
+}
+.chat .content-options.chat-actions-menu > summary::after { content: none; }
+.chat .content-options.chat-actions-menu > summary:hover, .chat .content-options.chat-actions-menu[open] > summary { border-color: var(--line-strong); }
+.chat .chat-actions-menu .content-option-panel { bottom: calc(100% + .5rem); max-width: none; max-height: min(60vh, 24rem); padding: 1rem 1.2rem; border-radius: 1.2rem; }
+.chat-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: .4rem 1.2rem; }
+.chat-actions p { margin: 0; color: var(--muted); font-size: .85rem; font-weight: 650; }
+.chat-actions button {
+  display: flex; align-items: center; gap: .6rem; width: calc(100% + 1.2rem); min-height: 2.75rem; margin-inline: -.6rem; padding: .3rem .6rem;
+  border-radius: .7rem; color: var(--ink); font-size: .97rem; font-weight: 500; text-align: left;
+}
+.chat-actions button:hover { background: var(--line-soft); }
+.chat-actions button:focus-visible, .chat-actions-menu > summary:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+.chat-actions svg { flex: none; color: var(--brand); }
+.chat-off, .chat-form { display: flex; flex-direction: column; gap: 1rem; }
+.chat-off > p { margin: 0; color: var(--ink-soft); }
+.chat-form h3 { margin: 0; font-size: 1.15rem; font-weight: 650; color: var(--ink); outline: 0; }
+.chat-form p { margin: 0; color: var(--ink-soft); }
+.chat-form p.chat-form-now { font-size: .95rem; margin-top: -.35rem; }
+.chat-form [data-chat-form-note], .chat-form [role=alert] { color: var(--danger-deep); }
+.chat-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .8rem; align-items: end; }
+.chat-form-field:has([type=number]) { max-width: 12rem; }
+.chat-form-field > span { display: block; margin-bottom: .35rem; color: var(--ink-soft); font-size: .88rem; font-weight: 500; }
+.chat-form-field textarea { min-height: 7rem; padding: .7rem .75rem; line-height: 1.5; resize: vertical; }
+.chat-form-field :is(input, select, textarea) {
+  width: 100%; min-width: 0; min-height: 2.9rem; padding: 0 .75rem; border: 1px solid var(--line-strong); border-radius: .75rem;
+  background: var(--surface); color: var(--ink); font-size: 1rem;
+}
+/* A field that takes the focus never stays under the message box. */
+.chat-form :is(input, select, textarea, button) { scroll-margin-block: 5rem 14rem; }
+.chat-form-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chat-form-choices label {
+  display: flex; flex: 1 1 auto; justify-content: center; align-items: center; gap: .5rem; min-height: 2.75rem; padding: 0 1rem;
+  border: 1px solid var(--line); border-radius: 2rem; cursor: pointer; white-space: nowrap;
+}
+.chat-form-choices label:has(:checked) { border-color: var(--mark); background: var(--brand-tint); color: var(--brand-ink); font-weight: 650; }
+.chat-form-choices label:has(:focus-visible) { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+.chat-form-choices input { accent-color: var(--brand); }
+.chat-form-buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
+.chat-form [hidden] { display: none; }
 .chat .content-prompt-count { padding: 0 .4rem; }
 .chat--talking .content-composer-field { padding: .55rem .8rem .6rem; border-radius: 1.35rem; }
 .chat--talking .content-prompt { min-height: 2.65rem; font-size: 1rem; max-height: 18dvh; }
@@ -705,7 +749,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .schedule-confirm { padding: .75rem; }
   .schedule-actions .btn { flex: 1 1 auto; }
   .chat { padding-inline: .35rem; }
-  .chat-head h2, .chat .content-attach span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .chat-head h2, .chat .chat-actions-menu > summary span, .chat .content-attach span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .chat-head button { padding: .25rem; font-size: .84rem; }
   .chat-empty .chat-mark { width: clamp(4.8rem, 12svh, 7rem); }
   .chat-empty h2 { font-size: clamp(1.8rem, 8.25vw, 2.8rem); }
@@ -714,6 +758,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .chat .content-composer-field { padding: .6rem; border-radius: 1.35rem; }
   .chat .content-prompt { font-size: 1rem; }
   .chat .content-attach { width: 2.75rem; }
+  .chat .content-options.chat-actions-menu > summary { width: 2.75rem; padding: 0; justify-content: center; }
   .chat [data-dictating] .chat-visibility { display: none; }
   .chat .content-composer-toolbar { gap: .25rem; }
   .chat .content-composer-footer { gap: 0; justify-content: space-between; }

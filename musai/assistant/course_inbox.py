@@ -57,7 +57,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
             allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
     if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+        return agent.refused(why, lang)
     on_step(READING)
     try:
         read = inbox.read_course_inbox(professor.id, course.id)
@@ -80,8 +80,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         sess.commit()
     if not result.ok or not (result.text or "").strip():
         reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
+        return agent.refused(reason, lang)
     answer = result.text.strip()
     text = answer + "\n\n" + i18n.translate(FOOTER, lang, count=len(messages))
     # The memo carries the answer for a follow-up ("reply to Ana that …"); the raw messages are not kept.

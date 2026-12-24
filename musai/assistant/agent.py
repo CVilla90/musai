@@ -139,6 +139,14 @@ def _say(key: str, lang: str) -> str:
     return i18n.translate(_MESSAGES[key], lang, model=settings.gemini_model)
 
 
+def refused(reason: str, lang: str) -> dict:
+    """A chat request the AI didn't answer. `ai_off` when it can't be used now: the chat then offers its forms."""
+    from musai.ai import refusals
+
+    return {"ok": False, "error": _say(reason, lang) if reason in _MESSAGES else i18n_error(reason, lang),
+            **({"ai_off": reason} if reason in refusals.SHORT else {})}
+
+
 def i18n_error(reason: str, lang: str) -> str:
     """The catch-all for a failure `_MESSAGES` has no sentence for.
 

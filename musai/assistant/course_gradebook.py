@@ -373,7 +373,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         sess.commit()
         state = _state(sess, course)
     if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+        return agent.refused(why, lang)
 
     started = time.monotonic()
     result = generate(system=SYSTEM, profile=PROFILE, response_schema=SCHEMA,
@@ -387,8 +387,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         sess.commit()
     if not result.ok:
         reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
+        return agent.refused(reason, lang)
     try:
         answer = json.loads(result.text)
         intent = answer.get("intent")

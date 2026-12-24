@@ -71,6 +71,8 @@
       {{ theme_toggle() }}
     </div>
     {% set me = current_user(request) %}
+    {% if me and not cloud_app %}{% set off = ai_off(request) %}
+    <span role="status" data-ai-off-badge>{% if off %}{{ ai_off_badge(off) }}{% endif %}</span>{% endif %}
     {% if me %}
     <details class="workspace-account">
       <summary title="{{ me.email }}" aria-label="{{ t('Account') }} · {{ me.email }}">
@@ -79,7 +81,7 @@
       <div class="workspace-panel">
         <strong>{{ me.email }}</strong>
         {% if not cloud_app %}
-        {{ usage_badge() }}
+        {{ usage_badge(warn=false) }}
         <a href="/settings" class="menu-link">{{ icon('settings') }} {{ t("Settings") }}</a>
         {% endif %}
         <a href="/auth/logout" class="menu-link">{{ icon('logout') }} {{ t("Sign out") }}</a>

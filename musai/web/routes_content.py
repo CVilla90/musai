@@ -23,7 +23,7 @@ from sqlmodel import Session
 
 from musai import access, activitymap, activitysync, audit, i18n, jobs, metering, use_counts
 from musai.ai import budget, gemini, refusals
-from musai.assistant import course_dates, course_gradebook, course_mapping, course_reader
+from musai.assistant import course_dates, course_forms, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
@@ -135,6 +135,8 @@ def context(sess, professor, course):
         "content_input_limit": syllabus.MAX_TEXT,
         "content_activity_catalog": activity_catalog.BRANCHES,
         "content_tones": content_agent.TONES,
+        "chat_actions": course_forms.available(professor, course) if enabled(professor, course) else [],
+        "ai_off_labels": refusals.SHORT, "chat_action_labels": course_forms.LABELS, "chat_action_groups": course_forms.GROUPS,
     }
 
 
@@ -193,6 +195,14 @@ def _job(owner, course_id, job_id):
     if job is None or job["kind"] != KIND or job["params"].get("target") != course_id:
         raise HTTPException(404, "No such Content proposal.")
     return _present(job)
+
+
+class AiStopped(content_agent.ReviewError):
+    """The AI can't be used now. The chat then offers what works without it (`course_forms`)."""
+
+    def __init__(self, reason: str):
+        super().__init__(refusals.explain(reason, "You have reached today's AI limit. Try again tomorrow."))
+        self.reason = reason
 
 
 def _present(job):
@@ -375,6 +385,71 @@ def propose(request: Request, course_id: int, prompt: str = Form(..., max_length
                             new_conversation=new_conversation)
 
 
+def _form_lists(professor, course, action):
+    """`(lists, "")`, or `({}, why this form can't be used now)`."""
+    try:
+        return course_forms.options(action, professor, course, lambda: _contents(professor, course)), ""
+    except (course_forms.FormError, content_agent.ReviewError, MoodleSourceError, CredentialsMissing) as exc:
+        return {}, str(exc)
+    except BrowserError:
+        return {}, "Moodle did not respond. Try preparing the proposal again."
+
+
+@router.get("/form/{action}")
+def action_form(request: Request, course_id: int, action: str):
+    """One action's form, opened in the chat. It may read the course from Moodle first; it writes nothing."""
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = _scope(request, sess, course_id)
+        values = context(sess, professor, course)
+    if action not in values["chat_actions"]:
+        raise HTTPException(404, "The Course Assistant is unavailable for this course.")
+    lists, error = _form_lists(professor, course, action)
+    return templates.TemplateResponse(request, "content_form.html", {
+        "request": request, "course": course, "action": action, "lists": lists, "error": error, **values,
+    }, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/form/{action}")
+def send_form(request: Request, course_id: int, action: str, csrf: str = Form(...), scope: str = Form(""), period: str = Form(""),
+              activity: str = Form(""), day: str = Form(""), time: str = Form(""), days: str = Form(""), direction: str = Form(""),
+              student: str = Form(""), change: str = Form(""), count: str = Form(""), category: str = Form(""),
+              percent: str = Form(""), item: str = Form(""), to: str = Form(""), who: str = Form(""),
+              text: str = Form(""), send: str = Form(""), new_conversation: bool = Form(False)):
+    """The form as a chat request: its words are the turn, its choices are the answer the AI would have given."""
+    sent = {"scope": scope, "period": period, "activity": activity, "day": day, "time": time, "days": days, "direction": direction,
+            "student": student, "change": change, "count": count, "category": category, "percent": percent, "item": item, "to": to,
+            "who": who, "text": text, "send": send}
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = _scope(request, sess, course_id, csrf)
+    if action not in course_forms.available(professor, course):
+        raise HTTPException(404, "The Course Assistant is unavailable for this course.")
+    lang = current(request)
+    lists, error = _form_lists(professor, course, action)
+    if error:
+        raise HTTPException(409, i18n.translate(error, lang))
+    try:
+        answer, words = course_forms.read(action, sent, lists, lang)
+    except course_forms.FormError as exc:
+        raise HTTPException(422, i18n.translate(str(exc), lang)) from None
+    params = {"target": course_id, "prompt": words, "hidden": True, "auto_approve": False, "language": lang,
+              "form": {"action": action, "answer": answer}}
+    if new_conversation:
+        params["new_conversation"] = True
+    return _start(professor, course_id, params)
+
+
+def _start(professor, course_id, params):
+    with _start_lock:
+        running = jobs.running_for(professor.email, KIND, target=str(course_id))
+        if running:  # sent from a second window; the same request twice is only a double click
+            return _redirect(course_id, running["id"], busy=(running["params"] or {}).get("prompt") != params["prompt"])
+        job_id = jobs.start(KIND, owner=professor.email, params=params,
+                            work=lambda job_id: _propose(job_id, professor.id, params))
+    return _redirect(course_id, job_id)
+
+
 def _save_documents(professor_id, uploads):
     """Store a request's files. A file the professor can fix fails inside the request, with its message."""
     if len(uploads) > attachments.MAX_DOCUMENTS:
@@ -440,13 +515,7 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
             params["documents"] = _save_documents(professor.id, list(documents))
         except attachments.FileRefused as exc:
             params["file_error"] = str(exc)
-    with _start_lock:
-        running = jobs.running_for(professor.email, KIND, target=str(course_id))
-        if running:  # sent from a second window; the same request twice is only a double click
-            return _redirect(course_id, running["id"], busy=(running["params"] or {}).get("prompt") != prompt)
-        job_id = jobs.start(KIND, owner=professor.email, params=params,
-                            work=lambda job_id: _propose(job_id, professor.id, params))
-    return _redirect(course_id, job_id)
+    return _start(professor, course_id, params)
 
 
 def _message_refused(professor, course, job) -> str:
@@ -1356,6 +1425,8 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
             metering.record_safely(actor, "content_proposal", detail=str(course.id), requests=result.calls,
                                    tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
         if not result.ok:
+            if result.reason in refusals.SHORT:
+                raise AiStopped(result.reason)
             raise content_agent.ReviewError(refusals.explain(
                 result.reason, "Gemini could not prepare a proposal. Try again in a moment."))
         try:
@@ -1419,8 +1490,8 @@ def _routed(job_id, actor, prompt, memory):
                                tokens_out=result.tokens_out, model=result.model)
     trace(job_id, "request_routed", route=kind, ok=result.ok, reason=result.reason, tokens_in=result.tokens_in,
           tokens_out=result.tokens_out, elapsed_ms=round((monotonic() - started) * 1000))
-    if stop := refusals.explain(None if result.ok else result.reason, ""):
-        raise content_agent.ReviewError(stop)  # every later call would be refused too, after opening Moodle
+    if not result.ok and refusals.explain(result.reason, ""):
+        raise AiStopped(result.reason)  # every later call would be refused too, after opening Moodle
     return kind
 
 
@@ -1463,7 +1534,33 @@ def _answer(job_id, professor, course, params, memory, files):
     return result
 
 
-def _dates(job_id, professor, course, params, memory, *, handed=False):
+def _by_form(job_id, professor, course, params):
+    """A request made with one of the chat's forms: the same card as in words, with no AI in between (`course_forms`)."""
+    action, answer = params["form"]["action"], params["form"]["answer"]
+    trace(job_id, "form_sent", course_id=course.id, action=action, message="Reading the course…")
+    if action == course_forms.DATES:
+        return _dates(job_id, professor, course, params, [], given=answer)
+    if action == course_forms.STUDENT:
+        return _student_dates(job_id, professor, course, params, [], given=answer)
+    if action == course_forms.PARTIAL:
+        return _partials(job_id, professor, course, params, [], given=answer)
+    if action == course_forms.WEIGHTS:
+        return _weights(job_id, professor, course, params, [], given=answer)
+    if action == course_forms.MESSAGE:
+        return _message(job_id, professor, course, params, [], given=answer)
+    if action == course_forms.BACKUP:
+        return _backup(job_id, professor, course, params)
+    if action == course_forms.GRADEBOOK:
+        return {**_gradebook_refresh(job_id, professor, course, params.get("language") or "en"), "route": course_reader.GRADEBOOK}
+    snapshot, _age = _contents(professor, course)
+    proposal = content_agent.validated(json.dumps(answer), snapshot, hidden=True, allow_authoring=authoring_enabled(professor, course))
+    return {"ok": True, "proposal": proposal.model_dump(mode="json"), "hidden": True, "before": content_agent.fingerprint(snapshot),
+            "moodle_id": str(course.moodle_course_id), "course_settings": content_agent.settings_fingerprint(snapshot),
+            "moodle_host": course_host(course), "settings_version": None, "current_format": snapshot["format"],
+            "section_zero_above_tabs": snapshot.get("section_zero_above_tabs"), "picture": None}
+
+
+def _dates(job_id, professor, course, params, memory, *, handed=False, given=None):
     """A date change: the plan's new windows in the chat, applied on the Dates page. Nothing is written."""
     started = monotonic()
     trace(job_id, "dates_started", course_id=course.id, result={"route": course_reader.DATES},
@@ -1473,7 +1570,7 @@ def _dates(job_id, professor, course, params, memory, *, handed=False):
                                   lang=params.get("language") or "en", conversation=memory,
                                   review_url=f"/courses/{course.id}/cronograma?draft={job_id}",
                                   on_step=lambda message: trace(job_id, "dates_read", message=message),
-                                  chat_job=job_id)
+                                  chat_job=job_id, given=given)
     if result.get("some_students"):  # read as the group's, but it names only some students
         return _student_dates(job_id, professor, course, params, memory, handed=True)
     trace(job_id, "dates_finished", ok=result["ok"], periods=(result.get("dates") or {}).get("periods", []),
@@ -1481,7 +1578,7 @@ def _dates(job_id, professor, course, params, memory, *, handed=False):
     return result
 
 
-def _student_dates(job_id, professor, course, params, memory, *, handed=False):
+def _student_dates(job_id, professor, course, params, memory, *, handed=False, given=None):
     """Other dates, time or attempts for one student: a card, written in Moodle on Approve."""
     from musai.assistant import course_student_dates
 
@@ -1490,7 +1587,7 @@ def _student_dates(job_id, professor, course, params, memory, *, handed=False):
           message="Reading the course…")
     result = course_student_dates.propose(
         professor=professor, course=course, prompt=params["prompt"], lang=params.get("language") or "en", conversation=memory,
-        chat_job=job_id, load_contents=lambda: _contents(professor, course),
+        chat_job=job_id, given=given, load_contents=lambda: _contents(professor, course),
         on_step=lambda message: trace(job_id, "student_dates_read", message=message))
     if result.get("everyone"):
         if not handed:
@@ -1514,7 +1611,7 @@ def _mapping(job_id, professor, course, params, memory):
     return result
 
 
-def _partials(job_id, professor, course, params, memory):
+def _partials(job_id, professor, course, params, memory, *, given=None):
     """Partials: compute, curve, grades by hand and extra credit, as a card saved in MUS+AI on Approve."""
     from musai.assistant import course_partials
 
@@ -1522,14 +1619,14 @@ def _partials(job_id, professor, course, params, memory):
     trace(job_id, "partials_started", course_id=course.id, result={"route": "partials"},
           message="Reading the partial grades…")
     result = course_partials.propose(professor=professor, course=course, prompt=params["prompt"],
-                                     lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
+                                     lang=params.get("language") or "en", conversation=memory, chat_job=job_id, given=given)
     card = result.get("partials") or {}
     trace(job_id, "partials_finished", ok=result["ok"], intent=card.get("intent"), changes=len(card.get("changes") or []),
           elapsed_ms=round((monotonic() - started) * 1000))
     return result
 
 
-def _weights(job_id, professor, course, params, memory):
+def _weights(job_id, professor, course, params, memory, *, given=None):
     """Weights: category percentages per period, as a card saved in MUS+AI on Approve (task 23 step 7B)."""
     from musai.assistant import course_weights
 
@@ -1537,7 +1634,7 @@ def _weights(job_id, professor, course, params, memory):
     trace(job_id, "weights_started", course_id=course.id, result={"route": "weights"},
           message="Reading the category weights…")
     result = course_weights.propose(professor=professor, course=course, prompt=params["prompt"],
-                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
+                                    lang=params.get("language") or "en", conversation=memory, chat_job=job_id, given=given)
     card = result.get("weights") or {}
     trace(job_id, "weights_finished", ok=result["ok"], periods=len(card.get("periods") or []),
           elapsed_ms=round((monotonic() - started) * 1000))
@@ -1601,7 +1698,7 @@ def _restore(job_id, professor, course, params):
                                    lang=params.get("language") or "en", chat_job=job_id)
 
 
-def _message(job_id, professor, course, params, memory):
+def _message(job_id, professor, course, params, memory, *, given=None):
     """A message to students: a card to approve and then confirm; sent live from the card (task 23 step 7A)."""
     from musai.assistant import course_messages
 
@@ -1611,7 +1708,7 @@ def _message(job_id, professor, course, params, memory):
     result = course_messages.propose(professor=professor, course=course, prompt=params["prompt"],
                                      lang=params.get("language") or "en", conversation=memory, chat_job=job_id,
                                      on_step=lambda message: trace(job_id, "message_step", message=message),
-                                     new_conversation=bool(params.get("new_conversation")))
+                                     new_conversation=bool(params.get("new_conversation")), given=given)
     trace(job_id, "message_finished", ok=result["ok"],
           recipients=len((result.get("message") or {}).get("recipients") or []),
           elapsed_ms=round((monotonic() - started) * 1000))
@@ -1711,10 +1808,19 @@ def _follows_draft(actor: str, course, job_id: int, params: dict) -> bool:
 
 
 def _propose(job_id, professor_id, params):
+    result = _prepare(job_id, professor_id, params)
+    if result.get("ai_off"):  # what its words ask for can still be done with a form
+        result["form"] = course_forms.suggest(params["prompt"])
+    return result
+
+
+def _prepare(job_id, professor_id, params):
     started = monotonic()
     try:
         professor, course = _target(professor_id, params["target"])
         actor = professor.email
+        if params.get("form"):
+            return _by_form(job_id, professor, course, params)
         with Session(engine) as sess:
             allowed, reason = budget.check(sess, actor, is_admin=access.is_owner(actor))
             sess.commit()
@@ -1725,10 +1831,10 @@ def _propose(job_id, professor_id, params):
         documents, files = _conversation_files(professor, course, job_id, params)
         if not allowed:
             trace(job_id, "proposal_budget_blocked", course_id=course.id, reason=reason)
-            raise content_agent.ReviewError(refusals.explain(reason, "You have reached today's AI limit. Try again tomorrow."))
-        if stop := refusals.explain(gemini.stopped(), ""):
+            raise AiStopped(reason)
+        if refusals.explain(stop := gemini.stopped(), ""):
             trace(job_id, "proposal_ai_stopped", course_id=course.id)
-            raise content_agent.ReviewError(stop)
+            raise AiStopped(stop)
         plain = not params.get("picture") and not params.get("documents")
         if plain and is_grading_prompt(params["prompt"]):
             # "Grade …" / "Califica …" names its destination too (task 23 step 4).
@@ -1830,6 +1936,9 @@ def _propose(job_id, professor_id, params):
             jobs.update(job_id, result=review)
             return {**review, **_apply(job_id, professor_id, course.id, review)}
         return {"ok": True, **review}
+    except AiStopped as exc:
+        trace(job_id, "proposal_failed", error_type="AiStopped", reason=exc.reason)
+        return {"ok": False, "error": str(exc), "ai_off": exc.reason}
     except (content_agent.ReviewError, MoodleSourceError, CredentialsMissing) as exc:
         trace(job_id, "proposal_failed", error_type=type(exc).__name__, validation_issues=getattr(exc, "issues", []))
         return {"ok": False, "error": str(exc)}

@@ -169,7 +169,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                 allowed, why = metering.check(sess, actor, is_admin=is_admin)
             sess.commit()
         if not allowed:
-            return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+            return agent.refused(why, lang)
         listed = [{"id": str(row["activity"].id), "name": row["activity"].name} for row in records
                   if row["action"] in ("draft", "check", "mapping")][:300]
         started = time.monotonic()
@@ -181,8 +181,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
             sess.commit()
         if choice is None:
             reason = result.reason or "error"
-            return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                    else agent.i18n_error(reason, lang)}
+            return agent.refused(reason, lang)
         ids = [int(item) for item in choice.get("activities") or [] if str(item).isdigit() and int(item) in by_id]
         student = str(choice.get("student") or "").strip()[:160]
         if not ids:

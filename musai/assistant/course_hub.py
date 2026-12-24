@@ -258,7 +258,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
             allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
     if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
+        return agent.refused(why, lang)
     fields = [{"key": f.key, "label": f.label, "kind": f.kind, "format": f.help, "value": INLINE if _inline(merged.get(f.key)) else merged.get(f.key, ""),
                **({"allowed": list(f.choices)} if f.choices else {})} for f in hub.FIELDS]
     started = time.monotonic()
@@ -273,8 +273,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         sess.commit()
     if not result.ok:
         reason = result.reason or "error"
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
+        return agent.refused(reason, lang)
     try:
         answer = json.loads(result.text)
     except ValueError:

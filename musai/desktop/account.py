@@ -151,13 +151,17 @@ _heard_at = float("-inf")
 AWAKE = 10 * 60
 
 
+#: `status()` in the words of `ai.refusals`.
+NO_AI = {"signed_out": "signed_out", "pending": "not_approved", "outdated": "outdated", "offline": "offline"}
+
+
 def for_ai() -> tuple[str, str]:
     """(this computer's key, why there is none), with the cloud awake."""
     import httpx
 
     now = status()
     if now != "ok":
-        return "", {"signed_out": "signed_out", "pending": "not_approved", "outdated": "outdated"}.get(now, "offline")
+        return "", NO_AI.get(now, "offline")
     if time.monotonic() - _heard_at > AWAKE:
         try:
             httpx.get(f"{settings.cloud_url}/health", timeout=30).raise_for_status()

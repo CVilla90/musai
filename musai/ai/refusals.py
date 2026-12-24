@@ -20,6 +20,12 @@ EXPLAINED = {
     "outdated": "Update MUS+AI to use the AI features.",
     "too_big": "This request is too big for the AI. Use fewer or smaller files.",
 }
+#: The same, in a few words, for the label at the top right of every page.
+SHORT = {
+    "daily_tokens": "AI used up for today", "daily_requests": "AI used up for today", "credit_used_up": "No usage available",
+    "signed_out": "AI is off", "not_approved": "AI is off", "offline": "No connection to the AI", "crowded": "The AI is busy",
+    "paused": "AI is paused", "outdated": "AI needs an update",
+}
 _MARK = re.compile(r"MUSAI:([a-z_]+)")
 
 

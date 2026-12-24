@@ -24,7 +24,7 @@
   makes a screen reader read English prose with Spanish phonetics.
 #}
 <!DOCTYPE html>
-{% from "chrome.html" import wordmark, load_theme, theme_toggle, creator_footer, usage_badge, avatar, language_links with context %}
+{% from "chrome.html" import wordmark, load_theme, theme_toggle, creator_footer, usage_badge, ai_off_badge, avatar, language_links with context %}
 <html lang="{{ lang() }}">
 <head>
   <meta charset="UTF-8" />
@@ -156,6 +156,10 @@
     .chip-danger { background: var(--danger-tint); color: var(--danger); border-color: transparent; }
     .chip-ok { background: var(--success-tint, #e7f6ec); color: var(--success, #1f7a3d); border-color: transparent; }
     .chip-empty { background: #111; color: #fff; border-color: transparent; }
+    .chip-ai-off { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.25rem; white-space: nowrap; }
+    [data-ai-off-badge]:empty { display: none; }
+    @media (max-width: 85rem) { .workspace-options:has(.chip-ai-off) .account-email { display: none; } }
+    @media (max-width: 43rem) { .chip-ai-off span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
     .credit-banner { border-radius: .9rem; padding: .85rem 1rem; margin-bottom: 1rem; font-size: .95rem; }
     .credit-banner-low { background: var(--danger-tint); color: var(--danger); }
     .credit-banner-empty { background: #111; color: #fff; }

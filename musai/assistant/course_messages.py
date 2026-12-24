@@ -419,11 +419,12 @@ def _when(sess, course, answer: dict, prompt: str, moments: dict, old: dict, *, 
 
 
 def plan(sess, professor, course, answer: dict, prompt: str, *, on_step, read_missing=None, moments=None,
-         previous: dict | None = None, after_dates: bool = False) -> dict:
+         previous: dict | None = None, after_dates: bool = False, typed: bool = False) -> dict:
     """The card: recipients resolved here and the checked text. A `Question` when something is unclear.
 
     `moments` (`scheduled.plan`) are the dates it can go with, `previous` the last draft, and `after_dates` a message
-    asked together with a date change that isn't applied yet."""
+    asked together with a date change that isn't applied yet. `typed`: the text and the day come from a form, so there are
+    no words to check them against."""
     from musai.messaging import scheduled
     from musai.messaging import store
     from musai.moodle_spaces import PORTAL, course_host
@@ -439,12 +440,12 @@ def plan(sess, professor, course, answer: dict, prompt: str, *, on_step, read_mi
     roster = {student.matricula: student for student in store.enrolled_students(sess, course.id)}
     if not roster:
         raise Question(NO_ROSTER)
-    text, mode = _text(answer, prompt)
+    text, mode = (answer["text"], LITERAL) if typed else _text(answer, prompt)
     who = answer.get("who") if answer.get("who") in (EVERYONE, STUDENTS, MISSING) else None
     waiting = {str(row.id): row for row in scheduled.coming(sess, course.id)}
     replaced = waiting.get(str(answer.get("replaces") or ""))
     moments = scheduled.plan(sess, course) if moments is None else moments
-    when, opened = _when(sess, course, answer, prompt, moments, replaced.scope if replaced else previous or {},
+    when, opened = _when(sess, course, answer, "" if typed else prompt, moments, replaced.scope if replaced else previous or {},
                          after_dates=after_dates)
     card = {"who": who, "mode": mode, "text": text, "activity": None, "cmid": None, "read_at": None, "when": when,
             "opened": opened, "opened_name": moments[opened]["name"] if opened else None,
@@ -567,8 +568,9 @@ def _previous(owner: str, course_id: int, chat_job: int, *, new_conversation: bo
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int, on_step,
-            read_missing=None, new_conversation: bool = False) -> dict:
-    """One message turn: a card to approve and then confirm, or a question. Nothing is sent here."""
+            read_missing=None, new_conversation: bool = False, given: dict | None = None) -> dict:
+    """One message turn: a card to approve and then confirm, or a question. Nothing is sent here. `given` is a form's
+    answer (`course_forms`), with the professor's own text."""
     from sqlmodel import Session
 
     from musai import access, i18n, metering
@@ -581,25 +583,25 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     if course.catalog_only:  # sending is closed there (`messaging.jobs`), so no card that could only be refused
         return turn(i18n.translate(UNAVAILABLE, lang), "Said messages are unavailable for this course.")
     actor, is_admin = professor.email, access.is_owner(professor.email)
-    with Session(engine) as sess:
-        allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
-        sess.commit()
-    if not allowed:
-        return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
-    on_step(PREPARING)
+    if given is None:
+        with Session(engine) as sess:
+            allowed, why = bud.check(sess, actor, is_admin=is_admin)
+            if allowed:
+                allowed, why = metering.check(sess, actor, is_admin=is_admin)
+            sess.commit()
+        if not allowed:
+            return agent.refused(why, lang)
+        on_step(PREPARING)
     try:
         card, reason = draft(professor=professor, course=course, prompt=prompt, lang=lang, conversation=conversation,
                              chat_job=chat_job, on_step=on_step, read_missing=read_missing,
-                             new_conversation=new_conversation)
+                             new_conversation=new_conversation, given=given)
     except Question as exc:
         link = ({"link": (f"/courses/{course.id}/scheduled", "See what is scheduled", False)}
                 if exc.template == TO_CANCEL else {})
         return turn(i18n.translate(exc.template, lang, **exc.params), "Asked to clarify a message: " + prompt, **link)
     if card is None:
-        return {"ok": False, "error": agent._say(reason, lang) if reason in agent._MESSAGES
-                else agent.i18n_error(reason, lang)}
+        return agent.refused(reason, lang)
     if not new_conversation:
         _retire(actor, course.id, chat_job)
     if card["when"]:
@@ -618,7 +620,7 @@ def memo_later(card: dict) -> str:
 
 
 def draft(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int, on_step,
-          read_missing=None, new_conversation: bool = False, schedule=None) -> tuple[dict | None, str]:
+          read_missing=None, new_conversation: bool = False, schedule=None, given: dict | None = None) -> tuple[dict | None, str]:
     """`(sealed card, "")`, or `(None, why Gemini didn't answer)`. Raises `Question`. `schedule`: the date plan that
     the same request changes and isn't saved yet; the message then goes after it."""
     from sqlmodel import Session
@@ -636,38 +638,42 @@ def draft(*, professor, course, prompt: str, lang: str, conversation: list[dict]
         waiting = [{"id": str(row.id), "who": row.scope["who"], "when": {
             key: value for key, value in row.scope["when"].items() if key != "event"}, "text": row.scope["text"]}
             for row in scheduled.coming(sess, course.id)[:10]]
-    named = list(moments)[:MAX_DATES]
-    previous = _previous(actor, course.id, chat_job, new_conversation=new_conversation)
-    now = scheduled._local(datetime.utcnow())
-    started = time.monotonic()
-    contents = json.dumps({
-        "request": prompt[:4000], "language": "Spanish" if lang == "es" else "English",
-        "now": f"{now:%A %Y-%m-%d %H:%M}", "next_days": [f"{now + timedelta(days=n):%A %Y-%m-%d}" for n in range(1, 8)],
-        "activities": [{"id": cmid, "name": activity.name, "kind": activity.moodle_modname}
-                       for cmid, activity in activities.items()],
-        "dates": [{"id": key, "name": moments[key]["name"], "opens": _stamp(moments[key]["opens"]),
-                   "closes": _stamp(moments[key]["closes"])} for key in named],
-        **({"dates_changing": True} if schedule is not None else {}),
-        **({"scheduled": waiting} if waiting else {}), "previous": previous,
-        "conversation": (conversation or [])[-4:]},
-        ensure_ascii=False)
-    result = generate(system=SYSTEM, profile=PROFILE, contents=contents, response_schema=_schema(
-        list(activities), named, [item["id"] for item in waiting]))
-    with Session(engine) as sess:
-        bud.record(sess, actor, result)
-        metering.record(sess, actor, "message_chat", seconds=time.monotonic() - started,
-                        tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model or "")
-        sess.commit()
-    if not result.ok:
-        return None, result.reason or "error"
-    try:
-        answer = json.loads(result.text)
-    except ValueError:
-        answer = {}
+    if given is not None:
+        answer = given
+    else:
+        named = list(moments)[:MAX_DATES]
+        previous = _previous(actor, course.id, chat_job, new_conversation=new_conversation)
+        now = scheduled._local(datetime.utcnow())
+        started = time.monotonic()
+        contents = json.dumps({
+            "request": prompt[:4000], "language": "Spanish" if lang == "es" else "English",
+            "now": f"{now:%A %Y-%m-%d %H:%M}", "next_days": [f"{now + timedelta(days=n):%A %Y-%m-%d}" for n in range(1, 8)],
+            "activities": [{"id": cmid, "name": activity.name, "kind": activity.moodle_modname}
+                           for cmid, activity in activities.items()],
+            "dates": [{"id": key, "name": moments[key]["name"], "opens": _stamp(moments[key]["opens"]),
+                       "closes": _stamp(moments[key]["closes"])} for key in named],
+            **({"dates_changing": True} if schedule is not None else {}),
+            **({"scheduled": waiting} if waiting else {}), "previous": previous,
+            "conversation": (conversation or [])[-4:]},
+            ensure_ascii=False)
+        result = generate(system=SYSTEM, profile=PROFILE, contents=contents, response_schema=_schema(
+            list(activities), named, [item["id"] for item in waiting]))
+        with Session(engine) as sess:
+            bud.record(sess, actor, result)
+            metering.record(sess, actor, "message_chat", seconds=time.monotonic() - started,
+                            tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model or "")
+            sess.commit()
+        if not result.ok:
+            return None, result.reason or "error"
+        try:
+            answer = json.loads(result.text)
+        except ValueError:
+            answer = {}
     last = {} if new_conversation else _last_draft(actor, course.id, chat_job)[1]
     with Session(engine, expire_on_commit=False) as sess:
         card = plan(sess, professor, course, answer if isinstance(answer, dict) else {}, prompt, on_step=on_step,
-                    read_missing=read_missing, moments=moments, previous=last, after_dates=schedule is not None)
+                    read_missing=read_missing, moments=moments, previous=last, after_dates=schedule is not None,
+                    typed=given is not None)
     card["approval"] = _seal(course.id, professor.id, chat_job, card)
     card["sent"] = None
     return card, ""

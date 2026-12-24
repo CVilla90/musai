@@ -62,6 +62,12 @@ from itsdangerous import TimestampSigner  # noqa: E402
 from sqlmodel import SQLModel, create_engine, Session  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+# Uploads and screenshots go to the run's own folder, never into the project: in a fresh copy, a test that made one
+# of those folders failed the test that checks the desktop app adds nothing there (December 23, 2026).
+from musai import paths as _paths  # noqa: E402
+
+_paths.UPLOADS, _paths.SCREENSHOTS = _TEST_DB.parent / "uploads", _TEST_DB.parent / "screenshots"
+
 # Import all models so SQLModel.metadata is fully populated before create_all
 import musai.models  # noqa: F401,E402
 from musai.automation import credentials as _credentials  # noqa: E402

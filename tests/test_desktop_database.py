@@ -19,7 +19,7 @@ from musai.desktop import database
 #: below then proves that version's data still updates. The first, from December 13, 2026, stands in
 #: as an older database; beta.1 to beta.6 shipped with the second, beta.7 with the third, beta.8 and
 #: beta.9 with the fourth.
-RELEASED = ("a3b4c5d6e7f8", "d6e7f8a9b0c1", "e7f8a9b0c1d2", "f8a9b0c1d2e3")
+RELEASED = ("a3b4c5d6e7f8", "d6e7f8a9b0c1", "e7f8a9b0c1d2", "f8a9b0c1d2e3", "a9b0c1d2e3f4")
 
 
 @pytest.fixture(autouse=True)

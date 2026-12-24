@@ -4040,6 +4040,7 @@ CATALOGUE: dict[str, str] = {
     "MUS+AI is a beta made by a professor, not an official UACH system. It can fail or stop, and it comes with no guarantee. Keep your own copy of what matters.": "MUS+AI es una beta hecha por un docente, no un sistema oficial de la UACH. Puede fallar o detenerse y no ofrece garantías. Guarda tu propia copia de lo importante.",
     "Access can be paused for anyone who misuses it.": "El acceso puede suspenderse a quien haga mal uso.",
     "If this changes": "Si esto cambia",
-    "Changes are published on this page with their date. If you don't agree with them, you can stop using MUS+AI and ask for your data to be deleted.": "Los cambios se publican en esta página con su fecha. Si no estás de acuerdo, puedes dejar de usar MUS+AI y pedir que se borren tus datos.",
+    "MUS+AI is currently a pilot, and these terms can change at any time.": "MUS+AI es actualmente un piloto, y estos términos pueden cambiar en cualquier momento.",
+    "MUS+AI is currently a pilot, so these terms can change at any time. Changes are published on this page with their date. If you don't agree with them, you can stop using MUS+AI and ask for your data to be deleted.": "MUS+AI es actualmente un piloto, así que estos términos pueden cambiar en cualquier momento. Los cambios se publican en esta página con su fecha. Si no estás de acuerdo, puedes dejar de usar MUS+AI y pedir que se borren tus datos.",
     "Declined": "Rechazadas",
 }

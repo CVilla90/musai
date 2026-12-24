@@ -311,4 +311,5 @@ def test_the_terms_are_open_and_linked_under_the_sign_in():
     assert visitor.get("/").text.count('<a href="/terms">') == 1
     terms = visitor.get("/terms")
     assert terms.status_code == 200 and "In short" in terms.text and "AI makes mistakes" in terms.text
+    assert terms.text.count("these terms can change at any time") == 2 and "not an official UACH system" in terms.text
     assert auth.is_public_path("/terms")

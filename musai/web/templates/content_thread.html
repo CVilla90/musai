@@ -83,7 +83,17 @@
       {% set _ = lines.append(line) %}
     {% endfor %}
     <div class="assistant-markdown prose text-ink" data-answer-text>{{ lines | join('\n') | assistant_markdown }}</div>
+    {% if dates.message %}
+    {% set card, count = dates.message, dates.message.recipients | length %}
+    <section class="chat-message dates-message" aria-label="{{ t('Message for later') }}">
+      <h4>{{ t('Then, a message to your students') }}</h4>
+      {% include "content_message_body.html" %}
+    </section>
+    {% endif %}
   </details>
+  {% if dates.message and dates.message.scheduled %}
+  <a class="partial-link" href="/courses/{{ course.id }}/scheduled">{{ t('See what is scheduled') }} →</a>
+  {% endif %}
   {% if dates.applied %}
   <a class="partial-link" href="/courses/{{ course.id }}/cronograma?job_id={{ dates.applied }}" data-dates-applied>{{ t('See the date update') }} →</a>
   {% elif answer.review_url %}

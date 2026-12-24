@@ -74,41 +74,45 @@ def read(*, idc: str, host: str, identity, items: list[dict],
     """
     from playwright.sync_api import sync_playwright
 
-    from musai.automation._log import describe_exception
     from musai.automation._loop import ensure_subprocess_capable_loop
     from musai.automation.moodle_direct import open_course
-    from musai.coursedates.apply import _FORM_IDENTITY_JS, _READ_FIELD_JS
 
-    out: dict = {}
     ensure_subprocess_capable_loop()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
         try:
             page = ctx.new_page()
-            origin = open_course(page, host=host, idc=idc, identity=identity)
-            for index, item in enumerate(items, 1):
-                spec = MOD_DATES[item["modname"]]
-                fields = [name for name in (spec.open_field, *spec.close_fields, *spec.optional_fields) if name]
-                try:
-                    # The form's fields are in the server's HTML, collapsed sections included: reading
-                    # them needs no scripts or quiet network (the writer waits because it clicks).
-                    # Measured live December 19, 2026: 55 activities in 445 s with those waits.
-                    page.goto(f"{origin}/course/modedit.php?update={item['cmid']}",
-                              wait_until="domcontentloaded", timeout=60000)
-                    ident = page.evaluate(_FORM_IDENTITY_JS)
-                    if (str(ident.get("course")) != str(idc) or str(ident.get("update") or "") != item["cmid"]
-                            or (ident.get("modulename") and ident["modulename"] != item["modname"])):
-                        raise RuntimeError("Moodle opened a different activity.")
-                    out[item["cmid"]] = {"modname": item["modname"],
-                                         "fields": {name: page.evaluate(_READ_FIELD_JS, name) for name in fields}}
-                except Exception as exc:  # one unreadable activity does not stop the others
-                    out[item["cmid"]] = {"modname": item["modname"], "error": describe_exception(exc)[:200]}
-                if on_item:
-                    on_item(index, len(items))
+            return read_on(page, open_course(page, host=host, idc=idc, identity=identity), idc, items, on_item)
         finally:
             ctx.close()
             browser.close()
+
+
+def read_on(page, origin: str, idc: str, items: list[dict], on_item=None) -> dict:
+    """`read`, in a page already signed in to the course."""
+    from musai.automation._log import describe_exception
+    from musai.coursedates.apply import _FORM_IDENTITY_JS, _READ_FIELD_JS
+
+    out: dict = {}
+    for index, item in enumerate(items, 1):
+        spec = MOD_DATES[item["modname"]]
+        fields = [name for name in (spec.open_field, *spec.close_fields, *spec.optional_fields) if name]
+        try:
+            # The form's fields are in the server's HTML, collapsed sections included: reading
+            # them needs no scripts or quiet network (the writer waits because it clicks).
+            # Measured live December 19, 2026: 55 activities in 445 s with those waits.
+            page.goto(f"{origin}/course/modedit.php?update={item['cmid']}", wait_until="domcontentloaded", timeout=60000)
+            ident = page.evaluate(_FORM_IDENTITY_JS)
+            if (str(ident.get("course")) != str(idc) or str(ident.get("update") or "") != item["cmid"]
+                    or (ident.get("modulename") and ident["modulename"] != item["modname"])):
+                raise RuntimeError("Moodle opened a different activity.")
+            out[item["cmid"]] = {"modname": item["modname"],
+                                 "fields": {name: page.evaluate(_READ_FIELD_JS, name) for name in fields}}
+        except Exception as exc:  # one unreadable activity does not stop the others
+            out[item["cmid"]] = {"modname": item["modname"], "error": describe_exception(exc)[:200]}
+        if on_item:
+            on_item(index, len(items))
     return out
 
 

@@ -66,6 +66,7 @@
 .task-note { color: var(--ink-soft); font-size: .9rem; margin-top: .1rem; }
 .task:is([data-state="review"], [data-state="overdue"], [data-state="missed"]) .task-note { color: var(--warning); font-weight: 580; }
 .task-more > summary { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.25rem; font-size: .88rem; font-weight: 580; color: var(--ink-soft); }
+.task-message { white-space: pre-wrap; max-width: 40rem; padding: .7rem .9rem; border-radius: .7rem; background: var(--line-soft); font-size: .92rem; }
 .task-more ul { list-style: disc; padding-left: 1.2rem; font-size: .9rem; color: var(--ink-soft); }
 .task-actions { display: flex; align-items: center; gap: 0 1.1rem; }
 .task-actions:has([open]) { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-end; }

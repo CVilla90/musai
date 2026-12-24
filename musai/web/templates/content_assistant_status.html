@@ -198,7 +198,7 @@
       </div>
     </fieldset>
     {% else %}
-    <button class="btn btn-accent" type="submit">{{ t('Confirm and apply') }}</button>
+    <button class="btn btn-accent" type="submit">{{ t('Confirm the dates and the message') if result.dates.message else t('Confirm and apply') }}</button>
     {% endif %}
     <p role="status" tabindex="-1" hidden>{{ t('Applying the date plan…') }}</p>
   </form>
@@ -284,7 +284,21 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
-  {% elif result.message and result.message.approval and not result.message.sent and not result.message.replaced %}
+  {% elif result.message and result.message.when and result.message.approval and not result.message.scheduled and not result.message.replaced %}
+  {# A message for later: the card shows the text, the day and who gets it, so one confirmation schedules it. #}
+  <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/message/send" hx-swap="outerHTML" hx-disabled-elt="find button"
+        hx-sync="this:drop" hx-history="false" data-message-confirm data-message-later tabindex="-1">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="partial-scope">{{ t('It replaces the one already scheduled. MUS+AI sends it with your computer on, that day.') if result.message.replaces and desktop_app else
+      t('MUS+AI sends it with your computer on. If it was off, it goes out when you open MUS+AI that day; later than that, it asks you first.') if desktop_app else
+      t('Nothing is scheduled until you confirm.') }}</p>
+    <fieldset>
+      <button class="btn btn-change" type="submit" name="confirm_send" value="yes"><span aria-hidden="true">✓</span> {{ t('Schedule it') }}</button>
+    </fieldset>
+    <p role="status" tabindex="-1" hidden><span class="spin" aria-hidden="true"></span> {{ t('Scheduling it…') }}</p>
+  </form>
+  {% elif result.message and result.message.approval and not result.message.sent and not result.message.scheduled and not result.message.replaced %}
   {# Task 23 step 7A: Approve opens the second step ("Send to N students"); nothing is sent from here. #}
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/message/send"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/message/send" hx-swap="outerHTML" hx-disabled-elt="find button"

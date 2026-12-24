@@ -200,9 +200,10 @@ def python_strings() -> set[str]:
     from musai.coursedates import upcoming
     from musai.desktop import account
     out |= set(account.WHY.values())  # why the last check of the account failed (desktop_signin.html)
+    from musai.messaging import scheduled
     from musai.web import routes_work
     out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
-    out |= set(upcoming.WORDS) | set(routes_work.WORDS)  # the Scheduled tab
+    out |= set(upcoming.WORDS) | set(routes_work.WORDS) | set(scheduled.WORDS)  # the Scheduled tab
     from musai import jobs
     from musai.grading import freshness
     out.add(jobs.COURSE_BUSY)

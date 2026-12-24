@@ -17,7 +17,7 @@ from sqlmodel import Session, select
 
 from musai.automation._log import describe_exception, logger as log
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
-from musai.automation.messaging import CourseSend, MessagingRefused, body_hash
+from musai.automation.messaging import CourseSend, MessagingRefused, RosterStale, body_hash
 from musai.config import settings
 from musai.db import engine
 from musai.jobs import STALE_AFTER_S, update as update_job
@@ -170,7 +170,8 @@ def _run_selected(job_id: int, owner: str, params: dict) -> None:
                 result={"receipts": receipts, "delivery_unknown": bool(delivery.get("delivery_unknown"))})
     except (CredentialsMissing, MessagingRefused) as exc:
         _update(job_id, status="failed", finished_at=datetime.utcnow(),
-                result={"error": str(exc), "delivery_unknown": dispatched})
+                result={"error": str(exc), "delivery_unknown": dispatched,
+                        **({"roster_stale": True} if isinstance(exc, RosterStale) and not dispatched else {})})
     except Exception as exc:
         log.error(f"Course message {job_id}: {type(exc).__name__}")
         _update(job_id, status="failed", finished_at=datetime.utcnow(),

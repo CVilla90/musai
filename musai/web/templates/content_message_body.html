@@ -1,10 +1,15 @@
 {# Shared plain text preview for the chat and the full-page confirmation. #}
-{% if card.who == 'missing' %}
+{% if card.when %}
+<p class="message-when"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><strong>{{ t('Right after the new dates are in Moodle') if card.when.after_dates else moment(card.when.at) }}</strong></p>
+{% if card.opened %}<p class="message-meta">{{ t('First, MUS+AI checks in Moodle that {name} is open to students. If it isn’t, nothing is sent and Scheduled tells you.', name=msg(card.opened_name)) }}</p>{% endif %}
+{% if card.who == 'missing' %}<p>{{ t('To the students who haven’t submitted <strong>{activity}</strong> at that time. MUS+AI reads them in Moodle just before sending.', activity=card.activity) }}</p>{% endif %}
+{% elif card.who == 'missing' %}
 <p>{{ t('Students who have not submitted <strong>{activity}</strong> in Moodle', activity=card.activity) }}</p>
 <p class="message-meta">{{ t('Checked in Moodle') }} ·
   <time data-message-read datetime="{{ card.read_at }}Z">{{ card.read_at[:16]|replace('T', ' ') }} {{ t('UTC') }}</time>
 </p>
 {% endif %}
+{% if count %}
 <details class="message-recipients" {% if count == 1 or (card.who != 'all' and count <= 3) %}open{% endif %}>
   <summary>{{ t('Everyone in the group') if card.who == 'all' else t('Recipients') }} ({{ count }})</summary>
   <ul>
@@ -13,6 +18,7 @@
     {% endfor %}
   </ul>
 </details>
+{% endif %}
 <p class="message-meta">
   {% if card.mode == 'literal' %}{{ t('Your words, as typed') }}
   {% elif card.mode == 'mixed' %}{{ t('Drafted from your request with your quoted words kept intact') }}

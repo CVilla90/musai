@@ -154,6 +154,10 @@ class MessagingRefused(RuntimeError):
     """A rail said no. Never retried automatically — a refusal is information."""
 
 
+class RosterStale(MessagingRefused):
+    """The group in Moodle isn't the one MUS+AI has: updating the Gradebook brings it up to date."""
+
+
 @dataclass(frozen=True)
 class CourseSend:
     host: str
@@ -326,7 +330,7 @@ def check_counts(roster: Roster, *, expected: int, only_me: bool,
         return
     if expected and got != expected:
         missing = expected - got
-        raise MessagingRefused(
+        raise RosterStale(
             f"MUS+AI esperaba {expected} destinatario(s) y la página ofrece {got}"
             + (f" — faltan {missing}. ¿La lista está paginada?" if missing > 0
                else " — hay de más. Revisa la inscripción."))
@@ -336,7 +340,7 @@ def check_counts(roster: Roster, *, expected: int, only_me: bool,
                and "no está inscrito" in r.excluded_reason]
     if unknown and not allow_stale_roster:
         names = ", ".join((r.full_name or r.matricula) for r in unknown[:5])
-        raise MessagingRefused(
+        raise RosterStale(
             f"En Moodle hay {len(unknown)} estudiante(s) que MUS+AI no conoce ({names}"
             f"{' …' if len(unknown) > 5 else ''}). El mensaje sólo llegaría a {got} de "
             f"{got + len(unknown)}. Vuelve a importar el libro de calificaciones antes de "

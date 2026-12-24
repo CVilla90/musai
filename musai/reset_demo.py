@@ -76,6 +76,7 @@ DERIVED: tuple[tuple[str, str], ...] = (
     ("gradebook_item", "outside-Moodle gradebook activity settings"),
     ("late_activity_window", "confirmed assignment late submission windows"),
     ("scheduled_grading_run", "authorized grading and SEGA schedules"),
+    ("scheduled_message", "messages approved to be sent later"),
     ("enrollment",        "who is in each course — re-read from a gradebook export"),
     ("activity_grading_override", "instructor choices about who grades each activity"),
     ("activity_grading_status", "cached Moodle submission and grading counts"),

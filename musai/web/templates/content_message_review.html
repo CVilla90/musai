@@ -1,8 +1,8 @@
 {# Show exactly the text handed to Moodle. Markdown formatting would change literal messages. #}
 {% set card = result.message %}
 {% set count = card.recipients|length %}
-<details class="chat-local-proposal chat-message" hx-history="false" {% if not card.sent and not card.replaced and not history %}open{% endif %}>
-  <summary>{{ t('Message to 1 student') if count == 1 else t('Message to {count} students', count=count) }}
+<details class="chat-local-proposal chat-message" hx-history="false" {% if not card.sent and not card.replaced and not card.scheduled and not history %}open{% endif %}>
+  <summary>{{ t('Message for later') if card.when else t('Message to 1 student') if count == 1 else t('Message to {count} students', count=count) }}
     <span>{{ course.group_code }}</span>
   </summary>
   <div data-answer-text>
@@ -16,11 +16,15 @@
   {% with error='', confirm=false, url='/courses/' ~ course.id ~ '/mensajes#message-' ~ card.sent %}
     {% include "content_message_result.html" %}
   {% endwith %}
+{% elif card.scheduled %}
+  {% with error='', confirm=false, url='/courses/' ~ course.id ~ '/scheduled' %}
+    {% include "content_message_result.html" %}
+  {% endwith %}
 {% elif card.replaced %}
 <p class="chat-local-outcome" data-message-replaced>
   {{ t('A newer draft replaced this one.') }}
   <a class="partial-link" href="/courses/{{ course.id }}/workspace/content?proposal={{ card.replaced }}#content-proposal">{{ t('View newer draft') }} →</a>
 </p>
 {% elif history %}
-<p class="chat-local-outcome">{{ t('Not sent') }}</p>
+<p class="chat-local-outcome">{{ t('Not scheduled') if card.when else t('Not sent') }}</p>
 {% endif %}

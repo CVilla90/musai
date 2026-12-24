@@ -75,6 +75,8 @@ SAY = {
     "plan_activity": "Scheduled the grading of “{name}” for {when}",
     "plan_late_grades": "Scheduled the grading of {name}'s late work for {when}",
     "plan_late": "Scheduled late work in {name} until {when}, worth {base}%",
+    "plan_message": "Scheduled the message “{name}” for {when}",
+    "unplan_message": "Took the message “{name}” off the schedule",
     "unplan_period": "Took the grading of {name} off the schedule",
     "unplan_activity": "Took the grading of “{name}” off the schedule",
     "unplan_late_grades": "Took the grading of {name}'s late work off the schedule",

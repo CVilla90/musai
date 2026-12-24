@@ -37,6 +37,7 @@ from musai.coursedates.discover import snapshot_from_editor
 from musai.db import engine
 from musai.grading import gradebook_prompt
 from musai.grading.queue import is_grading_prompt
+from musai.messaging import scheduled as scheduled_messages
 from musai.models import JobRequest, Professor, ProfessorContentPreferences
 from musai.moodle_spaces import CAPACITACION, PORTAL, capacitacion_access, course_host, development_access
 from musai.professors import owns
@@ -409,6 +410,16 @@ def _propose_content(request, course_id, prompt, csrf, hidden, auto_approve, upl
     return _redirect(course_id, job_id)
 
 
+def _message_refused(professor, course, job) -> str:
+    """Why the message that goes with a date change can't be scheduled as shown, or "": then nothing is changed."""
+    from musai.assistant import course_messages
+
+    dates = (job.get("result") or {}).get("dates") or {}
+    if not dates.get("message") or dates.get("applied"):
+        return ""
+    return course_messages.check(professor, course, job["id"], dates["message"])
+
+
 @router.post("/{job_id}/dates/apply")
 def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
                 confirm_sega_schedule: str = Form("")):
@@ -429,9 +440,15 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
 
             run_id, error = None, SEGA_UNCONFIRMED
         else:
-            run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
+            run_id, error = None, _message_refused(professor, course, job)
+            if not error:
+                run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
         if run_id:
             dates = {**job["result"]["dates"], "applied": run_id}
+            if dates.get("message"):  # it waits for this date change to finish (`messaging.scheduled.settle`)
+                row = scheduled_messages.add(sess, professor, course, job_id, dates["message"], dates_job=run_id)
+                sess.commit()
+                dates["message"] = {**dates["message"], "scheduled": row.id}
             proposal = {**job["result"]["proposal"],
                         "memo": job["result"]["proposal"]["memo"].replace(
                             "Proposed date changes, not saved:", "Date changes confirmed, Moodle job started:", 1)}
@@ -561,13 +578,15 @@ def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form
     error = course_messages.check(professor, course, job_id, card)
     if not error and confirm_send != "yes":
         confirm = True
+    elif not error and card.get("when"):  # for later: this confirmation puts it on the schedule
+        error, card = course_messages.put_on_schedule(professor, course, job_id)
     elif not error:
         error = course_messages.recheck(professor, course, card, current(request))
         if error:
             # A newer draft may have replaced it during the re-read: show the stored card, with its link
             # (Codex's review, December 21, 2026).
             card = (_job(professor.email, course.id, job_id).get("result") or {}).get("message") or card
-    if not error and not confirm:
+    if not error and not confirm and not card.get("scheduled"):
         # Checked again on the stored turn, right before sending: the copy above is from before the re-read.
         try:
             error, send_job, card = course_messages.dispatch(professor, course, job_id, card)

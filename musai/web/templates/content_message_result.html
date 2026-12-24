@@ -13,6 +13,11 @@
   <p>{{ msg(error) }}</p>
   {% endif %}
 </div>
+{% elif card.scheduled %}
+<p class="partial-result" role="status" data-message-sent tabindex="-1">
+  <span>{{ t('It’s on the schedule. You can cancel it there until it is sent; then History shows it.') }}</span>
+  <a class="partial-link" data-answer-review href="/courses/{{ course.id }}/scheduled">{{ t('See what is scheduled') }} →</a>
+</p>
 {% elif confirm %}
 {# The second, distinct confirmation (the owner, December 20, 2026): this click sends it, live. #}
 {% if card.who == 'missing' %}
@@ -30,7 +35,7 @@
     <strong>{{ course.group_code }}</strong>
     <span>{{ t('1 student') if count == 1 else t('{count} students', count=count) }}</span>
   </div>
-  <p>{{ t('Each selected student gets a separate Moodle message.') }}</p>
+  <p>{{ t('It is sent as soon as you press Send.') }} {{ t('Each selected student gets a separate Moodle message.') }}</p>
   {% if standalone and recheck_note %}
   <p>{{ t('MUS+AI will check Moodle again before sending.') }} {{ recheck_note }}</p>
   {% endif %}

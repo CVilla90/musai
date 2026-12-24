@@ -1,6 +1,7 @@
 """What MUS+AI will do on its own later: the Scheduled tab's list, and taking something off it.
 
-It reads what the date plan already armed (`scheduled_grading`, `late_windows`) and starts nothing.
+It reads what the date plan already armed (`scheduled_grading`, `late_windows`) and the messages approved for later
+(`messaging.scheduled`), and starts nothing.
 
 Removing is done here and not through the chat, so it works with no internet and with no AI usage left. It
 changes the saved date plan as well as the armed run: a run cancelled on its own would come back the next
@@ -20,10 +21,13 @@ from sqlmodel import Session, select
 
 from musai.coursedates.late_windows import _local
 from musai.coursedates.scheduled_grading import activity_cmid
-from musai.models import (Activity, Course, JobRequest, LateActivityWindow, Partial, Professor, ScheduledGradingRun)
+from musai.messaging import scheduled as messages
+from musai.models import (Activity, Course, JobRequest, LateActivityWindow, Partial, Professor, ScheduledGradingRun,
+                          ScheduledMessage)
 
 PERIOD, ACTIVITY, LATE_GRADES, LATE = "period", "activity", "late_grades", "late"
-KINDS = (PERIOD, ACTIVITY, LATE_GRADES, LATE)
+MESSAGE = messages.MESSAGE
+KINDS = (PERIOD, ACTIVITY, LATE_GRADES, LATE, MESSAGE)
 #: A run that needs the professor's eyes stays on the page this long; History keeps it afterwards.
 REVIEW_DAYS = 14
 
@@ -46,6 +50,8 @@ class Task:
     closes: datetime | None = None   # late work: until when
     base: int | None = None          # late work: what it is worth, in percent
     job_id: int | None = None
+    message: dict | None = None      # a message: what was approved (`ScheduledMessage.scope`)
+    note: str = ""                   # why it needs the professor, in English for `msg()`
 
     @property
     def overdue(self) -> bool:
@@ -102,6 +108,18 @@ def tasks(sess: Session, professor: Professor, course: Course | None = None) -> 
             LATE, f"late-{partial.id}", home, partial.name, opens, state, closes=_local(window.closes_at), base=window.base))
         task.activities.append(activity.name)
         task.due, task.closes = min(task.due, opens), max(task.closes, _local(window.closes_at))
+    waiting = select(ScheduledMessage).where(
+        ScheduledMessage.professor_id == professor.id, ScheduledMessage.due_at > now - timedelta(days=REVIEW_DAYS),
+        ScheduledMessage.state.in_(("waiting", "scheduled", "sending", "needs_review", "missed")))
+    if course is not None:
+        waiting = waiting.where(ScheduledMessage.course_id == course.id)
+    for row in sess.exec(waiting):
+        home = course_of(row.course_id)
+        if home is not None:
+            out.append(Task(MESSAGE, f"message-{row.id}", home, messages.name(row.scope), _local(row.due_at),
+                            {"waiting": "scheduled", "sending": "running", "needs_review": "review"}.get(row.state, row.state),
+                            job_id=row.job_id if row.state in ("sending", "needs_review") else None,
+                            message=row.scope, note=row.note or ""))
     return sorted([*out, *periods.values()], key=lambda task: (task.due, task.key))
 
 
@@ -114,12 +132,16 @@ def remove(sess: Session, professor: Professor, course: Course, key: str) -> tup
     from musai.assistant.course_dates import covered
     from musai.coursedates import editor, store
 
+    kind, _, number = key.partition("-")
+    row_id = int(number) if number.isdigit() else 0
+    if kind == MESSAGE:
+        row = messages.cancel(sess, professor, course, row_id)
+        sess.commit()
+        return ("", {"kind": MESSAGE, "name": messages.name(row.scope)}) if row else (STARTED, {})
     # The same lock as the Dates job and the run's own start, so a run can't begin while it is being removed.
     sess.execute(update(Course).where(Course.id == course.id).values(id=Course.id))
     if jobs.running_for(professor.email, "course_dates", target=course.id):
         return BUSY, {}
-    kind, _, number = key.partition("-")
-    row_id = int(number) if number.isdigit() else 0
     definitions, keys = editor.definitions(sess, course)
     plan, source = editor.load_with_source(sess, course, definitions)
     if kind == "run":

@@ -12,6 +12,10 @@
   white-space: break-spaces; margin-block: .4rem .65rem; padding: .85rem 1rem; border-radius: .75rem;
   color: var(--ink); background: var(--line-soft); font-size: 1rem; line-height: 1.55;
 }
+.message-when { display: flex; align-items: center; gap: .5rem; margin-block: .35rem .5rem; color: var(--ink); }
+.message-when svg { flex: none; width: 1.15rem; height: 1.15rem; color: var(--accent-deep); }
+.dates-message { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.dates-message h4 { font-weight: 650; }
 .message-confirm { margin-top: .75rem; }
 .message-confirm .schedule-actions { min-width: 0; }
 .message-confirm .btn { min-height: 2.75rem; }

@@ -34,16 +34,19 @@ SPANS = (7, 30, 90, course_history.MAX_DAYS)
 LINES = 150
 
 #: The color of each kind of task: the hue of the tab where that work lives.
-HUES = {upcoming.PERIOD: 140, upcoming.ACTIVITY: 185, upcoming.LATE_GRADES: 100, upcoming.LATE: 295}
+HUES = {upcoming.PERIOD: 140, upcoming.ACTIVITY: 185, upcoming.LATE_GRADES: 100, upcoming.LATE: 295,
+        upcoming.MESSAGE: 330}
 #: What "Change" writes in the chat's box, for the professor to finish. Nothing is sent by itself.
 ASK = {
     upcoming.PERIOD: "About the scheduled grading of {name}:",
     upcoming.ACTIVITY: "About the scheduled grading of the activity “{name}”:",
     upcoming.LATE_GRADES: "About the scheduled grading of {name}:",
     upcoming.LATE: "About late work in {name}:",
+    upcoming.MESSAGE: "Change the scheduled message “{name}”:",
 }
 EXAMPLES = ("Grade each partial on its own when it closes.",
             "Accept late work in Partial 1 for 3 days, worth 80%.",
+            "When Partial 2 opens, send everyone a friendly reminder.",
             "Which activities close this week?")
 WORDS = (*ASK.values(), *EXAMPLES)
 

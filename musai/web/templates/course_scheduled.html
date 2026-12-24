@@ -9,8 +9,8 @@
 {% endblock %}
 
 {% set KINDS = {'period': t('Grade a period'), 'activity': t('Grade one activity'),
-                'late_grades': t('Grade late work'), 'late': t('Late work')} %}
-{% set PICTURES = {'period': 'grades', 'activity': 'activities', 'late_grades': 'exams', 'late': 'dates'} %}
+                'late_grades': t('Grade late work'), 'late': t('Late work'), 'message': t('Message to students')} %}
+{% set PICTURES = {'period': 'grades', 'activity': 'activities', 'late_grades': 'exams', 'late': 'dates', 'message': 'messages'} %}
 
 {% macro distance(day) %}
 {%- set days = (day - today).days -%}
@@ -60,12 +60,22 @@
         <p class="task-kind">{{ KINDS[task.kind] }}{% if everywhere %} · {{ task.course.group_code }}{% endif %}</p>
         <h3>{{ task.name }}</h3>
         <p class="task-when">
-          {% if task.state == 'missed' %}{{ t('It ended {when}', when=moment(task.closes)) }}
+          {% if task.kind == 'message' and task.message.when.after_dates and task.state == 'scheduled' and not task.overdue %}{{ t('Right after the new dates are in Moodle') }}
+          {% elif task.state == 'missed' and task.kind == 'late' %}{{ t('It ended {when}', when=moment(task.closes)) }}
           {% elif task.kind == 'late' and task.state == 'open' %}{{ t('Open now, until {when}', when=moment(task.closes)) }}
           {% else %}<strong>{{ moment(task.due) }}</strong> <span>{{ distance(task.due.date()) }}</span>{% endif %}
         </p>
         <p class="task-note">
-          {% if task.state == 'missed' %}{{ t('Late work never opened: some on-time work had no grade in the Gradebook in time. To still accept it, set new dates for it.') }}
+          {% if task.kind == 'message' %}
+          {% if task.state == 'missed' %}{{ t('It wasn’t sent: more than a week passed.') if desktop_app else t('It wasn’t sent: its day passed.') }}
+          {% elif task.state == 'review' %}{{ msg(task.note) }}
+          {% elif task.state == 'running' %}{{ t('MUS+AI is sending it now.') }}
+          {% elif task.overdue %}{{ t('Its time came. MUS+AI is checking Moodle, or waiting for you to say so.') if desktop_app else t('Its time came. It starts soon.') }}
+          {% else %}{{ t('To everyone in the group') if task.message.who == 'all' else
+             t('To whoever hasn’t submitted {activity} by then', activity=task.message.activity) if task.message.who == 'missing' else
+             t('To 1 student') if task.message.recipients | length == 1 else t('To {n} students', n=task.message.recipients | length) }}
+             {%- if task.message.opened %} · {{ t('Only if Moodle shows it open') }}{% endif %}{% endif %}
+          {% elif task.state == 'missed' %}{{ t('Late work never opened: some on-time work had no grade in the Gradebook in time. To still accept it, set new dates for it.') }}
           {% elif task.kind == 'late' %}{% if task.state != 'open' %}{{ t('Opens again until {when}', when=moment(task.closes)) }} · {% endif %}{{ t('Worth {base}%', base=task.base) }}
           {% elif task.state == 'running' %}{{ t('MUS+AI is grading it now.') }}
           {% elif task.state == 'review' %}{{ t('It stopped before finishing. Look at what happened before you grade again.') }}
@@ -73,6 +83,12 @@
           {% elif task.sega %}{{ t('Then saves the grades in SEGA') }}
           {% else %}{{ t('Saves the grades in Moodle') }}{% endif %}
         </p>
+        {% if task.kind == 'message' %}
+        <details class="task-more">
+          <summary>{{ t('Read it') }} {{ icon('down') }}</summary>
+          <p class="task-message" dir="auto">{{ task.message.text }}</p>
+        </details>
+        {% endif %}
         {% if task.activities and task.kind != 'activity' %}
         <details class="task-more">
           <summary>{{ t('1 activity') if task.activities | length == 1 else t('{n} activities', n=task.activities | length) }} {{ icon('down') }}</summary>
@@ -81,7 +97,16 @@
         {% endif %}
       </div>
       <div class="task-actions">
-        {% if task.state == 'missed' %}
+        {% if task.kind == 'message' and task.state in ('review', 'missed') %}
+        {% if task.job_id %}<a class="work-link" href="/courses/{{ task.course.id }}/mensajes#message-{{ task.job_id }}">{{ t('See the messages') }}</a>{% endif %}
+        <form method="post" action="/courses/{{ task.course.id }}/scheduled/remove">
+          <input type="hidden" name="csrf" value="{{ csrfs[task.course.id] }}">
+          <input type="hidden" name="task" value="{{ task.key }}">
+          <button class="work-link" name="confirmed" value="yes">{{ t('Take it off the list') }}<span class="sr-only"> · {{ task.name }}</span></button>
+        </form>
+        {% elif task.kind == 'message' and task.state == 'running' %}
+        <a class="work-link" href="/courses/{{ task.course.id }}/mensajes#message-{{ task.job_id }}">{{ t('Watch it') }}</a>
+        {% elif task.state == 'missed' %}
         <a class="work-link" href="{{ change(task) }}">{{ t('Set new dates') }}<span class="sr-only"> · {{ task.name }}</span></a>
         {% elif task.state == 'scheduled' %}
         <a class="work-link" href="{{ change(task) }}">{{ t('Change it') }}<span class="sr-only"> · {{ task.name }}</span></a>
@@ -89,6 +114,7 @@
           <summary class="work-link"><span class="when-closed">{{ t('Cancel it') }}<span class="sr-only"> · {{ task.name }}</span></span><span class="when-open">{{ t('Keep it') }}</span></summary>
           <form method="post" action="/courses/{{ task.course.id }}/scheduled/remove">
             <p>{% if task.kind == 'late' %}{{ t('No late work in {name}? Its activities stay closed after their date.', name=task.name) }}
+               {% elif task.kind == 'message' %}{{ t('This message won’t be sent. Nobody has received it.') }}
                {% elif task.kind == 'activity' %}{{ t('MUS+AI won’t grade “{name}” on its own. You can still grade it any time.', name=task.name) }}
                {% else %}{{ t('MUS+AI won’t grade {name} on its own, late work included. You can still grade it any time.', name=task.name) }}{% endif %}</p>
             <input type="hidden" name="csrf" value="{{ csrfs[task.course.id] }}">

@@ -231,11 +231,12 @@ def run_due_checks() -> None:
     """
     from musai import scheduled_work
     from musai.coursedates import scheduled_grading
+    from musai.messaging import scheduled
 
     if not scheduled_work.enabled():
         return
 
-    for check in (scheduled_grading.tick, tick):
+    for check in (scheduled_grading.tick, tick, scheduled.tick):
         try:
             check()
         except Exception as exc:

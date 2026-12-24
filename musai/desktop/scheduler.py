@@ -10,6 +10,8 @@ The owner's decisions (December 21, 2026):
   "Later". "Later" asks again in an hour and at the next start.
 * Opening late work is light (about 30 seconds), so it runs without asking while at least
   `LIGHT_FREE_MB` of memory is free. Grading always asks.
+* A message to students was approved word for word, so on its day it goes out without asking. After that day it
+  always asks, whatever the setting says (December 23, 2026).
 * "Don't ask for confirmation on scheduled tasks" in Settings turns the question off.
 """
 
@@ -27,9 +29,11 @@ from musai.automation import browser_flags
 from musai.coursedates import late_windows, scheduled_grading
 from musai.db import engine
 from musai.desktop import preferences, win
-from musai.models import Activity, Course, JobRequest, LateActivityWindow, Partial, Professor, ScheduledGradingRun
+from musai.messaging import scheduled as messages
+from musai.models import (Activity, Course, JobRequest, LateActivityWindow, Partial, Professor, ScheduledGradingRun,
+                          ScheduledMessage)
 
-GRADE, LATE = "grade", "late"
+GRADE, LATE, MESSAGE = "grade", "late", "message"
 LATER = timedelta(hours=1)
 LIGHT_FREE_MB = 1000
 #: Seconds between looks. Each look is a couple of small queries on a local file.
@@ -51,6 +55,7 @@ class Task:
     activities: int = 1
     sega: bool = False
     minutes: tuple[int, int] = (1, 1)
+    today: bool = True  # still the day it was planned for
 
     @property
     def key(self) -> str:
@@ -110,6 +115,12 @@ def due_tasks(professor_id: int) -> list[Task]:
             if course is None or activity is None or window.scope.get("period") in waiting:
                 continue
             tasks.append(Task(LATE, activity_id, _course_name(course), activity.name, late_windows._local(window.due_at)))
+        for message_id in messages.due(professor_id):
+            message = sess.get(ScheduledMessage, message_id)
+            course = sess.get(Course, message.course_id)
+            if course is not None:
+                tasks.append(Task(MESSAGE, message_id, _course_name(course), messages.name(message.scope),
+                                  late_windows._local(message.due_at), today=messages.on_its_day(message)))
     return tasks
 
 
@@ -127,7 +138,7 @@ class Scheduler:
         self._asking = False
         self._wake = threading.Event()
         self._stop = False
-        self.opening = False  # late work in Moodle, now
+        self.opening = False  # late work in Moodle, or the checks before a message, now
 
     # ── called from pages and windows ────────────────────────────────────────
 
@@ -173,7 +184,11 @@ class Scheduler:
         self._wake.set()
 
     def _may_start(self, task: Task, ask_first: bool) -> bool:
-        if not ask_first or task.key in self._approved:
+        if task.key in self._approved:
+            return True
+        if task.kind == MESSAGE:
+            return task.today
+        if not ask_first:
             return True
         free = win.free_memory_mb()
         return task.kind == LATE and free is not None and free >= LIGHT_FREE_MB
@@ -186,6 +201,7 @@ class Scheduler:
             self._show([])
             return False
         scheduled_grading.settle()
+        messages.settle()
         with Session(engine) as sess:
             email = sess.get(Professor, professor_id).email
         busy = jobs.has_live_job(email)
@@ -223,7 +239,7 @@ class Scheduler:
         self.opening = True
         try:
             with browser_flags.gently():
-                late_windows.check(task.id)
+                (messages.send if task.kind == MESSAGE else late_windows.check)(task.id)
         finally:
             self.opening = False
             win.keep_awake(False)

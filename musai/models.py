@@ -461,6 +461,23 @@ class LateActivityWindow(SQLModel, table=True):
     check_at: datetime = Field(index=True)
 
 
+class ScheduledMessage(SQLModel, table=True):
+    """A message to students approved in the chat and sent later (`musai/messaging/scheduled.py`)."""
+    __tablename__ = "scheduled_message"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    course_id: int = Field(foreign_key="course.id", index=True, ondelete="CASCADE")
+    professor_id: int = Field(foreign_key="professor.id")
+    chat_job: int = Field(unique=True)
+    due_at: datetime = Field(index=True)
+    check_at: datetime
+    scope: dict = Field(sa_type=JSON)
+    state: str = Field(default="scheduled", index=True)
+    job_id: Optional[int] = None  # the date change it waits for, then the job that sends it
+    note: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class RecoveryWindow(SQLModel, table=True):
     """An immutable first-window baseline and a separate recovery proposal.
 

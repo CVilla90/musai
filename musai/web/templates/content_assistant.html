@@ -651,7 +651,8 @@
           const review = target.closest('[data-answer]').querySelector('.chat-message');
           review.open = true;
           messageApprovals.delete(review);
-          note.textContent = target.hasAttribute('data-message-confirm') ?
+          note.textContent = target.hasAttribute('data-message-later') ?
+            {{ t('MUS+AI could not confirm it. Look at Scheduled before you ask again.') | tojson }} : target.hasAttribute('data-message-confirm') ?
             {{ t('Delivery could not be verified. Check Messages before trying again.') | tojson }} :
             {{ t('Could not check the recipients. Nothing was sent. Reload the chat and try again.') | tojson }};
           note.className = 'chat-grading-warning';
@@ -959,7 +960,7 @@
         if (card.querySelector('[role=alert]')) return;
         showMessageTimes(card);
         // A follow-up draft replaces the preceding draft. Keep its text, never its Send button.
-        if (card.querySelector('[data-message-apply]')) {
+        if (card.querySelector('[data-message-apply],[data-message-later]')) {
           const turn = card.closest('.chat-turn');
           const previous = turn.previousElementSibling?.querySelector('[data-message-apply],[data-message-confirm]');
           if (previous && !turn.hasAttribute('data-new-conversation') &&

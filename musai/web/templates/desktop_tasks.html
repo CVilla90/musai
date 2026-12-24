@@ -3,10 +3,10 @@
   {% for task in tasks %}
   <li>
     <input type="hidden" name="task" value="{{ task.key }}">
-    <strong>{% if task.kind == 'late' %}{{ t('Open late work: {name}', name=task.name) }}{% else %}{{ t('Grade {name}', name=task.name) }}{% endif %}</strong>
+    <strong>{% if task.kind == 'late' %}{{ t('Open late work: {name}', name=task.name) }}{% elif task.kind == 'message' %}{{ t('Send to students: “{name}”', name=task.name) }}{% else %}{{ t('Grade {name}', name=task.name) }}{% endif %}</strong>
     <span>{{ task.course }}</span>
     <span>
-      {% if task.kind == 'late' %}{{ t('Less than a minute') }}
+      {% if task.kind in ('late', 'message') %}{{ t('Less than a minute') }}
       {% elif task.minutes[0] == task.minutes[1] %}{{ t('About {n} min', n=task.minutes[0]) }}
       {% else %}{{ t('About {low} to {high} min', low=task.minutes[0], high=task.minutes[1]) }}{% endif %}
       {% if task.sega %} · {{ t('Then saves the grades in SEGA') }}{% endif %}

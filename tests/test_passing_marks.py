@@ -8,7 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from musai.assistant import tools
+from musai.assistant import course_history, course_passing, tools
+from musai.config import settings
 from musai.db import engine
 from musai.grading import gradebook_sheet, passing
 from musai.models import Course, CourseProgram, Enrollment, Partial, PartialGrade, Student
@@ -17,6 +18,7 @@ from musai.reporting import export
 from musai.semesters import ensure_current_semester
 from musai.web.app import app
 from musai.web.format import grade_colors
+from tests.test_content_assistant import pilot, wait  # noqa: F401  (fixture)
 
 GRADES = (6.9, 7.0, 7.9, 8.0, 9.5)
 
@@ -153,6 +155,72 @@ def test_the_chat_never_builds_content_from_a_passing_grade_request(prompt):
     from musai.assistant import course_reader
 
     assert course_reader.needs_router(prompt)
+
+
+@pytest.mark.parametrize("prompt, graduate", [
+    ("Este curso es de maestría, se aprueba con 8", True), ("cambia la calificación mínima aprobatoria a 8", True),
+    ("Set the passing grade to 8", True), ("make this course graduate", True), ("this is a master's course", True),
+    ("marca el curso como licenciatura", False), ("change it to undergraduate", False), ("se aprueba con 7.0", False),
+    ("change the passing grade from 7 to 8", True), ("cambia la mínima de 8 a 7", False), ("con 8, no con 7", True),
+    ("this isn't a graduate course", False), ("no es de maestría, es licenciatura", False), ("no es licenciatura", True),
+    ("en el 2ED-B se aprueba con 80", True), ("8", True), ("7 en vez de 8", False),
+    ("cambia la calificación aprobatoria", None), ("this master's course is passed with 7", None), ("7 u 8", None),
+])
+def test_the_request_is_read_without_another_ai_call(prompt, graduate):
+    assert course_passing.read(prompt) == (graduate, "")
+
+
+def test_no_other_number_can_be_set():
+    assert course_passing.read("set the passing grade to 6") == (None, "6")
+    assert course_passing.read("se aprueba con 9.5")[1] == "9.5"
+
+
+@pytest.fixture
+def chat(pilot, monkeypatch):  # noqa: F811
+    from musai.ai.gemini import AiResult
+    from musai.assistant import course_reader
+    from musai.web import routes_content
+
+    client, engine, (professor_id, course_id, _), _, _ = pilot
+    monkeypatch.setattr(course_passing, "engine", engine)
+    monkeypatch.setattr(course_reader, "route", lambda prompt, **_: ("passing", AiResult(ok=True, calls=1)))
+    csrf, base = routes_content._csrf(professor_id, course_id), f"/courses/{course_id}/content-assistant"
+
+    def ask(prompt):
+        client.post(base + "/propose", data={"csrf": csrf, "hidden": True, "prompt": prompt})
+        return wait(settings.owner_email)
+
+    def approve(job, **data):
+        return client.post(f"{base}/{job['id']}/passing/apply", data={"csrf": csrf, **data}, headers={"HX-Request": "true"})
+
+    return ask, approve, client, engine, course_id
+
+
+def test_the_chat_changes_the_passing_grade_once_it_is_approved(chat):
+    ask, approve, client, engine, course_id = chat
+    job = ask("Este curso es de maestría")
+    page = client.get(f"/courses/{course_id}/content-assistant/{job['id']}").text
+    assert "Passing grade: 7 → 8" in job["result"]["answer"]["text"] and "data-passing-apply" in page
+    with Session(engine) as sess:
+        assert passing.mark(sess, sess.get(Course, course_id)) == 7  # nothing until Approve
+    assert "This course is passed with 8." in approve(job).text and "data-passing-refused" in approve(job).text
+    assert "data-passing-saved" in client.get(f"/courses/{course_id}/content-assistant/{job['id']}").text
+    with Session(engine) as sess:
+        course = sess.get(Course, course_id)
+        assert passing.mark(sess, course) == 8
+        said = [event for event in course_history.events(sess, course, 7) if event.say == "passing"]
+        assert len(said) == 1 and said[0].values == {"before": "7", "grade": "8"}
+    assert "already uses 8" in ask("se aprueba con 8")["result"]["answer"]["text"]
+
+
+def test_a_card_from_before_another_change_is_refused(chat):
+    ask, approve, client, engine, course_id = chat
+    job = ask("Set the passing grade to 8")
+    with Session(engine) as sess:
+        passing.choose(sess, course_id, True)
+        sess.commit()
+    assert "changed since this proposal" in approve(job).text
+    assert "Which one is this course?" in ask("change the passing grade")["result"]["answer"]["text"]
 
 
 def test_the_chat_says_where_the_passing_grade_is_changed(group, monkeypatch):

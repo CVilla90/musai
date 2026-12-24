@@ -530,6 +530,32 @@ def apply_weights(request: Request, course_id: int, job_id: int, csrf: str = For
                                       headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{job_id}/passing/apply")
+def apply_passing(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve the chat's passing-grade card: saved as the Overview page saves it."""
+    from musai.assistant import course_passing
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        card = (_job(professor.email, course.id, job_id).get("result") or {}).get("passing") or {}
+        if card.get("saved") or not course_passing.check(card, course, professor, job_id):
+            error = course_passing.GONE
+        else:
+            error = course_passing.apply(sess, professor, course, card)
+            if not error:
+                sess.commit()
+        if not error:
+            course_passing.settle(job_id, owner=professor.email)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/overview" if not error else f"/courses/{course_id}", status_code=303)
+    return templates.TemplateResponse(request, "content_passing_result.html",
+                                      {"course": course, "error": error, "mark": card.get("after")},
+                                      headers={"Cache-Control": "no-store"})
+
+
 @router.post("/{job_id}/home/apply")
 def apply_home(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
     """Approve the chat's home page card: saved as the Home page saves it, then published (the pilot core)."""
@@ -1375,6 +1401,17 @@ def _weights(job_id, professor, course, params, memory):
     return result
 
 
+def _passing(job_id, professor, course, params):
+    """What the course is passed with, as a card saved in MUS+AI on Approve. Read without another AI call."""
+    from musai.assistant import course_passing
+
+    trace(job_id, "passing_started", course_id=course.id, result={"route": "passing"}, message="Reading the passing grade…")
+    result = course_passing.propose(professor=professor, course=course, prompt=params["prompt"],
+                                    lang=params.get("language") or "en", chat_job=job_id)
+    trace(job_id, "passing_finished", ok=result["ok"], proposed=bool(result.get("passing")))
+    return result
+
+
 def _home(job_id, professor, course, params, memory):
     """The course home page: the Home page's fields, as a card saved and published on Approve (the pilot core)."""
     from musai.assistant import course_hub
@@ -1581,6 +1618,8 @@ def _propose(job_id, professor_id, params):
                 return _backup(job_id, professor, course, params)
             if kind == course_reader.RESTORE:
                 return _restore(job_id, professor, course, params)
+            if kind == course_reader.PASSING:
+                return _passing(job_id, professor, course, params)
             if kind == course_reader.HOME:
                 return _home(job_id, professor, course, params, memory)
             if kind == course_reader.GRADING:

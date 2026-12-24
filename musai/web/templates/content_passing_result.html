@@ -1,0 +1,11 @@
+{# One receipt for the passing grade: the approval swap and earlier messages. #}
+{% if error %}
+<div class="partial-result" role="alert" data-passing-refused tabindex="-1">
+  <p>{{ msg(error) }}</p>
+</div>
+{% else %}
+<p class="partial-result" role="status" data-passing-saved tabindex="-1">
+  <span><span aria-hidden="true">✓</span> {{ t('<strong>Saved.</strong> This course is passed with {mark}.', mark='%g' % mark) }}</span>
+  <a class="partial-link" data-answer-review href="/courses/{{ course.id }}/overview">{{ t('See the Overview') }} →</a>
+</p>
+{% endif %}

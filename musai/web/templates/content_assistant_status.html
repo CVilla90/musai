@@ -276,6 +276,19 @@
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
+  {% elif result.passing and result.passing.saved %}
+  {% with error='', mark=result.passing.after %}{% include "content_passing_result.html" %}{% endwith %}
+  {% elif result.passing %}
+  <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/passing/apply"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/passing/apply" hx-swap="outerHTML" hx-disabled-elt="find button"
+        hx-sync="this:drop" hx-history="false" data-passing-apply>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="partial-scope">{{ t('Saved in MUS+AI only when you approve. Moodle and SEGA stay as they are.') }}</p>
+    <fieldset>
+      <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and save') }}</button>
+    </fieldset>
+    <p role="status" tabindex="-1" hidden></p>
+  </form>
   {% elif result.home and result.home.approval and not result.home.saved %}
   {# The pilot core: the home page's fields, saved and published in Moodle's top section on Approve. #}
   <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/home/apply"

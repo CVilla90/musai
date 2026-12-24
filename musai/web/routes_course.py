@@ -262,11 +262,13 @@ def save_course_faculty(request: Request, course_id: int, faculty: str = Form(""
 @router.post("/{course_id}/program", response_class=RedirectResponse)
 def save_course_program(request: Request, course_id: int, program: str = Form("", max_length=20)):
     """Undergraduate or graduate, for a course whose name doesn't say it: what the course is passed with."""
+    from musai.assistant import course_passing
+
     with Session(engine) as sess:
-        my_course(request, sess, course_id, allow_catalog=True)
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
         if program not in {"undergraduate", "graduate"}:
             raise HTTPException(422, "Choose undergraduate or graduate.")
-        passing.choose(sess, course_id, program == "graduate")
+        course_passing.save(sess, professor, course, program == "graduate", via="overview")
         sess.commit()
     return RedirectResponse(f"/courses/{course_id}/overview", status_code=303)
 

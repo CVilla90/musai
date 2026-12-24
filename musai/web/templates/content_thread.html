@@ -211,6 +211,7 @@
       {% endif %}
       {% else %}
       {% set local = result.gradebook or result.mapping %}
+      {% if result.passing and result.passing.saved %}{% with error='', mark=result.passing.after %}{% include "content_passing_result.html" %}{% endwith %}{% endif %}
       {{ answer_body(result.answer, local or result.grading) }}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}

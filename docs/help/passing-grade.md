@@ -1,7 +1,7 @@
 ---
 id: passing-grade
 title: The passing grade: 7 or 8
-summary: What a course is passed with — 7 in undergraduate, 8 in graduate — and how to change it on Overview.
+summary: What a course is passed with — 7 in undergraduate, 8 in graduate — and how to change it from the chat or on Overview.
 applies_to: musai
 tab: Overview
 keywords: passing grade, minimum grade, pass mark, calificación mínima, aprobatoria, aprobar, reprobar, posgrado, maestría, doctorado, licenciatura, graduate, undergraduate
@@ -11,6 +11,9 @@ At UACH an undergraduate course is passed with **7** and a graduate one with **8
 name in Moodle says *maestría*, *doctorado* or *posgrado*, and 7 for the rest.
 
 ## If it is wrong for your course
+
+Say it in the Course Assistant, for example *"this is a graduate course"* or *"este curso se aprueba con 8"*, and press
+**Approve and save** (*Aprobar y guardar*) on the card. Or do it by hand:
 
 1. Open the course's **Overview** (`/courses/{course_id}/overview`; *Resumen* in Spanish). If the tab is hidden, the
    link still opens it.

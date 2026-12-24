@@ -89,6 +89,7 @@ SAY = {
     "review_period": "The scheduled grading of {name} needs your review",
     "review_activity": "The scheduled grading of “{name}” needs your review",
     "late_missed": "Late work never opened for “{name}”: some on-time work had no grade in the Gradebook in time",
+    "passing": "Changed the passing grade from {before} to {grade}",
     "late_opened": "Opened late work for “{name}” in Moodle",
     # Approved work that did not finish (`stopped`).
     "stopped": "This request did not finish: “{request}”", "stopped_backup": "A backup of the course did not finish",
@@ -213,6 +214,8 @@ def _tell(sess, course, row, detail, partials, starts) -> list[Event]:
         return one(GRADES, say, href=f"/grader?job_id={detail['job_id']}" if auto and detail.get("job_id") else "", **values)
     if action == "coursebuild_publish_section":
         return one(CONTENT, "home_published") if detail.get("ok") and detail.get("section") == 0 else []
+    if action == "passing_grade_saved":
+        return one(GRADES, "passing", href="/overview", before=detail.get("before") or "?", grade=detail.get("grade") or "?")
     if action == "late_work_opened":
         return one(DATES, "late_opened", href="/scheduled", name=detail.get("activity") or "?")
     if action == "course_backup":
@@ -232,7 +235,7 @@ ACTIONS = ("content_apply_verified", "activity_mapping_changed", "curve_override
            "moodle_auto_grade_verified", "moodle_assignment_zero_batch", "coursebuild_publish_section",
            "recovery.prepare", "recovery.open", "activity_restore_verified", "course_hub_saved",
            "grade_category_created", "course_restore", "course_backup", "work_scheduled", "work_unscheduled",
-           "late_work_opened")
+           "late_work_opened", "passing_grade_saved")
 
 
 def _message(when, job_id, params: dict, result: dict) -> Event:

@@ -38,8 +38,9 @@ DENYLIST = ROOT / "private" / "source-identity-denylist.txt"
 #: Where the promise applies: everything that ships.
 SHIPPED = (("musai", (".py", ".html", ".md")), ("tests", (".py",)), ("docs/help", (".md",)), (".agents", (".md",)))
 
-#: The one deliberate public credit: the founder's name on the About page and in the footer.
-_PUBLIC_CREDIT = re.compile(r'\{% set founder_name = "[^"]*" %\}')
+#: The two deliberate public lines, both in `chrome.html`: the founder's name on the About page and in the footer,
+#: and the address the terms give, which the founder chose to publish.
+_PUBLIC_CREDIT = re.compile(r'\{% set founder_(?:name|email) = "[^"]*" %\}')
 
 
 def identity_pattern(terms):

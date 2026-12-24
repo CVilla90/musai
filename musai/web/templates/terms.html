@@ -1,7 +1,7 @@
 {% extends "base.html" if signed_in else "landing.html" %}
 {# What a professor agrees to, and the privacy notice (Mexico's data law, LFPDPPP articles 14 to 16). Everything here has to be
    true: a change in what MUS+AI keeps or sends changes this page and its date. #}
-{% from "chrome.html" import founder_name %}
+{% from "chrome.html" import founder_name, founder_email %}
 {% block title %}{{ t("Terms and privacy") }} · {% if not signed_in %}MUS+AI{% endif %}{% endblock %}
 {% block main_classes %}{{ " terms-main" }}{% endblock %}
 {% block head_extra %}
@@ -36,7 +36,7 @@
   </section>
 
   <h2>{{ t("Who is responsible") }}</h2>
-  <p>{{ t('<strong>{name}</strong>, English professor at UACH and creator of MUS+AI, is responsible for the data described here. For any question or request, write on <a href="https://www.linkedin.com/in/carlosvilla90" target="_blank" rel="noopener noreferrer">LinkedIn</a>.', name=founder_name) }}</p>
+  <p>{{ t('<strong>{name}</strong>, English professor at UACH and creator of MUS+AI, is responsible for the data described here. For any question or request, write to <a href="mailto:{email}">{email}</a>. Address: Facultad de Ciencias de la Cultura Física, Circuito Universitario, Campus II, 31125, Chihuahua, Chih., Mexico.', name=founder_name, email=founder_email) }}</p>
 
   <h2 id="data">{{ t("What is kept, and where") }}</h2>
   <ul>

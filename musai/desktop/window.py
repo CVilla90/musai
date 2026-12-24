@@ -71,6 +71,7 @@ class App:
             hidden=background, background_color="#18191a", text_select=True, zoomable=True)
         self.main.events.closing += self._closing
         self.main.events.before_show += self._let_windows_shut_down
+        self.main.events.before_show += self._allow_microphone
 
     # ── words ────────────────────────────────────────────────────────────────
 
@@ -242,6 +243,19 @@ class App:
                 event.Cancel = False
 
         self.main.native.FormClosing += closing
+
+    def _allow_microphone(self) -> None:
+        """The chat's microphone button, on MUS+AI's own pages only. Without this, the window asks about
+        "127.0.0.1", and a No given there can't be taken back in the app. Windows keeps its own switch."""
+        def asked(_, request):
+            if str(request.PermissionKind) == "Microphone" and self.server is not None and str(request.Uri).startswith(self.server.address + "/"):
+                request.State = type(request.State).Allow
+
+        def ready(browser, event):
+            if event.IsSuccess:
+                browser.CoreWebView2.PermissionRequested += asked
+
+        self.main.native.webview.CoreWebView2InitializationCompleted += ready
 
     def _tell_once(self) -> None:
         from musai.desktop import preferences

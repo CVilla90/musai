@@ -261,7 +261,7 @@ def describe(rows: list[dict], lang: str, notes: list[str]) -> str:
         if row["remove"]:
             changes.insert(0, i18n.translate(BACK, lang))
         parts.append(i18n.translate(LINE, lang, student=row["student"], changes=", ".join(changes)))
-    return "\n".join(parts) + "\n\n" + "\n\n".join([i18n.translate(REST, lang), *notes])
+    return "\n".join(parts) + "\n\n" + " ".join([i18n.translate(REST, lang), *notes])
 
 
 def _notes(sess, course, rows: list[dict], answer: dict, now: datetime, lang: str, when) -> list[str]:
@@ -274,6 +274,8 @@ def _notes(sess, course, rows: list[dict], answer: dict, now: datetime, lang: st
     if any(row["module"] == "quiz" and not row["remove"] and row["before"]["closes"] and row["before"]["closes"] <= now.isoformat()
            and row["before"]["attempts"] == row["after"]["attempts"] != 0 for row in rows):
         notes.append(i18n.translate(USED, lang))
+    if answer.get("tell") is True:
+        notes.append(i18n.translate(TELL, lang))
     ids = {str(a.moodle_cmid): a.id for a in sess.exec(select(Activity).where(Activity.course_id == course.id)) if a.moodle_cmid}
     runs = sess.exec(select(ScheduledGradingRun).where(ScheduledGradingRun.course_id == course.id,
                                                        ScheduledGradingRun.state == "scheduled")).all()
@@ -282,9 +284,7 @@ def _notes(sess, course, rows: list[dict], answer: dict, now: datetime, lang: st
         due = [at for run in runs if any(item[0] == ids.get(cmid) for item in run.scope.get("activities") or [])
                if (at := datetime.fromisoformat(local_time(run.due_at))).isoformat() < until]
         if due:
-            notes.append(i18n.translate(GRADED, lang, activity=name, when=when(min(due))))
-    if answer.get("tell") is True:
-        notes.append(i18n.translate(TELL, lang))
+            notes.append("\n\n" + i18n.translate(GRADED, lang, activity=name, when=when(min(due))))  # a paragraph of its own
     return notes
 
 

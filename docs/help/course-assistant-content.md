@@ -4,12 +4,20 @@ title: Course Assistant — everything you can change by asking
 summary: Everything you can ask it to do: content, dates, late work, grading, Gradebook, partials, SEGA, messages, backups and the home page. You approve each change, and new content starts hidden.
 applies_to: musai
 tab: Course Assistant
-keywords: course assistant, create, activity, tab, hide, show, remove, delete, design, colors, label, forum, book, homework, poll, page, crear, ocultar, mostrar, eliminar, attach, picture, file, pdf, word, excel, gradient, adjuntar, imagen, archivo, dates, late work, grade, sega, message, backup, restore, fechas, calificar, mensaje, respaldo, restaurar
+keywords: course assistant, microphone, voice, speak, dictate, audio, micrófono, voz, dictar, hablar, create, activity, tab, hide, show, remove, delete, design, colors, label, forum, book, homework, poll, page, crear, ocultar, mostrar, eliminar, attach, picture, file, pdf, word, excel, gradient, adjuntar, imagen, archivo, dates, late work, grade, sega, message, backup, restore, fechas, calificar, mensaje, respaldo, restaurar
 ---
 
 The Course Assistant is the prompt box on each course's first tab. Write what you want, in
 Spanish or English, for example *crea una pestaña "Unidad 3" con una lectura y un foro de
 presentación* or *oculta la tarea "Essay draft"*.
+
+## Speaking instead of typing
+
+Press the microphone in the message box, say what you want in Spanish or English (up to 2 minutes), and press the red
+button or Enter. MUS+AI writes it in the box. **Nothing is sent yet**: read it, change what you need, and press Enter.
+**Cancel** or Esc throws the recording away. The recording goes to Google's Gemini once, to be written down, and
+MUS+AI does not keep it. It uses a very small part of your AI allowance. If the microphone does not turn on, open
+Settings, Privacy & security, Microphone in Windows and allow desktop apps.
 
 ## Where it works
 

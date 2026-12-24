@@ -100,6 +100,14 @@
             </span>
           </div>
           {% endif %}
+          <button class="btn btn-ghost content-mic-cancel min-h-11" type="button" data-dictate-cancel hidden>{{ t('Cancel') }}</button>
+          <button class="btn btn-ghost content-mic min-h-11" type="button" data-dictate data-state="idle" hidden
+                  aria-label="{{ t('Speak your request') }}" title="{{ t('Speak your request: MUS+AI writes it here for you to read before you send it. Up to 2 minutes.') }}">
+            <svg data-mic aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></svg>
+            <span data-stop aria-hidden="true"></span><span data-dictate-clock aria-hidden="true">0:00</span>
+            <span class="spin" aria-hidden="true"></span>
+          </button>
           <button class="btn btn-accent content-send min-h-11" type="submit"
                   aria-keyshortcuts="Enter" title="{{ t('Send with Enter · new line with Shift + Enter') }}">
             <span id="content-submit-label" class="sr-only" data-review="{{ t('Show proposal') }}" data-send="{{ t('Send request') }}">{{ t('Send request') }}</span>
@@ -108,6 +116,14 @@
           </button>
         </div>
       </div>
+      <p class="mt-2 text-sm text-muted" role="status" data-dictate-status hidden
+         data-start="{{ t('Speak your request') }}" data-stop="{{ t('Stop and write it down') }}"
+         data-about="{{ t('Speak your request: MUS+AI writes it here for you to read before you send it. Up to 2 minutes.') }}"
+         data-asking="{{ t('Turning on the microphone…') }}" data-listening="{{ t('Listening… When you finish, press the red button or Enter.') }}"
+         data-writing="{{ t('Writing down what you said…') }}" data-ready="{{ t('Read it, change what you need, and press Enter to send it.') }}"
+         data-denied="{{ t('MUS+AI has no permission to use the microphone. In Windows, open Settings, Privacy & security, Microphone, and allow desktop apps.') if desktop_app else t('The browser is not letting MUS+AI use the microphone. Allow it next to the address and try again.') }}"
+         data-none="{{ t('No microphone was found. Connect one and try again.') }}"
+         data-failed="{{ t("I couldn't write down what you said. Try again, or write your request.") }}"></p>
       {% if content_authoring %}
       <p class="text-sm text-muted" data-reattaching hidden>{{ t('Restoring attachments…') }}</p>
       <p class="mt-2 text-sm text-danger" role="status" data-content-attach-error hidden
@@ -1174,10 +1190,11 @@
     function syncSubmit() {
       const running = document.getElementById('content-proposal')?.dataset.statusUrl;
       newButton.disabled = sending || Boolean(running);
-      submit.disabled = newButton.disabled || !prompt.value.trim() || Boolean(restoring && !restoring.hidden);
+      submit.disabled = newButton.disabled || !prompt.value.trim() || Boolean(restoring && !restoring.hidden) || form.hasAttribute('data-dictating');
       count.textContent = `${numberFormat.format(prompt.value.length)} / ${numberFormat.format(prompt.maxLength)}`;
     }
     prompt.addEventListener('input', edit);
+    form.addEventListener('dictation', syncSubmit);
 
     const fillPrompt = (text) => {
       prompt.value = text;
@@ -1436,3 +1453,4 @@
     });
   })();
 </script>
+{% include "content_dictation.html" %}

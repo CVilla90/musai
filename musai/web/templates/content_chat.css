@@ -270,6 +270,8 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 /* Changes to what the course has, one line each. */
 .change-list { max-height: min(42vh, 21rem); overflow-y: auto; margin-top: .5rem; overflow-wrap: anywhere; }
 .change-list ul { display: grid; gap: .2rem; margin-block: .3rem; padding-inline-start: 1.25rem; list-style: disc; }
+.change-list--one, .change-list--one > p:not(.text-muted) { display: inline; }
+.change-list--one > .text-muted { margin-top: .25rem; }
 .change-list:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
 .chat-partials, .chat-weights, .chat-message, .chat-sega, .sega-status, .chat-dates {
@@ -282,7 +284,8 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat-partials [data-answer-text] > .partial-caution { color: var(--danger-deep); font-weight: 570; }
 .partial-counts { display: flex; gap: .8rem 1.5rem; flex-wrap: wrap; margin-bottom: .75rem; }
 .partial-counts dt, .partial-marks thead, .partial-marks th span { color: var(--muted); font-size: .85rem; font-weight: 500; }
-.partial-counts dd { font-size: 1.55rem; font-weight: 650; }
+.partial-counts > div { display: flex; align-items: baseline; gap: .45rem; }
+.partial-counts dd { font-size: 1.15rem; font-weight: 650; }
 .partial-marks { table-layout: fixed; width: 100%; border-collapse: collapse; }
 .partial-marks :is(th,td) { text-align: right; padding-block: .55rem; border-bottom: 1px solid var(--line); }
 .partial-marks th { font-weight: 600; }
@@ -360,32 +363,49 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat :is([data-gradebook-saved], [data-mapping-saved]) { background: var(--success-tint); color: var(--success); }
 .chat :is([data-gradebook-refused], [data-mapping-refused]) { background: var(--danger-tint); }
 .chat :is([data-gradebook-refused], [data-mapping-refused]) p { color: var(--danger-deep); }
-.chat [data-reviewing] .content-run-details { margin-top: .75rem; }
+/* "See details" sits in the card's corner, beside what the assistant says, and takes no row of its own. */
 .chat [data-reviewing] .content-run-details > summary {
-  position: static;
+  inset-block-start: .72rem;
+  inset-inline-end: .6rem;
+  height: 2.25rem;
   display: inline-flex;
   align-items: center;
-  gap: .5rem;
+  gap: .35rem;
   width: auto;
-  padding: .55rem .75rem;
+  padding: 0 .65rem;
   color: var(--ink-soft);
   font-size: .875rem;
   font-weight: 600;
-  border-color: var(--line-strong);
+  border-color: transparent;
 }
-.chat [data-reviewing] .content-run-details[open] > summary { margin-bottom: 1rem; }
+.chat [data-reviewing] .content-run-details > summary:hover { border-color: var(--line-strong); }
+.chat [data-reviewing]:has(.content-run-details) > :is(h3:not(.sr-only), [data-proposal-message]) { padding-inline-end: 8.5rem; }
+.chat [data-reviewing]:has([data-long-fold]) > :is(h3:not(.sr-only), [data-proposal-message]) { padding-inline-end: 13.5rem; }
+.chat .content-facts { display: flex; flex-wrap: wrap; gap: .1rem 1.1rem; margin-top: .4rem; color: var(--ink); }
+.chat [data-proposal-steps] .content-facts, .chat [data-proposal-steps] .content-facts li { display: inline; }
+.chat [data-proposal-steps] .content-facts li::before { content: "· "; color: var(--muted); }
+.chat .content-review-what { overflow-wrap: anywhere; }
 .chat [data-reviewing] .content-run-details details > summary { padding-block: .65rem; }
 /* Approve and Decline stay in view while a long proposal scrolls behind them. */
 .chat [data-reviewing] > form:last-of-type {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  margin: .75rem -1.5rem -1.5rem;
-  padding: .75rem 1.5rem 1.1rem;
+  margin: .75rem -1.25rem -1.25rem;
+  padding: .65rem 1.25rem .85rem;
   background: var(--surface);
   border-top: 1px solid var(--line);
   border-radius: 0 0 var(--card-radius, 1.25rem) var(--card-radius, 1.25rem);
 }
+/* One plain change is one line: what it does, then its buttons. */
+@media (min-width: 45.01rem) {
+  .chat [data-short] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1rem; }
+  .chat [data-short] > * { grid-column: 1 / -1; }
+  .chat [data-short] > .content-review-what { grid-column: 1; order: 1; margin-top: .6rem; }
+  .chat [data-short] > form:last-of-type { grid-column: 2; order: 2; position: static; margin: .6rem 0 0; padding: 0; border: 0; justify-content: end; }
+  .chat [data-short] > .content-run-details { order: 3; }
+}
+.activity-sync:has(form) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; }
 .chat .content-status-card .chip { white-space: normal; }
 .chat .content-status-card .chip > [aria-hidden] { font-size: 1rem; line-height: 1; }
 .chat .content-status-card [name=decision]:focus-visible { outline-offset: 3px; }
@@ -573,6 +593,17 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   margin-left: auto;
   padding: 0;
 }
+/* The microphone: an icon, then the red pill with the time while it listens. */
+.chat .content-mic, .chat .content-mic-cancel { flex: none; padding-inline: .75rem; border-color: transparent; background: transparent; box-shadow: none; color: var(--ink-soft); }
+.chat .content-mic { min-width: 2.75rem; border-radius: 2rem; gap: .5rem; font-variant-numeric: tabular-nums; }
+.chat .content-mic:hover:not(:disabled) { background: var(--line-soft); }
+.chat .content-mic:not([data-state=recording]) :is([data-stop], [data-dictate-clock]),
+.chat .content-mic:not([data-state=writing], [data-state=asking]) .spin, .chat .content-mic:not([data-state=idle]) [data-mic] { display: none; }
+.chat .content-mic[data-state=recording], .chat .content-mic[data-state=recording]:hover { background: var(--danger-tint); color: var(--danger-deep); }
+.chat [data-dictate-status] { padding-inline: .6rem; }
+.chat .content-mic [data-stop] { width: .8rem; height: .8rem; border-radius: .2rem; background: currentColor; }
+.chat :is(.content-mic, .content-mic-cancel):not([hidden]) { margin-left: auto; }
+.chat .content-mic-cancel:not([hidden]) ~ .content-mic, .chat .content-mic:not([hidden]) ~ .content-send { margin-left: 0; }
 .chat .content-send:disabled { background: var(--line-soft); border-color: var(--line-strong); color: var(--muted); opacity: 1; }
 .chat .content-composer-footer { margin: .15rem 0 0; gap: .2rem; flex-wrap: wrap; }
 .chat .content-options summary { font-size: .82rem; padding: .65rem .55rem; list-style: none; }
@@ -640,6 +671,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .chat .content-composer-field { padding: .6rem; border-radius: 1.35rem; }
   .chat .content-prompt { font-size: 1rem; }
   .chat .content-attach { width: 2.75rem; }
+  .chat [data-dictating] .chat-visibility { display: none; }
   .chat .content-composer-toolbar { gap: .25rem; }
   .chat .content-composer-footer { gap: 0; justify-content: space-between; }
   .chat .content-options summary { padding-inline: .2rem; font-size: .78rem; }
@@ -650,6 +682,9 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .chat-bubble--user { max-width: calc(100% - 3rem); }
   .chat .content-status-card { scroll-margin-top: .5rem; padding: 1rem; }
   .chat [data-reviewing] > form:last-of-type { margin: .6rem -1rem -1rem; padding: .6rem 1rem .8rem; }
+  /* A phone has no corner to spare for the words: the arrow alone opens the details. */
+  .chat [data-reviewing] .content-run-details > summary { font-size: 0; gap: 0; height: 2.75rem; inset-block-start: .3rem; }
+  .chat [data-reviewing]:has(.content-run-details) > :is(h3:not(.sr-only), [data-proposal-message]) { padding-inline-end: 2.4rem; }
   .chat .content-status-card [name=decision] { font-size: .85rem; padding-inline: .7rem; }
   .chat .chat-turn { padding-top: .25rem; gap: .7rem; }
   .chat--talking .content-prompt { min-height: 2.3rem; }

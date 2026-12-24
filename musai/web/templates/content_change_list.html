@@ -1,7 +1,12 @@
 {# What one change to existing content does, in full: hide, show, rename, move or move a tab
    (`content_changes.resolve` fills `action.affected`). #}
 {% set items = action.affected %}
-<div class="change-list"{% if items | length > 8 %} tabindex="0" role="region" aria-label="{{ t('What would change') }}"{% endif %}>
+{% macro line(item) -%}
+  {% if action.kind == 'rename' %}{{ item.name }} → <strong>{{ item.to }}</strong>{% else %}<strong>{{ item.name }}</strong>{% endif %}
+      <span class="text-muted">· {% if item.type == 'section' %}{{ t('The whole tab') if action.kind == 'hide' else t('Tab') }}
+        {%- else %}{{ t('Tab') }} “{{ item.tab }}”{% endif %}</span>
+{%- endmacro %}
+<div class="change-list{% if items | length == 1 %} change-list--one{% endif %}"{% if items | length > 8 %} tabindex="0" role="region" aria-label="{{ t('What would change') }}"{% endif %}>
   {% if action.kind == 'move' %}
   <p>{{ t('To “{tab}”, above “{name}”:', tab=action.section, name=action.before_name) if action.before_name
         else t('To the end of “{tab}”:', tab=action.section) }}</p>
@@ -9,12 +14,11 @@
   <p><strong>{{ items[0].name }}</strong> → {{ t('before “{name}”', name=action.before_name) if action.before_name
         else t('the last tab') }}</p>
   {% endif %}
-  {% if action.kind != 'move_tab' %}
+  {% if action.kind != 'move_tab' and items | length == 1 %}<p>{{ line(items[0]) }}</p>
+  {% elif action.kind != 'move_tab' %}
   <ul>
     {% for item in items %}
-    <li>{% if action.kind == 'rename' %}{{ item.name }} → <strong>{{ item.to }}</strong>{% else %}<strong>{{ item.name }}</strong>{% endif %}
-      <span class="text-muted">· {% if item.type == 'section' %}{{ t('The whole tab') if action.kind == 'hide' else t('Tab') }}
-        {%- else %}{{ t('Tab') }} “{{ item.tab }}”{% endif %}</span></li>
+    <li>{{ line(item) }}</li>
     {% endfor %}
   </ul>
   {% endif %}

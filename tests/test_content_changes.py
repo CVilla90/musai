@@ -334,6 +334,18 @@ def chat(pilot, monkeypatch):  # noqa: F811
     return ask, approve, card, site, synced, engine, course_id
 
 
+@pytest.mark.parametrize("action, short", [
+    ({"kind": "hide", "target": "activity:33"}, True),
+    ({"kind": "rename", "renames": [{"target": "activity:31", "name": "Ensayo"}]}, True),
+    ({"kind": "hide", "targets": ["activity:33", "activity:32"]}, False),  # each one is listed
+    ({"kind": "show", "targets": ["section:9003"]}, False)])  # with its note about what stays hidden
+def test_one_plain_change_shares_its_line_with_the_buttons(chat, pilot, action, short):  # noqa: F811
+    ask, _, card, _, _, _, course_id = chat
+    job = ask(action)
+    page = pilot[0].get(f"/courses/{course_id}/content-assistant/{job['id']}").text
+    assert ("data-short" in page) is short and "Approve and apply to Moodle" in card(job) and "See details" in page
+
+
 def test_a_new_tab_the_move_into_it_and_its_place_in_one_request(chat):
     ask, approve, card, site, synced, engine, course_id = chat
     job = ask({"kind": "move", "targets": ["activity:32", "activity:36"], "section": "Repaso"},

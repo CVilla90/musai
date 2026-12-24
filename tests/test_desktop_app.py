@@ -286,6 +286,33 @@ def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
     assert did == ["close admin", "close main"]
 
 
+def test_the_microphone_is_only_for_the_apps_own_pages():
+    window = pytest.importorskip("musai.desktop.window")
+
+    class Handlers(list):
+        __iadd__ = lambda self, handler: (self.append(handler), self)[1]
+
+    class State:
+        Allow = "allow"
+
+    started = types.SimpleNamespace(CoreWebView2InitializationCompleted=Handlers())
+    core = types.SimpleNamespace(PermissionRequested=Handlers())
+    app = object.__new__(window.App)
+    app.main, app.server = types.SimpleNamespace(native=types.SimpleNamespace(webview=started)), None
+    app._allow_microphone()
+    started.CoreWebView2InitializationCompleted[0](types.SimpleNamespace(CoreWebView2=core), types.SimpleNamespace(IsSuccess=True))
+
+    def asks(address, kind="Microphone"):
+        request = types.SimpleNamespace(PermissionKind=kind, Uri=address, State=State())
+        core.PermissionRequested[0](None, request)
+        return request.State == "allow"
+
+    assert not asks("http://127.0.0.1:5000/")  # before the program is up
+    app.server = types.SimpleNamespace(address="http://127.0.0.1:5000")
+    assert asks("http://127.0.0.1:5000/")
+    assert not any((asks("http://127.0.0.1:50001/"), asks("https://example.com/"), asks("http://127.0.0.1:5000/", "Camera")))
+
+
 def test_an_open_app_lets_windows_shut_down(monkeypatch):
     window = pytest.importorskip("musai.desktop.window")
     app, handlers = object.__new__(window.App), []

@@ -266,7 +266,7 @@ def test_the_chat_card_confirms_the_date_change_with_the_pages_seal(my_course, s
         terms, _ = editor.definitions(sess, course)
         before = editor.load(sess, course, terms).windows["PARCIAL 1"].closes
     card = client.get(f"/courses/{course.id}/content-assistant/{job['id']}").text
-    assert "data-dates-apply" in card and "Confirm and apply" in card and "Confirm to save the plan" in card
+    assert "data-dates-apply" in card and "Confirm and apply" in card and "Review on the Dates page" in card
 
     apply = f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply"
     assert client.post(apply, data={"csrf": "nope"}, headers={"HX-Request": "true"}).status_code == 403

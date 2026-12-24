@@ -14,7 +14,7 @@ from time import monotonic, time
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from playwright.sync_api import Error as BrowserError
 from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -285,6 +285,44 @@ def warm(request: Request, course_id: int, csrf: str = Form(...)):
     content_snapshots.warm(_snapshot_key(professor, course), lambda: _read_course(professor, course))
     attachments.sweep_now_and_then()
     return Response(status_code=204)
+
+
+@router.post("/dictate")
+def dictate(request: Request, course_id: int, csrf: str = Form(...), audio: UploadFile | None = File(None)):
+    """What the professor said, as text for the box. The recording is not kept, and nothing is sent to the chat."""
+    from musai.assistant import dictation
+
+    def answer(status, text="", error=""):
+        return JSONResponse({"text": text, "error": i18n.translate(error, language) if error else ""}, status,
+                            headers={"Cache-Control": "no-store"})
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        actor, language = professor.email, current(request)
+    recording = audio.file.read(dictation.MAX_BYTES + 1) if audio else b""
+    try:
+        if len(recording) > dictation.MAX_BYTES:
+            raise dictation.Unusable(dictation.BAD)
+        dictation.check(recording)
+    except dictation.Unusable as problem:
+        return answer(422, error=str(problem))
+    with Session(engine) as sess:
+        allowed, reason = budget.check(sess, actor, is_admin=access.is_owner(actor))
+        sess.commit()
+    if not allowed:
+        return answer(429, error=refusals.explain(reason, "You have reached today's AI limit. Try again tomorrow."))
+    text, result = dictation.write_down(recording)
+    if result.calls:
+        with Session(engine) as sess:
+            budget.record(sess, actor, result)
+            sess.commit()
+        metering.record_safely(actor, "assistant_dictation", requests=result.calls, tokens_in=result.tokens_in,
+                               tokens_out=result.tokens_out, model=result.model)
+    if text:
+        return answer(200, text=text[:syllabus.MAX_TEXT])
+    return answer(502, error=dictation.NOTHING if result.ok else refusals.explain(result.reason, dictation.FAILED))
 
 
 @router.post("/propose")

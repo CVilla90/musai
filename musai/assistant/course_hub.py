@@ -48,7 +48,6 @@ WORDS = (AGAIN, INLINE, GONE, CHANGED, UNSAFE, NO_MOODLE, UNAVAILABLE, NOTHING, 
          "- before: {line}", "- after: **{line}**", "- removed: {line}", "- added: **{line}**",
          "- and {count} more changes; the Home page shows them all.",
          "{fields}: part of your profile, so every course's home page shows it the next time that page is published.",
-         "Approve saves these changes and publishes this course's home page in Moodle, at the top of the course.",
          "See the home page")
 
 SYSTEM = """You read one request a professor typed about their course's home page: the banner at the top of
@@ -202,8 +201,6 @@ def describe(card: dict, lang: str) -> str:
     if shared:
         lines += ["", t("{fields}: part of your profile, so every course's home page shows it the next time that page "
                         "is published.", fields=", ".join(shared))]
-    lines += ["", t("Approve saves these changes and publishes this course's home page in Moodle, at the top of the "
-                    "course.")]
     return "\n".join(lines)
 
 

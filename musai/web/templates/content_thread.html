@@ -32,7 +32,7 @@
   <span class="chat-file" data-expired><span>{{ name }}</span> · {{ t('File expired') }}</span>
 {%- endmacro %}
 
-{% macro answer_body(answer, decision=none) -%}
+{% macro answer_body(answer, decision=none, quiet=false) -%}
   {% if decision %}
   <details class="chat-local-proposal"{% if not (decision.saved or decision.declined or decision.applied) %} open{% endif %}>
     <summary>{% if decision.preview %}<span class="job-mode" data-mode="dry">{{ t('DRY-RUN') }}</span> {{ t('Grading preview') }}{% else %}{{ t('Original proposal') }}{% endif %}</summary>
@@ -46,7 +46,7 @@
   {% endif %}
   {% if decision and not decision.preview %}</details>{% endif %}
   {% if answer.review_url %}
-  <p class="mt-3"><a class="btn {{ 'btn-ghost' if answer.applicable or (decision and decision.preview) else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
+  <p class="mt-3"><a class="btn {{ 'btn-ghost' if quiet or answer.applicable or (decision and decision.preview) else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a></p>
   {% endif %}
   {% if decision and decision.preview %}</details>{% endif %}
 {%- endmacro %}

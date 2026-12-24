@@ -1,4 +1,4 @@
-<div id="activity-sync-{{ sync.job_id }}" class="mt-3 rounded-xl border border-line bg-surface p-3 text-sm">
+<div id="activity-sync-{{ sync.job_id }}" class="activity-sync mt-3 rounded-xl border border-line bg-surface p-3 text-sm">
   {% if sync.status == 'synced' %}
   <div role="status" class="flex flex-wrap items-center gap-x-2 gap-y-1">
     <span class="text-ink">{{ t('Activities synced') }}{% if sync.created %} · {{ t('{n} added to Activities', n=sync.created) }}{% endif %}</span>
@@ -9,7 +9,7 @@
   {% endif %}
   {% else %}
   <p role="status" class="font-medium text-warning">{{ t('Saved in Moodle · Activity sync pending') }}</p>
-  <form class="mt-2" method="post" action="/courses/{{ sync.course_id }}/activities/import"
+  <form method="post" action="/courses/{{ sync.course_id }}/activities/import"
         hx-post="/courses/{{ sync.course_id }}/activities/import" hx-target="#activity-sync-{{ sync.job_id }}" hx-swap="outerHTML" hx-disabled-elt="find button">
     <input type="hidden" name="retry_job_id" value="{{ sync.job_id }}">
     <button class="btn btn-ghost min-h-11" type="submit">{{ t('Retry sync') }}</button>

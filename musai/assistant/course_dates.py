@@ -612,7 +612,6 @@ WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED, LAST_TERM, ENDS_BEFORE, R
     "The Dates page shows which Moodle activities change.", "{count} Moodle activities would get new dates.",
     "1 Moodle activity would get new dates.", "Applying the plan also sets 1 activity in another period to the plan's dates.",
     "Open the Dates page to review the plan, then save and apply it there.",
-    "Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first.",
     "Applying the plan also sets {count} activities in other periods to the plan's dates.",
     "Activities with their own dates move by the same amount as their period.",
     "Activities with dates of their own that now take their period's dates: {count}.",
@@ -839,8 +838,8 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
         lines.append(t("This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests."))
         if read_error:
             lines.append(t("Moodle's current dates could not be read: {reason}", reason=t(read_error)))
-    lines.append(t("Confirm to save the plan and apply it in Moodle, or review every activity on the Dates page first."
-                   if applicable else "Open the Dates page to review the plan, then save and apply it there."))
+    if not applicable:  # otherwise the card's two buttons say it
+        lines.append(t("Open the Dates page to review the plan, then save and apply it there."))
     return "\n".join(lines)
 
 

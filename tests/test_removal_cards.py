@@ -100,4 +100,5 @@ def test_a_quiz_removal_says_student_attempts_go_with_it(pilot, monkeypatch):  #
     job, _card = _ask(pilot, monkeypatch, {"kind": "remove_quiz", "target": "quiz:33"})
     url = f"/courses/{course_id}/content-assistant/{job['id']}"
     client.post(url + "/review", data={"csrf": routes_content._csrf(professor_id, course_id), "decision": "approve"})
-    assert "with any attempts students made" in client.get(url).text
+    second = client.get(url).text  # the warning keeps a row of its own
+    assert "with any attempts students made" in second and "data-short" not in second

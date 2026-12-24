@@ -165,7 +165,7 @@ def test_signed_out_visitors_can_open_about_and_switch_languages():
     about = visitor.get("/about")
     assert about.status_code == 200
     assert _CREATOR_CREDIT.search(about.text)
-    assert "creator of MUS+AI" in about.text
+    assert "I created MUS+AI" in about.text and "in this together" in about.text
     assert 'src="/about/portrait.jpg"' in about.text
     portrait = visitor.get("/about/portrait.jpg")
     assert portrait.status_code == 200

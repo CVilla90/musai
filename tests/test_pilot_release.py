@@ -14,7 +14,7 @@ def test_the_about_page_thanks_the_faculty_and_links_linkedin():
     from musai.web.app import app
 
     page = TestClient(app).get("/about").text
-    assert "non-profit project, free for UACH professors" in page
+    assert "I intend to keep it non-profit" in page
     assert "Faculty of Physical Culture Sciences (FCCF)" in page
     assert 'href="https://www.linkedin.com/in/carlosvilla90"' in page
     assert "messages" not in page.split("About MUS+AI", 2)[-1].split("</article>", 1)[0]

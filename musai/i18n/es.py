@@ -992,16 +992,16 @@ CATALOGUE: dict[str, str] = {
     "From one professor": "De un profesor",
     "to another.": "a otro.",
     "English professor · UACH": "Profesor de inglés · UACH",
-    "I’m <strong>{name}</strong>, the creator of MUS+AI. I’ve taught English at the Universidad Autónoma de Chihuahua since 2015. In 2024, I also started working as an AI engineer.":
-        "Soy <strong>{name}</strong>, creador de MUS+AI. Desde 2015 enseño inglés en la Universidad Autónoma de Chihuahua. En 2024 empecé a trabajar también como ingeniero de inteligencia artificial.",
-    "I built MUS+AI to give us more time to teach. It helps you prepare quizzes, move deadlines and check grades in Moodle. You decide which changes to approve.":
-        "Creé MUS+AI para que tengamos más tiempo para enseñar. Te ayuda a preparar cuestionarios, cambiar fechas de entrega y revisar calificaciones en Moodle. Tú decides qué cambios aprobar.",
-    "I’m grateful to UACH, the Faculty of Physical Culture Sciences (FCCF) and my colleagues in the English Academy for their trust and support. This project is my way of giving back.":
-        "Agradezco a la UACH, a la Facultad de Ciencias de la Cultura Física (FCCF) y a mis colegas de la Academia de Inglés por su confianza y apoyo. Este proyecto es mi forma de devolver un poco de lo que me han dado.",
-    "MUS+AI is a non-profit project, free for UACH professors.":
-        "MUS+AI es un proyecto sin fines de lucro, gratuito para docentes de la UACH.",
-    'Let’s connect on LinkedIn':
-        'Conectemos en LinkedIn',
+    "I’m <strong>{name}</strong>. I’ve taught English at UACH since 2015, so I know first-hand how much of our work happens outside the classroom.":
+        "Soy <strong>{name}</strong>. Doy clases de inglés en la UACH desde 2015, así que conozco de primera mano todo el trabajo que hacemos fuera del aula.",
+    "In 2024 I became an AI engineer and began to build this technology professionally. I wanted it to reach our classrooms too, so I created MUS+AI to that same professional standard.":
+        "En 2024 me convertí en ingeniero de IA y empecé a desarrollar esta tecnología de manera profesional. Quise que también llegara a nuestras aulas, así que creé MUS+AI con ese mismo nivel profesional.",
+    "I got here with the trust and support of UACH, my Faculty of Physical Culture Sciences (FCCF) and my colleagues in the English Academy. MUS+AI is my way of giving back to the community that has given me so much.":
+        "Llegué hasta aquí con la confianza y el apoyo de la UACH, de mi Facultad de Ciencias de la Cultura Física (FCCF) y de mis colegas de la Academia de Inglés. MUS+AI es mi forma de retribuir a la comunidad que tanto me ha dado.",
+    "That’s why I intend to keep it non-profit. Running it has a cost, but what I hope we all gain is more time to teach.":
+        "Por eso mi intención es mantenerlo sin fines de lucro. Sostenerlo tiene un costo, pero lo que espero que todos ganemos es más tiempo para enseñar.",
+    "We’re in this together.": "Estamos juntos en esto.",
+    'Let’s connect on <b class="linkedin">LinkedIn</b>': 'Conectemos en <b class="linkedin">LinkedIn</b>',
     "{name} reviewing a document at his desk": "{name} revisa un documento en su escritorio",
     "Pilot usage": "Uso del piloto",
     "{n} professors with recorded usage": "{n} docentes con uso registrado",

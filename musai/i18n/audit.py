@@ -200,10 +200,11 @@ def python_strings() -> set[str]:
     from musai.coursedates import upcoming
     from musai.desktop import account
     out |= set(account.WHY.values())  # why the last check of the account failed (desktop_signin.html)
+    from musai.coursebuild import content_changes
     from musai.messaging import scheduled
     from musai.web import routes_work
     out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
-    out |= set(upcoming.WORDS) | set(routes_work.WORDS) | set(scheduled.WORDS)  # the Scheduled tab
+    out |= set(upcoming.WORDS) | set(routes_work.WORDS) | set(scheduled.WORDS) | set(content_changes.WORDS)  # the Scheduled tab
     from musai import jobs
     from musai.grading import freshness
     out.add(jobs.COURSE_BUSY)
@@ -261,7 +262,7 @@ def python_strings() -> set[str]:
 #: `msg()`), or as a refusal on the Course Assistant's own pages. Every literal message they
 #: raise or report needs Spanish; `test_i18n` enforces it.
 JOB_MESSAGE_MODULES = (
-    "musai/coursebuild/content_agent.py", "musai/coursebuild/content_moodle.py",
+    "musai/coursebuild/content_agent.py", "musai/coursebuild/content_moodle.py", "musai/coursebuild/content_changes.py",
     "musai/coursebuild/content_lesson.py", "musai/coursebuild/content_activities.py",
     "musai/coursebuild/content_activity_details.py", "musai/coursebuild/content_resume.py",
     "musai/coursebuild/activity_restore.py", "musai/coursebuild/activity_backup.py",
@@ -324,7 +325,7 @@ SPOKEN_MODULES = tuple("musai/" + name + ".py" for name in """
     automation/backup automation/credentials automation/moodle_direct automation/moodle_export automation/restore
     automation/sega_exams automation/sega_session automation/sega_writer
     assistant/course_messages assistant/course_reader assistant/course_sega
-    coursebuild/content_activities coursebuild/content_lesson coursebuild/content_moodle coursebuild/content_resume
+    coursebuild/content_activities coursebuild/content_changes coursebuild/content_lesson coursebuild/content_moodle coursebuild/content_resume
     coursebuild/jobs coursebuild/publish_section coursebuild/syllabus
     coursedates/discover coursedates/editor coursedates/late_windows coursedates/scheduled_grading
     grading/activity_grader grading/activity_submission grading/activity_submission_writer grading/activity_writer

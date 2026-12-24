@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from musai.config import settings
-from musai.coursebuild import content_agent, content_moodle
+from musai.coursebuild import content_agent, content_changes, content_moodle
 from musai.web import routes_content
 
 
@@ -75,7 +75,7 @@ def _one(action, snapshot=SNAPSHOT):
 
 def test_hide_and_show_target_one_activity_or_tab():
     hide = _one({"kind": "hide", "target": "activity:2"}).actions[0]
-    assert hide.affected == [{"id": "2", "name": "Reading", "module": "page", "type": "activity"}]
+    assert hide.affected == [{"type": "activity", "id": "2", "name": "Reading", "module": "page", "tab_id": "51", "tab": "Unit 1"}]
     show = _one({"kind": "show", "target": "section:52"}).actions[0]
     assert show.affected == [{"id": "52", "name": "Old drafts", "type": "section"}]
     assert _one({"kind": "show", "target": "Draft task"}).actions[0].affected[0]["id"] == "3"
@@ -85,14 +85,14 @@ def test_hide_and_show_target_one_activity_or_tab():
         _one({"kind": "hide", "target": "section:52"})
     with pytest.raises(content_agent.ReviewError, match="general section"):
         _one({"kind": "hide", "target": "section:50"})
-    with pytest.raises(content_agent.ReviewError, match="identifiable"):
+    with pytest.raises(content_agent.ReviewError, match="isn't in this course"):
         _one({"kind": "hide", "target": "activity:999"})
 
 
 def test_remove_takes_an_activity_or_an_empty_tab_and_needs_authoring():
     assert _one({"kind": "remove", "target": "activity:3"}).actions[0].affected[0]["module"] == "assign"
     assert _one({"kind": "remove", "target": "section:52"}).actions[0].affected[0]["type"] == "section"
-    with pytest.raises(content_agent.ReviewError, match="one at a time"):
+    with pytest.raises(content_agent.ReviewError, match="on their own"):
         content_agent.validated(json.dumps({"message": "Ready", "actions": [
             {"kind": "remove", "target": "activity:3"}, {"kind": "hide", "target": "activity:2"},
         ]}), SNAPSHOT, hidden=True)
@@ -137,15 +137,18 @@ def _action(kind, affected):
     return content_agent.Action(kind=kind, target=f"{affected['type']}:{affected['id']}", affected=[affected])
 
 
+def _see(site, kind, affected):
+    return content_changes.set_visibility(site, _action(kind, affected), progress=lambda message: None)
+
+
 def test_visibility_changes_are_read_back_from_moodle():
     site = FakeMoodle()
-    saved = site.set_visibility(_action("hide", {"id": "2", "name": "Reading", "module": "page", "type": "activity"}))
-    assert saved == {"id": "2", "name": "Reading", "visible": False}
+    saved = _see(site, "hide", {"id": "2", "name": "Reading", "module": "page", "type": "activity"})
+    assert saved == {"id": "2", "name": "Reading", "visible": False, "count": 1, "left": []}
     assert site.calls == [("core_courseformat_update_course", {"action": "cm_hide", "ids": [2]})]
-    assert site.set_visibility(_action("show", {"id": "52", "name": "Old drafts", "type": "section"}))["visible"]
+    assert _see(site, "show", {"id": "52", "name": "Old drafts", "type": "section"})["visible"]
     with pytest.raises(RuntimeError, match="verify"):
-        FakeMoodle(stuck=True).set_visibility(
-            _action("hide", {"id": "2", "name": "Reading", "module": "page", "type": "activity"}))
+        _see(FakeMoodle(stuck=True), "hide", {"id": "2", "name": "Reading", "module": "page", "type": "activity"})
 
 
 def test_removal_is_read_back_and_refuses_changed_or_non_empty_targets():
@@ -165,7 +168,7 @@ def test_removal_is_read_back_and_refuses_changed_or_non_empty_targets():
 def test_a_session_without_authoring_cannot_change_content():
     site = FakeMoodle(authoring=False)
     with pytest.raises(RuntimeError, match="not available"):
-        site.set_visibility(_action("hide", {"id": "2", "name": "Reading", "module": "page", "type": "activity"}))
+        _see(site, "hide", {"id": "2", "name": "Reading", "module": "page", "type": "activity"})
     with pytest.raises(RuntimeError, match="not available"):
         site.remove(_action("remove", {"id": "2", "name": "Reading", "module": "page", "type": "activity"}))
     assert not site.calls

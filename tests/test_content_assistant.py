@@ -988,8 +988,9 @@ def test_introduction_lesson_is_one_manual_proposal_bound_to_the_new_tab():
     assert parse({**actions[2], "section": "abc"}, snapshot).actions[0].section_id == "8901"
     with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):
         parse({**actions[2], "section": "abc"}, {**snapshot, "introduction_authoring": False})
-    with pytest.raises(content_agent.ReviewError, match="Only a new tab named"):
-        parse({"kind": "section", "name": "Welcome", "first": True}, snapshot)
+    # Any other tab is created and then moved to the front.
+    assert [action.kind for action in parse({"kind": "section", "name": "Welcome", "first": True}, snapshot).actions] == [
+        "section", "move_tab"]
 
 
 def test_attached_picture_goes_in_exactly_one_resource():
@@ -1514,7 +1515,7 @@ def test_a_quiz_named_in_a_removal_or_move_must_be_that_quiz(kind):
 
 
 def test_a_hidden_activity_named_in_the_plan_must_be_that_activity():
-    snapshot = {**authoring_snapshot(), "activities": [{"id": "70", "name": "Forum 1", "module": "forum", "visible": True}]}
+    snapshot = {**authoring_snapshot(), "activities": [{"id": "70", "name": "Forum 1", "module": "forum", "section": "8902", "visible": True}]}
     assert parse({"kind": "hide", "target": "activity:70", "name": "Forum 1"}, snapshot).actions[0].name is None
     with pytest.raises(content_agent.ReviewError, match="doesn't match"):
         parse({"kind": "hide", "target": "activity:70", "name": "Forum 2"}, snapshot)

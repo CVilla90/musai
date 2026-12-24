@@ -1,0 +1,27 @@
+{# What one change to existing content does, in full: hide, show, rename, move or move a tab
+   (`content_changes.resolve` fills `action.affected`). #}
+{% set items = action.affected %}
+<div class="change-list"{% if items | length > 8 %} tabindex="0" role="region" aria-label="{{ t('What would change') }}"{% endif %}>
+  {% if action.kind == 'move' %}
+  <p>{{ t('To “{tab}”, above “{name}”:', tab=action.section, name=action.before_name) if action.before_name
+        else t('To the end of “{tab}”:', tab=action.section) }}</p>
+  {% elif action.kind == 'move_tab' %}
+  <p><strong>{{ items[0].name }}</strong> → {{ t('before “{name}”', name=action.before_name) if action.before_name
+        else t('the last tab') }}</p>
+  {% endif %}
+  {% if action.kind != 'move_tab' %}
+  <ul>
+    {% for item in items %}
+    <li>{% if action.kind == 'rename' %}{{ item.name }} → <strong>{{ item.to }}</strong>{% else %}<strong>{{ item.name }}</strong>{% endif %}
+      <span class="text-muted">· {% if item.type == 'section' %}{{ t('The whole tab') if action.kind == 'hide' else t('Tab') }}
+        {%- else %}{{ t('Tab') }} “{{ item.tab }}”{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if action.kept %}<p class="text-muted">{{ t('The general section stays as it is: Moodle always shows it.') }}</p>{% endif %}
+  {% if action.kind == 'move' and items | selectattr('hides', 'defined') | list %}
+  <p class="text-muted">{{ t('“{tab}” is hidden from students, so what you move there is hidden too.', tab=action.section) }}</p>
+  {% elif action.kind == 'show' and items | selectattr('type', 'equalto', 'section') | list %}
+  <p class="text-muted">{{ t('Each tab comes back as it was before it was hidden: what was hidden inside it stays hidden, unless it is on this list.') }}</p>
+  {% endif %}
+</div>

@@ -134,9 +134,11 @@ def outcome(job: dict) -> str:
     def item(action):
         if action["kind"] == "format":
             return f'format "{action.get("format") or ""}"' + (f' (was "{previous}")' if previous else "")
-        if action["kind"] == "remove_many":
-            names = [entry["name"] for entry in action.get("affected") or []]
-            return "remove_many " + ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
+        entries = action.get("affected") or []
+        if action["kind"] in ("remove_many", "rename", "move") or action.get("targets"):
+            names = [f'"{entry["name"]}" to "{entry["to"]}"' if entry.get("to") else entry["name"] for entry in entries]
+            return (f'{action["kind"]} ' + ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
+                    + (f' to tab "{action["section"]}"' if action["kind"] == "move" else ""))
         return (f'{action["kind"]} "{action.get("name") or action.get("target") or ""}"'
                 + (f' in tab "{action["section"]}"' if action.get("section") else ""))
 

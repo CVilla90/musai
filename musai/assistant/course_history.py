@@ -33,7 +33,10 @@ HUES = {CONTENT: 255, SCHEDULE: 325, GRADES: 140, SEGA: 220, DATES: 295, MESSAGE
 SAY = {
     "remove_many": "Deleted from Moodle: {n} activities, {tabs} tabs",
     "remove": "Removed “{name}”", "remove_quiz": "Removed the quiz “{name}”", "hide": "Hid “{name}”",
-    "show": "Showed “{name}” to students", "edit_quiz": "Edited the quiz “{name}”",
+    "show": "Showed “{name}” to students", "hide_n": "Hid {n} tabs and activities",
+    "show_n": "Showed {n} tabs and activities to students", "rename": "Renamed “{was}” to “{name}”",
+    "rename_n": "Changed {n} names in Moodle", "move": "Moved “{name}” to “{tab}”",
+    "move_n": "Moved {n} activities to “{tab}”", "edit_quiz": "Edited the quiz “{name}”",
     "edit_quiz_1": "Edited the quiz “{name}” and added 1 question",
     "edit_quiz_n": "Edited the quiz “{name}” and added {n} questions",
     "move_quiz": "Moved the quiz “{name}”", "rename_tab": "Renamed a tab to “{name}”",
@@ -136,6 +139,10 @@ def _content(row, detail) -> Event:
     name, added = verified.get("name") or detail.get("name") or "", verified.get("added_questions")
     if operation == "remove_many":
         say, values = operation, {"n": verified.get("activities") or 0, "tabs": verified.get("tabs") or 0}
+    elif operation in ("hide", "show", "rename", "move"):
+        count = int(verified.get("count") or 1)
+        say = operation if count == 1 else f"{operation}_n"
+        values = {"n": count, "name": name, "was": verified.get("was") or "", "tab": verified.get("tab") or ""}
     elif operation == "edit_quiz" and added:
         say, values = _some(int(added), "edit_quiz", name=name)
     else:

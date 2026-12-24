@@ -277,10 +277,13 @@ class ContentMoodle:
         return response
 
     def ajax(self, method, **args):
+        return self.call(method, courseid=int(self.course_id), **args)
+
+    def call(self, method, **args):
         response = self.request("/lib/ajax/service.php", method="POST",
                                 params={"sesskey": self.key, "info": method},
                                 data=[{"index": 0, "methodname": method,
-                                       "args": {"courseid": int(self.course_id), **args}}])
+                                       "args": args}])
         try:
             item = response.json()[0]
             data = item["data"]
@@ -364,24 +367,6 @@ class ContentMoodle:
                 "Moodle saved the format, but the course could not be fully verified.")
         self.event("format_verified", previous=current.get("format"), format=wanted)
         return {"format": wanted}
-
-    def set_visibility(self, action):
-        """Hide or show one activity or one tab, then read Moodle back to prove it."""
-        require(self.authoring or self.course_id == PILOT_COURSE, "Changing content is not available in this course.")
-        target = action.affected[0]
-        visible = action.kind == "show"
-        if target["type"] == "section":
-            self.ajax("core_courseformat_update_course", action="section_show" if visible else "section_hide",
-                      ids=[int(target["id"])])
-            saved = next((s for s in self.state()["section"] if str(s["id"]) == target["id"]), None)
-        else:
-            self.ajax("core_courseformat_update_course", action="cm_show" if visible else "cm_hide",
-                      ids=[int(target["id"])])
-            saved = next((cm for cm in self.state()["cm"] if str(cm["id"]) == target["id"]), None)
-        require(saved is not None and bool(saved["visible"]) == visible,
-                "Moodle could not verify the new visibility.")
-        self.event("visibility_verified", target_type=target["type"], target_id=target["id"], visible=visible)
-        return {"id": target["id"], "name": target["name"], "visible": visible}
 
     def remove(self, action):
         """Delete one activity, or one empty tab, then read Moodle back to prove it is gone.

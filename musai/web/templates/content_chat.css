@@ -267,6 +267,10 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   border-radius: .7rem; color: var(--ink); background: var(--surface); font-size: 1rem;
 }
 .removal-review :is([name=phrase], .removal-list):focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+/* Changes to what the course has, one line each. */
+.change-list { max-height: min(42vh, 21rem); overflow-y: auto; margin-top: .5rem; overflow-wrap: anywhere; }
+.change-list ul { display: grid; gap: .2rem; margin-block: .3rem; padding-inline-start: 1.25rem; list-style: disc; }
+.change-list:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
 .chat-partials, .chat-weights, .chat-message, .chat-sega, .sega-status, .chat-dates {
   padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);

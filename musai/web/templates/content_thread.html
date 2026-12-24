@@ -161,7 +161,7 @@
       'forum': t('Create forum'), 'book': t('Create book'), 'assignment': t('Create homework'),
       'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'), 'page': t('Create page'),
       'hide': t('Hide from students'), 'show': t('Show to students'), 'remove': t('Remove'),
-      'remove_many': t('Delete several things'),
+      'remove_many': t('Delete several things'), 'rename': t('Rename'), 'move': t('Move'),
       'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
   {% if job.kind == 'syllabus_plan' %}
     {% set state = 'plan' %}
@@ -233,6 +233,7 @@
         <li>{{ kinds.get(action.kind, action.kind) }} · <strong>
           {%- if action.kind == 'remove_many' -%}
           {{ t('Tabs') }} {{ action.affected | selectattr('type', 'equalto', 'section') | list | length }} · {{ t('Activities') }} {{ action.affected | selectattr('type', 'equalto', 'activity') | list | length }}
+          {%- elif action.affected | length > 3 -%}{{ t('{count} changes', count=action.affected | length) }}
           {%- else -%}{{ action.name or (action.affected | map(attribute='name') | join(', ')) }}{%- endif -%}</strong>
           {%- if action.section %} <span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}</li>
         {% endfor %}

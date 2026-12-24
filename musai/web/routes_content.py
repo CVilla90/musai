@@ -29,7 +29,7 @@ from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
 from musai.config import settings
 from musai.coursebuild import (
-    activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_history,
+    activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_changes, content_history,
     content_lesson, content_snapshots,
     content_moodle, content_resume, syllabus,
 )
@@ -1793,7 +1793,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 if (not hidden or not snapshot.get("introduction_authoring")
                         or not set(branches) <= activity_catalog.BRANCHES.keys()
                         or any(activity_catalog.MODULES[kind] not in available for kind in branches)
-                        or any(action.kind not in ("section", *branches) and not action.files
+                        or any(action.kind not in ("section", *branches, *content_agent.EXISTING_ACTIONS) and not action.files
                                for action in proposal.actions)):
                     raise content_agent.ReviewError("The reviewed activity types are no longer available here.")
             picture = review.get("picture")
@@ -1850,6 +1850,10 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     action.section_id = created_tabs.get(action.section.casefold())
                     if not action.section_id:
                         raise content_agent.ReviewError("The activity's tab has not been verified in Moodle.")
+                if operation == "move" and not action.section_id:
+                    action.section_id = created_tabs[action.section.casefold()]
+                if operation == "move_tab" and not action.affected[0]["id"]:
+                    action.affected[0]["id"] = created_tabs[action.affected[0]["name"].casefold()]
                 detail = {"job": job_id, "course_id": course.id, "operation": operation,
                           "host": host, "name": action.name, "format": action.format, "approval": review["decision"]}
                 with Session(engine) as sess:
@@ -1863,12 +1867,13 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                       message={"format": "Changing the course format…", "section": "Adding the tab…",
                                "quiz": "Creating the quiz…", "move_quiz": "Moving the quiz…",
                                "edit_quiz": "Updating the quiz settings…", "rename_tab": "Renaming the tab…",
-                               "remove_quiz": "Removing the quiz…", "move_tab": "Moving Introduction to the first tab…",
+                               "remove_quiz": "Removing the quiz…", "move_tab": "Moving the tab…",
                                "label": "Creating the label…", "forum": "Creating the discussion forum…",
                                "page": "Creating the page…",
                                "book": "Creating the book and its chapters…", "assignment": "Creating the homework…",
                                "choice": "Creating the check-in poll…", "backup_activity": "Preparing the activity backup…",
                                "hide": "Hiding it from students…", "show": "Showing it to students…",
+                               "rename": "Changing the names…", "move": "Moving the activities…",
                                "remove": "Removing it from Moodle…", "remove_many": "Deleting from Moodle…",
                                }.get(operation, "Creating the Moodle activity…"))
                 pictured = {"picture": picture, "picture_blob": picture_blob} if action.image else {}
@@ -1882,7 +1887,8 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 elif operation == "quiz":
                     saved = site.quiz(action, hidden=hidden, progress=progress)
                 elif operation == "move_tab":
-                    saved = content_lesson.move_first(site, action.section_id)
+                    saved = (content_lesson.move_first(site, action.section_id) if action.first
+                             else content_changes.move_tab(site, action))
                 elif syllabus_build and operation in content_agent.SYLLABUS_RESOURCES:
                     saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True)
                 elif operation in branches and operation == "page":
@@ -1896,7 +1902,9 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     saved = content_lesson.resource(site, action, hidden=hidden, progress=progress,
                                                     **pictured)
                 elif operation in ("hide", "show"):
-                    saved = site.set_visibility(action)
+                    saved = content_changes.set_visibility(site, action, progress=progress)
+                elif operation in ("rename", "move"):
+                    saved = getattr(content_changes, operation)(site, action, progress=progress)
                 elif operation == "remove":
                     saved = site.remove(action)
                 elif operation == "remove_many":
@@ -1926,7 +1934,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     checkpoint = _checkpoint(site, len(completed))
                     jobs.update(job_id, result={"checkpoint": checkpoint})
             sync_result = {}
-            if created_tabs or created_modules:
+            if created_tabs or created_modules or {"rename", "rename_tab", "move", "move_tab"} & {item["kind"] for item in completed}:
                 sync_result["activity_sync"] = activitysync.after_write(
                     engine, job_id, professor.id, course, lambda: snapshot_from_editor(site),
                     required_ids=created_modules,

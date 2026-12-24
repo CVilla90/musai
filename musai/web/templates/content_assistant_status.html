@@ -12,7 +12,7 @@
 {% set active = result.active_action | default(none) %}
 {% set labels = {'format': t('Change course format'), 'section': t('Create tab'), 'quiz': t('Create quiz'),
     'move_quiz': t('Move quiz'), 'edit_quiz': t('Edit quiz'), 'rename_tab': t('Rename tab'), 'remove_quiz': t('Remove quiz'),
-    'move_tab': t('Move tab'), 'label': t('Create label'), 'forum': t('Create forum'), 'book': t('Create book'),
+    'move_tab': t('Move tab'), 'rename': t('Rename'), 'move': t('Move'), 'label': t('Create label'), 'forum': t('Create forum'), 'book': t('Create book'),
     'assignment': t('Create homework'), 'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'),
     'page': t('Create page'), 'hide': t('Hide from students'), 'show': t('Show to students'),
     'remove': t('Remove'), 'remove_many': t('Delete several things'), 'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
@@ -50,6 +50,8 @@
   </span>
 {%- endmacro %}
 {% set bulk_removal = proposal and proposal.actions and proposal.actions[0].kind == 'remove_many' %}
+{# Changes to what the course has: the card lists each one in full. #}
+{% set listed = ('hide', 'show', 'rename', 'move', 'move_tab') %}
 {% macro removal_counts(tabs, activities) -%}
   {{ t('Tabs') }} {{ tabs }} · {{ t('Activities') }} {{ activities }}
 {%- endmacro %}
@@ -70,6 +72,8 @@
   {%- elif action.kind == 'remove_many' -%}
     {{ removal_counts(action.affected | selectattr('type', 'equalto', 'section') | list | length,
                       action.affected | selectattr('type', 'equalto', 'activity') | list | length) }}
+  {%- elif action.affected | length > 3 -%}
+    {{ t('{count} changes', count=action.affected | length) }}
   {%- elif action.affected -%}
     {{ action.affected | map(attribute='name') | join(', ') }}
   {%- endif -%}
@@ -346,20 +350,29 @@
       {% set activities = actions | selectattr('kind', 'in', catalog.keys() if catalog else ('quiz', 'label', 'forum', 'book', 'assignment', 'choice', 'page')) | list | length %}
       {% if tabs %}<span class="chip chip-quiet">{{ t('Tabs') }} {{ tabs }}</span>{% endif %}
       {% if activities %}<span class="chip chip-quiet">{{ t('Activities') }} {{ activities }}</span>{% endif %}
-      <span class="chip chip-quiet">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>
+      {% set mixed = actions | selectattr('kind', 'in', listed) | list | length > 0 %}
+      {% if not changing and not mixed %}<span class="chip chip-quiet">{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>{% endif %}
     </div>
     {% if reviewing %}
     <ul class="mt-3 grid gap-3" data-proposal-steps>
       {% for action in actions %}
-      <li class="text-sm text-ink">{{ action_tag(action.kind) }} <strong>{{ step_name(action) }}</strong>
-        {% if action.section %}<span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}
+      <li class="text-sm text-ink">{{ action_tag(action.kind) }}
+        {% if action.kind in listed %}{% include "content_change_list.html" %}
+        {% else %}<strong>{{ step_name(action) }}</strong>{% endif %}
+        {% if action.section and action.kind not in listed %}<span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}
+        {% if mixed and action.kind not in tones %}<span class="text-muted">· {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>{% endif %}
         {{ facts(action) }}</li>
       {% endfor %}
     </ul>
     {% endif %}
   {% elif reviewing %}
+    {% if actions[0].kind in listed %}
+    <div class="mt-2 text-sm text-ink">{{ action_tag(actions[0].kind) }}
+      {% with action=actions[0] %}{% include "content_change_list.html" %}{% endwith %}</div>
+    {% else %}
     <p class="mt-2 text-sm text-ink">{{ action_tag(actions[0].kind) }} <strong>{{ step_name(actions[0]) }}</strong></p>
-    {% if actions[0].section %}<p class="mt-1 text-sm text-muted">{{ t('Tab') }} “{{ actions[0].section }}”</p>{% endif %}
+    {% endif %}
+    {% if actions[0].section and actions[0].kind not in listed %}<p class="mt-1 text-sm text-muted">{{ t('Tab') }} “{{ actions[0].section }}”</p>{% endif %}
     {% if actions[0].image %}{{ picture_preview(actions[0]) }}{% endif %}
     {% if actions[0].files %}{{ shared_files(actions[0]) }}{% endif %}
     {{ facts(actions[0]) }}
@@ -402,6 +415,12 @@
       <div class="mt-3">
         <a class="btn btn-accent min-h-11" href="{{ assistant_url }}/{{ content_job.id }}/activity-backup">{{ t('Download backup (.mbz)') }}</a>
       </div>
+      {% elif action.kind in ('hide', 'show', 'rename', 'move') %}
+      {{ t('{count} changes', count=action.count) if action.count | default(1) > 1 else
+         (action.was ~ ' → ' ~ action.name) if action.was else action.name }}
+      {% if action.tab %}→ <a class="underline" href="{{ moodle_origin }}/course/section.php?id={{ action.tab_id }}" target="_blank" rel="noopener">{{ action.tab }}</a>{% endif %}
+      {% if action.left %}<p class="mt-2 font-semibold text-danger">{{ t('Moodle did not change these: {names}. Check them in Moodle, or ask me again.', names=action.left | join(', ')) }}</p>{% endif %}
+      {% if action.still_hidden %}<p class="mt-2">{{ t('Still hidden inside: {names}. Ask me to show them too if students should see them.', names=action.still_hidden | join(', ')) }}</p>{% endif %}
       {% elif action.kind == 'remove_many' %}
       {{ removal_counts(action.tabs, action.activities) }}
       {% if action.tabs_left %}<p class="mt-2">{{ t('Still in Moodle, now empty, because Moodle had not finished deleting their activities: {names}. Ask me again in a few minutes to delete them.', names=action.tabs_left | join(', ')) }}</p>{% endif %}
@@ -464,7 +483,7 @@
         {{ verified_items([completed[loop.index0]], show_labels=false) }}
       {% elif not reviewing %}
         <p class="mt-2 font-semibold">{{ step_name(action) }}</p>
-        {% if action.section %}<p class="mt-1 text-xs text-muted">{{ t('Tab') }} “{{ action.section }}”</p>{% endif %}
+        {% if action.section and action.kind != 'move' %}<p class="mt-1 text-xs text-muted">{{ t('Tab') }} “{{ action.section }}”</p>{% endif %}
         {% if step == 'running' and action.kind == 'quiz' and result.partial_quiz %}
         <p class="mt-1 text-xs text-muted">{{ t('Questions verified and attached') }} {{ result.partial_quiz_progress|default(0) }}/{{ result.partial_quiz.total }}</p>
         {% endif %}
@@ -479,7 +498,7 @@
         <strong>{{ action.affected[0].name }}</strong> {{ t('immediately above') }} <strong>{{ action.affected[1].name }}</strong>
         {% elif action.kind == 'rename_tab' or (action.kind == 'edit_quiz' and action.name) %}
         <strong>{{ action.affected[0].name }} → {{ action.name }}</strong>
-        {% elif action.kind == 'remove_many' %}
+        {% elif action.kind == 'remove_many' or action.kind in listed %}
         <strong>{{ step_name(action) }}</strong>
         {% else %}
         <strong>{{ action.affected | map(attribute='name') | join(', ') }}</strong>

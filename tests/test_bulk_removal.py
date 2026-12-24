@@ -12,7 +12,7 @@ from musai import transfer
 from musai.ai import gemini
 from musai.config import settings
 from musai.coursebuild import content_agent, content_history, content_moodle
-from musai.models import Activity, AuditLog, Grade, Partial, Student
+from musai.models import Activity, ActivityUnassigned, AuditLog, Grade, GradebookItem, Partial, Student
 from musai.web import routes_content
 from tests.test_content_assistant import authoring_snapshot, pilot, wait  # noqa: F401  (fixture)
 
@@ -264,6 +264,34 @@ def test_the_whole_course_goes_after_the_typed_phrase_with_a_backup_first(chat):
     assert _ids([entry for action, detail in rows if action == "content_removed" for entry in detail["removed"]]) == [
         "29", "31", "32", "33", "9001", "9002", "9003"]
     assert next(d["verified"] for a, d in rows if a == "content_apply_verified")["tabs"] == 3
+
+
+def _record(sess, course_id, cmid, **more):
+    row = Activity(course_id=course_id, name=f"Activity {cmid}", category="general", moodle_modname="assign",
+                   moodle_cmid=cmid)
+    sess.add(row)
+    sess.flush()
+    for model, fields in more.items():
+        sess.add({"item": GradebookItem, "late": ActivityUnassigned, "grade": Grade}[model](activity_id=row.id, **fields))
+    return row.id
+
+
+def test_musai_forgets_what_it_deleted_unless_a_student_has_a_grade(chat, pilot):  # noqa: F811
+    ask, review, _, _, _, engine, course_id = chat
+    other = pilot[2][2]
+    with Session(engine) as sess:
+        student = Student(matricula="999001", full_name="Synthetic Student")
+        sess.add(student)
+        sess.flush()
+        plain = _record(sess, course_id, 31, item={"weight_pct": 10}, late={})
+        zero = _record(sess, course_id, 32, grade={"student_id": student.id, "value": 0})
+        news, elsewhere = _record(sess, course_id, 30), _record(sess, other, 33)
+        sess.commit()
+    _, job = review(ask(), decision="confirm_remove", phrase="DELETE FCCF_Eng_I")
+    assert job["result"]["ok"]
+    with Session(engine) as sess:
+        assert {row.id for row in sess.exec(select(Activity))} == {zero, news, elsewhere}
+        assert not sess.get(GradebookItem, plain) and not sess.get(ActivityUnassigned, plain)
 
 
 def test_a_failed_backup_deletes_nothing_and_unticking_it_skips_it(chat, monkeypatch):

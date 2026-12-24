@@ -77,6 +77,24 @@ def test_a_quiz_with_student_grades_is_never_deleted(pilot, monkeypatch, kind, t
     assert writes == []
 
 
+def test_a_deleted_quiz_leaves_the_activities_page(pilot, monkeypatch):  # noqa: F811
+    client, engine, (professor_id, course_id, _), writes, _current = pilot
+    with Session(engine) as sess:
+        quiz = Activity(course_id=course_id, name="Quiz 1", category="exam", moodle_modname="quiz", moodle_cmid=33)
+        sess.add(quiz)
+        sess.commit()
+        quiz_id = quiz.id
+    job, _card = _ask(pilot, monkeypatch, {"kind": "remove_quiz", "target": "quiz:33"})
+    url = f"/courses/{course_id}/content-assistant/{job['id']}/review"
+    for decision in ("approve", "confirm_remove"):
+        with Session(engine) as sess:
+            assert sess.get(Activity, quiz_id)
+        client.post(url, data={"csrf": routes_content._csrf(professor_id, course_id), "decision": decision})
+    assert wait(settings.owner_email)["result"]["ok"] and writes == [("remove_quiz", "33")]
+    with Session(engine) as sess:
+        assert sess.get(Activity, quiz_id) is None
+
+
 def test_a_quiz_removal_says_student_attempts_go_with_it(pilot, monkeypatch):  # noqa: F811
     client, _engine, (professor_id, course_id, _), _writes, _current = pilot
     job, _card = _ask(pilot, monkeypatch, {"kind": "remove_quiz", "target": "quiz:33"})

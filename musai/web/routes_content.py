@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session
 
-from musai import access, activitysync, audit, i18n, jobs, metering
+from musai import access, activitymap, activitysync, audit, i18n, jobs, metering
 from musai.ai import budget, gemini, refusals
 from musai.assistant import course_dates, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
@@ -1812,6 +1812,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     audit.log(sess, "content_removed", actor=professor.email, env=env, target=review["moodle_id"],
                               dry_run=False, detail={"job": job_id, "course_id": course.id, "removed": entries})
                     sess.commit()
+                _forget(course, entries)
 
             save_checkpoints = content_agent.can_continue_batch(proposal, hidden=hidden)
             if save_checkpoints and not continuing:
@@ -1900,6 +1901,8 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     audit.log(sess, "content_apply_verified", actor=professor.email, env=env,
                               target=review["moodle_id"], dry_run=False, detail={**detail, "verified": saved})
                     sess.commit()
+                if operation in ("remove", "remove_quiz"):
+                    _forget(course, action.affected)
                 if save_checkpoints and len(completed) < len(proposal.actions):
                     checkpoint = _checkpoint(site, len(completed))
                     jobs.update(job_id, result={"checkpoint": checkpoint})
@@ -1937,6 +1940,19 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
 def _counts(removed):
     return {"activities": sum(entry["type"] == "activity" for entry in removed),
             "tabs": sum(entry["type"] == "section" for entry in removed)}
+
+
+def _forget(course, entries):
+    """Moodle no longer has these: MUS+AI's pages stop listing them. A failure here never undoes a verified deletion."""
+    cmids = [entry["id"] for entry in entries if entry.get("type") != "section"]
+    if not cmids:
+        return
+    try:
+        with Session(engine) as sess:
+            activitymap.forget(sess, course.id, cmids)
+            sess.commit()
+    except Exception:
+        _log.exception("Could not drop the records of activities deleted in Moodle (course %s)", course.id)
 
 
 def _safety_backup(job_id, professor, course):

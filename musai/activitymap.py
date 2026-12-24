@@ -166,6 +166,31 @@ def moodle_targets(items, rows, activity_ids):
     return targets
 
 
+def forget(sess: Session, course_id: int, cmids) -> list[str]:
+    """Drop MUS+AI's own records of activities it just deleted in Moodle, so its pages stop listing them. Names them.
+
+    Kept: any activity with a grade or a mark of a student, a zero included, and those a recovery window froze
+    (the owner's decision, December 23, 2026). What hangs from the record goes by hand: SQLite doesn't cascade."""
+    from musai.grading.ingest import protected_activity_ids
+    from musai.models import (ActivityGradingOverride, ActivityGradingStatus, GradebookItem, GradebookMark,
+                              LateActivityWindow)
+
+    rows = sess.exec(select(Activity).where(Activity.course_id == course_id,
+                                            Activity.moodle_cmid.in_([int(cmid) for cmid in cmids]))).all()
+    held = protected_activity_ids(sess, course_id) | {
+        found for model in (Grade, GradebookMark)
+        for found in sess.exec(select(model.activity_id).where(model.activity_id.in_([row.id for row in rows])))}
+    gone = [row for row in rows if row.id not in held]
+    for model in (ActivityGradingOverride, ActivityGradingStatus, ActivityUnassigned, GradebookItem, LateActivityWindow):
+        for row in sess.exec(select(model).where(model.activity_id.in_([row.id for row in gone]))):
+            sess.delete(row)
+    names = [row.name for row in gone]
+    sess.flush()
+    for row in gone:
+        sess.delete(row)
+    return names
+
+
 def import_activities(sess: Session, course: Course, snapshot: dict, *, commit: bool = True,
                       activity_ids: set[int] | None = None) -> dict:
     """Reconcile stable Moodle identities while preserving grade rows and their assignments."""

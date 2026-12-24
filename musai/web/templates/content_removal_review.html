@@ -1,0 +1,44 @@
+{# A bulk deletion before it is approved: all that goes, tab by tab, what stays, and the typed confirmation.
+   `action` is the proposal's only one (`content_agent._resolve_many`). #}
+{% set going = action.affected | selectattr('type', 'equalto', 'activity') | list %}
+{% set tabs_going = action.affected | selectattr('type', 'equalto', 'section') | list %}
+{% set tab_ids = tabs_going | map(attribute='id') | list %}
+{% set reasons = {'general': t('Moodle does not let anyone delete the general section'),
+    'announcements': t("The course's Announcements forum"), 'graded': t('Has student grades in MUS+AI')} %}
+<div class="removal-review" data-removal-review>
+  <p class="removal-scope"><span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
+    <strong>{{ t('This deletes from {group} in Moodle, with everything students submitted there:', group=course.group_code) }}</strong></p>
+  <div class="removal-list" tabindex="0" role="region" aria-label="{{ t('What would be deleted') }}">
+    {% for tab_id in going | map(attribute='tab_id') | unique(case_sensitive=true) %}
+    {% set inside = going | selectattr('tab_id', 'equalto', tab_id) | list %}
+    <p><strong>{{ inside[0].tab }}</strong>
+      <span class="text-muted">· {{ t('The tab and its content') if tab_id in tab_ids else t('Only its content; the tab stays') }}</span></p>
+    <ul>{% for item in inside %}<li>{{ item.name }}</li>{% endfor %}</ul>
+    {% endfor %}
+    {% for tab in tabs_going if tab.id not in (going | map(attribute='tab_id') | list) %}
+    <p><strong>{{ tab.name }}</strong> <span class="text-muted">· {{ t('Empty tab') }}</span></p>
+    {% endfor %}
+  </div>
+  {% if action.kept %}
+  <p class="font-semibold">{{ t('What stays') }}</p>
+  <ul class="removal-kept">
+    {% for item in action.kept %}<li>{{ item.name }} <span class="text-muted">· {{ reasons[item.why] }}</span></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% set phrase = t('DELETE {group}', group=course.group_code) %}
+  <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/review" data-removal-confirm>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="restore-safety"><input type="checkbox" name="safety" value="yes" checked>
+      <span>{{ t('Back up this course first') }}
+        <span class="text-muted">{{ t('It takes a few minutes. The backup keeps the content, not what students submitted.') }}</span></span></label>
+    <label for="removal-phrase-{{ content_job.id }}">{{ t('Type {phrase} to delete.', phrase=phrase) }}</label>
+    <input id="removal-phrase-{{ content_job.id }}" name="phrase" autocomplete="off" spellcheck="false" required
+           data-phrase="{{ phrase }}" data-error="{{ t('Type {phrase} exactly to delete.', phrase=phrase) }}">
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn btn-danger min-h-11" name="decision" value="confirm_remove">{{ t('Delete from Moodle') }}</button>
+      <button class="btn btn-ghost min-h-11" name="decision" value="decline" formnovalidate>{{ t('Decline') }}</button>
+      <span role="status" class="text-sm text-muted" data-content-submitting hidden>
+        <span class="spin inline-block align-middle" aria-hidden="true"></span> {{ t('Applying to Moodle…') }}</span>
+    </div>
+  </form>
+</div>

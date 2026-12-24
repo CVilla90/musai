@@ -28,11 +28,17 @@ INTRO_TITLE = "Introduction"
 LESSON_ACTIONS = ("label", "forum", "book", "assignment", "choice")
 SYLLABUS_RESOURCES = ("page", "forum", "book", "assignment", "choice")
 EXISTING_ACTIONS = ("move_quiz", "edit_quiz", "rename_tab", "remove_quiz", "move_tab", "backup_activity",
-                    "hide", "show", "remove")
+                    "hide", "show", "remove", "remove_many")
 #: How each action is shown for approval: create (green), change (blue), remove (red, two confirmations).
 TONES = {"hide": "change", "show": "change", "move_quiz": "change", "edit_quiz": "change", "rename_tab": "change",
-         "move_tab": "change", "format": "change", "backup_activity": "read", "remove_quiz": "remove", "remove": "remove"}
-REMOVALS = ("remove_quiz", "remove")
+         "move_tab": "change", "format": "change", "backup_activity": "read", "remove_quiz": "remove", "remove": "remove",
+         "remove_many": "remove"}
+REMOVALS = ("remove_quiz", "remove", "remove_many")
+#: `remove_many`'s target for every tab and activity of the course.
+WHOLE_COURSE = "course"
+#: Moodle's own Announcements forum, in the general section. It always stays in a bulk deletion: for "everything except
+#: Week 1" Gemini listed it by itself (December 23, 2026). Asked for alone, it can still be deleted.
+NEWS_FORUMS = {"announcements", "news forum", "avisos", "anuncios", "novedades", "foro de avisos"}
 QUESTION_TYPES = ("multichoice", "truefalse", "match", "shortanswer", "essay", "ddwtos")
 #: Drag and drop into text (Moodle's `ddwtos`): numbered gaps [[1]], [[2]]… in the text, each filled by the choice
 #: with the same number; the choices after the last gap's are extra words that fit nowhere (December 21, 2026).
@@ -138,6 +144,21 @@ def fold_layout(data):
         data = {key: value for key, value in data.items() if key != "description_layout"}
     return data
 
+
+def fold_targets(data):
+    """`targets` is `remove_many`'s list, and all that kind uses: Gemini fills optional fields it does not need."""
+    if not isinstance(data, dict):
+        return data
+    targets = [target for target in data.get("targets") or [] if target]
+    if data.get("kind") == "remove" and targets and not data.get("target"):
+        data = {**data, "kind": "remove_many"}
+    if data.get("kind") != "remove_many":
+        return {key: value for key, value in data.items() if key != "targets"}
+    if data.get("target") and data["target"] not in targets:
+        targets.append(data["target"])
+    return {**{key: data[key] for key in ("kind", "affected", "kept") if key in data}, "targets": targets}
+
+
 # Gemini constrains the JSON shape. The application validates lengths, dates and dependencies.
 # Encoding those constraints in the nested Gemini schema makes the decoder reject the request.
 SCHEMA = {
@@ -152,6 +173,7 @@ SCHEMA = {
                 "kind": {"type": "STRING", "enum": ["format", "section", "quiz", "restore_activity", *EXISTING_ACTIONS, *LESSON_ACTIONS]},
                 "name": {"type": "STRING"}, "format": {"type": "STRING", "enum": list(FORMATS)},
                 "section": {"type": "STRING"}, "target": {"type": "STRING"}, "before": {"type": "STRING"},
+                "targets": {"type": "ARRAY", "items": {"type": "STRING"}},
                 "shuffle": {"type": "BOOLEAN"},
                 "opens": {"type": "STRING"}, "closes": {"type": "STRING"},
                 "limit_minutes": {"type": "INTEGER"}, "attempts": {"type": "INTEGER"},
@@ -277,6 +299,16 @@ The only actions are:
   (target "section:<id>") on an explicit deletion request. Empty name. It must be the
   only action. Propose it directly: the application, not you, asks the professor for
   two separate confirmations before anything is deleted.
+- remove_many: delete several existing things, a tab that still has activities, or the whole
+  course, on an explicit deletion request. targets lists exact references: "section:<id>"
+  deletes that tab with everything in it, "activity:<id>" one activity, and "course" alone
+  every tab and activity of the course. To empty a tab but keep it, list its activities. "All the
+  quizzes" (or forums, labels…) is a complete request: list every activity of that type and do not
+  ask which. For "everything except X", list every other tab, the General section included.
+  Empty name. One remove_many covers the whole request, whatever its size, and is the only
+  action: never propose just the first item and never ask to split it. Propose it directly: the
+  application lists everything, keeps the Announcements forum and activities with student
+  grades, offers a backup, and asks the professor to type a confirmation.
 - remove_quiz: use the exact quiz reference as target for an explicit removal request.
   It must be the only action. Propose it directly; the application asks for the two
   confirmations.
@@ -417,7 +449,7 @@ class Question(BaseModel):
 
 class Action(BaseModel):
     kind: Literal["format", "section", "quiz", "move_quiz", "edit_quiz", "rename_tab", "remove_quiz",
-                  "move_tab", "hide", "show", "remove", "label", "forum", "book", "assignment", "choice", "backup_activity",
+                  "move_tab", "hide", "show", "remove", "remove_many", "label", "forum", "book", "assignment", "choice", "backup_activity",
                   "restore_activity", "page", "customcert", "data", "feedback", "resource", "folder",
                   "glossary", "imscp", "hvp", "lesson", "scorm", "url", "wiki", "workshop"]
     name: str | None = Field(default=None, max_length=200)
@@ -433,6 +465,9 @@ class Action(BaseModel):
     target: str | None = Field(default=None, max_length=255)
     before: str | None = Field(default=None, max_length=255)
     affected: list[dict[str, str]] = Field(default_factory=list)
+    #: `remove_many`: what the request names, and what stays anyway (with `why`: general, announcements, graded).
+    targets: list[str] = Field(default_factory=list, max_length=500)
+    kept: list[dict[str, str]] = Field(default_factory=list)
     first: bool = False
     #: Gemini's flag for an item that introduces the professor or the course (the first-tab tip).
     introduction: bool = False
@@ -451,7 +486,8 @@ class Action(BaseModel):
     files: list[int] = Field(default_factory=list, max_length=5)
 
     _fold_colors = model_validator(mode="before")(
-        classmethod(lambda cls, data: fold_layout(fold_files(fold_picture(fold_colors(fold_blanks(data), PICTURE_KINDS))))))
+        classmethod(lambda cls, data: fold_targets(
+            fold_layout(fold_files(fold_picture(fold_colors(fold_blanks(data), PICTURE_KINDS)))))))
 
     def settings_only(self):
         return (self.kind == "edit_quiz" and not (self.name or self.questions)
@@ -464,6 +500,10 @@ class Action(BaseModel):
         self.section = clean(self.section) if self.section else None
         self.target = clean(self.target) if self.target else None
         self.before = clean(self.before) if self.before else None
+        if self.kind == "remove_many":
+            if not self.targets:
+                raise ValueError("List in targets the exact references to delete")
+            return self
         quiz_settings = self.opens or self.closes or self.limit_minutes or self.attempts is not None
         if any(value and (value.tzinfo or value.second or value.microsecond)
                for value in (self.opens, self.closes)):
@@ -607,6 +647,17 @@ class Proposal(BaseModel):
     memo: str = Field(default="", max_length=400)
     #: Fixed advice the application adds (English keys, translated on the page); never from Gemini.
     notes: list[str] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="before")
+    @classmethod
+    def gather_removals(cls, data):
+        """Several deletions in one plan are one deletion: one list, one confirmation, no limit of eight."""
+        actions = data.get("actions") if isinstance(data, dict) else None
+        if (not isinstance(actions, list) or len(actions) < 2
+                or any(not isinstance(action, dict) or action.get("kind") not in REMOVALS for action in actions)):
+            return data
+        targets = [target for action in actions for target in (action.get("targets") or [action.get("target")]) if target]
+        return {**data, "actions": [{"kind": "remove_many", "targets": list(dict.fromkeys(targets))}]}
 
 
 TITLES_NUMBERED = "Items with the same title in one tab are numbered, so MUS+AI can tell them apart."
@@ -797,7 +848,83 @@ def _show_real_tab(action, item, snapshot):
     action.section, action.section_id = (tab["name"], tab["id"]) if tab else (None, None)
 
 
+def _is_news(item, general):
+    return (general is not None and item["section"] == general["id"] and item["module"] == "forum"
+            and clean(unescape(item["name"])).casefold() in NEWS_FORUMS)
+
+
+def _resolve_many(action, snapshot):
+    """Everything a bulk deletion takes away, tab by tab, and what stays. The model only names tabs and activities:
+    what is inside each tab comes from Moodle, so the card lists all of it."""
+    if not snapshot.get("introduction_authoring"):
+        raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
+    tabs, items = snapshot["sections"], snapshot.get("activities", [])
+    general = next((tab for tab in tabs if tab["number"] == 0), None)
+
+    def find(target, prefix, records):
+        return _unique(target, prefix, records, "One of the things to delete isn't in this course. Ask again, naming the tabs or activities as they appear in Moodle.")["id"]
+
+    chosen_tabs, chosen = set(), set()
+    for target in action.targets:
+        if target.casefold() == WHOLE_COURSE:
+            chosen_tabs.update(tab["id"] for tab in tabs)
+        elif target.startswith("section:"):
+            chosen_tabs.add(find(target, "section:", tabs))
+        else:
+            chosen.add(find(re.sub(r"^quiz:", "activity:", target), "activity:", items))
+    named = {tab["id"]: tab["name"] for tab in tabs}
+    order = list(named)
+    going, kept = [], []
+    for item in sorted(items, key=lambda item: order.index(item["section"]) if item["section"] in named else -1):
+        entry = {"type": "activity", "id": item["id"], "name": item["name"], "module": item["module"],
+                 "tab_id": item["section"], "tab": named.get(item["section"], "")}
+        if item["id"] in chosen or item["section"] in chosen_tabs:
+            if _is_news(item, general):
+                kept.append({**entry, "why": "announcements"})
+            else:
+                going.append(entry)
+    if any(entry["module"] == "subsection" for entry in going):
+        raise ReviewError("One of those tabs has subsections, which MUS+AI can't delete yet. Delete that tab in Moodle.")
+    for tab in tabs:
+        if tab["id"] in chosen_tabs:
+            entry = {"type": "section", "id": tab["id"], "name": tab["name"]}
+            if tab["number"] == 0:
+                kept.append({**entry, "why": "general"})
+            else:
+                going.append(entry)
+    if not going:
+        raise ReviewError("There is nothing there to delete.")
+    if len(going) == 1:  # one thing keeps its own card, with two confirmations
+        only = going[0]
+        action.kind, action.targets = "remove", []
+        action.target = f"{only['type']}:{only['id']}"
+        _resolve_edit(action, snapshot)
+        return
+    action.affected, action.kept = going, kept
+
+
+def keep_graded(action, graded):
+    """Activities with student grades stay out of a bulk deletion, and so do their tabs."""
+    held = [entry for entry in action.affected if entry["type"] == "activity" and entry["id"] in graded]
+    tabs = {entry["tab_id"] for entry in held}
+    held += [entry for entry in action.affected if entry["type"] == "section" and entry["id"] in tabs]
+    action.affected = [entry for entry in action.affected if entry not in held]
+    action.kept = [*action.kept, *({**entry, "why": "graded"} for entry in held)]
+
+
+def delete_phrases(group: str) -> tuple[str, str]:
+    """What the professor types to confirm a bulk deletion, in either language: it names the course."""
+    return f"DELETE {group}", f"BORRAR {group}"
+
+
+def typed_delete(typed: str, group: str) -> bool:
+    return " ".join((typed or "").split()).casefold() in {
+        " ".join(phrase.split()).casefold() for phrase in delete_phrases(group)}
+
+
 def _resolve_edit(action, snapshot):
+    if action.kind == "remove_many":
+        return _resolve_many(action, snapshot)
     if action.kind in ("hide", "show", "remove"):
         if not snapshot.get("introduction_authoring"):
             raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
@@ -807,7 +934,8 @@ def _resolve_edit(action, snapshot):
             if tab["number"] == 0:
                 raise ReviewError("The course's general section cannot be hidden or removed.")
             if action.kind == "remove" and tab["modules"]:
-                raise ReviewError("Only an empty tab can be removed. Remove its activities first.")
+                action.kind, action.targets, action.target = "remove_many", [f"section:{tab['id']}"], None
+                return _resolve_many(action, snapshot)
             action.affected = [{"id": tab["id"], "name": tab["name"], "type": "section"}]
             action.section = action.section_id = None  # the tab is the target itself
         else:

@@ -92,8 +92,6 @@ def test_hide_and_show_target_one_activity_or_tab():
 def test_remove_takes_an_activity_or_an_empty_tab_and_needs_authoring():
     assert _one({"kind": "remove", "target": "activity:3"}).actions[0].affected[0]["module"] == "assign"
     assert _one({"kind": "remove", "target": "section:52"}).actions[0].affected[0]["type"] == "section"
-    with pytest.raises(content_agent.ReviewError, match="empty tab"):
-        _one({"kind": "remove", "target": "section:51"})
     with pytest.raises(content_agent.ReviewError, match="one at a time"):
         content_agent.validated(json.dumps({"message": "Ready", "actions": [
             {"kind": "remove", "target": "activity:3"}, {"kind": "hide", "target": "activity:2"},
@@ -113,6 +111,9 @@ class FakeMoodle(content_moodle.ContentMoodle):
         self.sections = [{"id": 51, "number": 1, "title": "Unit 1", "visible": 1, "cmlist": ["2"]},
                          {"id": 52, "number": 2, "title": "Old drafts", "visible": 0, "cmlist": []}]
         self.cms = [{"id": 2, "name": "Reading", "module": "page", "sectionid": 51, "visible": 1}]
+
+    def _recycled(self):
+        return 1 - len(self.cms)
 
     def ajax(self, method, **args):
         self.calls.append((method, args))

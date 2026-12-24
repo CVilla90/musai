@@ -31,6 +31,7 @@ HUES = {CONTENT: 255, SCHEDULE: 325, GRADES: 140, SEGA: 220, DATES: 295, MESSAGE
 
 #: Every sentence, in English. The names in braces are data (a student, an activity, a period).
 SAY = {
+    "remove_many": "Deleted from Moodle: {n} activities, {tabs} tabs",
     "remove": "Removed “{name}”", "remove_quiz": "Removed the quiz “{name}”", "hide": "Hid “{name}”",
     "show": "Showed “{name}” to students", "edit_quiz": "Edited the quiz “{name}”",
     "edit_quiz_1": "Edited the quiz “{name}” and added 1 question",
@@ -131,7 +132,9 @@ def _when(iso: str) -> str:
 def _content(row, detail) -> Event:
     operation, verified = str(detail.get("operation") or ""), detail.get("verified") or {}
     name, added = verified.get("name") or detail.get("name") or "", verified.get("added_questions")
-    if operation == "edit_quiz" and added:
+    if operation == "remove_many":
+        say, values = operation, {"n": verified.get("activities") or 0, "tabs": verified.get("tabs") or 0}
+    elif operation == "edit_quiz" and added:
         say, values = _some(int(added), "edit_quiz", name=name)
     else:
         say, values = operation if operation in SAY else "created", {"name": name}

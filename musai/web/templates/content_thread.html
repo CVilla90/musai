@@ -151,6 +151,7 @@
       'forum': t('Create forum'), 'book': t('Create book'), 'assignment': t('Create homework'),
       'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'), 'page': t('Create page'),
       'hide': t('Hide from students'), 'show': t('Show to students'), 'remove': t('Remove'),
+      'remove_many': t('Delete several things'),
       'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
   {% if job.kind == 'syllabus_plan' %}
     {% set state = 'plan' %}
@@ -219,7 +220,10 @@
       </p>
       <ul class="chat-bubble-items text-sm">
         {% for action in actions[:6] %}
-        <li>{{ kinds.get(action.kind, action.kind) }} · <strong>{{ action.name or (action.affected | map(attribute='name') | join(', ')) }}</strong>
+        <li>{{ kinds.get(action.kind, action.kind) }} · <strong>
+          {%- if action.kind == 'remove_many' -%}
+          {{ t('Tabs') }} {{ action.affected | selectattr('type', 'equalto', 'section') | list | length }} · {{ t('Activities') }} {{ action.affected | selectattr('type', 'equalto', 'activity') | list | length }}
+          {%- else -%}{{ action.name or (action.affected | map(attribute='name') | join(', ')) }}{%- endif -%}</strong>
           {%- if action.section %} <span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}</li>
         {% endfor %}
         {% if actions | length > 6 %}<li class="text-muted">+{{ actions | length - 6 }}</li>{% endif %}

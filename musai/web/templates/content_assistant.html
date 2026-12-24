@@ -459,7 +459,7 @@
       });
       root.addEventListener('input', event => {
         const input = event.target;
-        if (input.matches('[data-restore-confirm] [name=phrase]')) {
+        if (input.matches('[data-restore-confirm] [name=phrase],[data-removal-confirm] [name=phrase]')) {
           const phrase = input.value.trim().replace(/\s+/g, ' ').toUpperCase();
           input.setCustomValidity(phrase === input.dataset.phrase.toUpperCase() ? '' : input.dataset.error);
         }
@@ -1387,6 +1387,8 @@
           card.replaceWith(fragment.content);
           const status = document.getElementById('content-proposal');
           if (status) window.htmx?.process(status);
+          // The card is new every time: the logo goes on turning from where it was, not from the first bar.
+          status?.querySelector('.is-working')?.getAnimations({subtree: true}).forEach((turn) => { turn.startTime = 0; });
           const updatedDetails = status?.querySelector('[data-content-workflow]');
           if (updatedDetails && details?.open) {
             updatedDetails.open = true;

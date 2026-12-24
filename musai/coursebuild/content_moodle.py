@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from html import escape, unescape
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -22,6 +22,10 @@ MODULE_FORM = "/course/modedit.php"
 QUIZ_EDITOR = "/mod/quiz/edit.php"
 QUESTION_CHOOSER = "/question/bank/editquestion/addquestion.php"
 QUESTION_FORM = "/question/bank/editquestion/question.php"
+#: Bulk deletions: activities per request, and how long to wait for Moodle's background deletion before its tabs.
+REMOVE_BATCH = 10
+CLEAR_WAIT_S = 300
+CLEAR_POLL_S = 3
 
 _FORM = """({html, expected, required}) => {
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -396,11 +400,107 @@ class ContentMoodle:
             cm = next((cm for cm in before["cm"] if str(cm["id"]) == target["id"]), None)
             require(cm is not None and cm["module"] == target["module"]
                     and clean(unescape(cm["name"])) == target["name"], "The approved activity changed in Moodle.")
+            in_bin = self._recycled()
             self.ajax("core_courseformat_update_course", action="cm_delete", ids=[int(target["id"])])
             gone = all(str(item["id"]) != target["id"] for item in self.state()["cm"])
+            if gone:  # so that asking for its tab next never finds Moodle still deleting (see `remove_many`)
+                self._cleared(in_bin, 1, wait=15)
         require(gone, "Moodle could not verify the removal.")
         self.event("removal_verified", target_type=target["type"], target_id=target["id"])
         return {"name": target["name"], "removed_id": target["id"]}
+
+    def remove_many(self, action, *, progress, on_removed):
+        """Delete the approved activities, then their tabs, reading Moodle back after every step.
+
+        With the recycle bin on, Moodle deletes activities in the background and stops listing them at once. Deleting
+        a tab before that ends broke a course page (December 14, 2026), so the tabs wait until the bin holds every
+        deleted activity; if it never does, the empty tabs stay and the result names them.
+        `on_removed` gets each verified group, so a stopped deletion still says what is gone."""
+        require(self.authoring or self.course_id == PILOT_COURSE, "Changing content is not available in this course.")
+        items = [entry for entry in action.affected if entry["type"] == "activity"]
+        tabs = [entry for entry in action.affected if entry["type"] == "section"]
+        state = self.state()
+        listed = {str(cm["id"]): (cm["module"], clean(unescape(cm["name"]))) for cm in state["cm"]}
+        sections = {str(s["id"]) for s in state["section"]}
+        require(all(listed.get(item["id"]) == (item["module"], item["name"]) for item in items)
+                and all(tab["id"] in sections for tab in tabs), "The Moodle course changed. Request a new proposal.")
+        in_bin = self._recycled() if items and tabs else None
+        for start in range(0, len(items), REMOVE_BATCH):
+            batch = items[start:start + REMOVE_BATCH]
+            total = len(items)
+            progress(f"Deleting activities: {start} of {total} done…")
+            left = {entry["id"] for entry in batch}
+            try:
+                self.ajax("core_courseformat_update_course", action="cm_delete", ids=[int(entry["id"]) for entry in batch])
+            finally:
+                left &= {str(cm["id"]) for cm in self.state()["cm"]}
+                if gone := [entry for entry in batch if entry["id"] not in left]:
+                    on_removed(gone)
+            require(not left, "Moodle could not verify the removal.")
+        tabs_left = []
+        if tabs and items:
+            progress("Waiting for Moodle to finish deleting the activities…")
+            if not self._cleared(in_bin, len(items)):
+                tabs_left, tabs = tabs, []
+        for number, tab in enumerate(tabs):
+            total = len(tabs)
+            progress(f"Deleting tabs: {number} of {total} done…")
+            found = next((s for s in self.state()["section"] if str(s["id"]) == tab["id"]), None)
+            if found is None or found.get("cmlist"):  # someone put something in it meanwhile
+                tabs_left.append(tab)
+                continue
+            self.ajax("core_courseformat_update_course", action="section_delete", ids=[int(tab["id"])])
+            require(all(str(s["id"]) != tab["id"] for s in self.state()["section"]), "Moodle could not verify the removal.")
+            on_removed([tab])
+        page = self._check_course_page()
+        removed_tabs = len(action.affected) - len(items) - len(tabs_left)
+        self.event("bulk_removal_verified", activities=len(items), tabs=removed_tabs, tabs_left=len(tabs_left), page=page)
+        return {"activities": len(items), "tabs": removed_tabs,
+                "tabs_left": [tab["name"] for tab in tabs_left], "page": page}
+
+    def _recycled(self):
+        """How many items the course recycle bin lists; None if this Moodle does not show it. Its link is hidden
+        while the bin is empty, so the page is opened by the course's context id."""
+        try:
+            context = re.search(r'"contextid":(\d+)', self.request(f"/course/view.php?id={self.course_id}").text())
+            if not context:
+                return None
+            page = self.request(f"/admin/tool/recyclebin/index.php?contextid={context[1]}").text()
+        except MoodleSourceError:
+            return None
+        return page.count("action=restore") if "page-admin-tool-recyclebin-index" in page else None
+
+    def _cleared(self, before, count, *, wait=CLEAR_WAIT_S):
+        """Wait until the recycle bin holds `count` more items than `before`: Moodle finished deleting them."""
+        if before is None:
+            return False
+        deadline = monotonic() + wait
+        while True:
+            now = self._recycled()
+            if now is not None and now - before >= count:
+                return True
+            if monotonic() >= deadline:
+                self.event("background_deletion_pending", expected=count, listed=None if now is None else now - before)
+                return False
+            sleep(CLEAR_POLL_S)
+
+    def _course_page_opens(self):
+        try:
+            response = self.request(f"/course/view.php?id={self.course_id}")
+        except MoodleSourceError:
+            return False
+        return response.status != 200 or 'data-rel="fatalerror"' not in response.text()
+
+    def _check_course_page(self):
+        """After a bulk deletion the course must still open. Saving its settings unchanged rebuilds Moodle's saved
+        copy of the course, which is what fixed the page on December 14, 2026."""
+        if self._course_page_opens():
+            return "ok"
+        form = self.course_form()
+        # Off, as in `format`: a weekly course would otherwise move the end date to fit the tabs that are left.
+        keep = {"automaticenddate": "0"} if "automaticenddate" in form["controls"] else {}
+        self.submit(COURSE_FORM, form, keep, "saveanddisplay")
+        return "repaired" if self._course_page_opens() else "check"
 
     def section(self, name, *, hidden, progress):
         before = self.state()

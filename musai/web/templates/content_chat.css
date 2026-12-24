@@ -252,6 +252,21 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
   .chat-backup .btn { width: 100%; }
   .chat-backup .job-card { --job-pad: .75rem; }
 }
+/* A bulk deletion: the whole list in view, then the typed confirmation. */
+.removal-review { display: grid; gap: .8rem; margin-top: .9rem; font-size: .92rem; color: var(--ink); }
+.removal-scope { padding: .85rem; border-radius: .8rem; background: var(--danger-tint); color: var(--danger-deep); }
+.removal-list { max-height: min(42vh, 21rem); overflow-y: auto; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: .8rem; }
+.removal-list > :is(p, ul) + p { margin-top: .7rem; }
+.removal-review ul { list-style: disc; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.removal-review form { display: grid; gap: .8rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.removal-review [type=checkbox] { width: 1.15rem; height: 1.15rem; flex: none; margin-top: .15rem; accent-color: var(--accent-deep); }
+.removal-review .restore-safety .text-muted { display: block; }
+.removal-review [for^="removal-phrase"] { font-weight: 650; }
+.removal-review [name=phrase] {
+  width: 100%; min-width: 0; padding: .65rem .75rem; border: 1px solid var(--line-strong);
+  border-radius: .7rem; color: var(--ink); background: var(--surface); font-size: 1rem;
+}
+.removal-review :is([name=phrase], .removal-list):focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
 /* Partial grades stay local. The period and action remain visible in collapsed history. */
 .chat-partials, .chat-weights, .chat-message, .chat-sega, .sega-status, .chat-dates {
   padding: 0 1rem; background: var(--surface); border: 1px solid var(--line);
@@ -578,7 +593,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat--talking .content-attachments { max-height: 12dvh; overflow: auto; }
 .chat-thinking .chat-mark { transform-origin: 0 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .is-working rect { animation: working 1.5s calc(var(--step) * .12s) ease-in-out infinite; }
+  .is-working rect { animation: working 1.5s calc(var(--step) * .15s) ease-in-out infinite; }
   @keyframes working { 45% { opacity: .22; } }
   .chat-empty .chat-mark:hover .chat-star { animation: chat-wink 1.45s ease-in-out; }
   .chat-empty .chat-mark:hover .chat-flow { animation: chat-flow 1.45s ease-in-out; }

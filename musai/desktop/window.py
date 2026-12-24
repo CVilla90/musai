@@ -28,7 +28,7 @@ font:17px "Segoe UI",sans-serif}}h1{{font:700 40px "Segoe UI",sans-serif;letter-
 svg{{width:64px;margin:0 auto 18px;color:#8fb9f0}}.working rect{{animation:g 1.5s ease-in-out infinite}}@keyframes g{{45%{{opacity:.22}}}}
 @media(prefers-reduced-motion:reduce){{.working rect{{animation:none}}}}</style><div{working}>{logo}</div><h1>MUS+AI</h1>{text}"""
 _LOGO = '<svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true">%s</svg>' % "".join(
-    f'<rect x="16.4" y=".5" width="7.2" height="21" rx="3.6" transform="rotate({step * 36} 20 20)" style="animation-delay:{step * .12:.2f}s"/>'
+    f'<rect x="16.4" y=".5" width="7.2" height="21" rx="3.6" transform="rotate({step * 36} 20 20)" style="animation-delay:{step * .15:.2f}s"/>'
     for step in range(10))
 
 

@@ -15,7 +15,7 @@
     'move_tab': t('Move tab'), 'label': t('Create label'), 'forum': t('Create forum'), 'book': t('Create book'),
     'assignment': t('Create homework'), 'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'),
     'page': t('Create page'), 'hide': t('Hide from students'), 'show': t('Show to students'),
-    'remove': t('Remove'), 'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
+    'remove': t('Remove'), 'remove_many': t('Delete several things'), 'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
 {% set tones = content_tones | default({}) %}
 {% macro tone(kind) -%}{{ tones.get(kind, 'create') }}{%- endmacro %}
 {% set resource_links = {'forum': 'forum', 'book': 'book', 'assignment': 'assign', 'choice': 'choice', 'page': 'page'} %}
@@ -49,6 +49,10 @@
     {{ action_label(kind) }}
   </span>
 {%- endmacro %}
+{% set bulk_removal = proposal and proposal.actions and proposal.actions[0].kind == 'remove_many' %}
+{% macro removal_counts(tabs, activities) -%}
+  {{ t('Tabs') }} {{ tabs }} · {{ t('Activities') }} {{ activities }}
+{%- endmacro %}
 {% set removal = proposal and proposal.actions and proposal.actions[0].kind in ('remove_quiz', 'remove') %}
 {% set changing = proposal and proposal.actions and proposal.actions | map(attribute='kind') | map('string') | select('in', tones) | list | length == proposal.actions | length %}
 {% set backup = proposal and proposal.actions and proposal.actions[0].kind == 'backup_activity' %}
@@ -63,6 +67,9 @@
     {{ formats[action.format] }}
   {%- elif action.name -%}
     {{ action.name }}
+  {%- elif action.kind == 'remove_many' -%}
+    {{ removal_counts(action.affected | selectattr('type', 'equalto', 'section') | list | length,
+                      action.affected | selectattr('type', 'equalto', 'activity') | list | length) }}
   {%- elif action.affected -%}
     {{ action.affected | map(attribute='name') | join(', ') }}
   {%- endif -%}
@@ -381,6 +388,10 @@
       <div class="mt-3">
         <a class="btn btn-accent min-h-11" href="{{ assistant_url }}/{{ content_job.id }}/activity-backup">{{ t('Download backup (.mbz)') }}</a>
       </div>
+      {% elif action.kind == 'remove_many' %}
+      {{ removal_counts(action.tabs, action.activities) }}
+      {% if action.tabs_left %}<p class="mt-2">{{ t('Still in Moodle, now empty, because Moodle had not finished deleting their activities: {names}. Ask me again in a few minutes to delete them.', names=action.tabs_left | join(', ')) }}</p>{% endif %}
+      {% if action.page == 'check' %}<p class="mt-2">{{ t('The course page did not open after the deletion. Open the course in Moodle and save its settings once without changing them.') }}</p>{% endif %}
       {% else %}
       {{ action.name }}
       {% endif %}
@@ -392,6 +403,14 @@
     {{ verified_items(completed) }}
   {% endif %}
 
+  {% if bulk_removal and result.removed and not result.completed and not content_job.running %}
+  <p class="mt-2 text-sm">{{ t('Deleted before it stopped:') }} {{ removal_counts(result.removed.tabs, result.removed.activities) }}.
+    {{ t('The rest is still in Moodle. Ask me again to delete it.') }}</p>
+  {% endif %}
+  {% if result.safety_backup and not content_job.running %}
+  <p class="mt-2 text-sm"><a class="underline" href="{{ result.safety_backup.download }}">{{ t('Download the safety backup') }}</a>
+    · {{ t('To bring it back, ask me to restore it.') }}</p>
+  {% endif %}
   {% if content_job.can_continue %}
   <form class="mt-4 flex flex-wrap items-center gap-2" method="post" action="{{ assistant_url }}/{{ content_job.id }}/review">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -400,7 +419,10 @@
   </form>
   {% endif %}
 
-  {% if actions or result.steps %}
+  {% if bulk_removal and reviewing %}
+  {% with action=actions[0] %}{% include "content_removal_review.html" %}{% endwith %}
+  {% endif %}
+  {% if (actions or result.steps) and not (bulk_removal and reviewing) %}
   <details class="content-run-details" data-content-workflow>
     {% set fold = t('See questions and details') if actions | selectattr('questions') | list else t('See details') %}
     <summary aria-label="{{ fold }}" title="{{ fold }}">
@@ -443,6 +465,8 @@
         <strong>{{ action.affected[0].name }}</strong> {{ t('immediately above') }} <strong>{{ action.affected[1].name }}</strong>
         {% elif action.kind == 'rename_tab' or (action.kind == 'edit_quiz' and action.name) %}
         <strong>{{ action.affected[0].name }} → {{ action.name }}</strong>
+        {% elif action.kind == 'remove_many' %}
+        <strong>{{ step_name(action) }}</strong>
         {% else %}
         <strong>{{ action.affected | map(attribute='name') | join(', ') }}</strong>
         {% endif %}
@@ -512,7 +536,7 @@
   </details>
   {% endif %}
 
-  {% if reviewing %}
+  {% if reviewing and not bulk_removal %}
   {% if removal and result.removal_reviewed %}
   <p class="mt-3 text-sm font-semibold text-danger">{{ t('Confirm again to remove this quiz from Moodle, with any attempts students made. This cannot be undone from MUS+AI.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle, with anything students submitted in it. This cannot be undone from MUS+AI.') }}</p>
   {% endif %}

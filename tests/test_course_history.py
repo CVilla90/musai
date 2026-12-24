@@ -42,11 +42,14 @@ def test_changes_are_told_in_plain_words(history):
     add("content_apply_verified", "162", {"course_id": course.id, "operation": "remove_quiz", "verified": {"name": "Old quiz"}})
     add("content_apply_verified", "162", {"course_id": course.id, "operation": "edit_quiz",
                                           "verified": {"name": "Quiz 1", "added_questions": 2}})
+    add("content_apply_verified", "162", {"course_id": course.id, "operation": "remove_many",
+                                          "verified": {"activities": 13, "tabs": 2}})
     add("compute_partial", f"course:{course.id} partial:{period}", {"students": 3})
     add("moodle_auto_grade_verified", f"course:{course.id} activity:{activities[0]}", {"saved": 4})
     add("sega_save_verified", f"group:{course.group_code} eval:PARCIAL 1", {"course_id": course.id})
     assert set(_told(sess, course)) == {
-        "Created the quiz “Quiz 1”", "Removed the quiz “Old quiz”", "Edited the quiz “Quiz 1” and added 2 questions",
+        "Created the quiz “Quiz 1”", "Removed the quiz “Old quiz”",
+        "Deleted from Moodle: 13 activities, 2 tabs", "Edited the quiz “Quiz 1” and added 2 questions",
         "Calculated the grades of Partial 1", "Saved 4 grades in Moodle for “Project”", "Saved the PARCIAL 1 grades in SEGA, verified"}
 
 

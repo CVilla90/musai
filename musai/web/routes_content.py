@@ -7,6 +7,7 @@ import json
 import logging
 from contextlib import ExitStack
 from datetime import datetime
+from pathlib import Path
 from secrets import token_hex
 from threading import Lock
 from time import monotonic, time
@@ -20,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session
 
-from musai import access, activitysync, audit, jobs, metering
+from musai import access, activitysync, audit, i18n, jobs, metering
 from musai.ai import budget, gemini, refusals
 from musai.assistant import course_dates, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
@@ -1078,7 +1079,7 @@ def restore_confirm(request: Request, course_id: int, job_id: int, csrf: str = F
 
 @router.post("/{job_id}/review")
 def review(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
-           decision: str = Form(...)):
+           decision: str = Form(...), phrase: str = Form(""), safety: str = Form("")):
     if decision not in ("approve", "decline", "confirm_remove", "continue"):
         raise HTTPException(422, "Choose whether to apply this proposal.")
     with _start_lock, Session(engine, expire_on_commit=False) as sess:
@@ -1095,6 +1096,14 @@ def review(request: Request, course_id: int, job_id: int, csrf: str = Form(...),
                                or result.get("decision")):
             return _redirect(course_id, job_id)
         removing = any(a["kind"] in content_agent.REMOVALS for a in result["proposal"]["actions"])
+        if decision in ("approve", "confirm_remove") and result["proposal"]["actions"][0]["kind"] == "remove_many":
+            # Many things at once: the typed phrase, which names the course, stands for both confirmations.
+            if not content_agent.typed_delete(phrase, course.group_code):
+                wanted = content_agent.delete_phrases(course.group_code)[current(request) == "es"]
+                raise HTTPException(422, i18n.translate("Type {phrase} exactly to delete.", current(request),
+                                                        phrase=wanted))
+            decision = "confirm_remove"
+            result.update(removal_reviewed=True, safety=safety == "yes")
         first_removal_review = removing and decision == "approve"
         if first_removal_review and result.get("removal_reviewed"):
             return _redirect(course_id, job_id)
@@ -1686,6 +1695,7 @@ def _apply_restore(job_id, professor_id, course_id, review, path):
 @_drops_course_copies
 def _apply(job_id, professor_id, course_id, review, *, continuing=False):
     completed = list(review.get("completed", [])) if continuing else []
+    removed = []
     checkpoint = review.get("checkpoint") if continuing else None
     attempted = False
     operation = None
@@ -1704,6 +1714,8 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
         trace(job_id, "apply_started", course_id=course_id, moodle_id=review["moodle_id"],
               decision=review["decision"], hidden=hidden, continuing=continuing,
               message="Checking the Moodle course…")
+        if review.get("safety"):
+            _safety_backup(job_id, professor, course)
         with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=host) as site:
             site.on_event = lambda event, **detail: trace(job_id, event, **detail)
             site.authoring = allow_authoring
@@ -1786,9 +1798,20 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
             ):
                 raise content_agent.ReviewError("Removing content requires two confirmations.")
             _refuse_graded_removal(course, proposal)
+            if any(action.kind == "remove_many" and action.affected != approved["affected"]
+                   for action, approved in zip(proposal.actions, review["proposal"]["actions"])):
+                raise content_agent.ReviewError("The Moodle course changed. Request a new proposal.")
 
             def progress(message):
                 jobs.update(job_id, step=message)
+
+            def on_removed(entries):
+                removed.extend(entries)
+                jobs.update(job_id, result={"removed": _counts(removed)})
+                with Session(engine) as sess:
+                    audit.log(sess, "content_removed", actor=professor.email, env=env, target=review["moodle_id"],
+                              dry_run=False, detail={"job": job_id, "course_id": course.id, "removed": entries})
+                    sess.commit()
 
             save_checkpoints = content_agent.can_continue_batch(proposal, hidden=hidden)
             if save_checkpoints and not continuing:
@@ -1826,7 +1849,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                                "book": "Creating the book and its chapters…", "assignment": "Creating the homework…",
                                "choice": "Creating the check-in poll…", "backup_activity": "Preparing the activity backup…",
                                "hide": "Hiding it from students…", "show": "Showing it to students…",
-                               "remove": "Removing it from Moodle…"
+                               "remove": "Removing it from Moodle…", "remove_many": "Deleting from Moodle…",
                                }.get(operation, "Creating the Moodle activity…"))
                 pictured = {"picture": picture, "picture_blob": picture_blob} if action.image else {}
                 if action.kind == "format":
@@ -1856,6 +1879,8 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     saved = site.set_visibility(action)
                 elif operation == "remove":
                     saved = site.remove(action)
+                elif operation == "remove_many":
+                    saved = site.remove_many(action, progress=progress, on_removed=on_removed)
                 elif operation == "backup_activity":
                     saved = activity_backup.create(site, action.affected[0], professor_id=professor.id,
                                                    course_id=course.id, job_id=job_id, progress=progress)
@@ -1896,12 +1921,39 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 audit.log(sess, "content_apply_failed", actor=job.requested_by, env=env,
                           target=review["moodle_id"], dry_run=not attempted,
                           detail={"job": job_id, "course_id": course_id, "operation": operation, "error": error})
+                if removed:  # what a stopped bulk deletion did delete belongs in the course's history
+                    audit.log(sess, "content_apply_verified", actor=job.requested_by, env=env,
+                              target=review["moodle_id"], dry_run=False,
+                              detail={"job": job_id, "course_id": course_id, "operation": operation,
+                                      "verified": _counts(removed)})
                 sess.commit()
         return {"ok": False, "error": error, "check_moodle": attempted or continuing,
                 "completed": completed, "checkpoint": checkpoint, "paused": False}
     finally:
         with _pausing_lock:
             _pausing.discard(job_id)
+
+
+def _counts(removed):
+    return {"activities": sum(entry["type"] == "activity" for entry in removed),
+            "tabs": sum(entry["type"] == "section" for entry in removed)}
+
+
+def _safety_backup(job_id, professor, course):
+    """The backup a bulk deletion makes first, unless the professor unticked it. If it fails, nothing is deleted."""
+    from musai import transfer
+
+    jobs.update(job_id, step="Backing up this course before deleting…")
+    try:
+        backup = transfer.run_backup(professor, course, on_step=lambda message: jobs.update(job_id, step=message))
+    except (transfer.TransferRefused, MoodleSourceError, CredentialsMissing, BrowserError) as exc:
+        backup = {"error": str(exc)}
+    if not backup.get("ok") or not backup.get("file"):
+        trace(job_id, "safety_backup_failed", error=str(backup.get("error") or ""))
+        raise content_agent.ReviewError("The safety backup failed, so nothing was deleted. Try again, or switch the safety backup off.")
+    name = Path(backup["file"]).name
+    jobs.update(job_id, result={"safety_backup": {
+        "file": name, "download": f"/courses/{course.id}/backup/download?file={quote(name)}"}})
 
 
 def _refuse_graded_removal(course, proposal):
@@ -1911,12 +1963,21 @@ def _refuse_graded_removal(course, proposal):
     from musai.models import Activity, Grade
 
     for action in proposal.actions:
-        if action.kind not in content_agent.REMOVALS or not action.affected or action.affected[0].get("type") == "section":
+        if (action.kind not in content_agent.REMOVALS or not action.affected
+                or all(item.get("type") == "section" for item in action.affected)):
             continue
         with Session(engine) as sess:
-            graded = sess.exec(select(Grade.id).join(Activity, Activity.id == Grade.activity_id).where(
-                Activity.course_id == course.id, Activity.moodle_cmid.in_([int(item["id"]) for item in action.affected]),
-                Grade.value.is_not(None), Grade.value > 0).limit(1)).first()
+            graded = {str(cmid) for cmid in sess.exec(
+                select(Activity.moodle_cmid).join(Grade, Activity.id == Grade.activity_id).where(
+                    Activity.course_id == course.id, Activity.moodle_cmid.in_(
+                        [int(item["id"]) for item in action.affected if item.get("type") != "section"]),
+                    Grade.value.is_not(None), Grade.value > 0).distinct())}
+        if graded and action.kind == "remove_many":
+            content_agent.keep_graded(action, graded)
+            if action.affected:
+                continue
+            raise content_agent.ReviewError("Every activity there has student grades in MUS+AI, so the Course Assistant "
+                                            "will not delete them. Hide them instead, or delete them in Moodle yourself.")
         if graded:
             raise content_agent.ReviewError("This activity has student grades in MUS+AI, so the Course Assistant "
                                             "will not delete it. Hide it instead, or delete it in Moodle yourself.")

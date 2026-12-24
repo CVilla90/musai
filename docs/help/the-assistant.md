@@ -3,7 +3,7 @@ id: the-assistant
 title: The Course Assistant — what it answers, what it changes and what it keeps
 summary: Questions about a course, its grades, dates, exams and past changes, plus MUS+AI help. Changes wait on a card for your approval. Grades alone never confirm a withdrawal.
 applies_to: musai
-keywords: assistant, ai, chat, ask, analyst, questions, help, what can you do, participation, desertion, dropout, disengagement, exam, deserción, history, changes, what did I change, qué cambié, historial, privacy
+keywords: assistant, ai, chat, ask, chart, graph, pie, gráfica, pastel, distribución, analyst, questions, help, what can you do, participation, desertion, dropout, disengagement, exam, deserción, history, changes, what did I change, qué cambié, historial, privacy
 ---
 
 In each course's **Course Assistant**, the prompt box on the course's first tab. Ask about your groups in
@@ -15,6 +15,15 @@ the same questions, and it can also make changes, each one on a card you approve
 **Your gradebook.** How a group is doing, per partial: how many are graded, how many passing,
 the mean, the spread. Whether a group is improving between partials. One student's grades across
 every partial and their course total. Who is at risk in a group.
+
+While a partial has not been computed, its grades are estimates from the activities graded so far, the same the
+Gradebook page shows, and the assistant says so. If MUS+AI has never read a group's Gradebook, the assistant reads
+it from Moodle first (under a minute) and then answers.
+
+**Charts.** Ask for one, such as “a pie chart of how many got at least 70%” or “show me how grades are spread in
+Partial 1”. MUS+AI draws it from your Gradebook, not the AI: who reached a mark, how grades are spread, the average
+in each partial or in each activity, and your groups side by side. It stays closed under the answer: press **Show
+chart** (*Ver gráfica*) to open it, and **Data** (*Datos*) inside for the numbers.
 
 Ask, for example, “How did student 123456 do in each activity in Parcial 1?” The assistant
 can read individual activity percentages, their recorded dates, and draft/review status.

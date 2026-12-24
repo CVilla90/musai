@@ -1,0 +1,136 @@
+{# Settings → My courses: which courses are in MUS+AI. Different from "Moodle spaces", which only says where to look for them. #}
+{% macro holds(row) -%}
+  {% set parts = [] %}
+  {% if row.students %}{% set _ = parts.append(t('1 student') if row.students == 1 else t('{count} students', count=row.students)) %}{% endif %}
+  {% if row.grades %}{% set _ = parts.append(t('1 grade') if row.grades == 1 else t('{count} grades', count=row.grades)) %}{% endif %}
+  {% if row.scheduled %}{% set _ = parts.append(t('1 scheduled task') if row.scheduled == 1 else t('{count} scheduled tasks', count=row.scheduled)) %}{% endif %}
+  {{ parts | join(' · ') if parts else t('Nothing saved yet') }}
+{%- endmacro %}
+
+<p class="text-sm text-muted mb-5 max-w-2xl">{{ t("These are the courses in MUS+AI. Taking one out changes nothing in Moodle or SEGA, and you can bring it back.") }}</p>
+
+{% if mine.spaces %}
+<form method="post" action="/settings/courses/remove" id="my-courses-form" class="card-flat account-panel max-w-2xl"
+      data-one="{{ t('Remove 1 course') }}" data-many="{{ t('Remove {count} courses', count='{count}') }}">
+  {% for space in mine.spaces %}
+  <fieldset class="course-space">
+    <legend>
+      <label><input type="checkbox" data-all> <strong>{{ space.host or t('Moodle') }}</strong>{% if space.term %} <span class="account-hint">{{ period_name(space.term.name) }}</span>{% endif %}</label>
+    </legend>
+    {% for row in space.rows %}
+    <label class="course-choice">
+      <input type="checkbox" name="course" value="{{ row.course.id }}" data-scheduled="{{ row.scheduled }}">
+      <span><strong>{{ row.course.group_code }}</strong> {{ row.course.subject }}</span>
+      <span class="account-hint">{{ holds(row) }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+  <button type="button" class="btn btn-danger mt-4" id="remove-courses" aria-haspopup="dialog" disabled>{{ t('Choose the courses to remove') }}</button>
+
+  <dialog class="musai-dialog" id="remove-courses-dialog" aria-labelledby="remove-courses-title">
+    <h3 id="remove-courses-title" class="text-lg font-semibold"></h3>
+    <ul class="course-effects">
+      <li>{{ t('They leave your lists in MUS+AI. You can bring them back from this page.') }}</li>
+      <li>{{ t('Moodle and SEGA stay exactly as they are.') }}</li>
+      <li data-scheduled-note hidden>{{ t('Their scheduled tasks are canceled, and they do not come back with the course.') }}</li>
+    </ul>
+    <label class="course-forget">
+      <input type="checkbox" name="forget" value="yes">
+      <span><strong>{{ t('Also delete what MUS+AI saved from them') }}</strong>
+        <small>{{ t("Students, grades, dates, drafts and chats. This can't be undone. Your course backups stay.") }}</small></span>
+    </label>
+    <div class="account-actions justify-end">
+      <button type="button" class="btn btn-ghost" data-close autofocus>{{ t('Cancel') }}</button>
+      <button type="submit" class="btn btn-danger">{{ t('Remove') }}</button>
+    </div>
+  </dialog>
+</form>
+{% else %}
+<p class="card-flat account-panel max-w-2xl">{{ t('There are no courses in MUS+AI now.') }} <a class="job-link" href="/">{{ t('Get my courses') }}</a></p>
+{% endif %}
+
+{% if mine.removed %}
+<section class="card-flat account-panel max-w-2xl mt-5" aria-labelledby="removed-courses">
+  <h2 id="removed-courses" class="font-semibold">{{ t('Courses you removed') }}</h2>
+  <p class="account-hint">{{ t('“Refresh my courses” leaves these out until you bring them back.') }}</p>
+  <ul class="removed-courses">
+    {% for row in mine.removed %}
+    <li>
+      <span><strong>{{ row.course.group_code }}</strong> {{ row.course.subject }}
+        <span class="account-hint">{{ row.host }}{% if row.term %} · {{ period_name(row.term.name) }}{% endif %} · {{ holds(row) }}</span></span>
+      <span class="account-actions">
+        <form method="post" action="/settings/courses/{{ row.course.id }}/back"><button type="submit" class="btn btn-tint">{{ t('Bring back') }}</button></form>
+        {% if row.students or row.grades or row.activities %}
+        <button type="button" class="btn btn-ghost account-remove" aria-haspopup="dialog"
+                onclick="document.getElementById('forget-{{ row.course.id }}').showModal()">{{ t('Delete its data') }}</button>
+        <dialog class="musai-dialog" id="forget-{{ row.course.id }}" aria-labelledby="forget-{{ row.course.id }}-title">
+          <form method="post" action="/settings/courses/{{ row.course.id }}/forget">
+            <h3 id="forget-{{ row.course.id }}-title" class="text-lg font-semibold">{{ t('Delete what MUS+AI saved from {group}?', group=row.course.group_code) }}</h3>
+            <p class="my-3">{{ t("Students, grades, dates, drafts and chats. This can't be undone. Your course backups stay.") }}</p>
+            <div class="account-actions justify-end">
+              <button type="button" class="btn btn-ghost" autofocus onclick="this.closest('dialog').close()">{{ t('Cancel') }}</button>
+              <button type="submit" class="btn btn-danger">{{ t('Delete') }}</button>
+            </div>
+          </form>
+        </dialog>
+        {% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<style>
+  .course-space + .course-space { margin-top: 1.1rem; }
+  .course-space legend { width: 100%; font-size: 1rem; padding-bottom: .35rem; border-bottom: 1px solid var(--line); }
+  .course-space label { display: flex; align-items: center; gap: .7rem; cursor: pointer; }
+  .course-space input, .course-forget input { flex: none; width: 1.15rem; height: 1.15rem; accent-color: var(--accent-deep); }
+  .course-choice { flex-wrap: wrap; min-height: 2.75rem; padding-block: .35rem; border-bottom: 1px solid var(--line-soft); }
+  .course-choice > span:first-of-type { flex: 1 1 12rem; }
+  .course-effects { display: grid; gap: .5rem; margin-block: .9rem; padding-left: 1.2rem; list-style: disc; }
+  .course-forget { display: flex; gap: .7rem; margin-bottom: 1.2rem; padding: .8rem; border-radius: .8rem; background: var(--line-soft); cursor: pointer; }
+  .course-forget small { display: block; margin-top: .15rem; color: var(--ink-soft); font-size: .9rem; }
+  .removed-courses li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding-block: .7rem; border-bottom: 1px solid var(--line-soft); }
+  .removed-courses li:last-child { border: 0; padding-bottom: 0; }
+  .removed-courses .account-hint { display: block; }
+</style>
+<script>
+(() => {
+  const form = document.getElementById('my-courses-form');
+  if (!form) return;
+  const button = document.getElementById('remove-courses'), dialog = document.getElementById('remove-courses-dialog');
+  const nothing = button.textContent;
+  const chosen = () => [...form.querySelectorAll('[name=course]:checked')];
+  const words = count => count === 1 ? form.dataset.one : form.dataset.many.replace('{count}', count);
+  function update() {
+    for (const space of form.querySelectorAll('.course-space')) {
+      const all = space.querySelector('[data-all]'), rows = [...space.querySelectorAll('[name=course]')];
+      const on = rows.filter(row => row.checked).length;
+      all.checked = on === rows.length;
+      all.indeterminate = on > 0 && on < rows.length;
+    }
+    const count = chosen().length;
+    button.disabled = !count;
+    button.textContent = count ? words(count) : nothing;
+  }
+  form.addEventListener('change', event => {
+    if (event.target.matches('[data-all]')) {
+      for (const row of event.target.closest('.course-space').querySelectorAll('[name=course]')) row.checked = event.target.checked;
+    }
+    update();
+  });
+  button.addEventListener('click', () => {
+    document.getElementById('remove-courses-title').textContent = words(chosen().length);
+    dialog.querySelector('[data-scheduled-note]').hidden = !chosen().some(row => Number(row.dataset.scheduled));
+    dialog.showModal();
+  });
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => { form.elements.forget.checked = false; });
+  // Enter in a list must open the question, never answer it.
+  form.addEventListener('submit', event => { if (!dialog.open) event.preventDefault(); });
+  window.addEventListener('pageshow', update);
+  update();
+})();
+</script>

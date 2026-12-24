@@ -535,17 +535,60 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .sega-fact { padding-top: .55rem; }
 .sega-receipt [data-sega-detail] { margin-top: .6rem; font-size: .85rem; }
 
-.chat .assistant-chart { overflow-x: auto; padding: .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
-.chat .assistant-chart figcaption { font-weight: 650; }
-.chat .assistant-chart svg { width: 100%; min-width: 30rem; height: auto; overflow: visible; }
-.chat .chart-grid { stroke: var(--line); }
-.chat :is(.chart-tick, .chart-x-label, .chart-axis-label) { fill: var(--muted); font: 12px var(--sans); }
-.chat .chart-line { fill: none; stroke-width: 3; stroke-linejoin: round; }
-.chat .chart-point { stroke: var(--surface); stroke-width: 2; }
-.chat .assistant-chart .chart-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: 0; list-style: none; }
-.chat .chart-legend li { display: flex; align-items: center; gap: .35rem; color: var(--ink-soft); font-size: .82rem; }
-.chat .chart-legend li span { width: .65rem; height: .65rem; border-radius: 50%; }
-.chat .chart-data summary { padding-block: .5rem; font-size: .85rem; font-weight: 600; cursor: pointer; }
+/* Charts: one closed line, so an answer stays short. The colors were checked for color-blind readers on each background. */
+.chat { --chart-one: #257de0; --chart-two: #f47230; --chart-three: #00a888; --chart-four: #6a4ce2; --chart-none: #c9c7c1; }
+[data-theme="dark"] .chat { --chart-one: #4a9bf2; --chart-two: #e8743a; --chart-three: #00a888; --chart-four: #9887ef; --chart-none: #5a5b5d; }
+.assistant-chart { margin-top: .75rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); }
+.assistant-chart > summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; min-height: 2.75rem; padding: .45rem .6rem .45rem .85rem;
+  list-style: none; cursor: pointer; border-radius: 1rem;
+}
+.assistant-chart > summary::-webkit-details-marker { display: none; }
+.assistant-chart > summary > svg { flex: none; color: var(--chart-one); }
+.chart-title { flex: 1 1 12rem; min-width: 0; font-weight: 600; }
+.chart-headline { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.chart-headline:empty { display: none; }
+:is(.chart-open, .chart-close) { padding: .3rem .8rem; border-radius: 2rem; background: var(--accent-tint); color: var(--accent-deep); font-size: .88rem; font-weight: 600; }
+.assistant-chart:not([open]) .chart-close, .assistant-chart[open] .chart-open { display: none; }
+.assistant-chart > summary:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+.assistant-chart figure { padding: .6rem .95rem .7rem; font-size: .9rem; }
+.assistant-chart [data-tone="one"] { --tone: var(--chart-one); }
+.assistant-chart [data-tone="two"] { --tone: var(--chart-two); }
+.assistant-chart [data-tone="three"] { --tone: var(--chart-three); }
+.assistant-chart [data-tone="four"] { --tone: var(--chart-four); }
+.assistant-chart [data-tone="none"] { --tone: var(--chart-none); }
+.chart-key { flex: none; width: .7rem; height: .7rem; border-radius: 50%; background: var(--tone); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-top: .7rem; }
+.chart-legend li { display: flex; align-items: center; gap: .4rem; color: var(--ink-soft); }
+.chart-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .8rem 1.8rem; }
+.chart-pie svg { flex: none; width: 9.5rem; }
+.chart-pie circle { fill: none; stroke: var(--tone); stroke-width: 15; }
+.chart-pie text { fill: var(--ink); font: 650 15px var(--sans); text-anchor: middle; dominant-baseline: central; }
+.chart-parts { flex: 0 1 17rem; }
+.chart-parts li { display: flex; align-items: baseline; gap: .55rem; padding-block: .35rem; border-bottom: 1px solid var(--line-soft); }
+.chart-parts li:last-child { border: 0; }
+.chart-parts span { flex: 1; }
+.chart-parts small { min-width: 2.6rem; color: var(--ink-soft); font-size: .85rem; text-align: right; }
+.chart-columns { position: relative; display: flex; align-items: flex-start; padding-top: 1.4rem; }
+.chart-slot { flex: 1 1 0; min-width: 0; text-align: center; }
+.chart-slot > span { display: block; min-height: 1.5rem; padding: .35rem .1rem 0; color: var(--ink-soft); font-size: .82rem; line-height: 1.15; }
+.chart-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 9rem; padding-inline: .2rem; border-bottom: 1px solid var(--line-strong); }
+.chart-bar { position: relative; flex: 0 1 2.6rem; height: var(--v); border-radius: 4px 4px 0 0; background: var(--tone); }
+.chart-bar b { position: absolute; z-index: 2; bottom: calc(100% + 1px); left: 50%; padding-inline: .25rem; translate: -50%; background: var(--surface); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-plot { position: absolute; inset: 1.4rem 0 auto; height: 9rem; pointer-events: none; }
+.chart-mark { position: absolute; z-index: 1; inset: auto 0 var(--v); border-top: 2px dashed var(--ink-soft); }
+.chart-note { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; color: var(--ink-soft); }
+.chart-note i { width: 1.6rem; border-top: 2px dashed var(--ink-soft); }
+.chart-rows { display: grid; gap: .55rem; }
+.chart-rows > div { display: grid; grid-template-columns: minmax(5rem, 36%) 1fr 3.2rem; align-items: center; gap: .7rem; line-height: 1.25; }
+.chart-rows b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.chart-track { height: .8rem; border-radius: 4px; background: var(--line-soft); }
+.chart-track i { display: block; width: var(--v); height: 100%; border-radius: 0 4px 4px 0; background: var(--chart-one); }
+.chart-data { margin-top: .6rem; }
+.chart-data summary { padding-block: .4rem; color: var(--ink-soft); font-weight: 600; cursor: pointer; }
+.chart-data :is(th, td) { padding: .3rem .8rem .3rem 0; border-bottom: 1px solid var(--line-soft); text-align: left; font-weight: 400; font-variant-numeric: tabular-nums; }
+.chart-data thead th { color: var(--ink-soft); }
+@media (forced-colors: active) { .assistant-chart :is(.chart-key, .chart-bar, .chart-track i) { forced-color-adjust: none; } }
 .chat .chart-error { color: var(--warning); }
 
 .chat-composer { position: relative; margin-top: .2rem; }

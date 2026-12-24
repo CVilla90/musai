@@ -1409,9 +1409,23 @@ def _answer(job_id, professor, course, params, memory, files):
     started = monotonic()
     trace(job_id, "answer_started", course_id=course.id, result={"route": course_reader.QUESTION},
           message="Looking it up…")
-    result = course_reader.answer(professor=professor, course=course, prompt=params["prompt"],
-                                  lang=params.get("language") or "en", conversation=memory,
-                                  files=files, load_contents=lambda: _contents(professor, course))
+    lang = params.get("language") or "en"
+
+    def ask():
+        return course_reader.answer(professor=professor, course=course, prompt=params["prompt"], lang=lang,
+                                    conversation=memory, files=files, load_contents=lambda: _contents(professor, course))
+
+    result = ask()
+    if result.get("unread"):  # it needed students or grades, and this Gradebook was never read: read it, then ask once more
+        read = _gradebook_refresh(job_id, professor, course, lang)
+        if read.get("refreshed"):
+            result, count = ask(), read["now_enrolled"]
+            note = i18n.translate("MUS+AI had not read this group's Gradebook yet, so it just did. Students: {count}.", lang, count=count)
+        else:
+            note = read["answer"]["text"]
+        if result["ok"]:
+            result["answer"]["text"] = f"{note}\n\n{result['answer']['text']}" if read.get("refreshed") else (
+                f"{result['answer']['text']}\n\n{note}")
     trace(job_id, "answer_finished", ok=result["ok"], tools=(result.get("answer") or result).get("tools", []),
           sources=[source["id"] for source in (result.get("answer") or {}).get("sources", [])],
           elapsed_ms=round((monotonic() - started) * 1000))
@@ -1655,7 +1669,7 @@ def _gradebook_refresh(job_id, professor, course, lang):
                           after=result.get("students_after", 0), new=result.get("grades_new", 0),
                           updated=result.get("grades_updated", 0))
     return turn(text, f"Refreshed the Gradebook from Moodle: {result.get('students_after', 0)} students.",
-                refreshed=import_id)
+                refreshed=import_id, now_enrolled=result.get("students_after", 0))
 
 
 def _follows_draft(actor: str, course, job_id: int, params: dict) -> bool:

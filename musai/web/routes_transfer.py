@@ -25,7 +25,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlmodel import Session, select
 
-from musai import activitysync, checklists, jobs, mapping, transfer
+from musai import activitysync, checklists, jobs, mapping, my_courses, transfer
 from musai.automation._log import safe_summary
 from musai.automation.credentials import CredentialsMissing
 from musai.automation.moodle_direct import SignInRefused, trouble
@@ -192,7 +192,7 @@ def _refresh_sources(job_id: int, professor_id: int, semester_id: int, semester_
         result = _map_work(job_id, professor_id, semester_id, semester_name, source=source)
         results.append({"source": source, "ok": result["ok"], "error": result.get("error"), "empty": bool(result.get("empty")),
                         "created": result.get("created", 0), "updated": result.get("updated", 0),
-                        "unchanged": result.get("unchanged", 0)})
+                        "unchanged": result.get("unchanged", 0), "removed": result.get("removed", 0)})
         others += result.get("others", [])
         refused = refused or bool(result.get("refused_password"))
         for term in result.get("upcoming", []):
@@ -207,7 +207,7 @@ def _refresh_sources(job_id: int, professor_id: int, semester_id: int, semester_
             "refused_password": refused,
             "error": results[-1]["error"] if refused else None,
             "semester": semester_name, "upcoming": list(upcoming.values()), "others": others[:MAX_OTHERS],
-            **{key: sum(row[key] for row in results) for key in ("created", "updated", "unchanged")}}
+            **{key: sum(row[key] for row in results) for key in ("created", "updated", "unchanged", "removed")}}
 
 
 def lock_courses(sess: Session, professor_id: int) -> None:
@@ -260,6 +260,10 @@ def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: s
         period = sess.get(Semester, semester_id)
         if period is None:
             return {"ok": False, "error": "The selected academic period is unavailable."}
+        out = my_courses.left_out(sess, professor_id)
+        seen = len(tiles)
+        tiles = [tile for tile in tiles if (source_host(tile.server), str(tile.idc)) not in out]
+        kept_out = seen - len(tiles)
         later, others = {}, []
         if source != PORTAL:
             mine = [course for course in courses_owned_by(sess, professor_id) if course_host(course) == source]
@@ -286,7 +290,7 @@ def _map_work(job_id: int, professor_id: int, semester_id: int, semester_name: s
         step(f"⚠ {len(plan.vanished)} previously mapped course(s) are not on the dashboard "
              f"today; they were kept.")
     return {"ok": True, **counts, "semester": semester_name, "source": source,
-            "groups": [t.group_code for t in plan.new], "upcoming": upcoming,
+            "groups": [t.group_code for t in plan.new], "upcoming": upcoming, "removed": kept_out,
             "others": [tile.as_dict() for tile in others[:MAX_OTHERS]]}
 
 

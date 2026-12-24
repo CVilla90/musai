@@ -128,6 +128,15 @@ def _rows(matrix, ordinary, special, registered, extra_grades, edits):
     return rows
 
 
+def finals(sess, course) -> dict[int, dict[int, tuple[float, bool]]]:
+    """`{period id: {student id: (grade from 0 to 10, still an estimate)}}`, as the Gradebook page shows them."""
+    matrix = build_grade_matrix(sess, course)
+    ordinary = _ordinary_periods(matrix["partial_blocks"])
+    rows = _rows(matrix, ordinary, {}, {}, {}, {})
+    return {period["partial"].id: {row["student"].id: (row["scores"][key], key in row["estimates"]) for row in rows
+                                   if row["scores"].get(key) is not None} for key, period in ordinary.items()}
+
+
 def build_sheet(sess, course, *, partials, activities, view):
     matrix = build_grade_matrix(sess, course, partials=partials, activities=activities)
     ordinary = _ordinary_periods(matrix["partial_blocks"])

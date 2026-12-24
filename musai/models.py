@@ -177,6 +177,11 @@ class Course(SQLModel, table=True):
     # treats a participant MUSAI has never heard of as evidence the roster is stale, and refuses.
     gradebook_ingested_at: Optional[datetime] = None
 
+    # A professor took this course out of MUS+AI (`musai/my_courses.py`). `professor_id` is empty while it is out, so
+    # no list, page or scheduled task can reach it; this says who may bring it back, and a refresh leaves it out.
+    removed_by: Optional[int] = Field(default=None, index=True)
+    removed_at: Optional[datetime] = None
+
     semester: Optional[Semester] = Relationship(back_populates="courses")
     partials: List["Partial"] = Relationship(back_populates="course")
     enrollments: List["Enrollment"] = Relationship(back_populates="course")

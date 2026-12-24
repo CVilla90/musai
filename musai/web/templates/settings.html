@@ -10,11 +10,11 @@
 
 {# The label lives here, next to a literal `t()` the audit can see. The route owns which tabs
    EXIST; this owns what they are called. #}
-{% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'tabs': t('Tabs'), 'usage': t('Usage'),
+{% set TAB_LABELS = {'passwords': t('Passwords'), 'moodle': t('Moodle spaces'), 'courses': t('My courses'), 'tabs': t('Tabs'), 'usage': t('Usage'),
                      'language': t('Language'), 'install': t('Install app'), 'computer': t('This computer')} %}
 <nav class="account-tabs" aria-label="{{ t('Settings') }}">
   {% for key in tabs %}
-  <a href="/settings?tab={{ key }}" class="tone" style="--h:{{ {'passwords': 35, 'moodle': 250, 'tabs': 295, 'usage': 140, 'language': 325, 'install': 85, 'computer': 190}[key] }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
+  <a href="/settings?tab={{ key }}" class="tone" style="--h:{{ {'passwords': 35, 'moodle': 250, 'courses': 15, 'tabs': 295, 'usage': 140, 'language': 325, 'install': 85, 'computer': 190}[key] }}" {% if tab == key %}aria-current="page"{% endif %}>{{ TAB_LABELS[key] }}</a>
   {% endfor %}
 </nav>
 
@@ -177,6 +177,8 @@
 </p>
 {% endif %}
 
+{% if tab == 'courses' %}{% include "settings_courses.html" %}{% endif %}
+
 {% if tab == 'moodle' %}
 <form method="post" action="/settings/moodle" class="card-flat account-panel max-w-2xl">
   <fieldset id="moodle-source-options">
@@ -244,7 +246,8 @@
     <p class="text-ink">{{ t("Your Moodle spaces go back to the presets: aulas1.uach.mx and virtual3.uach.mx.") }}</p>
     <ul class="mt-2 space-y-1 text-muted">
       <li>· {{ t("Spaces you added leave the list until you add them again.") }}</li>
-      <li>· {{ t("Your courses, grades and passwords are not changed.") }}</li>
+      <li>· {{ t("Your courses, grades and passwords are not changed.") }}
+        <a class="job-link" href="/settings?tab=courses">{{ t("To take courses out of MUS+AI, go to My courses") }}</a></li>
       {% if not moodle_development %}
         <li>· {{ t("Capacitación courses are hidden until you add capacitacion.uach.mx again.") }}</li>
       {% endif %}

@@ -208,7 +208,8 @@ ROUTER_FALLBACK = Profile("course_router", max_remote_calls=0, max_output_tokens
 ROUTER_SYSTEM = """You sort one request a professor typed into the chat of their Moodle course.
 Answer "question" when they want information, an explanation or advice and nothing should change:
 grades, students, what is in the course, dates, what MUS+AI or Moodle can do, how to do something
-by hand. Asking WHEN something opens, closes or is due ("when does Parcial 2 close?", "¿cuándo
+by hand. Drawing a chart of students' grades ("create a bar chart of my groups", "hazme una gráfica de pastel de quién
+aprobó") and taking the whole course out of the MUS+AI app ("quita este curso de MUS+AI") are questions too. Asking WHEN something opens, closes or is due ("when does Parcial 2 close?", "¿cuándo
 empieza el parcial?") is a question too. Answer "dates" only when they want the course's date plan
 CHANGED: when a grading period
 (Parcial 1, Parcial 2, the final, a special exam) opens or closes, moving, extending or shortening
@@ -218,7 +219,7 @@ long, or how much it is worth ("accept late work in Parcial 2 for 2 days at 70%"
 el parcial 1 hasta el viernes, valen 80%", "no late work in Parcial 1"; the percentage there is what late
 work is worth, never "weights"), or give a SECOND CHANCE or recovery for a period ("open a recovery for Parcial 1 until
 the end of the course at 80%", "dales otra oportunidad en el parcial 1"; asking whether a recovery is open or when it
-closes is a question), when they want the opening, closing or due date of an activity that ALREADY EXISTS set or moved
+closes is a question), when they want the opening, closing or due date of an activity that ALREADY EXISTS set, moved or removed
 ("move the essay's due date to Friday", "close the Unit 2 forum on March 3", "abre el quiz 3 el lunes", "dale 3 días más a
 la tarea 2"; one they are asking to create is a "change"), when they
 want every activity of a period or of the course given the same dates ("every activity of the course
@@ -380,8 +381,8 @@ def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]
 
 READER = Profile("course_reader", max_remote_calls=8, max_output_tokens=1600, timeout_s=45)
 
-#: Added to the side assistant's own prompt (`agent.system_for`), which keeps its grade rules,
-#: its "answer how-to questions only from a help topic you have read" rail and its chart format.
+#: Added to the side assistant's own prompt (`agent.system_for`), which keeps its grade rules
+#: and its "answer how-to questions only from a help topic you have read" rail.
 COURSE_NOTE = """
 You are answering inside the Course Assistant of ONE course: {course} (group {group}, semester
 {semester}, Moodle space {space}). When the professor says this group, this course or this class, or
@@ -395,10 +396,12 @@ when, call course_changes, and say it covers only what was done through MUS+AI. 
 name each backup by its group, subject and date. MUS+AI's menu shows three tabs in a course, Course Assistant,
 Scheduled and History; the others (Overview, Activities, Weights, Dates, Grades, Gradebook, Management,
 Messages) appear only when turned on in Settings, Tabs, so say that when you send the professor to one of them.
-The grade this course is passed with depends on its
+This course is passed with {passing}: the passing grade depends on its
 program, 7 in undergraduate and 8 in graduate, and only the professor can correct it: by saying it here ("this is a
 graduate course") and approving the card, or on this course's Overview page: [Passing grade](/courses/{course_id}/overview).
-When they ask about it, call group_status and tell them which one MUS+AI uses now. Nothing else than 7 or 8 can be chosen.
+Nothing else than 7 or 8 can be chosen.
+You can show charts: call show_chart, and the chat puts the chart under your answer. Never draw one with text or
+code, and never say that you can't.
 You can prepare other dates, more time or another attempt for one student or some of them in an assignment or a quiz: suggest
 the request to send ("give Ana López two more days on Homework 3").
 In this turn you only read: never say that something was created,
@@ -661,9 +664,9 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
     from musai.assistant.tools import tools_for
     from musai.coursebuild import content_agent
     from musai.db import engine
-    from musai.moodle_spaces import course_host
-
+    from musai.grading import passing
     from musai.models import Semester
+    from musai.moodle_spaces import course_host
 
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine) as sess:
@@ -672,17 +675,18 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
             allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
         term = sess.get(Semester, course.semester_id) if course.semester_id else None
+        mark = passing.mark(sess, course)
         semester = term.name if term else ""
     if not allowed:
         return {"ok": False, "error": agent._say(why, lang) if why in agent._MESSAGES else agent.i18n_error(why, lang)}
 
     system = agent.system_for(lang) + COURSE_NOTE.format(course_id=course.id,
         course=f"{course.subject} · {course.moodle_fullname or course.group_code}", group=course.group_code,
-        semester=semester or "current", space=course_host(course) or "Moodle")
+        semester=semester or "current", space=course_host(course) or "Moodle", passing=f"{mark:g}")
     if files:
         system += " " + content_agent.FILES_NOTE
-    sources: list[dict] = []
-    tools = _with_sources(tools_for(professor.id), sources) + course_tools(course.id, load_contents, professor)
+    sources, charts, unread = [], [], set()
+    tools = _with_sources(tools_for(professor.id, unread=unread, charts=charts, lang=lang), sources) + course_tools(course.id, load_contents, professor)
     contents = json.dumps({"today": datetime.now().strftime("%A %Y-%m-%d"), "conversation": conversation,
                            "attached_files": files or [], "question": prompt}, ensure_ascii=False)
     started = time.monotonic()
@@ -704,7 +708,9 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
                     else agent.i18n_error(reason, lang), "tools": result.tools}
     return {
         "ok": True,
-        "answer": {"text": text, "sources": sources, "tools": result.tools},
+        "answer": {"text": text, "sources": sources, "tools": result.tools, **({"charts": charts} if charts else {})},
+        # The caller reads the Gradebook and asks again, instead of answering "I haven't read it".
+        **({"unread": True} if course.group_code in unread else {}),
         "proposal": {"message": _clip(text, 500), "actions": [], "notes": [],
                      "memo": _clip("Answered the professor's question: " + prompt, 300)},
     }

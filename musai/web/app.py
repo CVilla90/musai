@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from musai import access, i18n, jobs, metering, observability, paths, workspace_tabs
+from musai import access, i18n, jobs, metering, my_courses, observability, paths, workspace_tabs
 from musai.config import settings
 from musai.db import init_db, engine
 from musai.models import CourseFaculty, ProfessorCockpitFilters, Semester
@@ -36,6 +36,7 @@ from musai.web import pwa
 from musai.web.navigation import course_choices, shown_tabs
 from musai.web.deps import current_professor
 from musai.web.format import grade_pill_style, grade_colors, long_day, month_year, recovery_deadline, short_moment
+from musai.web import charts
 from musai.web.markdown import render_markdown
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -53,6 +54,7 @@ templates.env.globals["grade_colors"] = grade_colors
 templates.env.globals["current_user"] = auth_mod.current_user
 templates.env.globals["is_panel_owner"] = auth_mod.is_panel_owner
 templates.env.filters["assistant_markdown"] = render_markdown
+templates.env.filters["chart"] = charts.draw
 templates.env.filters["recovery_deadline"] = recovery_deadline
 templates.env.filters["campus_time"] = campus_time
 
@@ -535,6 +537,8 @@ def _cockpit(request: Request, semester: str | None = None, *, error: str = "", 
             select(CourseFaculty).where(CourseFaculty.course_id.in_([c.id for c in courses]))
         )} if courses else {}
 
+        removed_courses = my_courses.removed(sess, prof.id)
+
         # Only semesters this professor actually taught in — offering someone a dropdown of
         # terms they have no history in is an invitation to a blank page they cannot explain.
         mine = with_courses | {current.id, shown.id}
@@ -572,6 +576,7 @@ def _cockpit(request: Request, semester: str | None = None, *, error: str = "", 
             "error": error,
             "refresh": work,
             # Terms with courses besides the one on screen, so an empty one never looks like a loss.
+            "removed_courses": bool(removed_courses),
             "other_terms": [term for term in all_semesters if term.id in with_courses and term.id != shown.id],
             "current_name": current.name,
             "development_host": CAPACITACION,

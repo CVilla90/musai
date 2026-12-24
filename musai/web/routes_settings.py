@@ -22,17 +22,18 @@ import logging
 
 from datetime import datetime
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from musai import i18n, jobs, metering, paths, professors as prof_store, workspace_tabs
+from musai import i18n, jobs, metering, my_courses, paths, professors as prof_store, workspace_tabs
 from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
-from musai.models import ProfessorCredential, ProfessorMoodleSources, Semester
-from musai.moodle_spaces import CAPACITACION, PORTAL, development_access, source_host, source_preferences
+from musai.models import Course, ProfessorCredential, ProfessorMoodleSources, Semester
+from musai.moodle_spaces import (CAPACITACION, PORTAL, capacitacion_access, course_host, development_access, source_host,
+                                 source_preferences)
 from musai.security import vault
 from musai.semesters import ensure_current_semester, resolve_semester
 from musai.web.deps import current_professor
@@ -50,7 +51,7 @@ _browser_log = logging.getLogger("uvicorn.error")
 #: they stay English forever; the labels have to be translated, and a label translated here
 #: would have to go through `t(variable)` in the template — which the translation audit cannot
 #: see, so it would render English on a Spanish page with every check still green.
-TABS = ("passwords", "moodle", "tabs", "usage", "language", "computer" if paths.MODE == paths.DESKTOP else "install")
+TABS = ("passwords", "moodle", "courses", "tabs", "usage", "language", "computer" if paths.MODE == paths.DESKTOP else "install")
 
 
 def _templates():
@@ -87,6 +88,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
         shown = workspace_tabs.shown(sess, prof.id) if tab == "tabs" else ()
         spend = metering.credit(sess, prof.email, is_admin=prof.is_admin) if tab == "usage" else None
+        mine = _my_courses(sess, prof) if tab == "courses" else None
     computer = None
     if tab == "computer":
         from musai.web.routes_desktop import computer_settings
@@ -122,6 +124,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "course_tabs": workspace_tabs.OPTIONAL,
             "shown": shown,
             "spend": spend,
+            "mine": mine,
             "computer": computer,
             "computer_key": bool(settings.gemini_api_key),
             "usage_enforced": settings.usage_enforce,
@@ -212,6 +215,83 @@ def reset_moodle_sources(request: Request):
             sess.commit()
     notice = i18n.translate("Moodle spaces reset to the presets.", current_language(request))
     return RedirectResponse(f"/settings?tab=moodle&notice={_q(notice)}", status_code=303)
+
+
+def _my_courses(sess: Session, professor) -> dict:
+    """The Courses tab: `spaces`, the courses in MUS+AI by term and Moodle space, and `removed`, the ones taken out."""
+    from musai.coursedates import upcoming
+
+    terms = {term.id: term for term in sess.exec(select(Semester)).all()}
+    allowed = capacitacion_access(professor, sess)
+    waiting: dict[int, int] = {}
+    for task in upcoming.tasks(sess, professor):
+        waiting[task.course.id] = waiting.get(task.course.id, 0) + (task.state == "scheduled")
+
+    def row(course):
+        return {"course": course, "term": terms.get(course.semester_id), "host": course_host(course),
+                "scheduled": waiting.get(course.id, 0), **my_courses.saved(sess, course)}
+
+    spaces: dict[tuple, list] = {}
+    for course in prof_store.courses_owned_by(sess, professor.id):
+        if course.moodle_env != "staging" or allowed:
+            spaces.setdefault((course.semester_id, course_host(course)), []).append(row(course))
+    newest = sorted(spaces, key=lambda key: (terms[key[0]].starts_on if key[0] in terms else datetime.min.date(), key[1]), reverse=True)
+    return {"spaces": [{"term": terms.get(key[0]), "host": key[1], "rows": spaces[key]} for key in newest],
+            "removed": [row(course) for course in my_courses.removed(sess, professor.id)]}
+
+
+def _courses_tab(request: Request, *, notice: str = "", error: str = "", **values) -> RedirectResponse:
+    text = i18n.translate(notice or error, current_language(request), **values)
+    return RedirectResponse(f"/settings?tab=courses&{'notice' if notice else 'error'}={_q(text)}", status_code=303)
+
+
+@router.post("/settings/courses/remove")
+def remove_courses(request: Request, course: list[int] = Form([]), forget: str = Form("")):
+    """Take the chosen courses out of MUS+AI. Moodle and SEGA are not touched."""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor = current_professor(request, sess)
+        chosen = [found for course_id in dict.fromkeys(course) if (found := prof_store.owns(sess, professor.id, course_id))]
+        if not chosen:
+            return _courses_tab(request, error=my_courses.NONE_CHOSEN)
+        done = 0
+        for found in chosen:
+            try:
+                my_courses.remove(sess, professor, found)
+                if forget == "yes":
+                    my_courses.forget(sess, professor, found)
+            except my_courses.Busy as busy:
+                sess.rollback()
+                return _courses_tab(request, error=my_courses.BUSY, group=busy.group)
+            done += 1
+    if done == 1:
+        return _courses_tab(request, notice=my_courses.OUT, group=chosen[0].group_code)
+    return _courses_tab(request, notice=my_courses.MANY_OUT, count=done)
+
+
+@router.post("/settings/courses/{course_id}/back")
+def bring_course_back(request: Request, course_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor = current_professor(request, sess)
+        course = _removed(sess, professor, course_id)
+        my_courses.bring_back(sess, professor, course)
+    return _courses_tab(request, notice=my_courses.BACK, group=course.group_code)
+
+
+@router.post("/settings/courses/{course_id}/forget")
+def forget_course(request: Request, course_id: int):
+    """Delete what MUS+AI saved from a course that is already out. It can't be undone; the page says so first."""
+    with Session(engine, expire_on_commit=False) as sess:
+        professor = current_professor(request, sess)
+        course = _removed(sess, professor, course_id)
+        my_courses.forget(sess, professor, course)
+    return _courses_tab(request, notice=my_courses.FORGOTTEN, group=course.group_code)
+
+
+def _removed(sess: Session, professor, course_id: int) -> Course:
+    course = sess.get(Course, course_id)
+    if course is None or course.removed_by != professor.id:
+        raise HTTPException(404, "No such course.")
+    return course
 
 
 @router.post("/settings/passwords/{system}")

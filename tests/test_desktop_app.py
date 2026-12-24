@@ -251,7 +251,7 @@ def test_every_folder_the_app_saves_in_is_deleted_too():
 
 def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
     window = pytest.importorskip("musai.desktop.window")
-    made, did = [], []
+    made, did, worn, theme = [], [], [], "campus"
 
     class Closed(list):
         __iadd__ = lambda self, handler: (self.append(handler), self)[1]
@@ -260,7 +260,8 @@ def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
         name = "admin" if "Admin" in title else "main"
         made.append((name, address))
         return types.SimpleNamespace(
-            events=types.SimpleNamespace(closing=Closed(), closed=Closed(), before_show=Closed()), show=lambda: did.append(f"show {name}"),
+            events=types.SimpleNamespace(closing=Closed(), closed=Closed(), before_show=Closed(), loaded=Closed()),
+            evaluate_js=lambda script: theme if name == "main" else worn.append(script), show=lambda: did.append(f"show {name}"),
             restore=lambda: None, load_url=lambda url: did.append(f"load {url}"), destroy=lambda: did.append(f"close {name}"))
 
     monkeypatch.setattr(window.webview, "create_window", create)
@@ -268,6 +269,14 @@ def test_admin_has_one_window_and_quitting_closes_it(monkeypatch):
     app.open_admin("one")
     app.open_admin("two")
     assert made == [("main", ""), ("admin", "one")] and did == ["load two", "show admin"]
+    app.admin.events.loaded[0]()  # it opens in the app's theme (the owner, December 23, 2026)
+    app.admin.events.loaded[0]()  # another page of Admin: a theme chosen there stays
+    assert len(worn) == 1 and worn[0].endswith('("campus")')
+    theme = "<b>"  # nothing but a theme goes into the server's page
+    app.open_admin("two again")
+    app.admin.events.loaded[0]()
+    assert len(worn) == 1
+    did.clear()
     app.admin.events.closed[0]()  # the owner closed it
     app.open_admin("three")
     assert made[-1] == ("admin", "three")

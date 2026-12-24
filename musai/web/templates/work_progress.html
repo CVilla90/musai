@@ -177,6 +177,10 @@
     <div class="job-body"><p>{{ t('Your courses for {term} are ready too:', term=period_name(term.semester_name)) }}
       <a class="job-link" href="/?semester={{ term.semester_name|urlencode }}">{{ t('see them ({count})', count=term.total) }}</a></p></div>
     {% endfor %}
+    {% if r.removed %}
+    <p class="job-hint job-body">{{ t('1 course you removed was left out.') if r.removed == 1 else t('{count} courses you removed were left out.', count=r.removed) }}
+      <a class="job-link" href="/settings?tab=courses">{{ t('See my courses') }}</a></p>
+    {% endif %}
     {% if r.others %}
     <details class="job-others"{% if not r.created and not r.unchanged and not r.updated %} open{% endif %}>
       <summary>{{ t('1 course left out: its Moodle dates are from another term') if r.others|length == 1

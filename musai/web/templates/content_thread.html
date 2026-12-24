@@ -38,6 +38,7 @@
     <summary>{% if decision.preview %}<span class="job-mode" data-mode="dry">{{ t('DRY-RUN') }}</span> {{ t('Grading preview') }}{% else %}{{ t('Original proposal') }}{% endif %}</summary>
   {% endif %}
   <div class="assistant-markdown prose text-ink" data-answer-text>{{ answer.text | assistant_markdown }}</div>
+  {% for spec in answer.charts or [] %}{{ spec | chart }}{% endfor %}
   {% if answer.sources %}
   <p class="text-sm text-muted" data-answer-sources>
     <strong>{{ t('Sources') }}</strong>

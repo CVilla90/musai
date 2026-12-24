@@ -32,6 +32,16 @@ _LOGO = '<svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true">%s</svg
     for step in range(10))
 
 
+#: Pressing the page's own button also remembers it there, so the next time it opens like that at once.
+PASS_THEME = """(theme => {
+  if (document.documentElement.dataset.theme === theme) return;
+  const button = document.querySelector(`[data-theme-choice="${theme}"]`);
+  if (button) return button.click();
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("musai-theme", theme);
+})("%s")"""
+
+
 def _page(*lines: str, working: bool = False) -> str:
     """The logo and a few words. It moves only while something is on its way, never beside a problem."""
     from html import escape
@@ -61,7 +71,7 @@ def _corner(width: int, height: int) -> dict:
 class App:
     def __init__(self, single, *, background: bool = False):
         self.single, self.server, self.scheduler, self.icon, self.asking = single, None, None, None, None
-        self.admin = None
+        self.admin, self._pass_theme = None, ""
         self.quitting, self.delete, self._language = False, False, "es"
         self._ended = threading.Event()
         width, height = _size()
@@ -194,15 +204,33 @@ class App:
         win.bring_forward(self.main.native.Handle.ToInt64())
 
     def open_admin(self, address: str) -> None:
-        """In a window of its own: it is a web page from the server, and must not share the app's."""
+        """In a window of its own: it is a web page from the server, and must not share the app's. It opens in the
+        theme the app has now; a theme chosen there afterwards stays."""
+        self._pass_theme = self._theme()
         if self.admin is not None:
             self.admin.load_url(address)
             self.admin.restore()
             self.admin.show()
             return
         width, height = _size()
-        self.admin = webview.create_window(f"{TITLE} · Admin", address, width=width, height=height)
+        self.admin = webview.create_window(f"{TITLE} · Admin", address, width=width, height=height,
+                                           background_color="#18191a" if self._pass_theme == "dark" else "#FFFFFF")
         self.admin.events.closed += self._admin_closed
+        self.admin.events.loaded += self._dress_admin
+
+    def _theme(self) -> str:
+        """Each website keeps its own theme in the window, so the server's pages can't know the app's."""
+        try:
+            theme = self.main.evaluate_js("document.documentElement.dataset.theme")
+        except Exception as error:  # Admin matters more than its color
+            _log.warning("the theme could not be read (%s)", type(error).__name__)
+            return ""
+        return theme if theme in ("light", "dark", "campus") else ""
+
+    def _dress_admin(self) -> None:
+        theme, self._pass_theme = self._pass_theme, ""
+        if theme and self.admin is not None:
+            self.admin.evaluate_js(PASS_THEME % theme)
 
     def close_admin(self) -> None:
         if self.admin is not None:

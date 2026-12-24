@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlmodel import Session, select
 
 from musai.ai import gemini
-from musai.assistant import course_dates, course_reader
+from musai.assistant import course_dates, course_reader, course_start
 from musai.config import settings
 from musai.coursedates import editor
 from musai.models import Course, CourseSchedule, Professor
@@ -22,8 +22,6 @@ from tests.test_course_questions import REAL_ROUTE
 @pytest.fixture(autouse=True)
 def course_already_read(monkeypatch):
     """These tests are about the dates; a course that was never read is `tests/test_course_start.py`."""
-    from musai.assistant import course_start
-
     monkeypatch.setattr(course_start, "ensure_read", lambda *args, **kwargs: (False, ""))
 
 
@@ -131,6 +129,7 @@ def chat(pilot, monkeypatch):  # noqa: F811
     monkeypatch.setattr(course_reader, "route", REAL_ROUTE)
     engine = routes_content.engine
     monkeypatch.setattr(course_dates, "engine", engine)
+    monkeypatch.setattr(course_start, "engine", engine)  # or it reads another test's course with the same number
     monkeypatch.setattr(routes_dates, "engine", engine)
     return pilot, engine
 

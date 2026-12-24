@@ -42,11 +42,12 @@ tools still work, and they find nothing.
 #  call. `test_the_tool_signatures_survive_schema_building` is the cheap version of that call.
 from typing import Callable, Optional
 
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
+from musai.assistant import charts as drawing
 from musai.assistant import help as help_docs
 from musai.db import ro_engine
-from musai.grading import passing
+from musai.grading import freshness, gradebook_changes, gradebook_sheet, passing
 from musai.grading.engine import one_decimal
 from musai.models import Activity, Grade, Course, Partial, PartialGrade, Semester, Student, Enrollment
 from musai.professors import courses_owned_by
@@ -72,6 +73,7 @@ def _stats(finals: list[float], pass_mark: float) -> dict:
     return {
         "graded": n,
         "passing": passing,
+        "not_passing": n - passing,
         "pass_rate_pct": round(100 * passing / n, 1),
         "mean": round(sum(finals) / n, 2),
         "min": finals[0],
@@ -131,6 +133,43 @@ def _my_students(s: Session, professor_id: Optional[int]) -> list[Student]:
     return list(s.exec(select(Student).where(Student.id.in_(student_ids))).all())
 
 
+#: A professor asked about a group nobody had read yet and was told it had no students (December 23, 2026).
+UNREAD = ("MUS+AI has not read this Gradebook from Moodle yet, so it knows nothing about these students or grades. Say "
+          "exactly that. Never say that the group has no students, no grades or no Gradebook.")
+
+
+def _never_read(s: Session, course: Course) -> bool:
+    """MUS+AI has no students for this course because it never asked Moodle, not because there are none."""
+    return course.gradebook_ingested_at is None and s.exec(
+        select(Enrollment.id).where(Enrollment.course_id == course.id)).first() is None
+
+
+def _unread(s: Session, courses: list[Course]) -> dict:
+    codes = [course.group_code for course in courses if _never_read(s, course)]
+    return {"gradebook_not_read": codes, "note": UNREAD} if codes else {}
+
+
+def _finals(s: Session, course: Course, partials: list[Partial]) -> dict[int, dict[int, tuple[float, bool]]]:
+    """`{partial id: {student id: (grade, still an estimate)}}`, the same grades the Gradebook page shows.
+
+    A partial nobody has computed yet has estimates there, from the activities graded so far, so it has them here
+    too. A saved grade with no activities behind it (an old import) still counts.
+    """
+    found = gradebook_sheet.finals(s, course)
+    enrolled = set(s.exec(select(Enrollment.student_id).where(Enrollment.course_id == course.id)))
+    for partial in partials:
+        told = found.setdefault(partial.id, {})
+        for saved in s.exec(select(PartialGrade).where(PartialGrade.partial_id == partial.id)
+                            .order_by(PartialGrade.computed_at, PartialGrade.id)):
+            if saved.student_id in enrolled:
+                told.setdefault(saved.student_id, (saved.sega_value, False))
+    return found
+
+
+def _partials(s: Session, course: Course) -> list[Partial]:
+    return list(s.exec(select(Partial).where(Partial.course_id == course.id).order_by(Partial.id)))
+
+
 # ── the tool bodies ───────────────────────────────────────────────────────────
 #
 # Flat, module-level, professor-first. `tools_for()` wraps each one in a closure that carries
@@ -155,8 +194,12 @@ def _list_groups(professor_id: Optional[int], semester: str = "") -> list[dict]:
         if semester and not sem:
             return [{"error": f"No semester '{semester}'. Use list_semesters."}]
         courses = _my_courses(s, professor_id, semester_id=sem.id if sem else None)
+        counts = dict(s.exec(select(Enrollment.course_id, func.count()).where(
+            Enrollment.course_id.in_([c.id for c in courses])).group_by(Enrollment.course_id)).all())
         return [{"group_code": c.group_code, "subject": c.subject, "level": c.level,
-                 "semester": sem.name if sem else None} for c in courses]
+                 "semester": sem.name if sem else None,
+                 "students": counts.get(c.id, 0) if counts.get(c.id) or c.gradebook_ingested_at
+                 else "not read from Moodle yet"} for c in courses]
 
 
 def _group_status(professor_id: Optional[int], group_code: str, partial: str = "",
@@ -166,17 +209,32 @@ def _group_status(professor_id: Optional[int], group_code: str, partial: str = "
         if not course:
             return {"error": f"You have no group '{group_code}' in "
                              f"{semester or 'the current semester'}. Use list_groups."}
+        about = {"group_code": course.group_code, "subject": course.subject, "passing grade": passing.mark(s, course)}
+        if unread := _unread(s, [course]):
+            return about | unread
         n_enrolled = len(s.exec(select(Enrollment).where(Enrollment.course_id == course.id)).all())
-        partials = s.exec(select(Partial).where(Partial.course_id == course.id).order_by(Partial.id)).all()
-        out = {"group_code": course.group_code, "subject": course.subject,
-               "enrolled": n_enrolled, "passing grade": passing.mark(s, course), "partials": []}
+        partials = _partials(s, course)
+        found = _finals(s, course, partials)
+        out = about | {"enrolled": n_enrolled, "partials": []}
         for p in partials:
             if partial and partial.lower() not in p.name.lower():
                 continue
-            finals = [pg.sega_value for pg in
-                      s.exec(select(PartialGrade).where(PartialGrade.partial_id == p.id)).all()]
-            out["partials"].append({"partial": p.name, **_stats(finals, out["passing grade"])})
+            finals = found[p.id].values()
+            out["partials"].append({"partial": p.name, **_stats([grade for grade, _ in finals], out["passing grade"]),
+                                    **_estimated(finals), **(_lowered(s, p) if finals else {})})
         return out
+
+
+def _lowered(s: Session, partial: Partial) -> dict:
+    """Weights that make every grade of this partial come out lower than it should."""
+    found = [freshness.say(gap) for gap in freshness.gaps(s, partial)]
+    return {"warning": found} if found else {}
+
+
+def _estimated(finals) -> dict:
+    count = sum(estimate for _, estimate in finals)
+    return {"estimates": count, "estimates_note": "Worked out from the activities graded so far; the partial has not been "
+                                                  "computed yet, so these grades can still change."} if count else {}
 
 
 def _partial_trend(professor_id: Optional[int], group_code: str, semester: str = "") -> dict:
@@ -185,13 +243,15 @@ def _partial_trend(professor_id: Optional[int], group_code: str, semester: str =
         if not course:
             return {"error": f"You have no group '{group_code}' in "
                              f"{semester or 'the current semester'}."}
-        partials = s.exec(select(Partial).where(Partial.course_id == course.id).order_by(Partial.id)).all()
+        if unread := _unread(s, [course]):
+            return {"group_code": course.group_code} | unread
+        partials = _partials(s, course)
+        found = _finals(s, course, partials)
         series, prev = [], None
         for p in partials:
-            finals = [pg.sega_value for pg in
-                      s.exec(select(PartialGrade).where(PartialGrade.partial_id == p.id)).all()]
-            st = _stats(finals, passing.mark(s, course))
-            point = {"partial": p.name, "mean": st.get("mean"), "pass_rate_pct": st.get("pass_rate_pct")}
+            finals = found[p.id].values()
+            st = _stats([grade for grade, _ in finals], passing.mark(s, course))
+            point = {"partial": p.name, "mean": st.get("mean"), "pass_rate_pct": st.get("pass_rate_pct"), **_estimated(finals)}
             if prev and st.get("mean") is not None and prev.get("mean") is not None:
                 point["mean_change"] = round(st["mean"] - prev["mean"], 2)
             series.append(point)
@@ -215,7 +275,7 @@ def _student_status(professor_id: Optional[int], name_or_matricula: str,
             # 🔴 The wording matters. Scoped to one professor, "no student matching X" is now
             # also the answer for a real student who belongs to a colleague — and the honest
             # version of that is "not in YOUR groups", not "no such person".
-            return {"error": f"No student matching '{name_or_matricula}' in your groups."}
+            return {"error": f"No student matching '{name_or_matricula}' in your groups."} | _unread_term(s, professor_id, semester)
         sem = resolve_semester(s, semester or None)
         if semester and not sem:
             return {"error": f"No semester '{semester}'. Use list_semesters."}
@@ -225,26 +285,33 @@ def _student_status(professor_id: Optional[int], name_or_matricula: str,
             return {"matricula": match.matricula, "name": match.full_name,
                     "error": f"{match.full_name} is not enrolled in any of your groups in "
                              f"{sem.name if sem else 'the current semester'}."}
-        partials = s.exec(select(Partial).where(Partial.course_id == course.id)
-                          .order_by(Partial.id)).all()
+        partials = _partials(s, course)
+        found = _finals(s, course, partials)
         rows, finals_in_order = [], []
         for p in partials:
             pg = s.exec(select(PartialGrade).where(
                 PartialGrade.student_id == match.id, PartialGrade.partial_id == p.id)).first()
-            if pg:
-                rows.append({"partial": p.name, "exact": pg.value_0_10, "final": pg.sega_value,
+            final, estimate = found[p.id].get(match.id, (None, False))
+            if pg and not estimate:
+                rows.append({"partial": p.name, "exact": pg.value_0_10, "final": final,
                              "curve": pg.curve_mode, "extra": pg.extra_points or 0.0})
-                finals_in_order.append(pg.sega_value)
             else:
-                rows.append({"partial": p.name, "exact": None, "final": None})
-                finals_in_order.append(None)
+                rows.append({"partial": p.name, "exact": None, "final": final,
+                             **_estimated([(final, estimate)])})
+            finals_in_order.append(final)
         course_total = None
         if finals_in_order and all(v is not None for v in finals_in_order) and len(finals_in_order) == 3:
             course_total = one_decimal(sum(COURSE_WEIGHTS[i] * v for i, v in enumerate(finals_in_order)))
         return {"matricula": match.matricula, "name": match.full_name,
-                "group": course.group_code if course else None,
+                "group": course.group_code,
                 "semester": sem.name if sem else None,
                 "partials": rows, "course_total": course_total}
+
+
+def _unread_term(s: Session, professor_id: Optional[int], semester: str = "") -> dict:
+    """For "no such student": the groups of that semester whose students MUS+AI has never read."""
+    sem = resolve_semester(s, semester or None)
+    return _unread(s, _my_courses(s, professor_id, semester_id=sem.id) if sem else [])
 
 
 def _student_activity_grades(professor_id, name_or_matricula, partial, group_code="", semester="", offset=0):
@@ -269,7 +336,7 @@ def _student_activity_grades(professor_id, name_or_matricula, partial, group_cod
         if len(matches) != 1:
             return ({"ambiguous": [{"name": st.full_name, "matricula": st.matricula}
                                     for st in matches[:8]]} if matches else
-                    {"error": "No matching student in your groups."})
+                    {"error": "No matching student in your groups."} | _unread(s, courses))
         student = matches[0]
         enrolled = {e.course_id for e in s.exec(select(Enrollment).where(
             Enrollment.student_id == student.id, Enrollment.course_id.in_(ids))).all()}
@@ -341,25 +408,117 @@ def _at_risk(professor_id: Optional[int], group_code: str, partial: str = "",
         if not course:
             return {"error": f"You have no group '{group_code}' in "
                              f"{semester or 'the current semester'}."}
-        partials = s.exec(select(Partial).where(Partial.course_id == course.id).order_by(Partial.id)).all()
-        target = None
-        for p in partials:
-            if partial and partial.lower() in p.name.lower():
-                target = p; break
-            if not partial and s.exec(select(PartialGrade).where(PartialGrade.partial_id == p.id)).first():
-                target = p  # keep advancing to the latest graded partial
+        if unread := _unread(s, [course]):
+            return {"group_code": course.group_code} | unread
+        partials = _partials(s, course)
+        found = _finals(s, course, partials)
+        target = _graded_partial(partials, found, partial)
         if not target:
             return {"error": "No graded partial found."}
         threshold = threshold or passing.mark(s, course)
         risk = []
-        for pg in s.exec(select(PartialGrade).where(PartialGrade.partial_id == target.id)).all():
-            if pg.sega_value < threshold:
-                st = s.get(Student, pg.student_id)
+        for student_id, (final, _) in found[target.id].items():
+            if final < threshold:
+                st = s.get(Student, student_id)
                 risk.append({"matricula": st.matricula if st else "?",
-                             "name": st.full_name if st else "?", "final": pg.sega_value})
+                             "name": st.full_name if st else "?", "final": final})
         risk.sort(key=lambda r: r["final"])
         return {"group_code": course.group_code, "partial": target.name, "listed below": threshold,
-                "at_risk_count": len(risk), "students": risk}
+                "at_risk_count": len(risk), "students": risk, **_estimated(found[target.id].values())}
+
+
+def _graded_partial(partials: list[Partial], found: dict, name: str = "") -> Optional[Partial]:
+    """The partial named, or the latest one with grades."""
+    named = [p for p in partials if p.name.lower() == name.strip().lower()] or [
+        p for p in partials if name.strip().lower() in p.name.lower()]
+    return next(iter(named), None) if name.strip() else next((p for p in reversed(partials) if found[p.id]), None)
+
+
+CHARTS = ("passing", "distribution", "partials", "activities", "groups")
+
+
+def _chart(professor_id: Optional[int], kind: str, group_code: str = "", partial: str = "", activity: str = "",
+           minimum_percent: float = 0, semester: str = "", *, lang: str = "en") -> tuple[Optional[dict], dict]:
+    """`(what to draw, what to tell the model)`. Nothing to draw when the first is None."""
+    if kind not in CHARTS:
+        return None, {"error": f"kind must be one of: {', '.join(CHARTS)}."}
+    if not 0 <= minimum_percent <= 100:
+        return None, {"error": "minimum_percent goes from 0 to 100."}
+    activity = activity.strip() if kind in ("passing", "distribution") else ""
+    with Session(ro_engine) as s:
+        course = _my_course(s, professor_id, group_code, semester)
+        if not course:
+            return None, {"error": "You have no group with that code in this semester. Use list_groups."}
+        if unread := _unread(s, [course]):
+            return None, unread
+        partials = _partials(s, course)
+        found = _finals(s, course, partials)
+        minimum, percent = (minimum_percent, True) if minimum_percent else (passing.mark(s, course) * 10, bool(activity))
+        if kind == "partials":
+            means = [(p.name, [grade for grade, _ in found[p.id].values()]) for p in partials]
+            means = [(name, sum(grades) / len(grades)) for name, grades in means if grades]
+            if not means:
+                return None, {"error": "No partial of this group has grades yet."}
+            chart = drawing.partials(course.group_code, means, passing.mark(s, course), lang=lang)
+            return chart, _drawn(chart)
+        target = _graded_partial(partials, found, partial)
+        if activity:
+            chosen = list(s.exec(select(Activity).where(Activity.course_id == course.id).order_by(Activity.id)))
+            wanted = activity.casefold()
+            chosen = [a for a in chosen if a.name.casefold() == wanted] or [a for a in chosen if wanted in a.name.casefold()]
+            if len(chosen) != 1:
+                return None, {"error": "Choose one activity by its exact name.", "activities": [a.name[:120] for a in chosen[:20]]}
+        elif target is None:
+            return None, {"error": "No partial with that name has grades yet." if partial else "No partial of this group has grades yet.",
+                          "partials": [p.name for p in partials]}
+        elif kind == "activities":
+            chosen = list(s.exec(select(Activity).where(Activity.partial_id == target.id).order_by(Activity.id)))
+        else:
+            chosen = []
+        what = f"{course.group_code} · {chosen[0].name if activity else target.name}"
+        enrolled = set(s.exec(select(Enrollment.student_id).where(Enrollment.course_id == course.id)))
+        imported, edits = gradebook_changes.grade_state(s, [a.id for a in chosen])
+        marks = [[value for student in enrolled if (value := gradebook_changes.current(
+            imported, edits, student, a.id)[0]) is not None] for a in chosen]
+        if kind == "activities":
+            means = [(a.name[:80], sum(values) / len(values)) for a, values in zip(chosen, marks) if values]
+            if not means:
+                return None, {"error": "No activity there has grades yet."}
+            chart = drawing.activities(what, means[:20], lang=lang)
+            return chart, _drawn(chart) | ({"left_out": f"{len(means) - 20} more activities"} if len(means) > 20 else {})
+        if kind == "groups":
+            shares, unread = [], []
+            for other in _my_courses(s, professor_id, semester_id=course.semester_id):
+                if _never_read(s, other):
+                    unread.append(other.group_code)
+                    continue
+                theirs = _partials(s, other)
+                grades = _finals(s, other, theirs)
+                same = _graded_partial(theirs, grades, target.name)
+                scores = [grade * 10 for grade, _ in grades[same.id].values()] if same else []
+                if scores:
+                    shares.append((other.group_code, sum(score >= minimum for score in scores), len(scores)))
+            if not shares:
+                return None, {"error": "No group has grades there yet."} | ({"gradebook_not_read": unread, "note": UNREAD} if unread else {})
+            chart = drawing.groups(target.name, shares, minimum, percent=percent, lang=lang)
+            return chart, _drawn(chart) | ({"groups_left_out": unread, "why": UNREAD} if unread else {})
+        estimates = {}
+        if chosen:
+            scores = marks[0]
+        else:
+            scores = [grade * 10 for grade, _ in found[target.id].values()]
+            estimates = _estimated(found[target.id].values()) | _lowered(s, target)
+        if not scores:
+            return None, {"error": "It has no grades yet."}
+        chart = drawing.passing(what, scores, len(enrolled), minimum, percent=percent, lang=lang) if kind == "passing" \
+            else drawing.distribution(what, scores, minimum, percent=percent, lang=lang)
+        return chart, _drawn(chart) | estimates
+
+
+def _drawn(chart: dict) -> dict:
+    return {"shown_under_your_answer": chart["title"], "numbers": dict(zip(chart["labels"], chart["datasets"][0]["data"])),
+            "note": "The chart is already there, closed, and the professor opens it. Tell them the main number in one "
+                    "sentence; never draw it in text or list every number."}
 
 
 def _my_moodle_hosts(professor_id: Optional[int]) -> set[str]:
@@ -383,7 +542,7 @@ def _group_activity_grades(professor_id: Optional[int], group_code: str, partial
         course = _my_course(s, professor_id, group_code, semester)
         if not course:
             return {"error": "You have no group with that code in this semester."}
-        return activity_grades(s, course, partial, activity, offset)
+        return _unread(s, [course]) or activity_grades(s, course, partial, activity, offset)
 
 
 def _compare_participation(professor_id: Optional[int], group_code: str = "",
@@ -403,13 +562,17 @@ def _compare_participation(professor_id: Optional[int], group_code: str = "",
         if not courses:
             return {"error": "No matching course in your groups for this semester."}
         return compare(s, courses, earlier_partial, later_partial, category, earlier_activity,
-                       later_activity, include_all_students, offset)
+                       later_activity, include_all_students, offset) | _unread(s, courses)
 
 
 # ── the tool set ──────────────────────────────────────────────────────────────
 
-def tools_for(professor_id: Optional[int]) -> list[Callable]:
+def tools_for(professor_id: Optional[int], *, unread: Optional[set] = None, charts: Optional[list] = None,
+              lang: str = "en") -> list[Callable]:
     """The read-only tool set, bound to ONE professor. `None` binds to nobody.
+
+    `unread` collects the groups the question needed whose Gradebook was never read. `charts` collects what
+    to draw under the answer; without it there is no chart tool (a WhatsApp message has nowhere to put one).
 
     Every callable returned here closes over `professor_id`, so the model has no argument with
     which to ask about somebody else's group — the owner is not in the schema it sees, and
@@ -418,6 +581,11 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
     The docstrings below are the model's contract, not documentation *about* the contract.
     `student_status`'s in particular was measured, not written: see the note at its end.
     """
+
+    def told(result: dict) -> dict:
+        if unread is not None:
+            unread.update(result.get("gradebook_not_read", ()))
+        return result
 
     def list_semesters() -> list[dict]:
         """List every semester on record, newest first, flagging which one is current. Use when
@@ -437,14 +605,14 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         If `partial` is given (e.g. 'Parcial 1', 'Parcial 2', 'Examen Final Ordinario') only that
         one is returned; otherwise all partials. Defaults to the CURRENT semester; pass `semester`
         (e.g. '2026-1') for a previous one. Use for 'how is group X doing?'."""
-        return _group_status(professor_id, group_code, partial, semester)
+        return told(_group_status(professor_id, group_code, partial, semester))
 
     def partial_trend(group_code: str, semester: str = "") -> dict:
         """Show how a group trends ACROSS partials over time: the mean final and pass-rate for
         each partial in order, plus the change vs the previous partial. Defaults to the CURRENT
         semester; pass `semester` for a previous one. Use for 'is X improving or declining?',
         'P1 vs P2 trend'."""
-        return _partial_trend(professor_id, group_code, semester)
+        return told(_partial_trend(professor_id, group_code, semester))
 
     def student_status(name_or_matricula: str, semester: str = "") -> dict:
         """Look up ONE student and return WHICH GROUP they are in, plus their grade in every
@@ -471,7 +639,7 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         took 10.3 s/question against 2.7 s, because it buys groping room instead of removing the
         need to grope. ⭐ Upgrading the model was strictly worse: gemini-3.7-flash scored 2/6 at
         30.5 s/question. A tool whose description understates it is not a model problem."""
-        return _student_status(professor_id, name_or_matricula, semester)
+        return told(_student_status(professor_id, name_or_matricula, semester))
 
     def at_risk(group_code: str, partial: str = "", threshold: float = 0,
                 semester: str = "") -> dict:
@@ -480,7 +648,7 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         `partial` is given, checks that partial; otherwise checks the most advanced partial that
         has grades. Returns each at-risk student's matrícula, name and grade. Defaults to the
         CURRENT semester. Use for 'who is failing / at risk in group X?'."""
-        return _at_risk(professor_id, group_code, partial, threshold, semester)
+        return told(_at_risk(professor_id, group_code, partial, threshold, semester))
 
     def list_help_topics() -> list[dict]:
         """List the MUS+AI help topics available to THIS professor, with a one-line summary of
@@ -513,7 +681,7 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         Includes draft/review status and recorded dates, not a live Moodle lookup. Ask the user
         to resolve ambiguous students/groups. Up to 30 activities; use next_offset for more.
         """
-        return _student_activity_grades(professor_id, name_or_matricula, partial, group_code, semester, offset)
+        return told(_student_activity_grades(professor_id, name_or_matricula, partial, group_code, semester, offset))
 
     def group_activity_grades(group_code: str, partial: str, activity: str = "",
                               semester: str = "", offset: int = 0) -> dict:
@@ -527,7 +695,7 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         per page; follow next_offset, keeping filters unchanged. Null is unknown, not zero;
         zero is not proof of no attempt. Defaults to current semester; semester selects history.
         """
-        return _group_activity_grades(professor_id, group_code, partial, activity, semester, offset)
+        return told(_group_activity_grades(professor_id, group_code, partial, activity, semester, offset))
 
     def compare_participation(group_code: str = "", earlier_partial: str = "Parcial 1",
                               later_partial: str = "Parcial 2", category: str = "",
@@ -553,9 +721,9 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
         complete name list. Historical grade-only students are explicitly marked. Read-only,
         no live Moodle lookup. Pass semester for history; ambiguity returns choices per group.
         """
-        return _compare_participation(professor_id, group_code, earlier_partial, later_partial,
-                                      category, earlier_activity, later_activity, semester,
-                                      include_all_students, offset)
+        return told(_compare_participation(professor_id, group_code, earlier_partial, later_partial,
+                                           category, earlier_activity, later_activity, semester,
+                                           include_all_students, offset))
 
     def recovery_status(group_code: str, semester: str = "") -> dict:
         """Read your group's preserved recovery-window status and close date. Read-only;
@@ -572,6 +740,26 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
             return {"group": course.group_code, "windows": windows,
                     "manual_grading": True, "automatic_upload": False,
                     "live_submission_count": None}
+
+    def show_chart(kind: str, group_code: str, partial: str = "", activity: str = "", minimum_percent: float = 0,
+                   semester: str = "") -> dict:
+        """Put a chart under your answer. MUS+AI draws it from the recorded grades; you only choose which one:
+        'passing' (a circle: how many students reached the passing grade and how many did not),
+        'distribution' (how many students are in each band of grades),
+        'partials' (the group's average in each partial),
+        'activities' (the average of each activity of a partial),
+        'groups' (the share of students passing a partial in each of the professor's groups).
+        'passing' and 'distribution' are about one partial, or about one activity when `activity` names it. Without
+        `partial` it is the latest graded one. `minimum_percent` (0-100) only when the professor names their own
+        mark, such as 70 for "at least 70%"; otherwise 0, the group's passing grade.
+        Call it when the professor asks for a chart, graph or pie, and once when they ask how a whole group is
+        doing, who passed or how grades are spread. Never for one student or one number. Returns the numbers drawn."""
+        if len(charts) >= drawing.MOST:
+            return {"error": f"An answer has at most {drawing.MOST} charts."}
+        chart, answer = _chart(professor_id, kind, group_code, partial, activity, minimum_percent, semester, lang=lang)
+        if chart and chart not in charts:
+            charts.append(chart)
+        return told(answer)
 
     inbox_result = None
 
@@ -605,4 +793,4 @@ def tools_for(professor_id: Optional[int]) -> list[Callable]:
 
     return [list_semesters, list_groups, group_status, partial_trend, student_status, at_risk,
             student_activity_grades, group_activity_grades, compare_participation, recovery_status,
-            list_help_topics, read_help_topic, course_inbox]
+            list_help_topics, read_help_topic, course_inbox, *([show_chart] if charts is not None else [])]

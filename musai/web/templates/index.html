@@ -30,6 +30,9 @@
     {% endif %}
     <a href="/settings?tab=moodle&amp;semester={{ semester.name|urlencode }}"
        class="btn btn-ghost">{{ t("Manage Moodle spaces") }}</a>
+    {% if courses or removed_courses %}
+    <a href="/settings?tab=courses" class="btn btn-ghost">{{ t("Remove courses") }}</a>
+    {% endif %}
   </div>
 </header>
 

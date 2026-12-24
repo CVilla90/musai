@@ -34,10 +34,10 @@ def test_chart_fence_renders_accessible_svg_and_source_data():
         "```"
     ))
 
-    assert '<figure class="assistant-chart"' in html
+    assert '<details class="assistant-chart"' in html
     assert "<svg" in html
     assert "Parcial 1 outcomes" in html
-    assert "View chart data" in html
+    assert "<summary>Data</summary>" in html
     assert "<td>17</td>" in html
 
 

@@ -7,7 +7,7 @@ from time import monotonic
 from unicodedata import normalize
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, FastAPI, Form, Request
+from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
@@ -174,7 +174,7 @@ templates.env.globals["round_cost"] = metering.round_cost
 
 
 def usage_meter(request: Request):
-    """Month-to-date MUSAI spend for the signed-in professor, or `None` when signed out.
+    """What is left of the signed-in professor's month of usage, or `None` when signed out.
 
     A template global rather than a value each route passes down, for the same reason
     `current_user` is one: the meter belongs to the nav, and forty routes remembering to
@@ -197,7 +197,7 @@ def usage_meter(request: Request):
 
             with Session(engine) as sess:
                 prof = current_professor(request, sess)
-                meter = metering.credit(sess, prof.email, is_admin=prof.is_admin)
+                meter = metering.credit(sess, prof.email)
     except Exception:                                            # noqa: BLE001
         meter = None
     request.state._usage_meter = meter
@@ -220,7 +220,7 @@ def ai_off(request: Request) -> dict | None:
 
             with Session(engine) as sess:
                 prof = current_professor(request, sess)
-                reason = gemini.known_stop() or budget.used_up(sess, prof.email, is_admin=prof.is_admin)
+                reason = gemini.known_stop() or budget.used_up(sess, prof.email)
             if reason in refusals.SHORT:
                 off = {"reason": reason, "label": refusals.SHORT[reason], "why": refusals.EXPLAINED[reason]}
     except Exception:                                            # noqa: BLE001
@@ -234,18 +234,6 @@ templates.env.globals["desktop_app"] = paths.MODE == paths.DESKTOP
 templates.env.globals["cloud_app"] = paths.MODE == paths.CLOUD
 
 
-def _desktop_download() -> str:
-    """The newest installer's address, for the public pages. "" until the owner publishes one."""
-    from musai import releases, switches
-
-    try:
-        with Session(engine) as sess:
-            return releases.installer(switches.read(sess)["release"])
-    except Exception:                                            # noqa: BLE001  (the page matters more)
-        return ""
-
-
-templates.env.globals["desktop_download"] = _desktop_download
 if paths.MODE == paths.DESKTOP:
     from musai.desktop import account as desktop_account, control as desktop_control, preferences as desktop_preferences, updates as desktop_updates, win
 
@@ -463,6 +451,18 @@ if paths.MODE == paths.CLOUD:
         """How to install the desktop app, and where a professor's data goes."""
         return templates.TemplateResponse(request=request, name="install.html",
                                           context={"allowed_domain": settings.allowed_email_domain})
+
+    @app.get("/download")
+    def download():
+        """The newest installer. Here and not in the pages: only a real download wakes the database, which is billed
+        by the time it is awake, and not every visit of a search engine."""
+        from musai import releases, switches
+
+        with Session(engine) as sess:
+            address = releases.installer(switches.read(sess)["release"])
+        if not address:
+            raise HTTPException(404, "MUS+AI can't be downloaded yet.")
+        return RedirectResponse(address, status_code=303, headers={"Cache-Control": "no-store"})
 
 
 @app.get(auth_mod.PENDING_PATH, response_class=HTMLResponse)

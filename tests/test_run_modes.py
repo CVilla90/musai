@@ -65,8 +65,17 @@ def links(html): return sorted(set(re.findall(r'(?:href|action)="(/[^"#?]*)', ht
 with TestClient(app, base_url="http://localhost") as client:
     out = {"public": client.get("/").text, "about": client.get("/about").text,
            "install": client.get("/install").text}
-    templates.env.globals["desktop_download"] = lambda: "https://example.com/MUSAI-Setup.exe"
-    out["ready"] = client.get("/").text
+    out["too_soon"] = client.get("/download", headers={"accept": "text/html"}).status_code
+    from musai import switches
+    from sqlmodel import Session
+    from sqlalchemy import event
+    asked = []
+    event.listen(engine, "before_cursor_execute", lambda *a: asked.append(a[2]))
+    for page in ("/", "/about", "/install", "/terms", "/health"): client.get(page)
+    out["woke_the_database"] = asked[:3]
+    with Session(engine) as sess:
+        switches.save(sess, actor="owner", release="0.2.0 " + "a" * 64); sess.commit()
+    out["download"] = client.get("/download", follow_redirects=False).headers["location"]
     me = {"email": settings.owner_email, "name": "Owner", "via": "google"}
     auth.current_user = lambda request: me
     templates.env.globals["current_user"] = lambda request: me
@@ -85,10 +94,11 @@ print(json.dumps(out))
 def test_the_cloud_offers_the_download_and_only_the_owners_admin(tmp_path):
     seen = start("cloud", CLOUD_PAGES, tmp_path, DATABASE_URL="sqlite:///./cloud.db", SESSION_SECRET="s" * 40,
                  GOOGLE_CLIENT_ID="x", GOOGLE_CLIENT_SECRET="y", OWNER_EMAIL="owner@uach.mx")
-    for page in ("public", "ready"):
-        assert "Sign in with Google" not in seen[page] and "manifest" not in seen[page]
-        assert "Install MUS+AI" not in seen[page] and 'href="/auth/login?next=/admin"' in seen[page]
-    assert "Coming soon" in seen["public"] and 'href="https://example.com/MUSAI-Setup.exe"' in seen["ready"]
+    assert "Sign in with Google" not in seen["public"] and "manifest" not in seen["public"]
+    assert "Install MUS+AI" not in seen["public"] and 'href="/auth/login?next=/admin"' in seen["public"]
+    assert 'href="/download"' in seen["public"] and 'href="/download"' in seen["install"]
+    assert seen["too_soon"] == 404 and seen["download"].endswith("/v0.2.0/MUSAI-win-Setup.exe")
+    assert seen["woke_the_database"] == []  # it is billed by the time awake, and anyone can open these pages
     assert seen["status"] == 200 and 'href="/admin"' in seen["admin"]
     assert 'href="/install"' in seen["public"] and "Windows protected your PC" in seen["install"]
     assert "passes through MUS+AI's server" in seen["install"].replace("&#39;", "'")  # the AI relay, said plainly

@@ -161,10 +161,10 @@ def i18n_error(reason: str, lang: str) -> str:
 
 def ask(question: str, *, actor: str = ACTOR, is_admin: bool = True,
         lang: str = "en", history: list | None = None) -> dict:
-    """Answer one analytics question. Returns {answer, tools, ok, usage, spend}.
+    """Answer one analytics question. Returns {answer, tools, ok}.
 
     Every call is budget-checked before it spends and accounted after, through
-    `musai.ai.budget` (the daily cap) and `musai.metering` (the monthly bill). Failures are
+    `musai.ai.budget` and `musai.metering`. Failures are
     named, and none of them are retried here — the single permitted retry lives inside
     `ai.gemini.generate`.
 
@@ -188,13 +188,9 @@ def ask(question: str, *, actor: str = ACTOR, is_admin: bool = True,
 
     with Session(engine) as sess:
         allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
         if not allowed:
-            return {"answer": _say(why, lang), "tools": [], "ok": False,
-                    "usage": bud.summary(sess, actor, is_admin=is_admin),
-                    "spend": metering.month_to_date(sess, actor, is_admin=is_admin)}
+            return {"answer": _say(why, lang), "tools": [], "ok": False}
         # 🔴 Whose data may this turn read? Resolved here, once, from the same string the call
         # is billed to — so the budget and the scope can never name two different people.
         # An actor with no `Professor` row (the legacy `web:carlos`, a script, a typo) resolves
@@ -226,12 +222,9 @@ def ask(question: str, *, actor: str = ACTOR, is_admin: bool = True,
                         tokens_in=result.tokens_in, tokens_out=result.tokens_out,
                         model=result.model or "")
         sess.commit()
-        usage = bud.summary(sess, actor, is_admin=is_admin)
-        spend = metering.month_to_date(sess, actor, is_admin=is_admin)
 
     if result.ok:
-        return {"answer": result.text, "tools": result.tools, "ok": True,
-                "usage": usage, "spend": spend}
+        return {"answer": result.text, "tools": result.tools, "ok": True}
 
     reason = result.reason or "error"
     answer = (_say(reason, lang) if reason in _MESSAGES
@@ -245,5 +238,4 @@ def ask(question: str, *, actor: str = ACTOR, is_admin: bool = True,
         answer = f"{result.last_tool_result}\n\n({answer})"
 
     # An empty answer still cost tokens, so surface it as a soft failure, not a hard one.
-    return {"answer": answer, "tools": result.tools, "ok": reason == "empty",
-            "usage": usage, "spend": spend}
+    return {"answer": answer, "tools": result.tools, "ok": reason == "empty"}

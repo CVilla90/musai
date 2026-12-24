@@ -1,4 +1,4 @@
-"""Old usage and error reports go; the credit, the lifetime numbers and other records do not change."""
+"""Old usage and error reports go; this month's usage, the lifetime numbers and other records do not change."""
 import json
 from datetime import date, datetime, timedelta
 
@@ -13,7 +13,8 @@ TODAY = date(2027, 7, 15)
 
 
 @pytest.fixture
-def cloud(tmp_path):
+def cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(metering, "today_local", lambda: TODAY)
     engine = create_engine(f"sqlite:///{(tmp_path / 'cloud.db').as_posix()}")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as sess:

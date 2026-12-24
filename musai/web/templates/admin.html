@@ -36,7 +36,7 @@
 {% include "admin_settings.html" %}
 {% elif unlocked and owner_usage %}
 <form method="get" action="/admin" class="card-flat account-filters">
-  <input type="hidden" name="usage_window" value="{{ 'lifetime' if owner_usage.lifetime else '30' }}">
+  <input type="hidden" name="usage_window" value="{{ owner_usage.window }}">
   <label class="text-sm">{{ t("Professor") }}
     <select name="professor" class="block mt-1 rounded border border-line p-2 bg-paper">
       <option value="">{{ t("All professors") }}</option>

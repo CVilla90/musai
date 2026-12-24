@@ -213,13 +213,3 @@ def test_budget_is_per_actor(sess):
         ok=True, tokens_in=settings.ai_daily_tokens_user, tokens_out=0, calls=1))
     assert bud.check(sess, "wa:111")[0] is False
     assert bud.check(sess, "wa:222")[0] is True
-
-
-def test_summary_reports_spend(sess):
-    actor = "web:carlos"
-    bud.record(sess, actor, AiResult(ok=True, tokens_in=1000, tokens_out=200, calls=1))
-    s = bud.summary(sess, actor, is_admin=True)
-    assert s["tokens"] == 1200
-    assert s["requests"] == 1
-    assert s["tokens_cap"] == settings.ai_daily_tokens_admin
-    assert s["estimated_usd"] is not None

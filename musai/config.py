@@ -69,33 +69,18 @@ class Settings(BaseSettings):
     gemini_price_in_per_mtok: float = 0.0    # USD per 1M input tokens
     gemini_price_out_per_mtok: float = 0.0   # USD per 1M output tokens
 
-    # Daily budgets, per actor per day. The admin cap is high but NOT infinite: a runaway
-    # tool loop in the owner's own session is exactly the failure this is here to stop.
+    # SUSAI's daily limits, for each phone number. The owner's is higher but not endless: a faulty tool can loop
+    # there too. Professors have no daily limit, only the month's usage below.
     ai_daily_tokens_admin: int = 1_500_000
-    # A Course Assistant proposal in a real course sends about 13,000 input tokens (the course
-    # outline and its activity list), so 50,000 allowed only ~4 requests a day (measured December
-    # 13, 2026). 600,000 is ~45 proposals, about $0.20 a day on flash-lite; the one-time
-    # pilot credit (metering) still caps the total.
     ai_daily_tokens_user: int = 600_000
     ai_daily_requests_admin: int = 400
-    #: On the desktop one group's grading can be a hundred requests; the relay's credit is the limit.
-    ai_daily_requests_user: int = 400 if _DESKTOP else 80
-    #: The relay counts every trip to Google, and one question can take several.
-    ai_daily_relay_calls: int = 1500
+    ai_daily_requests_user: int = 80
 
-    # Monthly free MUSAI usage per professor, in millionths of a USD. $0.10 buys roughly 100
-    # assistant questions or 8 course restores — see musai/metering.py for the arithmetic.
-    # 🔴 Not enforced by default. The durations behind the estimate have never been measured
-    # over a real month, and refusing a colleague's restore on a guess is worse than an
-    # overspend of a few cents. The DAILY token budget already stops a runaway loop, which is
-    # the failure that actually burns money. Flip this on once the ledger has real rows.
-    usage_free_micro_usd: int = 100_000      # $0.10
-    # Pilot credit (the owner's decision, December 13, 2026): a ONE-TIME allowance per account,
-    # $1 for an accepted professor and $10 for the owner. Recorded usage plus the 15% safety
-    # cushion draws it down. At zero, AI actions are refused; courses and grades never are.
-    credit_user_micro_usd: int = 1_000_000     # $1.00
-    credit_admin_micro_usd: int = 10_000_000   # $10.00
-    # On the desktop the cloud keeps the credit; the daily token limits above still apply there.
+    # What each approved professor may use in a month, in millionths of a USD, tax and margin included
+    # (musai/metering.py; the owner's decision, December 23, 2026). It starts again on `metering.RESET_DAY`.
+    # At zero, AI actions are refused; courses and grades never are.
+    usage_monthly_micro_usd: int = 1_500_000   # $1.50
+    # On the desktop the cloud keeps the count.
     usage_enforce: bool = not _DESKTOP
     # New professors wait for the owner's approval before they can use the cockpit
     # (musai/access.py). Turning this off lets every verified professor in, as before.

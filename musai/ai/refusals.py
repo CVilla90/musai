@@ -7,10 +7,7 @@ These are stops, not failures: trying again at once cannot help. The cloud's rel
 import re
 
 EXPLAINED = {
-    "daily_tokens": "Today's AI token budget for this account is used up. It resets tomorrow.",
-    "daily_requests": "Today's AI request budget for this account is used up. It resets "
-                      "tomorrow.",
-    "credit_used_up": "You have no MUS+AI usage available, so AI features are paused. "
+    "credit_used_up": "You used all your MUS+AI usage for this month, so AI features are paused until the 22nd. "
                       "Everything else keeps working.",
     "signed_out": "Sign in to MUS+AI again to use the AI features.",
     "not_approved": "Your access to MUS+AI isn't active, so AI features are paused.",
@@ -22,8 +19,7 @@ EXPLAINED = {
 }
 #: The same, in a few words, for the label at the top right of every page.
 SHORT = {
-    "daily_tokens": "AI used up for today", "daily_requests": "AI used up for today", "credit_used_up": "No usage available",
-    "signed_out": "AI is off", "not_approved": "AI is off", "offline": "No connection to the AI", "crowded": "The AI is busy",
+    "credit_used_up": "No usage available", "signed_out": "AI is off", "not_approved": "AI is off", "offline": "No connection to the AI", "crowded": "The AI is busy",
     "paused": "AI is paused", "outdated": "AI needs an update",
 }
 _MARK = re.compile(r"MUSAI:([a-z_]+)")

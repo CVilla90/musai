@@ -134,8 +134,6 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     with Session(engine) as sess:
         state = mapping_prompt.course_state(sess, course.id)
         allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
     if not state["activities"]:
         return turn(i18n.translate("Import this course's activities first.", lang),

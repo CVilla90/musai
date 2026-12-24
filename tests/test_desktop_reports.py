@@ -145,7 +145,7 @@ with TestClient(app, base_url="https://cloud", follow_redirects=False) as c:
     out["people"] = "App 0.1.0" in c.get("/admin?tab=people").text; out["outcomes"] = "Course backup" in c.get("/admin").text
     out["settings"] = "Every desktop app" in c.get("/admin?tab=settings").text
     out["saved"] = [c.post("/admin/settings/switches", data={"csrf": csrf, "on": ["scheduled_work", "sega_save"], "minimum": m, "release": "0.2.0 " + "a" * 64}).headers["location"].split("=")[-1] for m in ("0.2.0", "two")]
-    out["public"] = "/v0.2.0/MUSAI-win-Setup.exe" in c.get("/install").text
+    out["public"] = "/v0.2.0/MUSAI-win-Setup.exe" in c.get("/download").headers["location"]
     told = post("/app/checkin", "a").json(); out["told"] = [told["off"], told["minimum"], told["owner"], told["release"][:6]]
     out["owner"] = post("/app/checkin", "o").json()["owner"]
     ask = lambda: c.post("/app/gemini/v1beta/models/gemini-3.5-flash-lite:generateContent", content=b"{}", headers=headers("a")).json()["error"]["message"]

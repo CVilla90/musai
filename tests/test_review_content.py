@@ -164,7 +164,7 @@ def test_the_home_page_card_shows_what_changes_in_a_long_field():
 
 
 @pytest.mark.parametrize("why, sentence", [
-    ("paused", "AI features are paused for everyone"), ("credit_used_up", "You have no MUS+AI usage available"),
+    ("paused", "AI features are paused for everyone"), ("credit_used_up", "You used all your MUS+AI usage for this month"),
     ("offline", "couldn't reach the AI service")])
 def test_no_ai_stops_the_request_before_moodle_opens(my_course, sign_in, monkeypatch, why, sentence):
     from musai.ai import budget, gemini

@@ -10,11 +10,14 @@ Every change is written to `AuditLog` with ``dry_run=False``, because each one r
 
 from __future__ import annotations
 
+from datetime import date
+
 from sqlmodel import Session, func, select
 
 from musai import audit
 from musai.config import settings
 from musai.models import Professor, UsageGrant
+from musai.semesters import day_start
 
 PENDING, APPROVED, BANNED = "pending", "approved", "banned"
 STATES = (PENDING, APPROVED, BANNED)
@@ -84,9 +87,10 @@ def grant(sess: Session, prof: Professor, micro_usd: int, *, actor: str, note: s
     return row
 
 
-def granted_micro_usd(sess: Session, email: str) -> int:
+def granted_micro_usd(sess: Session, email: str, since: date) -> int:
+    """What the owner added by hand from that campus day on."""
     total = sess.exec(select(func.coalesce(func.sum(UsageGrant.micro_usd), 0))
-                      .where(UsageGrant.actor == email)).one()
+                      .where(UsageGrant.actor == email, UsageGrant.created_at >= day_start(since))).one()
     return int(total or 0)
 
 

@@ -151,7 +151,7 @@
   {# The AI can't be used now: the form its words suggest opens here, or the list of what works without it. #}
   <h3 id="content-proposal-title" class="sr-only">{{ t(off.label) }}</h3>
   <div class="chat-off" data-chat-off>
-    <p role="status">{% if result.ai_off in ('daily_requests', 'daily_tokens') %}{{ t(ai_off_labels[result.ai_off]) }}.{% else %}{{ msg(result.error) }}{% endif %}{% if chat_actions %} {{ t('You can do this without AI:') if result.form in chat_actions else t('This still works without AI:') }}{% endif %}</p>
+    <p role="status">{{ msg(result.error) }}{% if chat_actions %} {{ t('You can do this without AI:') if result.form in chat_actions else t('This still works without AI:') }}{% endif %}</p>
     <div data-chat-form-place{% if result.form in chat_actions %} data-first="{{ result.form }}" data-words="{{ content_job.params.prompt }}"{% endif %}></div>
     <div data-chat-off-list{% if result.form in chat_actions %} hidden{% endif %}>{% include "content_actions.html" %}</div>
   </div>

@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -240,7 +241,7 @@ def test_googles_troubles_never_blame_the_professor(app):
     app('[setattr(gemini, "RELAY_MARGIN", 10), delattr(routes_relay, "min")] and 1')
 
 
-def test_a_ban_and_an_empty_credit_stop_the_next_call(app):
+def test_a_ban_and_an_empty_credit_stop_the_next_call(app, monkeypatch):
     app('person("ban")')
     assert ask().reason == "not_approved"
     for _ in range(100):
@@ -254,6 +255,9 @@ def test_a_ban_and_an_empty_credit_stop_the_next_call(app):
     app('google.update(seen=[])')
     assert ask().reason == "credit_used_up" and app('google["seen"]') == []
     assert account.credit()["state"] == "empty" and account.credit()["pct_left"] == 0
+    with monkeypatch.context() as later:
+        later.setattr("musai.metering.today_local", lambda: account.today_local() + timedelta(days=31))
+        assert account.credit() == {"state": "ok", "pct_left": 100, "grant_micro_usd": 1_500_000}  # a new month, not told yet
     app("spend(-2_000_000)")
     assert ask().ok and account.credit()["state"] == "ok"
 

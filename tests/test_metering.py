@@ -35,13 +35,27 @@ def sess():
 
 # ── the rate card is arithmetic, not a vibe ───────────────────────────────────
 def test_a_wall_second_costs_what_the_published_rates_say():
-    """22 compute units on a 1 vCPU / 2 GiB machine, at $0.60 per million.
+    """20 compute units on a 1 vCPU / 1 GiB machine, at $0.60 per million, and $0.16 for each hour of database.
 
-    Pinned because every job cost in the app is this number times a duration, so a typo here
-    is wrong by a constant factor everywhere at once and looks plausible everywhere at once.
+    Pinned because every cost in the app is these numbers times a duration, so a typo here is wrong by a constant
+    factor everywhere at once and looks plausible everywhere at once.
     """
-    assert met.CU_PER_SECOND == pytest.approx(22.0)
-    assert met.USD_PER_SECOND == pytest.approx(0.0000132)
+    assert met.CU_PER_SECOND == pytest.approx(20.0)
+    assert met.USD_PER_SECOND == pytest.approx(0.000012)
+    assert met.price_micro_usd(requests=0, database=3600) == 160_000
+
+
+def test_a_request_alone_pays_for_waking_the_database_and_the_next_one_only_for_the_time_between(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(met.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(met, "_database_used", float("-inf"))
+    assert met.database_seconds(4) == 304
+    now[0] += 20
+    assert met.database_seconds(4) == 20
+    now[0] += 299
+    assert met.database_seconds() == 299
+    now[0] += 3600  # it slept for most of that hour
+    assert met.database_seconds(4) == 304
 
 
 def test_an_assistant_question_costs_about_a_tenth_of_a_cent():
@@ -86,14 +100,14 @@ def test_a_recorded_cost_survives_a_rate_change(sess, monkeypatch):
     met.record(sess, "prof@uach.mx", "assistant", tokens_in=100_000, tokens_out=10_000,
                model="gemini-3.5-flash-lite")
     sess.commit()
-    before = met._sum_micro(sess, "prof@uach.mx", date(2000, 1, 1))
+    before = met.spent_micro_usd(sess, "prof@uach.mx", date(2000, 1, 1))
     assert before > 0
 
     # The rate card doubles under us.
     monkeypatch.setattr("musai.ai.gemini.PRICES",
                         {**__import__("musai.ai.gemini", fromlist=["PRICES"]).PRICES,
                          "gemini-3.5-flash-lite": (0.60, 5.00)})
-    assert met._sum_micro(sess, "prof@uach.mx", date(2000, 1, 1)) == before
+    assert met.spent_micro_usd(sess, "prof@uach.mx", date(2000, 1, 1)) == before
 
 
 def test_every_row_stamps_the_rate_card_that_priced_it(sess):
@@ -105,50 +119,23 @@ def test_every_row_stamps_the_rate_card_that_priced_it(sess):
 
 # ── whose bill is it ──────────────────────────────────────────────────────────
 def test_spend_is_per_professor(sess):
-    """🔴 The regression that made this feature necessary. One professor's questions must
-    never appear in another's usage — the tab shows what someone did, not only what they owe."""
+    """🔴 The regression that made this feature necessary. One professor's requests must never count as another's."""
     met.record(sess, "ana@uach.mx", "assistant", tokens_in=500_000, tokens_out=50_000)
     met.record(sess, "beto@uach.mx", "assistant", tokens_in=1000, tokens_out=100)
+    met.record(sess, met.SHARED, "check_in", database=100_000)
     sess.commit()
-    ana = met.month_to_date(sess, "ana@uach.mx")
-    beto = met.month_to_date(sess, "beto@uach.mx")
-    assert ana["micro_usd"] > beto["micro_usd"] * 10
-    assert met.month_to_date(sess, "nadie@uach.mx")["micro_usd"] == 0
+    ana, beto = met.credit(sess, "ana@uach.mx"), met.credit(sess, "beto@uach.mx")
+    assert ana["used_micro_usd"] > beto["used_micro_usd"] * 10 > 0
+    assert met.credit(sess, "nadie@uach.mx")["pct_left"] == 100
 
 
-def test_last_months_spend_does_not_count_against_this_month(sess):
-    """The allowance resets on the 1st, so the rollup must start there and not 30 days back."""
-    today = date(2026, 8, 16)
-    met.record(sess, "prof@uach.mx", "assistant", tokens_in=900_000, tokens_out=0,
-               day=date(2026, 7, 20))
-    met.record(sess, "prof@uach.mx", "assistant", tokens_in=1000, tokens_out=0,
-               day=date(2026, 8, 3))
-    sess.commit()
-    mtd = met.month_to_date(sess, "prof@uach.mx", today=today)
-    assert mtd["since"] == "2026-08-01"
-    # August's 1000 tokens = 300 micro-USD. July's 900k would have added 270,000 — three
-    # orders of magnitude — so a leaking window is not a subtle failure here.
-    assert mtd["micro_usd"] == 300
-
-
-# ── the allowance ─────────────────────────────────────────────────────────────
-def test_the_admin_is_unlimited_and_still_metered(sess):
-    """An untracked account is the one nobody notices, and it is the one that runs every
-    experiment. Unlimited means no cap, never no ledger."""
-    met.record(sess, "owner@uach.mx", "assistant", tokens_in=10_000_000, tokens_out=1_000_000)
-    sess.commit()
-    mtd = met.month_to_date(sess, "owner@uach.mx", is_admin=True)
-    assert mtd["unlimited"] is True
-    assert mtd["cap_micro_usd"] is None
-    assert mtd["over"] is False
-    assert mtd["micro_usd"] > 0, "unlimited must not mean unmeasured"
-
-
-def test_the_allowance_is_quoted_in_questions_not_only_dollars(sess):
-    """"$0.10" is not a quantity a professor can plan with. The screen needs a countable."""
-    mtd = met.month_to_date(sess, "nuevo@uach.mx")
-    assert mtd["remaining_questions"] > 50
-    assert mtd["remaining_questions"] < 500
+# ── the month ─────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("today, first, resets", [
+    ("2026-12-21", "2026-11-22", "2026-12-22"), ("2026-12-22", "2026-12-22", "2027-01-22"),
+    ("2027-01-21", "2026-12-22", "2027-01-22"), ("2027-01-31", "2027-01-22", "2027-02-22"),
+    ("2028-02-29", "2028-02-22", "2028-03-22")])
+def test_the_month_starts_on_the_22nd(today, first, resets):
+    assert [str(day) for day in met.usage_month(date.fromisoformat(today))] == [first, resets]
 
 
 def _spend(sess, actor, micro):
@@ -157,40 +144,40 @@ def _spend(sess, actor, micro):
     sess.commit()
 
 
-def test_the_pilot_credit_is_one_time_and_draws_down_with_the_cushion(sess):
-    """The owner, December 13, 2026: $1 once for a professor, $10 once for the owner, and recorded
-    usage plus the 15% safety cushion draws it down, so the real bill stays under the grant."""
+def test_everyone_gets_the_same_and_tax_and_margin_count(sess):
+    """The owner, December 23, 2026: $1.50 a month for each approved professor, the owner too. What is recorded counts
+    with 16% tax and a 10% margin, so the real bill stays under it."""
     _spend(sess, "prof@uach.mx", 400_000)
     c = met.credit(sess, "prof@uach.mx")
-    assert c["grant_micro_usd"] == settings.credit_user_micro_usd == 1_000_000
-    assert c["used_micro_usd"] >= 460_000  # 400,000 plus 15%
-    assert c["pct_left"] in (53, 54) and c["state"] == "ok"
-    assert met.credit(sess, "owner@uach.mx", is_admin=True)["grant_micro_usd"] == 10_000_000
+    assert c["grant_micro_usd"] == settings.usage_monthly_micro_usd == 1_500_000
+    assert c["used_micro_usd"] == 510_400 and c["pct_left"] == 65 and c["state"] == "ok"
+    assert met.credit(sess, settings.owner_email)["grant_micro_usd"] == 1_500_000
 
 
-def test_spend_from_last_month_still_counts_because_the_credit_never_resets(sess):
-    met.record(sess, "prof@uach.mx", "course_backup", requests=0,
-               seconds=(500_000 / 1e6) / met.USD_PER_SECOND, day=date.today() - timedelta(days=60))
+def test_it_is_full_again_on_the_22nd_and_what_the_owner_added_ends_too(sess, monkeypatch):
+    from datetime import datetime
+
+    from musai.models import UsageGrant
+
+    monkeypatch.setattr(met, "today_local", lambda: date(2027, 1, 21))
+    met.record(sess, "prof@uach.mx", "assistant", database=30_000, day=date(2026, 12, 22))
+    sess.add(UsageGrant(actor="prof@uach.mx", micro_usd=1_000_000, granted_by="owner", created_at=datetime(2027, 1, 5)))
     sess.commit()
-    assert met.credit(sess, "prof@uach.mx")["pct_left"] < 50
+    c = met.credit(sess, "prof@uach.mx")
+    assert c["grant_micro_usd"] == 2_500_000 and c["pct_left"] < 50 and c["resets"] == date(2027, 1, 22)
+    monkeypatch.setattr(met, "today_local", lambda: date(2027, 1, 22))
+    c = met.credit(sess, "prof@uach.mx")
+    assert (c["grant_micro_usd"], c["pct_left"], c["resets"]) == (1_500_000, 100, date(2027, 2, 22))
 
 
 def test_under_ten_percent_left_warns_and_zero_refuses_ai(sess, monkeypatch):
     monkeypatch.setattr(settings, "usage_enforce", True)
-    _spend(sess, "casi@uach.mx", 800_000)  # 920,000 with the cushion: 8% left
+    _spend(sess, "casi@uach.mx", 1_100_000)  # 1,403,600 with tax and margin: 6% left
     assert met.credit(sess, "casi@uach.mx")["state"] == "low"
     assert met.check(sess, "casi@uach.mx") == (True, "")
     _spend(sess, "casi@uach.mx", 100_000)
     assert met.credit(sess, "casi@uach.mx")["state"] == "empty"
     assert met.check(sess, "casi@uach.mx") == (False, "credit_used_up")
-
-
-def test_the_owner_has_a_larger_credit_but_is_not_unlimited(sess, monkeypatch):
-    monkeypatch.setattr(settings, "usage_enforce", True)
-    _spend(sess, "owner@uach.mx", 2_000_000)
-    assert met.check(sess, "owner@uach.mx", is_admin=True) == (True, "")
-    _spend(sess, "owner@uach.mx", 7_000_000)
-    assert met.check(sess, "owner@uach.mx", is_admin=True) == (False, "credit_used_up")
 
 
 def test_enforcement_can_be_switched_off(sess, monkeypatch):
@@ -200,30 +187,16 @@ def test_enforcement_can_be_switched_off(sess, monkeypatch):
     assert met.check(sess, "gastador@uach.mx") == (True, "")
 
 
-def test_every_ai_path_meets_the_credit_through_the_daily_budget(sess, monkeypatch):
+def test_the_month_is_a_professors_only_limit(sess, monkeypatch):
     from musai.ai import budget
+    from musai.ai.gemini import AiResult
 
     monkeypatch.setattr(settings, "usage_enforce", True)
+    budget.record(sess, "mucho@uach.mx", AiResult(ok=True, calls=50_000, tokens_in=90_000_000))  # no daily limit
+    assert budget.check(sess, "mucho@uach.mx") == (True, "")
     _spend(sess, "sin-credito@uach.mx", 2_000_000)
     assert budget.check(sess, "sin-credito@uach.mx") == (False, "credit_used_up")
-
-
-# ── the breakdown ─────────────────────────────────────────────────────────────
-def test_the_breakdown_names_the_dearest_action_first(sess):
-    met.record(sess, "prof@uach.mx", "assistant", tokens_in=1000, tokens_out=100)
-    met.record(sess, "prof@uach.mx", "course_restore", seconds=900.0)
-    sess.commit()
-    rows = met.breakdown(sess, "prof@uach.mx")
-    assert rows[0]["kind"] == "course_restore"
-    assert rows[0]["label"] == "Course restore"
-    assert sum(r["pct_of_total"] for r in rows) == pytest.approx(100.0, abs=0.2)
-
-
-def test_the_breakdown_is_scoped_to_one_professor(sess):
-    met.record(sess, "ana@uach.mx", "course_restore", seconds=900.0)
-    met.record(sess, "beto@uach.mx", "assistant", tokens_in=1000, tokens_out=100)
-    sess.commit()
-    assert [r["kind"] for r in met.breakdown(sess, "beto@uach.mx")] == ["assistant"]
+    assert budget.usage_today(sess, "sin-credito@uach.mx").blocked == 1
 
 
 def test_an_unknown_kind_still_records_rather_than_crashing(sess):
@@ -231,9 +204,7 @@ def test_an_unknown_kind_still_records_rather_than_crashing(sess):
     row is the one outcome that is worse than an ugly label."""
     met.record(sess, "prof@uach.mx", "some_new_thing", seconds=5.0)
     sess.commit()
-    rows = met.breakdown(sess, "prof@uach.mx")
-    assert rows[0]["kind"] == "some_new_thing"
-    assert rows[0]["label"] == "Some New Thing"
+    assert [row["label"] for row in met.owner_usage_report(sess)["workflows"]] == ["Some New Thing"]
 
 
 def test_a_metering_failure_never_reaches_the_caller(monkeypatch):
@@ -242,32 +213,6 @@ def test_a_metering_failure_never_reaches_the_caller(monkeypatch):
     monkeypatch.setattr(met, "record",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("ledger down")))
     met.record_safely("prof@uach.mx", "course_restore", seconds=900.0)  # must not raise
-
-
-# ── the typical-cost table on screen ──────────────────────────────────────────
-def test_the_typical_table_tells_a_professor_what_a_restore_costs_them():
-    rows = {r["label"]: r for r in met.typical_costs()}
-    restore = rows["Course restore"]
-    assert 5 <= restore["pct"] <= 25, "a restore should read as a real slice of the month"
-    assert restore["per_allowance"] and restore["per_allowance"] < 30
-
-    browsing = rows["Opening any page"]
-    assert browsing["per_allowance"] > 10_000, "browsing must read as free"
-
-
-def test_the_rate_card_shows_its_working():
-    card = met.rate_card()
-    assert card["model"] == settings.gemini_model
-    assert card["gemini_in_per_mtok"] > 0 and card["gemini_out_per_mtok"] > 0
-    assert card["usd_per_million_cu"] == pytest.approx(0.60)
-    assert card["enforced"] is settings.usage_enforce
-
-
-def test_every_metered_kind_has_a_human_label():
-    """A raw table name in front of a professor is a bug report waiting to happen."""
-    for kind, (label, blurb) in met.KINDS.items():
-        assert label and not label.islower(), kind
-        assert blurb.endswith("."), kind
 
 
 # ── the Usage tab, end to end ─────────────────────────────────────────────────
@@ -287,7 +232,7 @@ def test_the_usage_tab_shows_a_share_of_usage_without_amounts(client):
     r = client.get("/settings?tab=usage")
     assert r.status_code == 200
     assert "Running it has real costs (hosting, database and AI)" in r.text
-    assert "of your usage available" in r.text
+    assert "of this month’s usage available" in r.text and "It starts again at 100% on" in r.text
     assert "$" not in r.text.split("Your usage", 1)[1].split("</section>", 1)[0]
     assert settings.gemini_model not in r.text
     assert "Production database estimate" not in r.text
@@ -315,10 +260,13 @@ def test_owner_usage_periods_preserve_receipt_prices_and_hide_unmatched_actor_id
     assert current["total"]["minutes"] == pytest.approx(73 / 60)
     recent_usd = (recent.micro_usd + other.micro_usd) / met.MICRO
     assert current["total"]["combined_usd"] == pytest.approx(recent_usd)
-    assert current["total"]["buffered_usd"] == pytest.approx(recent_usd * 1.15, abs=1e-6)
+    assert current["total"]["buffered_usd"] == pytest.approx(recent_usd * 1.16 * 1.10, abs=1e-6)
     assert current["total"]["gemini_usd"] > 0
     assert "legacy-actor-identifier" not in repr(current)
     assert any(row["email"] == email for row in current["professors"])
+
+    month = met.owner_usage_report(sess, today=today, month=True)
+    assert (month["start"], month["window"], month["total"]["actions"]) == (date(2026, 11, 22), "month", 1)
 
     lifetime = met.owner_usage_report(sess, today=today, lifetime=True)
     assert lifetime["total"]["actions"] == 3
@@ -359,7 +307,7 @@ def test_usage_report_requires_the_direct_owner_and_admin_password(client, sign_
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
     assert "Pilot usage" in response.text
-    assert "Last 30 days" in response.text
+    assert "Last 30 days" in response.text and "This month" in response.text
     assert "Lifetime" in response.text
     assert participant in response.text
     assert "5,000" in response.text
@@ -400,8 +348,8 @@ def test_low_credit_warns_on_every_page_and_empty_credit_says_ai_is_paused(clien
     monkeypatch.setattr(settings, "usage_enforce", True)
     sign_in(client, email="banner@uach.mx")
     with Session(engine) as s:
-        _spend(s, "banner@uach.mx", 800_000)
-    assert "Finish and save your work" in client.get("/settings?tab=language").text
+        _spend(s, "banner@uach.mx", 1_100_000)
+    assert "When it runs out, AI features pause until" in client.get("/settings?tab=language").text
     with Session(engine) as s:
         _spend(s, "banner@uach.mx", 200_000)
     page = client.get("/settings?tab=language").text

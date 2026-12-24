@@ -88,11 +88,12 @@ _DONE = {"approve", "decline", "ban", "unban", "granted", "scheduled_on", "sched
 
 
 def _people(sess, *, q: str, status: str, sort: str, order: str):
-    """Every professor with their access and usage, for the People tab. Three queries total."""
+    """Every professor with their access and this month's usage, for the People tab."""
+    first, _ = metering.usage_month()
     spent = dict(sess.exec(select(UsageEvent.actor, func.sum(UsageEvent.micro_usd))
-                           .group_by(UsageEvent.actor)).all())
+                           .where(UsageEvent.day >= first).group_by(UsageEvent.actor)).all())
     granted = dict(sess.exec(select(UsageGrant.actor, func.sum(UsageGrant.micro_usd))
-                             .group_by(UsageGrant.actor)).all())
+                             .where(UsageGrant.created_at >= day_start(first)).group_by(UsageGrant.actor)).all())
     needle = q.strip().lower()
     computers = {}
     for device in sess.exec(select(DesktopDevice).where(DesktopDevice.revoked_at.is_(None),
@@ -106,13 +107,12 @@ def _people(sess, *, q: str, status: str, sort: str, order: str):
             continue
         if needle and needle not in (prof.full_name or "").lower() and needle not in prof.email:
             continue
-        given = metering.credit_micro_usd(bool(prof.is_admin)) + int(granted.get(prof.email) or 0)
-        used = metering.with_cushion(int(spent.get(prof.email) or 0))
-        left = max(0, given - used)
+        usage = metering.left_of(settings.usage_monthly_micro_usd + int(granted.get(prof.email) or 0),
+                                 int(spent.get(prof.email) or 0))
         rows.append({"id": prof.id, "name": prof.full_name or prof.email.split("@")[0],
                      "email": prof.email, "status": state, "owner": access.is_owner(prof.email),
-                     "given": given / 1e6, "used": used / 1e6, "left": left / 1e6,
-                     "pct_left": (100 * left) // given if given else 0,
+                     "given": usage["grant_micro_usd"] / 1e6, "used": usage["used_micro_usd"] / 1e6,
+                     "left": usage["left_micro_usd"] / 1e6, "pct_left": usage["pct_left"],
                      "computers": len(computers.get(prof.id, ())),
                      "version": computers[prof.id][-1].app_version if prof.id in computers else "",
                      "last_seen": computers[prof.id][-1].last_seen_at if prof.id in computers else prof.last_seen_at})
@@ -129,7 +129,7 @@ def _requests(sess):
 
 
 @router.get("")
-def panel(request: Request, usage_window: str = "30", professor: str = "",
+def panel(request: Request, usage_window: str = "month", professor: str = "",
           start: str = "", end: str = "", tab: str = "usage", q: str = "", status: str = "",
           sort: str = "name", order: str = "asc", done: str = "",
           db_hours: UsageQuantity = Decimal(0), db_data: UsageQuantity = Decimal(0),
@@ -159,20 +159,21 @@ def panel(request: Request, usage_window: str = "30", professor: str = "",
             return _page(request, scheduled=scheduled_work.status(sess), switches=switches.read(sess), **shared)
         if tab == "people":
             return _page(request, people=_people(sess, q=q, status=status, sort=sort, order=order),
+                         usage_month=metering.usage_month(), tax_pct=metering.TAX_PCT, margin_pct=metering.MARGIN_PCT,
                          q=q, status=status, sort=sort if sort in _SORTS else "name",
                          order="desc" if order == "desc" else "asc", **shared)
         professors = sess.exec(select(Professor).order_by(Professor.full_name, Professor.email)).all()
         if professor and professor not in {p.email for p in professors}:
             raise HTTPException(400, "Choose a professor from the list.")
-        report = metering.owner_usage_report(sess, lifetime=usage_window == "lifetime",
+        report = metering.owner_usage_report(sess, lifetime=usage_window == "lifetime", month=usage_window == "month",
                                              professor=professor, start_date=start, end_date=end)
         workflows = _jobs(sess, report, professor)
         params = {"professor": professor} if professor else {}
         return _page(request, **shared, owner_usage=report, workflow_outcomes=workflows, professors=professors,
                      postgres=metering.postgres_estimate(db_hours, db_data, db_recovery, db_backups),
                      selected_professor=professor, start=start, end=end,
-                     report_urls={name: "/admin?" + urlencode({**params, "usage_window": window})
-                                  for name, window in (("short", "30"), ("lifetime", "lifetime"))})
+                     report_urls={window: "/admin?" + urlencode({**params, "usage_window": window})
+                                  for window in ("month", "30", "lifetime")})
 
 
 def _diagnostic_window(start, end):

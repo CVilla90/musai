@@ -26,7 +26,7 @@
 
 <section class="card-flat account-panel">
   <h2 class="text-2xl font-semibold mb-1">{{ t("People") }}</h2>
-  <p class="text-sm text-muted mb-4">{{ t("Usage includes the 15% safety cushion. Every change is recorded with your name and the date.") }}</p>
+  <p class="text-sm text-muted mb-4">{{ t("Usage of this month, with {tax}% tax and a {margin}% margin. It starts again on {day}. Every change is recorded with your name and the date.", tax=tax_pct, margin=margin_pct, day=day_name(usage_month[1])) }}</p>
   {% if people %}
   <div class="account-data">
     <table class="account-people w-full text-sm tabular-nums">
@@ -57,7 +57,7 @@
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <h3 id="grant-title-{{ person.id }}">{{ t("Add usage for {name}?", name=person.name) }}</h3>
                 <p class="account-hint mb-3">{{ person.email }}</p>
-                <p class="text-sm text-muted mb-3">{{ t("They have {pct}% available now. The amount is added once and recorded.", pct=person.pct_left) }}</p>
+                <p class="text-sm text-muted mb-3">{{ t("They have {pct}% available now. What you add counts until {day}, and it is recorded.", pct=person.pct_left, day=day_name(usage_month[1])) }}</p>
                 <label class="text-sm">{{ t("Amount") }}
                   <select name="amount" class="block mt-1 mb-4 rounded border border-line p-2 bg-paper">
                     {% for micro, usd in grant_choices %}

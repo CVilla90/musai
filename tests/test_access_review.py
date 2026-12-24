@@ -138,7 +138,7 @@ def test_added_usage_raises_what_is_available_and_only_listed_amounts_are_accept
         prof = Professor(email=email, access=access.APPROVED)
         sess.add(prof)
         metering.record(sess, email, "course_backup", requests=0,
-                        seconds=(1.0 / metering.USD_PER_SECOND))
+                        seconds=(1.5 / metering.USD_PER_SECOND))
         sess.commit()
         assert metering.credit(sess, email)["state"] == "empty"
         with pytest.raises(ValueError):
@@ -146,7 +146,7 @@ def test_added_usage_raises_what_is_available_and_only_listed_amounts_are_accept
         access.grant(sess, prof, 1_000_000, actor=OWNER)
         sess.commit()
         after = metering.credit(sess, email)
-        assert after["grant_micro_usd"] == 2_000_000 and after["state"] == "ok"
+        assert after["grant_micro_usd"] == 2_500_000 and after["state"] == "ok"
         assert sess.exec(select(AuditLog).where(AuditLog.action == "usage.granted",
                                                 AuditLog.target == f"professor:{prof.id}")).one().dry_run is False
 

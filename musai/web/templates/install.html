@@ -28,11 +28,7 @@
 <article aria-labelledby="guide-title">
   <h1 id="guide-title">{{ t("Install MUS+AI") }}</h1>
   <div class="signin">
-    {% set download_address = desktop_download() %}{% if download_address %}
-    <a class="gbtn gbtn-plain" href="{{ download_address }}">{{ t("Download for Windows") }}</a>
-    {% else %}
-    <span class="gbtn" aria-disabled="true">{{ t("Coming soon for Windows") }}</span>
-    {% endif %}
+    <a class="gbtn gbtn-plain" href="/download" rel="nofollow">{{ t("Download for Windows") }}</a>
   </div>
   <ol>
     <li><h3>{{ t("Download the installer") }}</h3>

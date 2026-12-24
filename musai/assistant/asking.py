@@ -18,8 +18,6 @@ def ask(*, professor, lang: str, system: str, profile, schema: dict, contents: s
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine) as sess:
         allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
     if not allowed:
         return None, agent.refused(why, lang)

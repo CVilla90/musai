@@ -75,7 +75,7 @@ def _checked(body: bytes) -> bytes:
 
 
 def _credit(sess: Session, email: str) -> dict[str, str]:
-    left = metering.credit(sess, email, is_admin=access.is_owner(email))
+    left = metering.credit(sess, email)
     return {"X-MUSAI-Credit": f"{left['state']}:{left['pct_left']}:{left['grant_micro_usd']}"}
 
 
@@ -94,8 +94,7 @@ def _enter(request: Request, model: str) -> str:
             raise Refused(403, refusals.mark("paused"))
         if switches.too_old(device.app_version, told["minimum"]):
             raise Refused(403, refusals.mark("outdated"))
-        allowed, reason = budget.check(sess, email, is_admin=access.is_owner(email),
-                                       max_requests=settings.ai_daily_relay_calls)
+        allowed, reason = budget.check(sess, email)
         sess.commit()
         if not allowed:
             raise Refused(429, refusals.mark(reason), _credit(sess, email))
@@ -118,9 +117,11 @@ def _leave(email: str) -> None:
 def _book(email: str, kind: str, result, *, status: int, seconds: float) -> dict[str, str]:
     """The answer is already paid for, so nothing here may lose it: without it the app would ask, and pay, again.
     The receipt goes first and by itself. Returns the credit left, or nothing when it can't be read."""
+    awake = metering.database_seconds(seconds)
+
     def receipt(sess):
         detail = "ok" if result.ok else f"error:{status}" + (" estimated" if result.tokens_in else "")
-        metering.record(sess, email, kind, detail=detail, seconds=seconds,
+        metering.record(sess, email, kind, detail=detail, seconds=seconds, database=awake,
                         tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
 
     for write in (receipt, lambda sess: budget.record(sess, email, result)):

@@ -1,7 +1,7 @@
 """How long the cloud keeps what it records (the owner's decision, December 18, 2026).
 
 Detailed usage and the daily counts of use stay 6 months, and error reports 90 days. Before old usage goes, two totals are kept: one plain
-row per account, because the pilot credit is the sum of its usage and deleting would give credit back, and
+row per account, so Admin's lifetime totals stay right, and
 monthly totals by kind with no professor in them, so semesters can still be compared.
 
 Only the cloud does this: a professor's own computer keeps its own records.

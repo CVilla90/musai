@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from musai.config import settings
 from musai.desktop import keys, updates
 from musai import switches
+from musai.semesters import today_local
 from musai.version import VERSION
 
 GRACE = 7 * 24 * 3600
@@ -178,6 +179,7 @@ def heard(answer) -> None:
     saved = _read()
     if saved and len(told) == 3 and told[1].isdecimal() and told[2].isdecimal():
         saved["credit"] = [told[0], int(told[1]), int(told[2])]  # written down at the next check-in
+        saved["credit_day"] = today_local().isoformat()
     if answer.status_code in (401, 403):
         check_soon()
 
@@ -207,14 +209,20 @@ def _due(every: float) -> bool:
 
 
 def credit() -> dict:
-    state, pct, grant = (_read() or {}).get("credit") or ("ok", 100, 0)
+    """What the cloud last said. A new usage month since then starts full, before the cloud says so."""
+    from musai.metering import usage_month
+
+    saved = _read() or {}
+    state, pct, grant = saved.get("credit") or ("ok", 100, 0)
+    if saved.get("credit_day", "") < usage_month()[0].isoformat():
+        state, pct = "ok", 100
     return {"state": state, "pct_left": pct, "grant_micro_usd": grant}
 
 
 def _accept(answer: dict, key: str, *, since: int | None = None) -> None:
     """`since`: when this sign-in happened. What this computer did before is not its to report."""
     _keep({"key": key, "checked": time.time(), "access": answer["access"],
-           "credit": answer.get("credit"), "since": since or (_read() or {}).get("since"),
+           "credit": answer.get("credit"), "credit_day": today_local().isoformat(), "since": since or (_read() or {}).get("since"),
            **{name: answer.get(name) for name in ("off", "minimum", "release", "owner", "read")}, "email": answer["email"],
            "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
 

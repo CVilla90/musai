@@ -761,7 +761,6 @@ CATALOGUE: dict[str, str] = {
         "MUS+AI se detuvo: esta sección tiene contenido que MUS+AI no escribió. Confirma que quieres reemplazarlo (hay una copia en {value}).",
     "The SEGA save needs review.": "El guardado en SEGA necesita revisión.",
     "Earlier usage": "Uso anterior",
-    "Everything older than six months, kept as one total.": "Todo lo de hace más de seis meses, guardado como un solo total.",
     "Page not found": "Página no encontrada",
     "Something needs your attention": "Algo necesita tu atención",
     "Go back": "Volver",
@@ -851,29 +850,13 @@ CATALOGUE: dict[str, str] = {
 
     # ── metered kinds (`musai/metering.py::KINDS`, rendered by settings.html ▸ Usage) ─────
     "Assistant question": "Pregunta al asistente",
-    "A question to the AI assistant over your gradebook.":
-        "Una pregunta al asistente de IA sobre tu libro de calificaciones.",
     "Content composed": "Contenido redactado",
-    "AI-composed HTML for a course block.":
-        "HTML redactado por IA para un bloque del curso.",
     "Content published": "Contenido publicado",
-    "Writing composed content into a Moodle course.":
-        "Escribir el contenido redactado dentro de un curso de Moodle.",
     "Student assistant": "Asistente para alumnos",
-    "A student's WhatsApp question answered by SUSAI.":
-        "Una pregunta de un alumno por WhatsApp respondida por SUSAI.",
     "Course mapping": "Mapeo de cursos",
-    "Reading your course list from Moodle.":
-        "Leer tu lista de cursos desde Moodle.",
     "Course backup": "Respaldo del curso",
-    "Downloading a course archive from Moodle.":
-        "Descargar el archivo de un curso desde Moodle.",
     "Course restore": "Restauración del curso",
-    "Restoring an archive into a course — the big one.":
-        "Restaurar un archivo dentro de un curso — la operación grande.",
     "Password test": "Prueba de contraseña",
-    "Signing in once to check a stored password.":
-        "Iniciar sesión una vez para comprobar una contraseña guardada.",
     "Messages sent": "Mensajes enviados",
     "To compare these grades with the current SEGA roster, run":
         "Para comparar estas calificaciones con la lista actual de SEGA, ejecuta",
@@ -886,16 +869,6 @@ CATALOGUE: dict[str, str] = {
         'Sin uso disponible',
     'Your MUS+AI usage':
         'Tu uso de MUS+AI',
-    'You have {pct}% of your MUS+AI usage available. Finish and save your work; AI features will pause when it runs out.':
-        'Tienes {pct}% de tu uso de MUS+AI disponible. Termina y guarda tu trabajo; las funciones de IA se pausarán cuando se agote.',
-    'You have no MUS+AI usage available. AI features are paused; everything else keeps working.':
-        'Ya no tienes uso disponible en MUS+AI. Las funciones de IA están en pausa; todo lo demás sigue funcionando.',
-    'You have no MUS+AI usage available, so AI features are paused. Everything else keeps working.':
-        'Ya no tienes uso disponible en MUS+AI, así que las funciones de IA están en pausa. Todo lo demás sigue funcionando.',
-    '{pct}% of your usage available':
-        'Tienes {pct}% de tu uso disponible',
-    'Your pilot usage is a one-time allowance to try MUS+AI.':
-        'Tu uso del piloto es una asignación única para probar MUS+AI.',
     'AI features are paused':
         'Las funciones de IA están en pausa',
     'Save your work':
@@ -948,8 +921,6 @@ CATALOGUE: dict[str, str] = {
         'Estado',
     'Everyone':
         'Todos',
-    'Usage includes the 15% safety cushion. Every change is recorded with your name and the date.':
-        'El uso incluye el colchón de seguridad del 15%. Cada cambio queda registrado con tu nombre y la fecha.',
     'Given':
         'Otorgado',
     'Used':
@@ -960,8 +931,6 @@ CATALOGUE: dict[str, str] = {
         'Agregar uso',
     'Add usage for {name}?':
         '¿Agregar uso para {name}?',
-    'They have {pct}% available now. The amount is added once and recorded.':
-        'Ahora tiene {pct}% disponible. La cantidad se agrega una sola vez y queda registrada.',
     'Amount':
         'Cantidad',
     'Confirm':
@@ -1002,10 +971,6 @@ CATALOGUE: dict[str, str] = {
     "{n} professors with recorded usage": "{n} docentes con uso registrado",
     "Last 30 days": "Últimos 30 días",
     "Lifetime": "Todo el historial",
-    "Recorded subtotal {subtotal} · planning estimate {estimate} with a {pct}% buffer":
-        "Subtotal registrado {subtotal} · estimación presupuestaria {estimate} con un margen del {pct}%",
-    "Provider costs are estimated from recorded activity. Check Gemini and Replit billing for actual charges and shared fees.":
-        "Los costos se estiman a partir de la actividad registrada. Consulta la facturación de Gemini y Replit para conocer los cargos reales y los costos compartidos.",
     "Professor": "Docente",
     "Workflow": "Flujo de trabajo",
     "Actions": "Acciones",
@@ -1014,15 +979,9 @@ CATALOGUE: dict[str, str] = {
     "Job minutes": "Minutos de procesamiento",
     "Replit estimate": "Estimación de Replit",
     "Gemini estimate": "Estimación de Gemini",
-    "With buffer": "Con margen",
     "Other metered usage": "Otro uso registrado",
     "Pilot total": "Total del piloto",
     "No usage recorded in this period.": "No hay uso registrado en este periodo.",
-    "Sending a message to a group's students.":
-        "Enviar un mensaje a los alumnos de un grupo.",
-    "Opening any page": "Abrir cualquier página",
-    "free in practice": "gratis en la práctica",
-    "~15 min on Moodle's side": "~15 min del lado de Moodle",
 
     # ── the assistant's own messages (`musai/assistant/agent.py::_MESSAGES`) ─────────────
     # 🔴 Every one of these appears INSTEAD of an answer. They name what is wrong and what
@@ -1055,11 +1014,6 @@ CATALOGUE: dict[str, str] = {
     "will not help — check that the data is imported.":
         "Saqué los datos pero no pude resumirlos. La consulta en crudo está arriba; "
         "reformular la pregunta normalmente no ayuda — revisa que los datos estén importados.",
-    "Today's AI token budget for this account is used up. It resets tomorrow.":
-        "El presupuesto de tokens de IA de hoy para esta cuenta se acabó. Se reinicia mañana.",
-    "Today's AI request budget for this account is used up. It resets tomorrow.":
-        "El presupuesto de peticiones de IA de hoy para esta cuenta se acabó. Se reinicia "
-        "mañana.",
     "Assistant error: {reason}": "Error del asistente: {reason}",
 
     # ── the landing page ─────────────────────────────────────────────────────────────────
@@ -3054,7 +3008,6 @@ CATALOGUE: dict[str, str] = {
     "UACH · For professors": "UACH · Para docentes",
     "Plan lessons, update Moodle and prepare grades for SEGA from your own computer. You review every change.": "Planea clases, actualiza Moodle y prepara calificaciones para SEGA desde tu propia computadora. Tú revisas cada cambio.",
     "Download for Windows": "Descargar para Windows",
-    "Coming soon for Windows": "Muy pronto para Windows",
     "Windows 10 or 11. You sign in inside the app with your <b>@{domain}</b> account.": "Windows 10 u 11. Inicias sesión dentro de la app con tu cuenta <b>@{domain}</b>.",
     "The sign-in took too long. Try again.": "El inicio de sesión tardó demasiado. Inténtalo otra vez.",
     "MUS+AI's server didn't answer. Check your internet connection and try again.": "El servidor de MUS+AI no respondió. Revisa tu conexión a internet e inténtalo otra vez.",
@@ -4043,7 +3996,6 @@ CATALOGUE: dict[str, str] = {
     "AI is off": "La IA está apagada",
     "AI is paused": "La IA está en pausa",
     "AI needs an update": "La IA necesita una actualización",
-    "AI used up for today": "IA agotada por hoy",
     "Actions that work without AI": "Acciones que funcionan sin IA",
     "At": "A las",
     "Back up the course": "Respaldar el curso",
@@ -4120,4 +4072,17 @@ CATALOGUE: dict[str, str] = {
     "Day": "Día",
     "Now": "Ahora",
     "On another day": "Otro día",
+    "App check-ins": "Consultas de la app",
+    "You used all your MUS+AI usage for this month, so AI features are paused until the 22nd. Everything else keeps working.": "Ya usaste todo tu uso de MUS+AI de este mes, así que las funciones de IA están en pausa hasta el día 22. Todo lo demás sigue funcionando.",
+    "You used all your MUS+AI usage for this month. AI features are paused until {day}; everything else keeps working.": "Ya usaste todo tu uso de MUS+AI de este mes. Las funciones de IA están en pausa hasta el {day}; todo lo demás sigue funcionando.",
+    "You have {pct}% of this month’s MUS+AI usage available. When it runs out, AI features pause until {day}.": "Tienes {pct}% de tu uso de MUS+AI de este mes disponible. Cuando se agote, las funciones de IA se pausan hasta el {day}.",
+    "{pct}% of this month’s usage available": "Tienes {pct}% de tu uso de este mes disponible",
+    "It starts again at 100% on {day}.": "Vuelve al 100% el {day}.",
+    "Usage of this month, with {tax}% tax and a {margin}% margin. It starts again on {day}. Every change is recorded with your name and the date.": "Uso de este mes, con {tax}% de impuestos y un margen del {margin}%. Vuelve a empezar el {day}. Cada cambio queda registrado con tu nombre y la fecha.",
+    "They have {pct}% available now. What you add counts until {day}, and it is recorded.": "Ahora tiene {pct}% disponible. Lo que agregues cuenta hasta el {day} y queda registrado.",
+    "Estimated cost {estimate}: {subtotal} recorded, plus {tax}% tax and a {margin}% margin": "Costo estimado {estimate}: {subtotal} registrados, más {tax}% de impuestos y un margen del {margin}%",
+    "It counts the AI, the server and the time the database is awake. Replit’s fixed fee, about $2 a month, is not included.": "Cuenta la IA, el servidor y el tiempo que la base de datos está activa. No incluye la cuota fija de Replit, de unos $2 al mes.",
+    "With tax and margin": "Con impuestos y margen",
+    "MUS+AI can't be downloaded yet.": "MUS+AI todavía no se puede descargar.",
+    "This month": "Este mes",
 }

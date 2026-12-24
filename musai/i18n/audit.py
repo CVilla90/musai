@@ -229,12 +229,7 @@ def python_strings() -> set[str]:
     out |= {label for labels in hub.CHOICE_LABELS.values() for label in labels.values()}
     # settings.html ▸ Passwords — what each stored credential is used for.
     out |= {info["why"] for info in professors.SYSTEM_INFO.values()}
-    # settings.html ▸ Usage — the metered-kind names and their one-line explanations, plus the
-    # notes on the "what things cost" table.
-    for label, blurb in metering.KINDS.values():
-        out |= {label, blurb}
-    out |= {name for name, _kw, _note in metering.TYPICAL if name not in metering.KINDS}
-    out |= {note for _n, _kw, note in metering.TYPICAL if note}
+    out |= set(metering.KINDS.values())  # Admin, Usage
     # assistant_reply.html — every way the assistant can decline to answer. 🔴 A refusal that
     # stays English on a Spanish page is the one message a professor most needs to understand.
     out |= set(agent._MESSAGES.values())

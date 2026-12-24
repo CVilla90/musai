@@ -254,8 +254,6 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine) as sess:
         allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
     if not allowed:
         return agent.refused(why, lang)

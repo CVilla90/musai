@@ -277,14 +277,14 @@
     {% set credit_state = usage_meter(request) %}
     {% if credit_state and credit_state.enforced and credit_state.state in ('low', 'empty') %}
     <div class="credit-banner credit-banner-{{ credit_state.state }}" role="status">
-      {% if credit_state.state == 'empty' %}{{ t("You have no MUS+AI usage available. AI features are paused; everything else keeps working.") }}
-      {% else %}{{ t("You have {pct}% of your MUS+AI usage available. Finish and save your work; AI features will pause when it runs out.", pct=credit_state.pct_left) }}{% endif %}
+      {% if credit_state.state == 'empty' %}{{ t("You used all your MUS+AI usage for this month. AI features are paused until {day}; everything else keeps working.", day=day_name(credit_state.resets)) }}
+      {% else %}{{ t("You have {pct}% of this month’s MUS+AI usage available. When it runs out, AI features pause until {day}.", pct=credit_state.pct_left, day=day_name(credit_state.resets)) }}{% endif %}
     </div>
-    {# The same warning once as a real pop-up, per state and per amount given, so adding usage
+    {# The same warning once as a real pop-up, per month, state and amount given, so adding usage
        and running low again warns again. #}
-    <dialog id="usage-popup" class="musai-dialog" data-key="musai-usage-popup:{{ credit_state.state }}:{{ credit_state.grant_micro_usd }}">
+    <dialog id="usage-popup" class="musai-dialog" data-key="musai-usage-popup:{{ credit_state.resets }}:{{ credit_state.state }}:{{ credit_state.grant_micro_usd }}">
       <h2 class="font-serif text-xl font-semibold mb-2">{% if credit_state.state == 'empty' %}{{ t("AI features are paused") }}{% else %}{{ t("Save your work") }}{% endif %}</h2>
-      <p class="text-sm mb-4">{% if credit_state.state == 'empty' %}{{ t("You have no MUS+AI usage available. AI features are paused; everything else keeps working.") }}{% else %}{{ t("You have {pct}% of your MUS+AI usage available. Finish and save your work; AI features will pause when it runs out.", pct=credit_state.pct_left) }}{% endif %}</p>
+      <p class="text-sm mb-4">{% if credit_state.state == 'empty' %}{{ t("You used all your MUS+AI usage for this month. AI features are paused until {day}; everything else keeps working.", day=day_name(credit_state.resets)) }}{% else %}{{ t("You have {pct}% of this month’s MUS+AI usage available. When it runs out, AI features pause until {day}.", pct=credit_state.pct_left, day=day_name(credit_state.resets)) }}{% endif %}</p>
       <form method="dialog" class="flex justify-end"><button class="btn btn-accent">{{ t("Got it") }}</button></form>
     </dialog>
     <script>

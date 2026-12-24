@@ -71,12 +71,12 @@ def test_only_the_open_page_can_ask(chat):
     assert chat(recording(), csrf="x").status_code == 403 and not chat.heard
 
 
-def test_the_daily_limit_and_a_failed_answer_say_so(chat, monkeypatch):
+def test_no_usage_left_and_a_failed_answer_say_so(chat, monkeypatch):
     monkeypatch.setattr(dictation.gemini, "generate", lambda **_: gemini.AiResult(ok=False, reason="error", calls=1))
     assert (chat(recording()).status_code, chat(recording()).json()["error"]) == (502, dictation.FAILED)
     monkeypatch.setattr(dictation.gemini, "generate", lambda **_: gemini.AiResult(ok=True, text='{"text": ""}', calls=1))
     assert chat(recording()).json()["error"] == dictation.NOTHING
-    monkeypatch.setattr(routes_content.budget, "check", lambda *_, **__: (False, "daily_requests"))
+    monkeypatch.setattr(routes_content.budget, "check", lambda *_, **__: (False, "credit_used_up"))
     assert chat(recording()).status_code == 429
 
 

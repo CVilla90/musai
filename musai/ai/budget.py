@@ -1,16 +1,12 @@
-"""Daily AI spend budgets, per actor.
+"""Whether an AI request may be made, and the count of what each one used.
 
-Two tiers, and the admin tier is a ceiling too — not an exemption. The scenario this exists
-for is not only "another professor hammers the assistant"; it is equally "a faulty tool sends
-The owner's own session into a loop at 3am". Both are capped, just at different heights.
+A professor has one limit: the month's usage (`musai.metering`). SUSAI's phone numbers have a daily limit of
+tokens and requests instead, and the owner's number has one too, because a faulty tool can loop there as well.
 
-Enforcement is deliberately BEFORE the call (`check`) and accounting AFTER (`record`), so a
-single very expensive request can overshoot its cap once but never twice. That's the honest
-trade: we cannot know a request's cost until it has run.
+`check` comes before the call and `record` after it, so one very expensive request can pass its limit once, never
+twice: nobody knows what a request costs until it has run.
 
-`actor` is a namespaced key so the same ledger serves every surface:
-    web:carlos          the cockpit assistant
-    wa:526140000000     a WhatsApp sender
+`actor` says whose it is: a professor's email, or `wa:526140000000` for a WhatsApp sender.
 """
 
 from datetime import date, datetime
@@ -20,14 +16,13 @@ from sqlalchemy import update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlmodel import Session, select
 
-from musai.ai.gemini import prices_for
 from musai.config import settings
 from musai.models import AiUsage
 from musai.semesters import today_local
 
 
 class Budget:
-    """Resolved caps for one actor."""
+    """The daily limits of one phone number."""
 
     def __init__(self, is_admin: bool):
         self.is_admin = is_admin
@@ -65,33 +60,23 @@ def used_up(sess: Session, actor: str, *, is_admin: bool = False) -> str:
     """Why `check` would refuse now, or "". Only looks: a page that says so is not a request that was refused."""
     from musai import metering
 
+    if "@" in actor:
+        return metering.check(sess, actor)[1]
     budget = Budget(is_admin)
     row = sess.exec(select(AiUsage).where(AiUsage.actor == actor, AiUsage.day == today_local())).first()
-    if (row.requests if row else 0) >= budget.max_requests:
+    if row and row.requests >= budget.max_requests:
         return "daily_requests"
-    if (row.tokens_in + row.tokens_out if row else 0) >= budget.max_tokens:
+    if row and row.tokens_in + row.tokens_out >= budget.max_tokens:
         return "daily_tokens"
-    return metering.check(sess, actor, is_admin=is_admin)[1]
+    return ""
 
 
-def check(sess: Session, actor: str, *, is_admin: bool = False, max_requests: int = 0) -> tuple[bool, str]:
-    """(allowed, reason). Call BEFORE spending. Records a block when it refuses."""
-    budget = Budget(is_admin)
-    row = _row(sess, actor)
-    if row.requests >= (max_requests or budget.max_requests):
-        _add(sess, row, blocked=1)
-        return False, "daily_requests"
-    if (row.tokens_in + row.tokens_out) >= budget.max_tokens:
-        _add(sess, row, blocked=1)
-        return False, "daily_tokens"
-    # Every AI path calls this check, so the one-time pilot credit is enforced here too.
-    from musai import metering
-
-    allowed, reason = metering.check(sess, actor, is_admin=is_admin)
-    if not allowed:
-        _add(sess, row, blocked=1)
-        return False, reason
-    return True, ""
+def check(sess: Session, actor: str, *, is_admin: bool = False) -> tuple[bool, str]:
+    """(allowed, reason). Call BEFORE spending. Counts a refusal."""
+    reason = used_up(sess, actor, is_admin=is_admin)
+    if reason:
+        _add(sess, _row(sess, actor), blocked=1)
+    return not reason, reason
 
 
 def record(sess: Session, actor: str, result) -> AiUsage:
@@ -99,27 +84,3 @@ def record(sess: Session, actor: str, result) -> AiUsage:
     return _add(sess, _row(sess, actor), requests=max(1, getattr(result, "calls", 1)),
                 tokens_in=getattr(result, "tokens_in", 0), tokens_out=getattr(result, "tokens_out", 0),
                 errors=0 if getattr(result, "ok", False) else 1)
-
-
-def summary(sess: Session, actor: str, *, is_admin: bool = False) -> dict:
-    """Human-readable budget state, for the cockpit and for logs."""
-    budget = Budget(is_admin)
-    row = _row(sess, actor)
-    used = row.tokens_in + row.tokens_out
-    # Priced at the configured default model; a profile override would shift this slightly.
-    pin, pout = prices_for(settings.gemini_model)
-    usd = None
-    if pin > 0 or pout > 0:
-        usd = round((row.tokens_in / 1e6) * pin + (row.tokens_out / 1e6) * pout, 4)
-    return {
-        "actor": actor,
-        "day": str(row.day),
-        "requests": row.requests,
-        "requests_cap": budget.max_requests,
-        "tokens": used,
-        "tokens_cap": budget.max_tokens,
-        "tokens_pct": round(100 * used / budget.max_tokens, 1) if budget.max_tokens else 0.0,
-        "errors": row.errors,
-        "blocked": row.blocked,
-        "estimated_usd": usd,
-    }

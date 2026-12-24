@@ -671,8 +671,6 @@ def answer(*, professor, course, prompt: str, lang: str, conversation: list[dict
     actor, is_admin = professor.email, access.is_owner(professor.email)
     with Session(engine) as sess:
         allowed, why = bud.check(sess, actor, is_admin=is_admin)
-        if allowed:
-            allowed, why = metering.check(sess, actor, is_admin=is_admin)
         sess.commit()
         term = sess.get(Semester, course.semester_id) if course.semester_id else None
         mark = passing.mark(sess, course)

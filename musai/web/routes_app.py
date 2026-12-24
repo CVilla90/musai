@@ -113,7 +113,7 @@ class CheckIn(BaseModel):
 
 
 def _card(sess: Session, professor: Professor, device: DesktopDevice) -> dict:
-    left = metering.credit(sess, professor.email, is_admin=access.is_owner(professor.email))
+    left = metering.credit(sess, professor.email)
     return {"email": professor.email, "name": professor.full_name or "", "picture": professor.picture or "",
             "access": access.status_of(professor),
             "credit": [left["state"], left["pct_left"], left["grant_micro_usd"]],
@@ -191,6 +191,7 @@ def check_in(request: Request, body: CheckIn):
                 device.events_read = max(device.events_read, body.events_to)
         device.last_seen_at, device.app_version = datetime.utcnow(), body.version
         sess.add(device)
+        metering.record(sess, metering.SHARED, "check_in", database=metering.database_seconds())
         sess.commit()
         return _card(sess, professor, device)
 

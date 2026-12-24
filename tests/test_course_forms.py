@@ -44,7 +44,7 @@ def no_ai(monkeypatch):
     def off():
         monkeypatch.setattr(gemini, "generate", refuse)
         monkeypatch.setattr(routes_content.gemini, "generate", refuse)
-        monkeypatch.setattr(budget, "check", lambda *args, **kwargs: (False, "daily_requests"))
+        monkeypatch.setattr(budget, "check", lambda *args, **kwargs: (False, "credit_used_up"))
 
     return off
 
@@ -181,33 +181,33 @@ def test_a_form_takes_only_what_it_listed(asked, no_ai):  # noqa: F811
 def test_the_form_opens_and_the_top_right_says_why(asked, monkeypatch):  # noqa: F811
     client, course_id = asked["client"], asked["course"]
     page = f"/courses/{course_id}/workspace/content"
-    assert "data-chat-action=" in client.get(page).text and "AI used up" not in client.get(page).text and "data-ai-off-badge></span>" in client.get(page).text
-    for name in ("ai_daily_requests_user", "ai_daily_requests_admin"):
-        monkeypatch.setattr(settings, name, 0)
+    assert "data-chat-action=" in client.get(page).text and "No usage available" not in client.get(page).text and "data-ai-off-badge></span>" in client.get(page).text
+    monkeypatch.setattr(settings, "usage_enforce", True)
+    monkeypatch.setattr(settings, "usage_monthly_micro_usd", 0)
     client.post(f"/courses/{course_id}/content-assistant/propose",
                 data={"csrf": _csrf(course_id), "prompt": "Dale a Ana López dos días más en la tarea 3"})
     job = wait(OWNER, status="failed")
     result = job["result"]
-    assert (result["ok"], result["ai_off"], result["form"]) == (False, "daily_requests", "student-dates") and asked["sent"] == []
+    assert (result["ok"], result["ai_off"], result["form"]) == (False, "credit_used_up", "student-dates") and asked["sent"] == []
     assert use_counts.outcome("failed", result) is None and use_counts.strip(job, OWNER) is None
     shown = client.get(page + f"?proposal={job['id']}").text
     assert 'data-first="student-dates"' in shown and "You can do this without AI:" in shown and "template data-ai-off" in shown
     top = shown[shown.index("data-ai-off-badge>"):][:900]
-    assert "AI used up for today" in top and "chip-warning" in top
+    assert "No usage available" in top and "chip-empty" in top
     # The same request, with the form this time.
     done = send(client, course_id, "student-dates", student=asked["people"][0].matricula, activity="7", change="extra_days", count="2")
     assert done["result"]["ok"] and done["result"]["student_dates"]["rows"]
 
 
 def test_looking_is_not_a_refused_request(asked, monkeypatch):  # noqa: F811
-    for name in ("ai_daily_requests_user", "ai_daily_requests_admin"):
-        monkeypatch.setattr(settings, name, 0)
+    monkeypatch.setattr(settings, "usage_enforce", True)
+    monkeypatch.setattr(settings, "usage_monthly_micro_usd", 0)
     with Session(engine) as sess:
         def blocked():
             return [row.blocked for row in sess.exec(select(AiUsage).where(AiUsage.actor == OWNER))]
 
         before = blocked()
-        assert budget.used_up(sess, OWNER) == "daily_requests" and blocked() == before
+        assert budget.used_up(sess, OWNER) == "credit_used_up" and blocked() == before
 
 
 def test_every_reason_has_its_label():

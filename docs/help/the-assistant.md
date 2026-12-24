@@ -96,4 +96,4 @@ your question, it says so and stops.
 Your requests and the answers are saved in MUS+AI with your account, so the conversation is still there when you
 come back to the course. Never type a password in the chat. Attached files are deleted a day after you send them.
 
-Questions and changes use your AI allowance, and there is a daily limit. See `usage-and-cost`.
+Questions and changes use your month's usage. See `usage-and-cost`.

@@ -87,7 +87,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
         # 🔴 Scoped to `prof.email`, not to a shared constant. The whole point of the Usage tab
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
         shown = workspace_tabs.shown(sess, prof.id) if tab == "tabs" else ()
-        spend = metering.credit(sess, prof.email, is_admin=prof.is_admin) if tab == "usage" else None
+        spend = metering.credit(sess, prof.email) if tab == "usage" else None
         mine = _my_courses(sess, prof) if tab == "courses" else None
     computer = None
     if tab == "computer":

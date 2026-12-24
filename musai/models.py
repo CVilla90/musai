@@ -715,7 +715,8 @@ class UsageEvent(SQLModel, table=True):
 
 
 class UsageGrant(SQLModel, table=True):
-    """Usage the owner added by hand for one professor, on top of the one-time pilot grant.
+    """Usage the owner added by hand for one professor, on top of the month's usage. It counts
+    until the month ends.
 
     One row per grant, never edited: the admin panel's People tab and `metering.credit` both
     read the sum. ``actor`` is the professor's email, the same key as ``UsageEvent.actor``.

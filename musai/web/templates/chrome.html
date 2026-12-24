@@ -15,7 +15,7 @@
   {% set off = ai_off(request) if warn %}
   {% if off %}{{ ai_off_badge(off) }}
   {% elif meter %}
-  {# Green, then yellow, red and black as the one-time pilot usage runs down. No amounts:
+  {# Green, then yellow, red and black as the month's usage runs down. No amounts:
      the owner decided professors see a share, not dollars (December 13, 2026). #}
   <a href="/settings?tab=usage" class="chip {{ 'chip-empty' if meter.state == 'empty' else 'chip-danger' if meter.state == 'low' else 'chip-warning' if meter.pct_left < 25 else 'chip-ok' }} hover:opacity-80 transition"
      title="{{ t('Your MUS+AI usage') }}">

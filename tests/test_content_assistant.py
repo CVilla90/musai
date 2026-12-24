@@ -968,9 +968,12 @@ def test_introduction_lesson_is_one_manual_proposal_bound_to_the_new_tab():
     actions = lesson_actions()
     plan = content_agent.validated(json.dumps({"message": "Ready", "actions": actions}), snapshot, hidden=True,
                                    picture=PICTURE)
-    assert len(plan.actions) == 6 and plan.actions[0].first
-    assert all(a.section == "Introduction" and a.section_id is None for a in plan.actions[1:])
-    assert [a.image for a in plan.actions] == [False, True, False, False, False, False]
+    # Created, filled, and moved in front of the other tabs; never by showing the general section above them.
+    assert [a.kind for a in plan.actions] == ["section", "label", "forum", "book", "assignment", "choice", "move_tab"]
+    assert plan.actions[-1].before == "section:8901" and plan.actions[-1].affected[0]["name"] == "Introduction"
+    assert not any(a.first for a in plan.actions)
+    assert all(a.section == "Introduction" and a.section_id is None for a in plan.actions[1:-1])
+    assert [a.image for a in plan.actions] == [False, True, False, False, False, False, False]
     assert not content_agent.eligible_for_auto_approval(plan, hidden=True)
     assert content_agent.validated(plan.model_dump_json(), snapshot, hidden=True, picture=PICTURE) == plan
     with pytest.raises(content_agent.ReviewError, match="Editing isn't turned on"):

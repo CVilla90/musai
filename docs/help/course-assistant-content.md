@@ -56,7 +56,7 @@ Courses page (**Save and refresh courses**) so they appear.
 - **The passing grade**: *this is a graduate course* changes it to 8; undergraduate courses use 7.
 - **Back up the course**, or **restore** a backup into it. A restore replaces what the course has, so it asks you
   to type a phrase and offers a safety backup first.
-- **The home page**: its links, text, topics, photo or color.
+- **An introduction or home page**: described in your own words, inside a tab. See `tab-content`.
 
 ## How approval works
 

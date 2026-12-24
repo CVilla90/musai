@@ -17,7 +17,7 @@ from musai.web import deps, routes_content
 from tests.test_course_weights import weighted_course  # noqa: F401  (fixture)
 
 CLOSED = "This Moodle workflow is unavailable"
-OPEN = ["dates/apply", "weights/apply", "partials/apply", "home/apply", "backup/start", "restore/check", "restore/run"]
+OPEN = ["dates/apply", "weights/apply", "partials/apply", "backup/start", "restore/check", "restore/run"]
 
 
 @pytest.fixture

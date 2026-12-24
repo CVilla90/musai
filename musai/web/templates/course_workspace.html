@@ -234,11 +234,6 @@
 {% else %}
 <a href="/courses/{{ course.id }}/activities" class="btn btn-ghost mt-4">{{ t("Import the course outline") }}</a>
 {% endif %}
-{% if not course.catalog_only %}
-<div class="flex flex-wrap gap-3 mt-4">
-  <a href="/courses/{{ course.id }}/hub" class="btn btn-ghost">{{ t("Course Hub") }}</a>
-</div>
-{% endif %}
 </div>
 {% endif %}
 {% else %}

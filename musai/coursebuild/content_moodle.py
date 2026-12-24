@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from html import escape, unescape
+from pathlib import Path
 from time import monotonic, sleep
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
@@ -333,7 +334,9 @@ class ContentMoodle:
             "pilot": authoring_pilot and any(str(s["id"]) == PILOT_SECTION for s in state["section"]),
             "sections": [{"id": str(s["id"]), "number": int(s["number"]),
                           "name": clean(unescape(s.get("rawtitle") or s["title"])),
-                          "visible": s["visible"], "modules": [str(cmid) for cmid in s["cmlist"]]}
+                          "visible": s["visible"], "modules": [str(cmid) for cmid in s["cmlist"]],
+                          # The general section's own text: a home page or a welcome, at the top of the course.
+                          **({"text": True} if int(s["number"]) == 0 and s.get("hassummary") else {})}
                          for s in state["section"] if not s.get("component")],
             "quizzes": [{"id": str(cm["id"]), "section": str(cm["sectionid"]),
                          "name": clean(unescape(cm["name"]))}
@@ -375,6 +378,8 @@ class ContentMoodle:
         """
         require(self.authoring or self.course_id == PILOT_COURSE, "Changing content is not available in this course.")
         target = action.affected[0]
+        if target["type"] == "text":
+            return self.clear_text(target["id"])
         before = self.state()
         if target["type"] == "section":
             tab = next((s for s in before["section"] if str(s["id"]) == target["id"]), None)
@@ -394,6 +399,27 @@ class ContentMoodle:
         self.event("removal_verified", target_type=target["type"], target_id=target["id"])
         return {"name": target["name"], "removed_id": target["id"]}
 
+    def clear_text(self, section_id):
+        """Empty the general section's text (`editsection.php`), then open its form again to prove it.
+
+        Moodle has no copy of it anywhere, so nothing is cleared until one is saved on this computer."""
+        from musai.coursebuild.publish_section import keep_copy
+
+        require(self.authoring or self.course_id == PILOT_COURSE, "Changing content is not available in this course.")
+        general = next((s for s in self.state()["section"] if int(s["number"]) == 0), None)
+        require(general is not None and str(general["id"]) == section_id, "The Moodle course changed. Request a new proposal.")
+        path, target = f"{SECTION_FORM}?id={section_id}", {"id": section_id, "course": self.course_id}
+        form = self.form(path, target)
+        name = form["data"].get("name")
+        copy = keep_copy(self.course_id, 0, form["data"].get("summary_editor[text]") or "")
+        require(copy, "MUS+AI could not save a copy of that text first, so nothing was changed.")
+        self.submit(SECTION_FORM, form, {"summary_editor[text]": ""}, "submitbutton")
+        saved = self.form(path, target)["data"]
+        require(not (saved.get("summary_editor[text]") or "").strip() and saved.get("name") == name,
+                "Moodle could not verify the removal.")
+        self.event("top_text_cleared", section_id=section_id)
+        return {"name": "", "text": True, "copy": Path(copy).name}
+
     def remove_many(self, action, *, progress, on_removed):
         """Delete the approved activities, then their tabs, reading Moodle back after every step.
 
@@ -404,6 +430,7 @@ class ContentMoodle:
         require(self.authoring or self.course_id == PILOT_COURSE, "Changing content is not available in this course.")
         items = [entry for entry in action.affected if entry["type"] == "activity"]
         tabs = [entry for entry in action.affected if entry["type"] == "section"]
+        texts = [entry for entry in action.affected if entry["type"] == "text"]
         state = self.state()
         listed = {str(cm["id"]): (cm["module"], clean(unescape(cm["name"]))) for cm in state["cm"]}
         sections = {str(s["id"]) for s in state["section"]}
@@ -422,6 +449,10 @@ class ContentMoodle:
                 if gone := [entry for entry in batch if entry["id"] not in left]:
                     on_removed(gone)
             require(not left, "Moodle could not verify the removal.")
+        for entry in texts:
+            progress("Clearing the text at the top of the course…")
+            self.clear_text(entry["id"])
+            on_removed([entry])
         tabs_left = []
         if tabs and items:
             progress("Waiting for Moodle to finish deleting the activities…")
@@ -438,9 +469,9 @@ class ContentMoodle:
             require(all(str(s["id"]) != tab["id"] for s in self.state()["section"]), "Moodle could not verify the removal.")
             on_removed([tab])
         page = self._check_course_page()
-        removed_tabs = len(action.affected) - len(items) - len(tabs_left)
+        removed_tabs = len(action.affected) - len(items) - len(texts) - len(tabs_left)
         self.event("bulk_removal_verified", activities=len(items), tabs=removed_tabs, tabs_left=len(tabs_left), page=page)
-        return {"activities": len(items), "tabs": removed_tabs,
+        return {"activities": len(items), "tabs": removed_tabs, "text": bool(texts),
                 "tabs_left": [tab["name"] for tab in tabs_left], "page": page}
 
     def _recycled(self):

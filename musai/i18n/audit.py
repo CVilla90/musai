@@ -201,7 +201,7 @@ def python_strings() -> set[str]:
     out |= set(editor.WORDS) | set(course_grading.WORDS) | set(course_partials.WORDS) | set(course_sega.WORDS)
     from musai.automation.restore import STILL_RUNNING
     out |= set(course_backups.WORDS) | set(course_restores.WORDS) | {STILL_RUNNING}
-    from musai.assistant import course_history, course_hub
+    from musai.assistant import course_history
     from musai.coursedates import upcoming
     from musai.desktop import account
     out |= set(account.WHY.values())  # why the last check of the account failed (desktop_signin.html)
@@ -220,7 +220,7 @@ def python_strings() -> set[str]:
     out |= set(_sega.SPECIAL_WORDS)  # why a special exam can't go to SEGA yet, on the chat's SEGA card
     from musai.grading.automatic import IN_RECOVERY
     out |= {IN_RECOVERY}
-    out |= set(forum_drafts.WORDS) | set(course_hub.WORDS)  # a forum draft's refusal, shown on the grading card and the Grades page
+    out |= set(forum_drafts.WORDS)  # a forum draft's refusal, shown on the grading card and the Grades page
     out |= {transfer.MOVED, transfer.CHANGED, transfer.CHAT_CHECK}  # shown on the job card through msg()
     out |= set(course_weights.WORDS) | set(course_inbox.WORDS) | set(course_messages.WORDS)  # validation and exclusions (Codex's 22J request)
     out.add(PROTOCOL_LABELS[STANDARD])
@@ -244,6 +244,7 @@ def python_strings() -> set[str]:
     from musai.coursebuild import content_agent
     out.add(sega_writer.SavePaused.MESSAGE)
     out.add(content_agent.InvalidProposal.MESSAGE)
+    out |= {content_agent.ABOVE_TABS, content_agent.UNKNOWN_LINK, content_agent.NO_TOP_TEXT}
     out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)
     out.add(content_agent.TITLES_NUMBERED)  # raised through super().__init__, which the scan skips
     for module in (activitymap, gradebook_changes, gradebook_prompt, gradebook_workbook, hub, plan,
@@ -270,7 +271,7 @@ JOB_MESSAGE_MODULES = (
     "musai/web/routes_content.py", "musai/web/routes_syllabus.py",
     "musai/grading/mapping_changes.py", "musai/grading/mapping_prompt.py",
     "musai/coursebuild/attachments.py", "musai/assistant/course_dates.py", "musai/assistant/course_mapping.py",
-    "musai/assistant/course_gradebook.py", "musai/assistant/course_grading.py", "musai/web/routes_hub.py",
+    "musai/assistant/course_gradebook.py", "musai/assistant/course_grading.py",
     "musai/assistant/course_partials.py", "musai/assistant/course_sega.py",
 )
 _MESSAGE_CALLS = {"ReviewError", "require", "MoodleSourceError", "RestoreAborted", "ResumeRefused",

@@ -583,59 +583,6 @@ def test_default_owner_matches_the_app_actor():
     assert hub_store.DEFAULT_OWNER == ACTOR
 
 
-# ── the form itself ─────────────────────────────────────────────────────────────────────
-
-@pytest.fixture
-def client(session: Session, monkeypatch, sign_in):
-    from fastapi.testclient import TestClient
-
-    # `app` first: every routes_* module imports `templates` back out of it, so importing a
-    # route module before the app leaves it half-built when app.py registers the routers.
-    from musai import db
-    from musai.web import app as web_app, routes_hub
-    monkeypatch.setattr(db, "engine", session.get_bind())
-    monkeypatch.setattr(web_app, "engine", session.get_bind())
-    monkeypatch.setattr(routes_hub, "engine", session.get_bind())
-    # Signed in, because the cockpit is behind the gate as of 2026-08-13. Without this the
-    # client follows a 303 to the landing page and every assertion below reads that instead —
-    # including "a missing course is a 404", which quietly became a 200.
-    return sign_in(TestClient(web_app.app))
-
-
-@pytest.mark.parametrize(("language", "scope_label", "name_label"), [
-    ("en", "enter once", "Your name"),
-    ("es", "se escribe una vez", "Tu nombre"),
-])
-def test_the_form_shows_both_scopes_clearly(client, course: Course, language, scope_label, name_label):
-    client.get(f"/lang/{language}", follow_redirects=False)
-    body = client.get(f"/courses/{course.id}/hub").text
-    assert scope_label in body and name_label in body and course.group_code in body
-    for field in hub.FIELDS:
-        assert f'name="{field.key}"' in body, f"{field.key} has no box in the form"
-
-
-def test_an_empty_form_can_be_filled_from_an_example(client, course: Course):
-    body = client.get(f"/courses/{course.id}/hub?example=en").text
-    assert "Everything important in one place" in body
-
-
-@pytest.mark.parametrize(("language", "saved_label"), [("en", "✓ Saved"), ("es", "✓ Guardado")])
-def test_saving_shows_the_page_back_with_the_new_values(client, course: Course, language, saved_label):
-    client.get(f"/lang/{language}", follow_redirects=False)
-    payload = {f.key: "" for f in hub.FIELDS}
-    payload.update(professor_name="Ada Lovelace", whatsapp_phone="+52 614 111 2222",
-                   course_title="Inglés I", lang="es", theme="green")
-    body = client.post(f"/courses/{course.id}/hub/save", data=payload).text
-    assert saved_label in body and "+52 614 111 2222" in body
-
-    reopened = client.get(f"/courses/{course.id}/hub").text
-    assert 'value="Ada Lovelace"' in reopened
-
-
-def test_a_missing_course_is_a_404_not_a_traceback(client):
-    assert client.get("/courses/999999/hub").status_code == 404
-
-
 # ── the TEMPLATE profile: the real card, with obviously fake values in it ────────────────
 
 TEMPLATE = {**hub.DEFAULTS, **hub.placeholder_profile(), "lang": "bilingual",
@@ -689,42 +636,8 @@ def test_the_template_page_is_still_moodle_safe():
     hub.render_hub_checked(TEMPLATE)          # raises if render.lint flags anything
 
 
-def test_publishing_sends_only_the_previewed_page(sign_in, monkeypatch):
-    """Codex, December 19: a page saved in another tab after the preview must not be published."""
-    from datetime import date
-    from uuid import uuid4
-
-    from fastapi.testclient import TestClient
-    from sqlmodel import Session
-
-    from musai.coursebuild import hub_store, jobs
-    from musai.db import engine
-    from musai.models import Course, Professor, Semester
-    from musai.web import routes_hub
-    from musai.web.app import app
-
-    with Session(engine, expire_on_commit=False) as sess:
-        professor = Professor(email=f"hub-{uuid4().hex}@uach.mx", full_name="Synthetic Professor")
-        term = Semester(name="2097-2", starts_on=date(2097, 7, 1), ends_on=date(2097, 12, 20))
-        sess.add_all([professor, term])
-        sess.flush()
-        course = Course(professor_id=professor.id, semester_id=term.id, subject="Synthetic English", level=1,
-                        group_code="HUB", moodle_course_id="4321", moodle_server="virtual3")
-        sess.add(course)
-        sess.commit()
-    client = sign_in(TestClient(app, follow_redirects=False), email=professor.email)
-    started = []
-    monkeypatch.setattr(jobs, "start_publish", lambda *args, **kwargs: started.append(args) or 5)
-    monkeypatch.setattr(jobs, "get_job", lambda job_id: {"status": "running", "result": {}, "params": {}})
-    preview = client.post(f"/courses/{course.id}/hub/save", data={"course_title": "Synthetic English"})
-    seen = re.search(r'name="revision" value="([0-9a-f]+)"', preview.text)[1]
-    with Session(engine, expire_on_commit=False) as sess:
-        hub_store.save_course(sess, course.id, {"course_title": "Changed in another tab"})
-    refused = client.post(f"/courses/{course.id}/hub/publish", data={"action": "publish", "revision": seen})
-    assert refused.status_code == 409 and not started
-    with Session(engine, expire_on_commit=False) as sess:
-        data = hub_store.load_merged(sess, sess.get(Course, course.id), hub_store.profile_owner_for(course))
-    fresh = routes_hub.revision(routes_hub.hub.render_hub(data))
-    assert client.post(f"/courses/{course.id}/hub/publish",
-                       data={"action": "publish", "revision": fresh}).status_code == 200
-    assert len(started) == 1
+def test_a_mexican_number_without_its_country_code_still_links():
+    """Gemini wrote "614 555 1234" live (December 21, 2026); wa.me/6145551234 reaches no one."""
+    assert hub._wa_me("614 555 1234") == "https://wa.me/526145551234"
+    assert hub._wa_me("+52 614 555 1234") == "https://wa.me/526145551234"
+    assert hub._wa_me("+1 415 555 0100") == "https://wa.me/14155550100"

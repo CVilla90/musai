@@ -18,6 +18,10 @@
     {% for tab in tabs_going if tab.id not in (going | map(attribute='tab_id') | list) %}
     <p><strong>{{ tab.name }}</strong> <span class="text-muted">· {{ t('Empty tab') }}</span></p>
     {% endfor %}
+    {% if action.affected | selectattr('type', 'equalto', 'text') | list %}
+    <p><strong>{{ t('The text at the top of the course') }}</strong>
+      <span class="text-muted">· {{ t('MUS+AI keeps a copy of it on this computer') }}</span></p>
+    {% endif %}
   </div>
   {% if action.kept %}
   <p class="font-semibold">{{ t('What stays') }}</p>

@@ -102,9 +102,11 @@ class Course:
     """The course as it will be while the plan is resolved: new tabs, new names and new places included."""
 
     def __init__(self, snapshot, sections=None):
-        from musai.coursebuild.content_agent import ReviewError, clean
+        from musai.coursebuild.content_agent import ReviewError, clean, refuse_above_tabs
 
         self.refuse, self.clean = ReviewError, clean
+        #: Refuses the general section of a course that shows it above its tabs.
+        self.inside_tabs = lambda tab: refuse_above_tabs(tab, snapshot)
         # A tab this plan creates has no id in Moodle yet: "new:" stands for it here only.
         # `was` is the name in Moodle now: a plan that renames a tab may still call it that.
         self.tabs = [{"number": None, "modules": [], **tab, "id": tab["id"] or f"new:{tab['name']}", "was": tab["name"]}
@@ -241,6 +243,7 @@ def _move(action, course):
     if not reference and action.before:
         reference = f"section:{course.item(action.before)['section']}"
     tab = course.tab(reference, NO_TAB)
+    course.inside_tabs(tab)
     items = course.in_order({item["id"]: item for item in map(course.item, action.targets)}.values())
     if any(item["module"] == "subsection" for item in items):
         raise course.refuse(SUBSECTIONS)

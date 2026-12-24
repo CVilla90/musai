@@ -236,6 +236,7 @@
         <li>{{ kinds.get(action.kind, action.kind) }} · <strong>
           {%- if action.kind == 'remove_many' -%}
           {{ t('Tabs') }} {{ action.affected | selectattr('type', 'equalto', 'section') | list | length }} · {{ t('Activities') }} {{ action.affected | selectattr('type', 'equalto', 'activity') | list | length }}
+          {%- elif action.kind == 'remove' and action.affected and action.affected[0].type == 'text' -%}{{ t('The text at the top of the course') }}
           {%- elif action.affected | length > 3 -%}{{ t('{count} changes', count=action.affected | length) }}
           {%- else -%}{{ action.name or (action.affected | map(attribute='name') | join(', ')) }}{%- endif -%}</strong>
           {%- if action.section %} <span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}</li>

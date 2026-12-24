@@ -21,7 +21,7 @@ the things those two make you do one activity and one student at a time.
   and extra credit.
 - Sets availability dates on every activity in a course from one calendar.
 - Backs a course up and restores an archive into another course.
-- Publishes a course home page (the *Hub*) and AI-written content blocks.
+- Creates course content you describe in the chat, such as an introduction, inside your course's tabs.
 - Sends one message to every student in a group, with the recipient list shown first.
 
 ## Three things it will never do

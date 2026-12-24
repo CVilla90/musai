@@ -55,6 +55,19 @@ def test_the_retired_side_assistant_and_builder_send_old_links_to_the_courses(si
     assert client.post('/courses/987654321/build/publish', data={}).status_code in (404, 405)
 
 
+def test_the_retired_home_page_opens_the_courses_chat_and_publishes_nothing(sign_in, my_course):
+    """Retired December 24, 2026 (the owner): an introduction is content, in a tab and as the professor describes it."""
+    from fastapi.testclient import TestClient
+    from musai.web.app import app
+    client = sign_in(TestClient(app, follow_redirects=False))
+    course = f'/courses/{my_course[1]}'
+    assert client.get(f'{course}/hub').headers['location'] == course
+    assert client.get('/courses/987654321/hub').status_code == 404  # not this professor's course
+    for action in ('hub/save', 'hub/publish', 'content-assistant/1/home/apply'):
+        assert client.post(f'{course}/{action}', data={'action': 'publish'}).status_code in (404, 405)
+    assert '/hub' not in client.get(course).text
+
+
 def test_new_tool_schema_is_accepted_by_installed_sdk():
     from google.genai import types
     from musai.assistant.tools import tools_for

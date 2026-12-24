@@ -87,6 +87,8 @@ _BACK_UP = re.compile(r"^(?:.{0,24}\b)?(?:back ?up|respalda\w*|(?:make|create|ha
                       r"\b.*\b(?:course|curso|everything|todo)\b")
 #: "Move Quiz 3 to Parcial 2" is where it counts, not when it closes.
 _INTO = re.compile(r"\b(?:to|into|al?|en|a la) (?:the )?(?:parcial\w*|partial\w*|\w+ category|categoria)\b")
+#: The home page, an introduction and contact details are content: none of the forms does them.
+_HOME_PAGE = re.compile(r"\b(?:home ?page|portada|pagina de inicio|inicio del curso|banner|whats ?app|my photo|mi foto|bio|about me|sobre mi)\b")
 _MORE = re.compile(r"\b(?:more|mas|another|otr[oa]s?)\b.*\b(?:days?|dias?|weeks?|semanas?)\b|\b(?:days?|dias?|weeks?|semanas?)\b.*\b(?:more|mas|later|after|despues)\b")
 _WORTH = re.compile(r"\b(?:worth|weigh\w*|vale[n]?|valgan?|ponder\w*|porcentaje\w*|percent\w*)\b.*\d\s*(?:%|percent|por ciento)|\d\s*%.*\b(?:weigh\w*|peso)\b")
 _NOT_WEIGHTS = re.compile(r"\b(?:chances?|oportunidad\w*|late|points|puntos|column\w*|columna\w*|grafica\w*|charts?)\b")
@@ -106,7 +108,7 @@ def suggest(prompt: str) -> str:
     if _WRITE.match(plain) and not _MOVE.search(plain.split(" and ")[0].split(" y ")[0]):
         return MESSAGE
     if _ELSEWHERE.search(plain) or any(words.search(plain) for words in (
-            course_reader._MESSAGE_WORDS, course_reader._HOME_WORDS, course_reader._PASSING_WORDS)):
+            course_reader._MESSAGE_WORDS, _HOME_PAGE, course_reader._PASSING_WORDS)):
         return ""
     if course_reader._BACKUP_WORDS.search(plain):
         return BACKUP if _BACK_UP.match(plain) else ""

@@ -6,8 +6,8 @@ import re
 from html import escape, unescape
 from urllib.parse import parse_qs, urljoin, urlsplit
 
-from musai.coursebuild.content_agent import INTRO_TITLE, PILOT_COURSE, clean
-from musai.coursebuild.content_moodle import COURSE_FORM, MODULE_FORM, _KEEP_COURSE_FIELDS, date_fields, require
+from musai.coursebuild.content_agent import LINK, PILOT_COURSE, clean
+from musai.coursebuild.content_moodle import MODULE_FORM, date_fields, require
 
 BOOK_FORM = "/mod/book/edit.php"
 RESOURCE_TYPES = {"label": "label", "forum": "forum", "book": "book", "assignment": "assign", "choice": "choice",
@@ -16,6 +16,7 @@ RESOURCE_TYPES = {"label": "label", "forum": "forum", "book": "book", "assignmen
 _MARKUP = """html => {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     return {images: [...doc.querySelectorAll('img')].map(img => ({src: img.getAttribute('src'), alt: img.alt})),
+        links: [...doc.querySelectorAll('a[href]')].map(node => node.getAttribute('href')),
         styled: doc.querySelectorAll('[style]').length,
         colors: [...doc.querySelectorAll('[style]')]
             .map(node => [node.style.backgroundColor, node.style.color, node.style.borderLeftColor,
@@ -23,9 +24,6 @@ _MARKUP = """html => {
             .filter(colors => colors.some(Boolean)),
         parts: [...doc.querySelectorAll('h2,h3,p,li')].map(node => node.textContent.trim()).filter(Boolean)};
 }"""
-
-_TAB_LINKS = """html => [...new DOMParser().parseFromString(html, 'text/html')
-    .querySelectorAll('.format_onetopic-tabs a[href]')].map(node => node.getAttribute('href'))"""
 
 _BOOK_CHAPTERS = """html => [...new DOMParser().parseFromString(html, 'text/html')
     .querySelectorAll('.book_toc strong, .book_toc a[href*="view.php"][href*="chapterid="]')]
@@ -36,16 +34,36 @@ _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _STEP = re.compile(r"\d{1,2}[.)] ")
 
 
+#: A link brings its own dark text and white box: the UACH theme draws a white box behind every link, and a light text
+#: color on a dark panel could not be read there (December 24, 2026).
+_LINK_STYLE = ("display:inline-block;padding:.3rem .8rem;border:1px solid #94A3B8;border-radius:.6rem;"
+               "background-color:#FFFFFF;color:#0B1220;font-weight:700;text-decoration:underline;overflow-wrap:anywhere;")
+
+
 def _inline(line):
-    # Escape first: the model's text never becomes markup, only the ** pairs do.
-    return _BOLD.sub(r"<strong>\1</strong>", escape(line))
+    # The links are taken out first, so what is drawn is exactly what `check_links` read. The rest is escaped:
+    # the model's text never becomes markup, only the ** pairs do.
+    links = []
+
+    def keep(match):
+        links.append(match.groups())
+        return f"\0{len(links) - 1}\0"
+
+    text = _BOLD.sub(r"<strong>\1</strong>", escape(LINK.sub(keep, line.replace("\0", ""))))
+    return re.sub("\0(\\d+)\0", lambda match: _link(*links[int(match[1])]), text)
+
+
+def _link(words, address):
+    return (f'<a href="{escape(address, quote=True)}" target="_blank" rel="noopener noreferrer" style="{_LINK_STYLE}">'
+            f'{escape(words.replace("**", ""))}</a>')
 
 
 def plain_paragraphs(text):
-    """Plain text to Moodle-safe HTML, with four light marks and nothing else.
+    """Plain text to Moodle-safe HTML, with five light marks and nothing else.
 
     A blank line separates blocks. A block of "- " lines is a bullet list, a block of "1. "
-    lines is a numbered list, a one-line "## " block is a subheading, and **word** is bold.
+    lines is a numbered list, a one-line "## " block is a subheading, **word** is bold and
+    [words](https://address) is a link (`content_agent.check_links` decides which addresses).
     Everything else is escaped text, so the model cannot write tags, scripts or classes.
     """
     blocks = []
@@ -227,51 +245,6 @@ def _authoring(site):
     return site.course_id == PILOT_COURSE or getattr(site, "authoring", False)
 
 
-def introduction(site, section_id=None):
-    require(_authoring(site), "Creating content is not available in this course.")
-    state = site.state()
-    candidates = [s for s in state["section"] if int(s["number"]) > 0 and
-                  clean(unescape(s.get("rawtitle") or s["title"])).casefold() == INTRO_TITLE.casefold()]
-    require(len(candidates) == 1 and (section_id is None or str(candidates[0]["id"]) == section_id),
-            "Moodle did not return the approved Introduction tab.")
-    return candidates[0], state
-
-
-def move_first(site, section_id):
-    section, state = introduction(site, section_id)
-    form = site.course_form()
-    require(form["data"].get("format") == "onetopic" and form["data"].get("hidetabsbar") == "0"
-            and "1" in (form["controls"].get("coursedisplay") or []),
-            "Moodle did not offer first-tab placement in this course format.")
-    ordered = sorted(state["section"], key=lambda value: int(value["number"]))
-    first = ordered[0]
-    require(int(first["number"]) == 0 and len(ordered) >= 2, "Moodle did not return the course start section.")
-    was = [str(s["id"]) for s in ordered]
-    expected = [sid for sid in was if sid != section_id]
-    expected.insert(1, section_id)
-    if was != expected:
-        site.ajax("core_courseformat_update_course", action="section_move_after", ids=[int(section_id)],
-                  targetsectionid=int(first["id"]))
-    if form["data"].get("coursedisplay") != "1":
-        # Section zero is fixed in Onetopic. Keep its content above the numbered tabs.
-        form = site.course_form()
-        protected = {field: form["data"].get(field) for field in _KEEP_COURSE_FIELDS}
-        site.submit(COURSE_FORM, form, {"coursedisplay": "1"}, "saveanddisplay")
-        saved = site.course_form()["data"]
-        require(saved.get("coursedisplay") == "1" and all(saved.get(f) == v for f, v in protected.items()),
-                "Moodle could not verify the display setting for the course start section.")
-    moved, current = introduction(site, section_id)
-    actual = [str(s["id"]) for s in sorted(current["section"], key=lambda s: int(s["number"]))]
-    require(actual == expected and int(moved["number"]) == 1 and moved["visible"] == section["visible"],
-            "Moodle could not verify the new tab order.")
-    response = site.request(f"/course/view.php?id={site.course_id}&section=1")
-    links = site.page.evaluate(_TAB_LINKS, response.text())
-    require(links and parse_qs(urlsplit(links[0]).query).get("section") == ["1"],
-            "Moodle did not render Introduction as the first tab.")
-    site.event("introduction_first_verified", section_id=section_id, start_above_tabs=True)
-    return {"id": section_id, "name": INTRO_TITLE, "first": True}
-
-
 def picture_picker(html, item_id, course_id, extension):
     decoder = json.JSONDecoder()
     for loc in re.finditer(r'\{"defaultlicense"', html):
@@ -369,6 +342,7 @@ def verify_description(site, expected, actual, *, label=False, check_colors=Fals
     got = site.page.evaluate(_MARKUP, actual)
     require([clean(part) for part in got["parts"]] == [clean(part) for part in wanted["parts"]],
             "Moodle could not verify all of the saved instructions and grading criteria.")
+    require(got.get("links") == wanted.get("links"), "Moodle did not keep the links as approved.")
     if label:
         require(got["styled"] >= wanted["styled"], "Moodle did not retain the introduction label's styling.")
     if check_colors:

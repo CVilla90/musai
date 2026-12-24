@@ -52,8 +52,8 @@
 {% set bulk_removal = proposal and proposal.actions and proposal.actions[0].kind == 'remove_many' %}
 {# Changes to what the course has: the card lists each one in full. #}
 {% set listed = ('hide', 'show', 'rename', 'move', 'move_tab') %}
-{% macro removal_counts(tabs, activities) -%}
-  {{ t('Tabs') }} {{ tabs }} · {{ t('Activities') }} {{ activities }}
+{% macro removal_counts(tabs, activities, text=false) -%}
+  {{ t('Tabs') }} {{ tabs }} · {{ t('Activities') }} {{ activities }}{% if text %} · {{ t('The text at the top of the course') }}{% endif %}
 {%- endmacro %}
 {% set removal = proposal and proposal.actions and proposal.actions[0].kind in ('remove_quiz', 'remove') %}
 {% set changing = proposal and proposal.actions and proposal.actions | map(attribute='kind') | map('string') | select('in', tones) | list | length == proposal.actions | length %}
@@ -77,7 +77,10 @@
     {{ action.name }}
   {%- elif action.kind == 'remove_many' -%}
     {{ removal_counts(action.affected | selectattr('type', 'equalto', 'section') | list | length,
-                      action.affected | selectattr('type', 'equalto', 'activity') | list | length) }}
+                      action.affected | selectattr('type', 'equalto', 'activity') | list | length,
+                      action.affected | selectattr('type', 'equalto', 'text') | list | length > 0) }}
+  {%- elif action.kind == 'remove' and action.affected and action.affected[0].type == 'text' -%}
+    {{ t('The text at the top of the course') }}
   {%- elif action.affected | length > 3 -%}
     {{ t('{count} changes', count=action.affected | length) }}
   {%- elif action.affected -%}
@@ -195,7 +198,7 @@
   {% elif result.backup %}{% with history=false %}{% include "content_backup_review.html" %}{% endwith %}
   {% elif result.sega %}{{ sega_review(content_job) }}
   {% elif result.dates %}{{ dates_review(content_job) }}
-  {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading, quiet=result.home and result.home.approval) }}{% endif %}
+  {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/dates/apply" hx-swap="outerHTML" hx-sync="this:drop" hx-history="false" data-dates-apply>
@@ -318,18 +321,6 @@
     <p class="partial-scope">{{ t('Saved in MUS+AI only when you approve. Moodle and SEGA stay as they are.') }}</p>
     <fieldset>
       <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and save') }}</button>
-    </fieldset>
-    <p role="status" tabindex="-1" hidden></p>
-  </form>
-  {% elif result.home and result.home.approval and not result.home.saved %}
-  {# The pilot core: the home page's fields, saved and published in Moodle's top section on Approve. #}
-  <form class="partial-approval" method="post" action="{{ assistant_url }}/{{ content_job.id }}/home/apply"
-        hx-post="{{ assistant_url }}/{{ content_job.id }}/home/apply" hx-swap="outerHTML" hx-disabled-elt="find button"
-        hx-sync="this:drop" hx-history="false" data-home-apply>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p class="partial-scope">{{ t("Approve saves these changes and publishes this course's home page in Moodle, at the top of the course.") }}</p>
-    <fieldset>
-      <button class="btn btn-change" type="submit"><span aria-hidden="true">✓</span> {{ t('Approve and publish') }}</button>
     </fieldset>
     <p role="status" tabindex="-1" hidden></p>
   </form>
@@ -466,9 +457,11 @@
       {% if action.left %}<p class="mt-2 font-semibold text-danger">{{ t('Moodle did not change these: {names}. Check them in Moodle, or ask me again.', names=action.left | join(', ')) }}</p>{% endif %}
       {% if action.still_hidden %}<p class="mt-2">{{ t('Still hidden inside: {names}. Ask me to show them too if students should see them.', names=action.still_hidden | join(', ')) }}</p>{% endif %}
       {% elif action.kind == 'remove_many' %}
-      {{ removal_counts(action.tabs, action.activities) }}
+      {{ removal_counts(action.tabs, action.activities, action.text) }}
       {% if action.tabs_left %}<p class="mt-2">{{ t('Still in Moodle, now empty, because Moodle had not finished deleting their activities: {names}. Ask me again in a few minutes to delete them.', names=action.tabs_left | join(', ')) }}</p>{% endif %}
       {% if action.page == 'check' %}<p class="mt-2">{{ t('The course page did not open after the deletion. Open the course in Moodle and save its settings once without changing them.') }}</p>{% endif %}
+      {% elif action.kind == 'remove' and action.text %}
+      {{ t('The text at the top of the course') }}
       {% else %}
       {{ action.name }}
       {% endif %}
@@ -481,7 +474,7 @@
   {% endif %}
 
   {% if bulk_removal and result.removed and not result.completed and not content_job.running %}
-  <p class="mt-2 text-sm">{{ t('Deleted before it stopped:') }} {{ removal_counts(result.removed.tabs, result.removed.activities) }}.
+  <p class="mt-2 text-sm">{{ t('Deleted before it stopped:') }} {{ removal_counts(result.removed.tabs, result.removed.activities, result.removed.text) }}.
     {{ t('The rest is still in Moodle. Ask me again to delete it.') }}</p>
   {% endif %}
   {% if result.safety_backup and not content_job.running %}
@@ -543,16 +536,12 @@
         <strong>{{ action.affected[0].name }}</strong> {{ t('immediately above') }} <strong>{{ action.affected[1].name }}</strong>
         {% elif action.kind == 'rename_tab' or (action.kind == 'edit_quiz' and action.name) %}
         <strong>{{ action.affected[0].name }} → {{ action.name }}</strong>
-        {% elif action.kind == 'remove_many' or action.kind in listed %}
+        {% elif action.kind in ('remove', 'remove_many') or action.kind in listed %}
         <strong>{{ step_name(action) }}</strong>
         {% else %}
         <strong>{{ action.affected | map(attribute='name') | join(', ') }}</strong>
         {% endif %}
-        {% if action.first %}<span class="chip chip-quiet">{{ t('First tab') }}</span>{% endif %}
       </div>
-      {% if action.first and not result.section_zero_above_tabs %}
-      <p class="mt-2 text-muted">{{ t('The existing course start section will appear above the tabs.') }}</p>
-      {% endif %}
       {% if action.kind == 'backup_activity' %}
       <p class="mt-2 text-muted">{{ t('Creates a reusable Moodle file for this activity. Student data and attempts are excluded.') }}</p>
       {% endif %}
@@ -615,6 +604,9 @@
   {% endif %}
 
   {% if reviewing and not bulk_removal %}
+  {% if removal and actions[0].affected and actions[0].affected[0].type == 'text' %}
+  <p class="mt-3 text-sm text-muted">{{ t('Only the text goes; the section stays, because Moodle always shows it. MUS+AI keeps a copy of the text on this computer.') }}</p>
+  {% endif %}
   {% if removal and result.removal_reviewed %}
   <p class="mt-3 text-sm font-semibold text-danger">{{ t('Confirm again to remove this quiz from Moodle, with any attempts students made. This cannot be undone from MUS+AI.') if actions[0].kind == 'remove_quiz' else t('Confirm again to remove it from Moodle, with anything students submitted in it. This cannot be undone from MUS+AI.') }}</p>
   {% endif %}

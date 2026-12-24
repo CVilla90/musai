@@ -44,7 +44,8 @@ BACKUP = "backup"
 #: Task 23 step 8B: RESTORE puts a backup of a WHOLE course into this one (`course_restores`); one quiz from a
 #: file is a change.
 RESTORE = "restore"
-#: The pilot core (December 21, 2026): HOME changes the course's home page, the Home page's fields (`course_hub`).
+#: What the router still answers for the course's home page, introduction or contact details. Since December 24, 2026
+#: they are content like any other, in a tab and as the professor describes them: `route` returns CHANGE for it.
 HOME = "home"
 #: What the course is passed with: 7, or 8 in graduate programs (`course_passing`).
 PASSING = "passing"
@@ -127,10 +128,6 @@ _MESSAGE_WORDS = re.compile(r"\b(?:messages?|mensajes?|inbox|bandeja|remind\w*|r
 #: Words that can make a command a whole-course backup ("haz un respaldo del curso", "back up everything").
 _BACKUP_WORDS = re.compile(r"\b(?:back ?ups?|respald\w*|copias? de seguridad|mbz|restor\w*|restaur\w*)\b")
 
-#: Words that can make a command a home page change ("change the WhatsApp group link", "cambia mi foto de la portada").
-_HOME_WORDS = re.compile(r"\b(?:home ?page|portada|pagina de inicio|inicio del curso|banner|whats ?app|"
-                         r"my photo|mi foto|bio|about me|sobre mi)\b")
-
 
 #: Words that can make a command about what the course is passed with ("pon este curso como maestría").
 _PASSING_WORDS = re.compile(r"\b(?:passing|aprobatori[ao]|aprobar|aprueban?|(?:under|post)?graduate|licenciatura|posgrado|"
@@ -152,7 +149,7 @@ def needs_router(prompt: str) -> bool:
     return (not is_command(prompt) or mentions_dates(prompt) and not _NEW.match(plain) or bool(_MAPPING_WORDS.search(plain))
             or bool(_GRADEBOOK_WORDS.search(plain)) or bool(_PARTIAL_WORDS.search(plain))
             or bool(_WEIGHT_WORDS.search(plain)) or bool(_MESSAGE_WORDS.search(plain))
-            or bool(_BACKUP_WORDS.search(plain)) or bool(_HOME_WORDS.search(plain))
+            or bool(_BACKUP_WORDS.search(plain))
             or bool(_PASSING_WORDS.search(plain)) or bool(_TIME_WORDS.search(plain)))
 
 
@@ -337,7 +334,7 @@ _MORE_TIME = re.compile(r"\b(?:dias?|days?|horas?|hours?|semanas?|weeks?|hasta|u
 
 def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]:
     """`("question" | "dates" | "mapping" | "gradebook" | "partials" | "grading" | "weights" | "inbox" | "message"
-    | "backup" | "restore" | "home" | "passing" | "student_dates" | "change", AiResult)`.
+    | "backup" | "restore" | "passing" | "student_dates" | "change", AiResult)`.
     Unclear or failed is a change."""
     from musai.ai import gemini
 
@@ -374,7 +371,7 @@ def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]
         # does not change them.
         kind = QUESTION
     return (kind if kind in (QUESTION, DATES, MAPPING, GRADEBOOK, PARTIALS, GRADING, WEIGHTS, INBOX, MESSAGE,
-                             BACKUP, RESTORE, HOME, PASSING, STUDENT_DATES) else CHANGE), result
+                             BACKUP, RESTORE, PASSING, STUDENT_DATES) else CHANGE), result
 
 
 # ── the reader ────────────────────────────────────────────────────────────────

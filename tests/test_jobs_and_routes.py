@@ -15,35 +15,6 @@ from sqlmodel import Session, SQLModel, create_engine
 from musai import jobs
 
 
-@pytest.mark.parametrize("page, data", [
-    ("hub", {}),  # the Course Builder's publish was retired on December 21, 2026
-])
-def test_publish_forms_require_explicit_publish_intent(sign_in, my_course, monkeypatch, page, data):
-    from musai.web.app import app
-    from musai.coursebuild import jobs as publishing
-
-    _, course_id = my_course
-    path = f"/courses/{course_id}/{page}/publish"
-    client = sign_in(TestClient(app))
-    launched = []
-
-    def start(selected_course, html, section, *, dry_run, owner, **kwargs):
-        launched.append((selected_course, dry_run, kwargs.get("overwrite_foreign", False)))
-        return 21
-
-    monkeypatch.setattr(publishing, "start_publish", start)
-    monkeypatch.setattr(publishing, "get_job", lambda _: {"status": "pending", "result": {}})
-    if page == "hub":  # publishing names the previewed page (Codex, December 19)
-        import re
-
-        preview = client.post(f"/courses/{course_id}/hub/save", data={})
-        data = {**data, "revision": re.search(r'name="revision" value="([0-9a-f]+)"', preview.text)[1]}
-    assert client.post(path, data=data).status_code == 409
-    assert not launched
-    assert client.post(path, data={**data, "action": "publish"}).status_code == 200
-    assert launched == [(course_id, False, False)]
-
-
 @pytest.fixture
 def job_db(monkeypatch, tmp_path):
     """A private DB for the job store — **on disk, not in memory.**

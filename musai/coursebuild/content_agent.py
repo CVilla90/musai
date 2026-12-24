@@ -24,7 +24,6 @@ FORMATS = {"topics": "Custom sections (Topics)", "weeks": "Weekly sections",
            "onetopic": "One topic per tab", "tiles": "Tiles"}
 PILOT_COURSE = "162"
 PILOT_SECTION = "8901"
-INTRO_TITLE = "Introduction"
 LESSON_ACTIONS = ("label", "forum", "book", "assignment", "choice")
 SYLLABUS_RESOURCES = ("page", "forum", "book", "assignment", "choice")
 EXISTING_ACTIONS = ("move_quiz", "edit_quiz", "rename_tab", "remove_quiz", "move_tab", "backup_activity",
@@ -40,6 +39,9 @@ TONES = {"hide": "change", "show": "change", "move_quiz": "change", "edit_quiz":
 REMOVALS = ("remove_quiz", "remove", "remove_many")
 #: `remove_many`'s target for every tab and activity of the course.
 WHOLE_COURSE = "course"
+#: The target that means the text at the top of the course: the general section's description, where a home page or a
+#: welcome lives. Moodle does not let anyone delete that section, so its text is what can be cleared.
+TOP_TEXT = "home"
 #: Moodle's own Announcements forum, in the general section. It always stays in a bulk deletion: for "everything except
 #: Week 1" Gemini listed it by itself (December 23, 2026). Asked for alone, it can still be deleted.
 NEWS_FORUMS = {"announcements", "news forum", "avisos", "anuncios", "novedades", "foro de avisos"}
@@ -232,14 +234,16 @@ The only actions are:
   For Introduction use first:true if the professor asks for the first tab.
 - move_tab: change a tab's place, with an empty name. target is its reference, or the exact name of a tab
   created in this proposal. Set first:true to make it the first tab, or before to the reference of the
-  tab it goes in front of, or before:"end" for the last place. Moodle can keep the General section
-  above the tab bar.
+  tab it goes in front of, or before:"end" for the last place.
 - label, forum, book, assignment, choice: create those resources when lesson_authoring
   is true. A "tag" or "etiqueta" is a label (Moodle in Spanish calls a label "etiqueta"); if it
-  could also mean a tab, ask which. Put it in any existing tab, the General section (number 0)
-  included (use its section reference), or in a new tab created
-  earlier in this proposal. Use the exact new tab name or Introduction's
-  existing section reference, with a student-facing plain-text description. Create
+  could also mean a tab, ask which. Put it in any existing tab (use its section reference), or in a
+  new tab created earlier in this proposal (use its exact name), with a student-facing plain-text
+  description. A section with above_tabs:true is not a tab: it shows above all of them, outside the
+  course content. Never create, move or restore anything there, even if they name it: say that it is
+  above the tabs and ask which tab to use. If they name no tab, use the one this conversation is
+  about, or the only tab there is, and name it in message; if the course has no tab yet, create one
+  first; otherwise return no actions and ask which tab. Create
   each tab before its activities, preserving the professor's requested order.
   Label: name is the short heading shown on the label, never empty.
   Give every new item in a tab its own name, even when several show the same text, for
@@ -249,6 +253,16 @@ The only actions are:
   recommending the first tab, where students look first. Write the professor's own
   introduction in first person with the details they give; never invent names or contacts.
   Set introduction:true on the item that introduces the professor or the course.
+  An introduction, a welcome or a home page ("portada", "página de inicio") has no fixed format:
+  it is one or more labels in a tab, with what the professor describes, in their order, tone and
+  colors. If they name no tab, use the tab that already introduces the course, or create one with
+  first:true named "Introduction" in the language of the content. If they ask for one and say
+  nothing about what it should have, return no actions and ask one short question: what students
+  should find there (for example who they are, how to contact them, how the course is graded) and
+  how it should look. Never fill it with details they did not give.
+  Links: write [words](https://address) only for an address the professor gave, copied exactly, or
+  for a WhatsApp number they gave, as https://wa.me/ and its digits with the country code (52 before
+  a ten-digit Mexican number). Never invent or guess an address.
   Pictures: attached_picture describes a picture the professor attached to this request.
   When it is present, set image:true on the one label, forum, book, assignment, choice or
   page that should show it (their photo goes in their introduction), and write image_alt,
@@ -320,10 +334,13 @@ action per kind of change; never do only the first and never ask to split it. Th
   (target "section:<id>") on an explicit deletion request. Empty name. It must be the
   only action. Propose it directly: the application, not you, asks the professor for
   two separate confirmations before anything is deleted.
+  The text at the top of the course, above or before everything else (an old home page, "portada" or
+  welcome text), is target "home". It exists only when top_text is true; the section itself always stays.
 - remove_many: delete several existing things, a tab that still has activities, or the whole
   course, on an explicit deletion request. targets lists exact references: "section:<id>"
   deletes that tab with everything in it, "activity:<id>" one activity, and "course" alone
-  every tab and activity of the course. To empty a tab but keep it, list its activities. "All the
+  every tab and activity of the course, with the text at its top. "home" is that text alone.
+  To empty a tab but keep it, list its activities. "All the
   quizzes" (or forums, labels…) is a complete request: list every activity of that type and do not
   ask which. For "everything except X", list every other tab, the General section included.
   Empty name. One remove_many covers the whole request, whatever its size, and is the only
@@ -717,6 +734,14 @@ class Proposal(BaseModel):
 
 TITLES_NUMBERED = "Items with the same title in one tab are numbered, so MUS+AI can tell them apart."
 FIRST_TAB_TIP = "Students usually open the first tab first. Consider putting your introduction there."
+#: The owner's rule of December 24, 2026: in a course with tabs, nothing new goes outside them.
+ABOVE_TABS = ("That part of the course is above the tabs, and MUS+AI only adds content inside a tab. Say which tab to use, "
+              "or ask for a new one.")
+NO_TOP_TEXT = "There is no text at the top of this course to clear."
+UNKNOWN_LINK = ("I can only add a link you gave me. Write the full address in your message, starting with https://, or the "
+                "WhatsApp number.")
+#: [words](https://address): the one link mark a description can have (`content_lesson.plain_paragraphs` draws it).
+LINK = re.compile(r"\[([^\[\]\n]{1,120})\]\((https://[^\s()<>\"']{1,500})\)")
 _INTRODUCTION = re.compile(r"\b(?:introduc\w*|meet your (?:professor|teacher)|i am your (?:professor|teacher)|"
                            r"presentaci\w*|soy (?:tu|su) (?:profesora?|maestr[oa]))", re.I)
 
@@ -725,14 +750,16 @@ def _first_tab_tip(proposal, snapshot):
     """An introduction outside the first tab is allowed; the professor just hears where students look first."""
     numbers = [int(s["number"]) for s in snapshot["sections"] if int(s.get("number") or 0) > 0]
     first_id = next((s["id"] for s in snapshot["sections"] if numbers and int(s["number"]) == min(numbers)), None)
-    new_first = {a.name.casefold() for a in proposal.actions if a.kind == "section" and a.first}
+    #: The tab this plan puts in front of the others, by its id or, when the plan creates it, by its name.
+    moved = {entry["id"] or entry["name"].casefold() for action in proposal.actions
+             if action.kind == "move_tab" and action.before == f"section:{first_id}" for entry in action.affected}
     for action in proposal.actions:
         if action.kind not in PICTURE_KINDS or not (
                 action.introduction or (action.kind == "label" and (
                     action.image or _INTRODUCTION.search(f"{action.name} {action.description}")))):
             continue
-        in_first = (action.section_id == first_id if action.section_id else
-                    action.section.casefold() in new_first or not numbers)
+        place = action.section_id or action.section.casefold()
+        in_first = place in moved if moved else place == first_id or not action.section_id and not numbers
         if not in_first and FIRST_TAB_TIP not in proposal.notes:
             proposal.notes.append(FIRST_TAB_TIP)
 
@@ -803,7 +830,8 @@ def activity_prompt(branches):
     system = f"""You design original university teaching content for the professor's open Moodle course.
 Propose at most eight hidden creations for review. Keep the current course format. Use kind 'section'
 and the exact requested name only if asked to create a tab. For every activity, repeat its destination
-in the section field, using the existing section reference or the exact new tab name. Write a complete
+in the section field, using the existing section reference or the exact new tab name. A section with
+above_tabs:true is not a tab: never put anything there; ask which tab instead. Write a complete
 student-facing description for each activity. For a quiz use an empty description. For kind 'section'
 use empty section and description fields. Include all content fields listed by the relevant recipe.
 For a recipe that uses items, write a nonempty items array of objects with title and body. Use an
@@ -833,8 +861,10 @@ def context(snapshot: dict, *, subject: str, hidden: bool, language: str, prompt
         "hidden_batch_authoring": hidden and snapshot.get("introduction_authoring", False),
         "formats_available": snapshot["formats"],
         "sections": [{"ref": "section:" + section["id"], "name": section["name"],
-                      "number": section["number"], "hidden": not section["visible"]}
+                      "number": section["number"], "hidden": not section["visible"],
+                      **({"above_tabs": True} if above_tabs(section, snapshot) else {})}
                      for section in snapshot["sections"]],
+        "top_text": any(section.get("text") for section in snapshot["sections"]),
         "pilot_tab": f"section:{PILOT_SECTION}" if snapshot.get("pilot") else None,
         "quizzes": [{"ref": "quiz:" + quiz["id"], "name": quiz["name"], "tab": f"section:{quiz['section']}"}
                     for quiz in snapshot["quizzes"]],
@@ -850,6 +880,43 @@ def context(snapshot: dict, *, subject: str, hidden: bool, language: str, prompt
         "attached_files": files or [],
         "conversation": conversation or [],
     }, ensure_ascii=False)
+
+
+def above_tabs(section: dict, snapshot: dict) -> bool:
+    """The general section of a course that shows it above its tabs. Where it is a tab itself, or the format has no
+    tabs, it is a place like any other."""
+    return section["number"] == 0 and snapshot["format"] == "onetopic" and bool(snapshot.get("section_zero_above_tabs"))
+
+
+def refuse_above_tabs(section: dict, snapshot: dict) -> None:
+    if section.get("id") and above_tabs({"number": None, **section}, snapshot):
+        raise InvalidProposal(message=ABOVE_TABS, issues=[{
+            "field": "actions.section", "type": "above_tabs",
+            "message": "That section is above the course's tabs. Use a tab: the one they named, the only one there is, or a "
+                       "new one if there is none. If you can't tell which, return no actions and ask."}])
+
+
+def _address(text: str) -> str:
+    """An address without what people leave out or add when they write one: its scheme, a last slash or period."""
+    return re.sub(r"^https?://", "", text, flags=re.I).rstrip("/.,;:!?")
+
+
+def check_links(proposal, said: str) -> None:
+    """Every link in new content is one the professor wrote, or a WhatsApp link to a number they wrote.
+    `said` is their words in this conversation and the text of their files."""
+    written = {_address(word) for word in re.split(r"[\s()<>\"'\[\]]+", said) if "." in word}
+    numbers = [re.sub(r"\D", "", number) for number in re.findall(r"\+?\d[\d ().-]{6,}\d", said)]
+    for action in proposal.actions:
+        parts = [text for part in (*action.chapters, *action.items) for text in (part.title, part.body)]
+        for text in (action.description or "", *parts):
+            for _, address in LINK.findall(text or ""):
+                whatsapp = re.fullmatch(r"https://wa\.me/(?:52)?1?(\d{10})|https://wa\.me/(\d{8,15})", address.rstrip("/"))
+                if _address(address) in written or whatsapp and any(
+                        digits and digits in number for digits in whatsapp.groups() for number in numbers):
+                    continue
+                raise InvalidProposal(message=UNKNOWN_LINK, issues=[{
+                    "field": "actions.description", "type": "unknown_link",
+                    "message": f"The professor did not give this address: {address}. Leave it out, or copy theirs exactly."}])
 
 
 def fingerprint(snapshot: dict) -> str:
@@ -920,7 +987,12 @@ def _resolve_many(action, snapshot):
         return _unique(target, prefix, records, "One of the things to delete isn't in this course. Ask again, naming the tabs or activities as they appear in Moodle.")["id"]
 
     chosen_tabs, chosen = set(), set()
+    text = any(target.casefold() == TOP_TEXT for target in action.targets)
+    if text and not (general and general.get("text")):
+        raise ReviewError(NO_TOP_TEXT)
     for target in action.targets:
+        if target.casefold() == TOP_TEXT:
+            continue
         if target.casefold() == WHOLE_COURSE:
             chosen_tabs.update(tab["id"] for tab in tabs)
         elif target.startswith("section:"):
@@ -938,7 +1010,9 @@ def _resolve_many(action, snapshot):
                 kept.append({**entry, "why": "announcements"})
             else:
                 going.append(entry)
-    if any(entry["module"] == "subsection" for entry in going):
+    if general and general.get("text") and (text or general["id"] in chosen_tabs):
+        going.append(_top_text(general))
+    if any(entry.get("module") == "subsection" for entry in going):
         raise ReviewError("One of those tabs has subsections, which MUS+AI can't delete yet. Delete that tab in Moodle.")
     for tab in tabs:
         if tab["id"] in chosen_tabs:
@@ -952,10 +1026,14 @@ def _resolve_many(action, snapshot):
     if len(going) == 1:  # one thing keeps its own card, with two confirmations
         only = going[0]
         action.kind, action.targets = "remove", []
-        action.target = f"{only['type']}:{only['id']}"
+        action.target = TOP_TEXT if only["type"] == "text" else f"{only['type']}:{only['id']}"
         _resolve_edit(action, snapshot)
         return
     action.affected, action.kept = going, kept
+
+
+def _top_text(general):
+    return {"type": "text", "id": general["id"], "name": "the text at the top of the course"}  # the cards say it with t()
 
 
 def keep_graded(action, graded):
@@ -980,21 +1058,19 @@ def typed_delete(typed: str, group: str) -> bool:
 def _resolve_edit(action, snapshot, course=None):
     if action.kind == "remove_many":
         return _resolve_many(action, snapshot)
-    if action.kind == "move_tab" and action.first and snapshot["format"] == "onetopic" and any(
-            action.target == f"section:{tab['id']}" and tab["name"].casefold() == INTRO_TITLE.casefold() and tab["number"] != 0
-            for tab in snapshot["sections"]):
-        if not snapshot.get("introduction_authoring"):
-            raise ReviewError(content_changes.EDITING_OFF)
-        tab = _unique(action.target, "section:", snapshot["sections"], content_changes.UNKNOWN)
-        action.section_id, action.affected = tab["id"], [{"id": tab["id"], "name": tab["name"]}]
-        return
     if action.kind in (*content_changes.MANY, "move_tab"):
         return content_changes.resolve(action, course or content_changes.Course(snapshot))
     if action.kind == "remove":
         if not snapshot.get("introduction_authoring"):
             raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
         target = action.target or ""
-        if target.startswith("section:"):
+        if target.casefold() == TOP_TEXT:
+            general = next((tab for tab in snapshot["sections"] if tab["number"] == 0 and tab.get("text")), None)
+            if general is None:
+                raise ReviewError(NO_TOP_TEXT)
+            action.affected = [_top_text(general)]
+            action.section = action.section_id = None
+        elif target.startswith("section:"):
             tab = _unique(target, "section:", snapshot["sections"], "Choose one identifiable tab.")
             if tab["number"] == 0:
                 raise ReviewError("The course's general section cannot be hidden or removed.")
@@ -1063,6 +1139,9 @@ def _drop_echoed_name(action, snapshot):
     if action.kind not in ("move_quiz", "remove_quiz", "hide", "show", "remove", "move_tab") or not action.name:
         return
     target = action.target or ""
+    if action.kind == "remove" and target.casefold() == TOP_TEXT:
+        action.name = None  # that text has no name of its own
+        return
     if action.kind == "move_tab" and clean(target).casefold() == action.name.casefold():
         action.name = None  # a tab this plan creates is named, not referenced
         return
@@ -1143,6 +1222,7 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
         action = proposal.actions[0]
         if action.section:
             section = _unique(action.section, "section:", sections, "Choose a unique Moodle tab for the restore.")
+            refuse_above_tabs(section, snapshot)
             action.section, action.section_id = section["name"], section["id"]
         elif any(s["name"].casefold() == action.name.casefold() for s in sections):
             raise ReviewError("That tab already exists. Ask to restore into the existing tab.")
@@ -1160,6 +1240,11 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
     proposal.actions = [action for action in proposal.actions if action.kind not in EXISTING_ACTIONS]
     if "format" in kinds and (kinds[0] != "format" or kinds.count("format") > 1):
         raise ReviewError("Put a single course format change first.")
+    if any(action.first for action in proposal.actions) and all(tab["number"] == 0 for tab in snapshot["sections"]):
+        # The course has no tab to go in front of: the one that goes first is created first.
+        proposal.actions.sort(key=lambda action: 0 if action.kind == "format" else 1 if action.first else 2)
+        for action in proposal.actions:
+            action.first = False
     hidden_batch = hidden and snapshot.get("introduction_authoring", False)
     if kinds.count("quiz") > 1 and not (hidden_batch or syllabus_build):
         raise ReviewError("Several quizzes at once can only be created hidden from students. Turn on “Hide new content from students” in Draft settings, or ask for one quiz at a time.")
@@ -1176,12 +1261,12 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
             name = action.name.casefold()
             if action.first and not snapshot.get("introduction_authoring"):
                 raise ReviewError("Editing isn't turned on for this course, so here I can only change a quiz's dates, time limit or attempts. To create or change content, open one of your own courses, or add Capacitación in Settings.")
-            if action.first and (name != INTRO_TITLE.casefold() or current_format != "onetopic"):
-                action.first = False  # any other tab is created and then moved; Introduction has its own way in Onetopic
+            if action.first:
+                action.first = False  # created, and then moved in front of the others
                 changes.insert(0, Action(kind="move_tab", target=action.name, first=True))
             if any(s["name"].casefold() == name for s in sections):
                 raise ReviewError("A tab with that name already exists. Choose a different name.")
-            sections.append({"name": action.name, "visible": not hidden, "id": None})
+            sections.append({"name": action.name, "visible": not hidden, "id": None, "number": None})
         else:
             reference = action.section_id
             if action.section.startswith("section:"):
@@ -1193,6 +1278,7 @@ def validated(text: str, snapshot: dict, *, hidden: bool, allow_authoring: bool 
             if len(matches) != 1:
                 raise ReviewError("Choose a unique Moodle tab for this activity.")
             section = matches[0]
+            refuse_above_tabs(section, snapshot)
             if not hidden and not section["visible"]:
                 raise ReviewError("That Moodle tab is hidden. Select Hide new content from students to add content there.")
             action.section = section["name"]

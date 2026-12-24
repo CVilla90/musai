@@ -169,7 +169,7 @@ def test_tabs_wait_until_moodle_finished_deleting_their_activities(no_wait, monk
     monkeypatch.setattr(content_moodle, "REMOVE_BATCH", 3)
     site = FakeMoodle(slow=4)
     saved, steps, removed = _remove(site)
-    assert saved == {"activities": 4, "tabs": 3, "tabs_left": [], "page": "ok"}
+    assert saved == {"activities": 4, "tabs": 3, "text": False, "tabs_left": [], "page": "ok"}
     assert site.calls == [("cm_delete", [29, 31, 32]), ("cm_delete", [33]), ("section_delete", [9001]),
                           ("section_delete", [9002]), ("section_delete", [9003])]
     assert _ids(site.course["activities"]) == ["30"] and _ids(site.course["sections"]) == ["9000"]

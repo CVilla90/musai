@@ -731,35 +731,6 @@ def _student_dates_result(request, professor, course, job_id, error):
                                       headers={"Cache-Control": "no-store"})
 
 
-@router.post("/{job_id}/home/apply")
-def apply_home(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
-    """Approve the chat's home page card: saved as the Home page saves it, then published (the pilot core)."""
-    from musai.assistant import course_hub
-    from musai.coursebuild import jobs as publish_jobs
-    from musai.web.app import templates
-
-    publish = None
-    with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id, allow_testing=True)
-        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
-            raise HTTPException(403, "Reload Course Assistant and try again.")
-        job = _job(professor.email, course.id, job_id)
-        card = (job.get("result") or {}).get("home") or {}
-        if card.get("saved") or not course_hub.check(card, course, professor, job_id):
-            error = course_hub.GONE
-        else:
-            error, publish = course_hub.apply(sess, professor, course, card)
-        if not error:
-            course_hub.settle(job_id, publish, owner=professor.email)
-    url = f"/courses/{course_id}/hub"
-    if request.headers.get("HX-Request") != "true":
-        return RedirectResponse(url if not error else f"/courses/{course_id}", status_code=303)
-    return templates.TemplateResponse(request, "content_home_result.html",
-                                      {"course": course, "error": error, "url": url, "job_id": publish,
-                                       "job": publish_jobs.get_job(publish) if publish else None},
-                                      headers={"Cache-Control": "no-store"})
-
-
 @router.post("/{job_id}/message/send")
 def send_message(request: Request, course_id: int, job_id: int, csrf: str = Form(...), confirm_send: str = Form("")):
     """Send the chat's message card (task 23 step 7A). The card's Approve only opens the second step, a
@@ -1394,13 +1365,15 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
                      documents=(), files=None):
     pilot = allow_authoring and snapshot.get("introduction_authoring", False)
     profile = content_agent.PILOT_PROFILE if pilot else content_agent.PROFILE
+    fresh = params.get("new_conversation")
+    conversation = [] if fresh else content_history.memory(actor, course.id, job_id)
+    said = "\n".join([params["prompt"], *([] if fresh else content_history.said(actor, course.id, job_id)),
+                      *(entry.get("text") or "" for entry in files or [])])
     contents = content_agent.context(snapshot, subject=course.subject, hidden=params["hidden"],
                                      language=params["language"], prompt=params["prompt"],
                                      course_name=f"{course.subject} · {course.moodle_fullname or course.group_code}",
                                      moodle_space=course_host(course), allow_authoring=allow_authoring,
-                                     picture=params.get("picture"), files=files,
-                                     conversation=[] if params.get("new_conversation") else
-                                     content_history.memory(actor, course.id, job_id))
+                                     picture=params.get("picture"), files=files, conversation=conversation)
     system, schema = content_agent.SYSTEM, content_agent.SCHEMA
     if pilot:
         request = json.loads(contents)
@@ -1435,6 +1408,7 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
                                                picture=params.get("picture"), documents=list(documents))
             if any(action.external_url and action.external_url not in params["prompt"] for action in proposal.actions):
                 raise content_agent.ReviewError("Include the exact HTTPS URL to add as a Moodle resource.")
+            content_agent.check_links(proposal, said)
             return proposal
         except content_agent.InvalidProposal as exc:
             if attempt == 2:
@@ -1652,19 +1626,6 @@ def _passing(job_id, professor, course, params):
     return result
 
 
-def _home(job_id, professor, course, params, memory):
-    """The course home page: the Home page's fields, as a card saved and published on Approve (the pilot core)."""
-    from musai.assistant import course_hub
-
-    started = monotonic()
-    trace(job_id, "home_started", course_id=course.id, result={"route": "home"}, message="Reading the home page…")
-    result = course_hub.propose(professor=professor, course=course, prompt=params["prompt"],
-                                lang=params.get("language") or "en", conversation=memory, chat_job=job_id)
-    trace(job_id, "home_finished", ok=result["ok"], fields=len((result.get("home") or {}).get("changes") or []),
-          elapsed_ms=round((monotonic() - started) * 1000))
-    return result
-
-
 def _inbox(job_id, professor, course, params, memory):
     """The Moodle inbox: the latest messages from this group's students, answered from (task 23 step 7A)."""
     from musai.assistant import course_inbox
@@ -1871,8 +1832,6 @@ def _prepare(job_id, professor_id, params):
                 return _passing(job_id, professor, course, params)
             if kind == course_reader.STUDENT_DATES:
                 return _student_dates(job_id, professor, course, params, memory)
-            if kind == course_reader.HOME:
-                return _home(job_id, professor, course, params, memory)
             if kind == course_reader.GRADING:
                 # Natural phrasings the "Grade …" fast path above does not catch (task 23 step 4).
                 return _grading(job_id, professor, course, params, memory)
@@ -2175,13 +2134,10 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                 elif action.kind == "section":
                     saved = site.section(action.name, hidden=hidden, progress=progress)
                     created_tabs[action.name.casefold()] = saved["id"]
-                    if action.first:
-                        saved.update(content_lesson.move_first(site, saved["id"]))
                 elif operation == "quiz":
                     saved = site.quiz(action, hidden=hidden, progress=progress)
                 elif operation == "move_tab":
-                    saved = (content_lesson.move_first(site, action.section_id) if action.first
-                             else content_changes.move_tab(site, action))
+                    saved = content_changes.move_tab(site, action)
                 elif syllabus_build and operation in content_agent.SYLLABUS_RESOURCES:
                     saved = content_lesson.resource(site, action, hidden=hidden, progress=progress, syllabus_build=True)
                 elif operation in branches and operation == "page":
@@ -2259,12 +2215,13 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
 
 def _counts(removed):
     return {"activities": sum(entry["type"] == "activity" for entry in removed),
-            "tabs": sum(entry["type"] == "section" for entry in removed)}
+            "tabs": sum(entry["type"] == "section" for entry in removed),
+            "text": any(entry["type"] == "text" for entry in removed)}
 
 
 def _forget(course, entries):
     """Moodle no longer has these: MUS+AI's pages stop listing them. A failure here never undoes a verified deletion."""
-    cmids = [entry["id"] for entry in entries if entry.get("type") != "section"]
+    cmids = [entry["id"] for entry in entries if entry.get("type") not in ("section", "text")]
     if not cmids:
         return
     try:
@@ -2300,13 +2257,13 @@ def _refuse_graded_removal(course, proposal):
 
     for action in proposal.actions:
         if (action.kind not in content_agent.REMOVALS or not action.affected
-                or all(item.get("type") == "section" for item in action.affected)):
+                or all(item.get("type") in ("section", "text") for item in action.affected)):
             continue
         with Session(engine) as sess:
             graded = {str(cmid) for cmid in sess.exec(
                 select(Activity.moodle_cmid).join(Grade, Activity.id == Grade.activity_id).where(
                     Activity.course_id == course.id, Activity.moodle_cmid.in_(
-                        [int(item["id"]) for item in action.affected if item.get("type") != "section"]),
+                        [int(item["id"]) for item in action.affected if item.get("type") not in ("section", "text")]),
                     Grade.value.is_not(None), Grade.value > 0).distinct())}
         if graded and action.kind == "remove_many":
             content_agent.keep_graded(action, graded)

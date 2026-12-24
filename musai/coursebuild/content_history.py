@@ -177,6 +177,11 @@ def memory(owner: str, course_id: int, current_id: int) -> list[dict]:
     return out
 
 
+def said(owner: str, course_id: int, current_id: int) -> list[str]:
+    """What the professor wrote in the turns Gemini remembers, in full and without MUS+AI's own words."""
+    return [str(job["params"].get("prompt") or "") for job in thread(owner, course_id, before_id=current_id, limit=MEMORY_TURNS)]
+
+
 def documents(owner: str, course_id: int, current_id: int) -> list[dict]:
     """Files attached in the earlier turns Gemini remembers, newest first, each once."""
     turns = [job for job in thread(owner, course_id, before_id=current_id, limit=MEMORY_TURNS)

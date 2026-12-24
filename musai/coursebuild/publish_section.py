@@ -120,7 +120,7 @@ def _is_foreign(previous_html: Optional[str]) -> bool:
     return MARKER_PREFIX not in text
 
 
-def _backup(idc: str, section: int, previous_html: str) -> Optional[str]:
+def keep_copy(idc: str, section: int, previous_html: str) -> Optional[str]:
     """Write the outgoing summary to disk. Never let a backup failure stop a publish — but
     never claim a backup that did not happen, either: the path is None if it failed."""
     try:
@@ -229,7 +229,7 @@ def publish_section_summary(
             out["previous_html"] = previous
             out["would_overwrite_foreign"] = _is_foreign(previous)
             if previous:
-                out["previous_backup"] = _backup(idc, section, previous)
+                out["previous_backup"] = keep_copy(idc, section, previous)
                 out["previous_backup_status"] = "saved" if out["previous_backup"] else "failed"
                 step(f"Read the current summary ({len(previous):,} chars)"
                      + (f" → backed up to {Path(out['previous_backup']).name}"

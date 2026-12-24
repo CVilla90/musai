@@ -32,6 +32,8 @@ HUES = {CONTENT: 255, SCHEDULE: 325, GRADES: 140, SEGA: 220, DATES: 295, MESSAGE
 #: Every sentence, in English. The names in braces are data (a student, an activity, a period).
 SAY = {
     "remove_many": "Deleted from Moodle: {n} activities, {tabs} tabs",
+    "remove_text": "Cleared the text at the top of the course",
+    "remove_many_text": "Deleted from Moodle: {n} activities, {tabs} tabs and the text at the top of the course",
     "remove": "Removed “{name}”", "remove_quiz": "Removed the quiz “{name}”", "hide": "Hid “{name}”",
     "show": "Showed “{name}” to students", "hide_n": "Hid {n} tabs and activities",
     "show_n": "Showed {n} tabs and activities to students", "rename": "Renamed “{was}” to “{name}”",
@@ -141,7 +143,10 @@ def _content(row, detail) -> Event:
     operation, verified = str(detail.get("operation") or ""), detail.get("verified") or {}
     name, added = verified.get("name") or detail.get("name") or "", verified.get("added_questions")
     if operation == "remove_many":
-        say, values = operation, {"n": verified.get("activities") or 0, "tabs": verified.get("tabs") or 0}
+        say = "remove_many_text" if verified.get("text") else operation
+        values = {"n": verified.get("activities") or 0, "tabs": verified.get("tabs") or 0}
+    elif operation == "remove" and verified.get("text"):
+        say, values = "remove_text", {}
     elif operation in ("hide", "show", "rename", "move"):
         count = int(verified.get("count") or 1)
         say = operation if count == 1 else f"{operation}_n"

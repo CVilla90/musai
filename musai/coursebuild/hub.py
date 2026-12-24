@@ -566,7 +566,8 @@ def _contact_block(d: dict, s: dict) -> str:
     if phone:
         wa = _wa_me(phone)
         shown = (f'<a href="{esc(wa)}" target="_blank" rel="noreferrer" '
-                 f'style="color:#ffffff;text-decoration:none;word-break:break-word">'
+                 f'style="display:inline-block;background:#ffffff;color:#0b1220;padding:2px 10px;'
+                 f'border-radius:10px;text-decoration:none;word-break:break-word">'
                  f'{esc(phone)}</a>' if wa else esc(phone))
         parts.append(f'<div style="font-size:13px;opacity:.9;color:#e5e7eb">'
                      f'{fmt(s["fastest"])}</div>'

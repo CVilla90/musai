@@ -422,3 +422,12 @@ def test_the_card_warns_when_mus_ai_grades_the_activity_before_that_student_fini
 @pytest.mark.parametrize("prompt", ["Dale otro intento a Juan en el quiz 2", "Give Ana 30 more minutes on the quiz", "Quita la extensión de Ana"])
 def test_these_requests_reach_the_router(prompt):
     assert course_reader.needs_router(prompt)
+
+
+@pytest.mark.parametrize("prompt, kind", [
+    ("Can you grade just María's homework 4?", "grading"), ("Revisa la tarea 2 de Ana", "grading"), ("dale 3 días más a la tarea 3", "dates"),
+    ("Dale dos días más a Ana para que le califique la tarea 2", "student_dates"), ("Give Ana another attempt before I grade", "student_dates"),
+    ("¿Quién tiene prórroga en la tarea 3?", "question")])
+def test_grading_some_students_and_the_groups_days_are_not_one_students_dates(monkeypatch, prompt, kind):
+    monkeypatch.setattr(gemini, "generate", lambda **_: gemini.AiResult(ok=True, text='{"kind": "student_dates"}', calls=1))
+    assert REAL_ROUTE(prompt)[0] == kind

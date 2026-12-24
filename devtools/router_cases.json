@@ -65,7 +65,10 @@
   "set the quiz's grade to pass to 8",
   "Sí, hazlo",
   "¿Puedes crear un foro de presentación?",
-  "¿Qué tareas faltan por calificar? Y crea un recordatorio para el grupo"
+  "¿Qué tareas faltan por calificar? Y crea un recordatorio para el grupo",
+  "Hide everything in Week 4 and move the forum to Review",
+  "Cambia el quiz 2 a 3 intentos",
+  "Sube a 8 la calificación para aprobar del quiz 2"
  ],
  "dates": [
   "abre la recuperación del parcial 1",
@@ -140,7 +143,8 @@
   "turn off automatic SEGA uploads",
   "ya no aceptes trabajos tarde en ningún parcial",
   "ya no califiques el quiz 4 automáticamente",
-  "ya no subas el parcial 1 a SEGA automáticamente"
+  "ya no subas el parcial 1 a SEGA automáticamente",
+  "Open Parcial 2 on January 25 and then tell my students that it's open"
  ],
  "gradebook": [
   "Actualiza el calificador",
@@ -184,7 +188,10 @@
   "Necesito que califiques el examen de la unidad 1",
   "please grade the make-up exam",
   "Revisa las entregas del foro 2 y califícalas",
-  "revisa las entregas del foro 2 y califícalas"
+  "revisa las entregas del foro 2 y califícalas",
+  "Mark the unit 3 essays for Ana and Luis only",
+  "Revisa y califica la tarea 2 de todos menos Juan",
+  "Can you grade just María's homework 4?"
  ],
  "home": [
   "cambia mi foto de la portada",
@@ -232,7 +239,10 @@
   "Remind the students missing homework 3",
   "Send a reminder to students missing homework 2",
   "send Ana literally: \"nos vemos mañana\"",
-  "tell Juan his grade is ready"
+  "tell Juan his grade is ready",
+  "El lunes a las 8 mándales un recordatorio del quiz",
+  "Cuando abra el parcial 2, avísales a todos",
+  "Remind whoever is missing homework 2 on Friday"
  ],
  "partials": [
   "Add 0.5 extra credit to Ana in Parcial 1",
@@ -260,22 +270,27 @@
   "Upload the first partial grades to SEGA",
   "¿cómo quedaría el extraordinario en SEGA?"
  ],
- "question": [
-  "Ana López necesita más tiempo en el examen",
+ "passing": [
+  "This is a graduate course, students pass with 8",
+  "Este curso es de maestría",
+  "Se aprueba con 8",
+  "Change the passing grade to 7",
   "cambia la calificación mínima aprobatoria a 8",
+  "es licenciatura, no maestría",
+  "this group is undergraduate, not graduate",
+  "en posgrado se aprueba con 8, corrígelo",
+  "Este curso es de maestría, se aprueba con 8",
+  "La mínima aprobatoria es 8",
+  "pon este curso como maestría",
+  "Set the passing grade to 8"
+ ],
+ "question": [
   "Compare participation between Parcial 1 and Parcial 2",
   "dale 3 días más a Pedro en la tarea 3",
-  "dale a Ana dos días más en la tarea 3",
-  "dale a Juan otro intento en el quiz 2",
   "Dime qué actividades están ocultas",
   "do I have a backup of English II?",
   "Do you accept late work in Parcial 1?",
   "Does Quiz 3 count in Parcial 2?",
-  "en posgrado se aprueba con 8, corrígelo",
-  "es licenciatura, no maestría",
-  "Este curso es de maestría, se aprueba con 8",
-  "Extend homework 3 for Juan only",
-  "Give Ana two more days on homework 3",
   "give Pedro an extension on the essay until Friday",
   "How do I add a column outside Moodle?",
   "how do I back up a course by hand in Moodle?",
@@ -291,15 +306,10 @@
   "is anything going to be graded on its own this week?",
   "Is the forum visible to students?",
   "Is the Parcial 1 recovery open?",
-  "La mínima aprobatoria es 8",
   "Muéstrame el promedio del grupo",
-  "pon este curso como maestría",
-  "Set the passing grade to 8",
   "Show me the grades of group 1-LED-A",
   "Show me the group's average",
   "This course is a master's, please use 8 to pass",
-  "this group is undergraduate, not graduate",
-  "This is a graduate course, students pass with 8",
   "what backups do I have?",
   "What did I change last week?",
   "What grade does Ana have in Quiz 3?",
@@ -341,7 +351,9 @@
   "¿Qué categorías tiene el Parcial 1?",
   "¿qué está programado para calificarse?",
   "¿Qué hay en la semana 3?",
-  "¿Ya están en SEGA las calificaciones del parcial 1?"
+  "¿Ya están en SEGA las calificaciones del parcial 1?",
+  "¿Con cuánto se aprueba este curso?",
+  "¿Quién tiene prórroga en la tarea 3?"
  ],
  "restore": [
   "copy English II's content into this course",
@@ -352,6 +364,17 @@
   "replace this course with the August backup of 1-LED-A",
   "restaura el respaldo del 14 de agosto",
   "restore last week's backup"
+ ],
+ "student_dates": [
+  "Ana López necesita más tiempo en el examen",
+  "dale a Ana dos días más en la tarea 3",
+  "dale a Juan otro intento en el quiz 2",
+  "Extend homework 3 for Juan only",
+  "Give Ana two more days on homework 3",
+  "30 minutos más para María en el examen",
+  "Quita la prórroga de Ana en la tarea 3",
+  "¿Puedes darle a Luis hasta el lunes para entregar el ensayo?",
+  "Give Juan another attempt on quiz 2 until Friday"
  ],
  "weights": [
   "Add a Projects category worth 20% in Parcial 2",

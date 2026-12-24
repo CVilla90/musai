@@ -285,7 +285,8 @@ until Friday", "30 more minutes for María in the exam"), or that taken back ("q
 question of yours about it ("until Friday", "Ana López"). Only a student's name or
 words for some students make it so: days given to an activity or to everyone stay "dates" ("dale 3 días más a la tarea
 3", "dales dos días más en la tarea 5", "give everyone two more days on homework 3"), attempts or minutes for the whole
-group are a "change", a student's points or mark are "gradebook" or "partials", and telling a student about it is
+group are a "change", grading the work of some students ("grade the essays for Ana and Luis only", "califica a todos menos
+Juan") is "grading", a student's points or mark are "gradebook" or "partials", and telling a student about it is
 a "message" ("dile a Ana que tiene dos días más"). Asking which backups they have or when the last one was made ("what backups do I have?", "¿cuándo
 fue el último respaldo?") is a question. Answer "grading" when they want MUS+AI to grade now the work
 students submitted in an activity (an assignment or a quiz): "grade homework 2", "califica la tarea
@@ -327,6 +328,12 @@ _ACTIVITY_GETS_TIME = re.compile(rf"(?=.*\b(?:dias?|semanas?|horas?|tiempo|days?
                                  rf"(?:dale\b.*\b(?:al|a la)\s+{_ACTIVITY}\b|give\s+(?:the\s+)?{_ACTIVITY}\b)")
 
 
+#: "Can you grade just María's homework 4?": grading some students' work, once read as giving them other dates
+#: (December 23, 2026). Any word of time or attempts leaves the router's answer as it was.
+_GRADE_WORK = re.compile(r"\b(?:grade|mark|califica(?:r|me)?|revisa(?:r|me)?)\b")
+_MORE_TIME = re.compile(r"\b(?:dias?|days?|horas?|hours?|semanas?|weeks?|hasta|until|prorrogas?|plazos?|due|fechas?|dates?)\b")
+
+
 def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]:
     """`("question" | "dates" | "mapping" | "gradebook" | "partials" | "grading" | "weights" | "inbox" | "message"
     | "backup" | "restore" | "home" | "passing" | "student_dates" | "change", AiResult)`.
@@ -351,6 +358,9 @@ def route(prompt: str, *, previous: Optional[dict] = None) -> tuple[str, object]
         return CHANGE, result
     if kind == PARTIALS and _SEGA_PREVIEW.search(prompt):
         return kind, result
+    if kind == STUDENT_DATES and _GRADE_WORK.search(_plain(prompt)) and not (
+            _TIME_WORDS.search(_plain(prompt)) or _MORE_TIME.search(_plain(prompt))):
+        return GRADING, result
     if kind in (QUESTION, STUDENT_DATES) and _ACTIVITY_GETS_TIME.match(_plain(prompt)):
         return DATES, result
     moment = _MOMENT.match(_plain(prompt)) and not re.search("[?¿]", prompt) and (kind == MESSAGE or "," in prompt)

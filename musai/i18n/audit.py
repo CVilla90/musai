@@ -242,11 +242,11 @@ def python_strings() -> set[str]:
     out.add(inbox.UNAVAILABLE)
     out |= job_messages()
     from musai.automation import sega_writer
-    from musai.coursebuild import content_agent
+    from musai.coursebuild import content_agent, practice
     out.add(sega_writer.SavePaused.MESSAGE)
     out.add(content_agent.InvalidProposal.MESSAGE)
     out |= {content_agent.ABOVE_TABS, content_agent.UNKNOWN_LINK, content_agent.NO_TOP_TEXT}
-    out.add(content_agent.FIRST_TAB_TIP)  # proposal.notes, rendered with t(note)
+    out |= {content_agent.FIRST_TAB_TIP, practice.EXAM_LIMITS, practice.ANSWERS_NEED_A_DATE}  # proposal.notes, rendered with t(note)
     out.add(content_agent.TITLES_NUMBERED)  # raised through super().__init__, which the scan skips
     for module in (activitymap, gradebook_changes, gradebook_prompt, gradebook_workbook, hub, plan,
                    routes_course, routes_dates, routes_gradebook, routes_grader, routes_settings):

@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.automation.moodle_direct import MoodleSourceError, open_course
+from musai.coursebuild import practice
 from musai.coursebuild.content_agent import FORMATS, GAP, PILOT_COURSE, PILOT_SECTION, clean, fingerprint
 from musai.moodle_spaces import CAPACITACION
 
@@ -110,7 +111,7 @@ def question_fields(question, index, shuffle):
             fields[f"choices[{i}][choicegroup]"] = "1"
     elif question.type == "shortanswer":
         fields.update(usecase="0", penalty="0")
-        for i, answer in enumerate(question.choices):
+        for i, answer in enumerate(practice.typed_answers(question.choices)):
             fields[f"answer[{i}]"] = answer
             fields[f"fraction[{i}]"] = "1.0"
     else:
@@ -154,6 +155,10 @@ def timing_fields(form, action, *, new=False):
         require(attempts in (form["controls"].get("attempts") or []),
                 "Moodle does not offer the requested number of attempts for this quiz.")
         fields["attempts"] = attempts
+    if action.show_answers:
+        answers = practice.answer_fields(action.show_answers, form["controls"])
+        require(answers, "This Moodle does not let MUS+AI choose when the answers show. Set it in the quiz's settings.")
+        fields.update(answers)
     return fields
 
 
@@ -183,6 +188,7 @@ def _quiz_settings_version(prepared):
             "opens": str(form_date(values, "timeopen")),
             "closes": str(form_date(values, "timeclose")),
             "attempts": values.get("attempts"),
+            "answers": [values.get(field, "0") for field in practice.answer_fields("never", form["controls"])],
             "visible": values.get("visible"),
             "limit": [values.get("timelimit[number]"), values.get("timelimit[timeunit]")]
             if values.get("timelimit[enabled]") == "1" else None,
@@ -640,7 +646,8 @@ class ContentMoodle:
 
     def question(self, cmid, question, *, index, shuffle):
         self.event("question_started", quiz_id=cmid, question_index=index, question_type=question.type)
-        need_rows = len(question.choices) if question.type in ("shortanswer", "ddwtos") else len(question.pairs)
+        need_rows = (len(practice.typed_answers(question.choices)) if question.type == "shortanswer"
+                     else len(question.choices) if question.type == "ddwtos" else len(question.pairs))
         create, category = self.question_form(cmid, question.type, need_rows=need_rows)
         fields = question_fields(question, index, shuffle)
         response = self.submit(QUESTION_FORM, create, {**fields, "category": category}, "submitbutton")

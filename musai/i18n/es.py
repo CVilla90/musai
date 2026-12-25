@@ -2029,6 +2029,14 @@ CATALOGUE: dict[str, str] = {
     "Files are added hidden from students. Turn on “Hide new content from students” in Draft settings and ask again, then show them when they are ready.": "Los archivos se agregan ocultos para los estudiantes. Activa “Ocultar el contenido nuevo a estudiantes” en Opciones del borrador y vuelve a pedirlo; después muéstralos cuando estén listos.",
     "Students usually open the first tab first. Consider putting your introduction there.": "Los estudiantes suelen abrir primero la primera pestaña. Considera poner ahí tu presentación.",
     "This request has no picture.": "Esta solicitud no tiene imagen.",
+    # Good practice in what MUS+AI creates (musai/coursebuild/practice.py).
+    "An exam works best with a closing date, a time limit and a number of attempts. Tell me the ones you want and I'll add them.": "A un examen le conviene tener fecha de cierre, tiempo límite y número de intentos. Dime cuáles quieres y los agrego.",
+    "The right answers will show when the quiz closes, and it has no closing date yet. Tell me the date and I'll add it.": "Las respuestas correctas se verán cuando cierre el cuestionario, y todavía no tiene fecha de cierre. Dime la fecha y la agrego.",
+    "This Moodle does not let MUS+AI choose when the answers show. Set it in the quiz's settings.": "Este Moodle no deja que MUS+AI elija cuándo se ven las respuestas. Cámbialo en los ajustes del cuestionario.",
+    "Right answers": "Respuestas correctas",
+    "after each attempt": "después de cada intento",
+    "when the quiz closes": "cuando cierra el cuestionario",
+    "never shown": "no se muestran",
     # Course Assistant chat (task 17).
     "Add a five-question quiz on greetings to Week 1": "Agrega a la Semana 1 un cuestionario de cinco preguntas sobre saludos",
     "Conversation": "Conversación",

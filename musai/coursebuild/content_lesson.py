@@ -6,6 +6,7 @@ import re
 from html import escape, unescape
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+from musai.coursebuild import practice
 from musai.coursebuild.content_agent import LINK, PILOT_COURSE, clean
 from musai.coursebuild.content_moodle import MODULE_FORM, date_fields, require
 
@@ -132,10 +133,12 @@ def _picture(picture, style):
 def render_description(action, picture=None):
     body = plain_paragraphs(action.description)
     if action.criteria:
-        criteria = "".join(f"<li><strong>{item.points} points</strong> — {escape(item.criterion)}</li>"
+        spanish = practice.in_spanish(action.description)
+        title, one, many = ("Cómo se califica", "punto", "puntos") if spanish else ("Grading criteria", "point", "points")
+        criteria = "".join(f"<li><strong>{item.points} {one if item.points == 1 else many}</strong> — {escape(item.criterion)}</li>"
                            for item in action.criteria)
         total = sum(item.points for item in action.criteria)
-        body += f"<h3>Grading criteria · {total} points</h3><ul>{criteria}</ul>"
+        body += f"<h3>{title} · {total} {many}</h3><ul>{criteria}</ul>"
     palette = action.description_style
     text_color = palette.get("text")
     if not text_color and "background" in palette:

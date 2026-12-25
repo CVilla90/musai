@@ -67,7 +67,7 @@
 {# One plain change: what it does and its buttons share a line. Anything with dates, files or a warning keeps its own rows. #}
 {% set only = actions[0] if reviewing and actions | length == 1 else none %}
 {% set short = only and only.kind not in ('remove_many', 'format') and not (only.image or only.files or only.questions or only.opens or only.closes
-    or only.limit_minutes or only.attempts is not none and only.attempts is defined) and not (removal and result.removal_reviewed)
+    or only.limit_minutes or only.show_answers or only.attempts is not none and only.attempts is defined) and not (removal and result.removal_reviewed)
     and (only.kind not in listed or (only.affected | length == 1 and only.kind != 'move' and not only.kept
          and not (only.kind == 'show' and only.affected[0].type == 'section'))) %}
 {% macro step_name(action) -%}
@@ -89,7 +89,7 @@
 {%- endmacro %}
 {# Everything that changes what a student sees or can do, in plain sight before Approve. #}
 {% macro facts(action) %}
-  {% if action.questions or action.opens or action.closes or action.limit_minutes or (action.attempts is defined and action.attempts is not none) %}
+  {% if action.questions or action.opens or action.closes or action.limit_minutes or action.show_answers or (action.attempts is defined and action.attempts is not none) %}
   <ul class="content-facts text-sm">
     {% if action.questions %}<li>{{ t('New questions') if action.kind == 'edit_quiz' else t('Questions') }}: {{ action.questions | length }}</li>{% endif %}
     {% if action.opens %}<li>{{ t('Opens') }}: {{ moment(action.opens) }}</li>{% endif %}
@@ -98,6 +98,7 @@
     {% if action.attempts is defined and action.attempts is not none %}
     <li>{{ t('Attempts allowed') }}: {{ action.attempts if action.attempts else t('Unlimited') }}</li>
     {% endif %}
+    {% if action.show_answers %}<li>{{ t('Right answers') }}: {{ {'now': t('after each attempt'), 'closed': t('when the quiz closes'), 'never': t('never shown')}[action.show_answers] }}</li>{% endif %}
   </ul>
   {% endif %}
 {% endmacro %}

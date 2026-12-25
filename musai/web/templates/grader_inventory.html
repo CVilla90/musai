@@ -68,10 +68,10 @@
     <div>
       <strong>{{ row.full_name }}</strong>
       <p>{{ row.submitted_at or row.status_text }}</p>
-      <p>{{ row.file_names | join(', ') if row.file_names else t('No file attachment found') }}</p>
+      <p>{{ row.file_names | join(', ') if row.file_names else t("Typed or recorded in Moodle's text box") }}</p>
     </div>
     {% if row.current_grade %}<span class="chip">{{ t('Existing grade {grade}', grade=row.current_grade) }}</span>
-    {% elif row.current_comment or not row.file_names %}<span class="chip chip-warning">{{ t('Needs review') }}</span>
+    {% elif row.current_comment %}<span class="chip chip-warning">{{ t('Needs review') }}</span>
     {% else %}<span class="chip chip-quiet">{{ t('Ready for a draft') }}</span>{% endif %}
   </div>
   {% endfor %}

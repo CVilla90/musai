@@ -21,6 +21,7 @@ from musai.grading.activity_grader import (
     read_meta_on_page,
     read_rows_on_page,
 )
+from musai.grading import student_work
 from musai.grading.activity_writer import SAVE_CONTROL, save_once
 from musai.grading.activity_submission import assignment_maximum, fetch_artifacts_on_page, matricula_from_identity, open_mapped_course
 
@@ -162,6 +163,16 @@ def _same_comment(left: str, right: str) -> bool:
     return clean(left) == clean(right)
 
 
+def _fetch_again(context, page, host: str, plan: dict) -> list[dict]:
+    """The student's work as it is now, read the way the draft read it. Work that can no longer be opened reads as
+    nothing, so it never matches the draft."""
+    try:
+        return fetch_artifacts_on_page(context, page, host=host, moodle_user_id=str(plan["moodle_user_id"]),
+                                       **({"whole_work": True} if plan.get("whole_work") else {}))
+    except student_work.Unread:
+        return []
+
+
 def write_submission_plan(
     *,
     course,
@@ -222,8 +233,7 @@ def write_submission_plan(
                         "reason": "The submitted row, files, grade or feedback changed since "
                                   "the vision draft. Refresh and grade the new state."}
 
-            artifacts = fetch_artifacts_on_page(
-                context, page, host=host, moodle_user_id=uid)
+            artifacts = _fetch_again(context, page, host, expected_plan)
             fingerprint = _artifact_fingerprint(artifacts)
             if fingerprint != expected_plan.get("artifact_fingerprint"):
                 return {"ok": True, "mode": "submission_apply", "outcome": "refused",
@@ -347,8 +357,7 @@ def write_submission_plans(
                     return {"ok": True, "mode": "submission_batch_apply",
                             "outcome": "refused", "moodle_user_id": uid, "reason":
                             "A submitted row, file, grade or feedback changed since drafting."}
-                artifacts = fetch_artifacts_on_page(
-                    context, page, host=host, moodle_user_id=uid)
+                artifacts = _fetch_again(context, page, host, plan)
                 if _artifact_fingerprint(artifacts) != plan.get("artifact_fingerprint"):
                     return {"ok": True, "mode": "submission_batch_apply",
                             "outcome": "refused", "moodle_user_id": uid, "reason":

@@ -78,9 +78,9 @@ def test_a_students_posts_and_what_they_replied_to_without_its_author():
     )
     posts = forum_drafts.user_posts(data, "11", until=datetime.fromtimestamp(5000, timezone.utc))
     assert [p["id"] for p in posts] == ["21", "31"]
-    text = forum_drafts.evidence(posts)
+    text = "\n\n".join(forum_drafts.evidence(posts))
     assert "Hello, I am Ana." in text and "begins: Hi, I'm Luis from Juárez." in text
-    assert "Person 12" not in text and "1 attached file(s), not shown" in text and "Too late" not in text
+    assert "Person 12" not in text and "Sent with this post: 1 file(s)" in text and "Too late" not in text
     assert "Post 1 · a new post · 4 words" in text and "Post 2 · a reply · 4 words" in text
     assert len(forum_drafts.user_posts(data, "11")) == 3
     edited = [{**posts[0], "text": "Hello, I am Ana!"}, posts[1]]
@@ -197,7 +197,7 @@ def test_long_posts_are_left_for_the_professor(fake_moodle):
 def test_posts_with_something_the_ai_cannot_see_are_left_for_the_professor(fake_moodle, change):
     FakeForum.posts_by["11"] = [{**post(21, 11, "Hello"), **change}]
     result = forum_drafts.draft(COURSE, ACTIVITY, None, owner="p", is_admin=False, student="", on_step=print)
-    assert result["plans"] == [] and "can't see" in result["unavailable"][0]["reason"] and not fake_moodle
+    assert result["plans"] == [] and "can't open" in result["unavailable"][0]["reason"] and not fake_moodle
 
 
 def test_an_emoticon_is_not_a_picture_to_review(fake_moodle):

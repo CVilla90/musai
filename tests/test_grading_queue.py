@@ -81,7 +81,7 @@ def test_assignment_uses_moodle_instructions_for_each_submission_without_a_guide
                     "description": moodle_instructions} for index, name in enumerate(("Ada", "Grace"), 1)]
     monkeypatch.setattr(activity_submission, "download_submissions",
                         lambda **kwargs: {"downloads": submissions, "unreadable": [], "maximum_points": 100})
-    monkeypatch.setattr(assignment_drafts, "_evidence", lambda _: [])
+    monkeypatch.setattr(assignment_drafts, "evidence", lambda _: [])
     seen = []
 
     def review(instructions, guide, evidence, **kwargs):

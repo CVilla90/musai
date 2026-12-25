@@ -99,6 +99,13 @@
         {% for file in plan.file_names %}<p>{{ file }}</p>{% endfor %}
       </div>
       {% endif %}
+      {% if plan.seconds %}
+      <div class="grader-evidence">
+        <p>{{ t('Voice recording: {length}', length='%d:%02d' % (plan.seconds // 60, plan.seconds % 60)) }}</p>
+        {% if plan.heard %}<p>{{ t('What MUS+AI heard first: “{words}”', words=plan.heard) }}</p>{% endif %}
+        {% if plan.mistakes %}<p>{{ t('Mistakes it heard:') }} {{ plan.mistakes | join(' · ') }}</p>{% endif %}
+      </div>
+      {% endif %}
       <p class="whitespace-pre-wrap">{{ plan.proposed_feedback }}</p>
       {% if plan.criteria %}
       <ul class="list-disc pl-5 mt-2">{% for criterion in plan.criteria %}<li>{{ criterion.label }}</li>{% endfor %}</ul>

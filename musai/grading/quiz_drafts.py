@@ -4,14 +4,16 @@ import hashlib
 import json
 import math
 import re
+import tempfile
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.grading.activity_grader import InventoryRefused
-from musai.grading.activity_submission import matricula_from_identity, open_mapped_course
-from musai.grading.assignment_drafts import review_evidence
+from musai.grading import assignment_drafts, recordings, student_work
+from musai.grading.activity_submission import fetch_heard, matricula_from_identity, open_mapped_course
 from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
 
@@ -35,17 +37,39 @@ _ANSWERS = r"""() => {
     const previous = question.previousElementSibling;
     const heading = previous?.matches('h4') ? previous : previous?.querySelector(':scope > h4');
     const text = element => element?.innerText.trim() || '';
+    // What isn't words, as Moodle wrote it: its player rebuilds a recording into a box full of buttons.
+    const media = element => {
+      const made = document.createElement('div');
+      for (const item of element?.querySelectorAll('audio, video, source, img, iframe, embed, object') || []) {
+        const copy = document.createElement(item.matches('source') ? item.parentElement.localName : item.localName);
+        for (const name of ['src', 'data', 'class']) if (item.getAttribute(name)) copy.setAttribute(name, item.getAttribute(name));
+        if (copy.hasAttribute('src') || copy.hasAttribute('data')) made.append(copy);
+      }
+      return made.innerHTML;
+    };
+    const words = element => {
+      if (!element?.querySelector('audio, video')) return text(element);
+      const copy = element.cloneNode(true);
+      copy.querySelectorAll('.mediaplugin, .video-js, audio, video').forEach(player => player.remove());
+      document.body.append(copy);
+      const typed = text(copy);
+      copy.remove();
+      return typed;
+    };
     return {id: id?.[1], slot: id?.[2], grade: mark?.value,
       sequence: id && form.elements.namedItem(mark.name.replace(/-mark$/, ':sequencecheck'))?.value,
       max: question.querySelector('input[name$="-maxmark"]')?.value,
       heading: text(heading).replace(/\s+/g, ' '),
       prompt: text(question.querySelector('.qtext')), guide: text(question.querySelector('.graderinfo')),
-      answer: evidence?.matches('textarea') ? evidence.value.trim() : text(evidence),
-      simple: question.classList.contains('essay') && !question.querySelector(
-        '.attachments a, .answer img, .answer video, .answer audio, .answer iframe, .qtext img')};
+      answer: evidence?.matches('textarea') ? evidence.value.trim() : words(evidence),
+      media: media(question.querySelector('.answer')),
+      attached: [...question.querySelectorAll('.attachments a[href]')].map(link => link.href),
+      simple: question.classList.contains('essay') && !question.querySelector('.qtext img')};
   });
   return {ids, answers};
 }"""
+#: Where Moodle keeps what a student records or pastes in an essay, and what they attach to it.
+FILES = "/question/response_"
 _HEADING = re.compile(r"^Attempt number (\d+) for (.+?)(?: \(([^()]*)\))?$", re.I)
 
 
@@ -76,8 +100,18 @@ def select_answers(answers, student):
     return candidates
 
 
+def with_files(answer, host):
+    """The answer with `files`, the addresses of what the student recorded, pasted or attached. It stops being
+    `simple` when there is something else in it, like a video from another site."""
+    work = student_work.read(answer.get("media") or "", host=host, area=FILES)
+    attached = answer.get("attached") or []
+    seen = not work.unseen and all(student_work.own(url, host, FILES) for url in attached)
+    return {**answer, "files": list(dict.fromkeys(work.files + attached)), "simple": answer["simple"] and seen}
+
+
 def response_fingerprint(answer):
     parts = [answer.get(key) for key in ("id", "slot", "max", "heading", "prompt", "guide", "answer")]
+    parts += [answer["files"]] if answer.get("files") else []
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -109,7 +143,7 @@ def response_page(page, host, course, activity, slot, question, *, grade, index)
     if (not ids or len(ids) != len(set(ids)) or set(ids) != set(response["ids"])
             or any(not str(answer["id"] or "").isdigit() or answer["slot"] != slot for answer in answers)):
         raise InventoryRefused("Moodle could not verify the exact quiz responses on this page.")
-    return answers
+    return [with_files(answer, host) for answer in answers]
 
 
 def _verify_quiz_closed(page, course, activity, host, closes_at):
@@ -128,8 +162,13 @@ def _verify_quiz_closed(page, course, activity, host, closes_at):
         raise InventoryRefused("Set a Moodle quiz close time at or before the grading deadline.")
 
 
-def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
-          closes_at=None, allowed_matriculas=None):
+def draft(*args, **kwargs):
+    with tempfile.TemporaryDirectory(prefix="musai-quiz-drafts-") as folder:
+        return _draft(Path(folder), *args, **kwargs)
+
+
+def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
+           closes_at=None, allowed_matriculas=None):
     ensure_subprocess_capable_loop()
     collected = []
     with sync_playwright() as pw:
@@ -156,19 +195,27 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                             raise InventoryRefused("Moodle could not verify the exact pending quiz responses.")
                         seen.add(key)
                         collected.append({**answer, "question": question})
+            candidates = select_answers(collected, student)
+            if allowed_matriculas is not None:
+                candidates = [answer for answer in candidates if answer["matricula"] in allowed_matriculas]
+            for answer in candidates:
+                if answer.get("files") and answer["simple"]:
+                    try:
+                        answer["own"] = fetch_heard(context, [answer["files"]], host=host, area=FILES, destination=folder)[0]
+                    except (student_work.Unread, recordings.Unheard) as exc:
+                        answer["problem"] = str(exc)
         finally:
             browser.close()
-    candidates = select_answers(collected, student)
-    if allowed_matriculas is not None:
-        candidates = [answer for answer in candidates if answer["matricula"] in allowed_matriculas]
     if student and not candidates:
         return {"plans": [], "unavailable": [], "state": "student_not_found"}
     plans, unavailable, inferred = [], [], {}
     for index, answer in enumerate(candidates, 1):
         label = f"{answer['student']} · Q{answer['slot']} · attempt {answer['attempt']}"
         try:
-            maximum = float(answer["max"] or 0)
-            if (not answer["simple"] or not answer["answer"] or not answer["prompt"] or answer["grade"]
+            maximum, own = float(answer["max"] or 0), answer.get("own") or []
+            if answer.get("problem"):
+                raise ValueError(answer["problem"])
+            if (not answer["simple"] or not (answer["answer"] or own) or not answer["prompt"] or answer["grade"]
                     or not math.isfinite(maximum) or maximum <= 0):
                 raise ValueError("Review this response in Moodle. This draft view supports ungraded text essays.")
             if len(answer["answer"]) > 32000:
@@ -177,14 +224,18 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                 raise ValueError("Moodle did not provide the verified student and response identifiers needed to save this mark.")
             on_step(f"Drafting quiz response {index} of {len(candidates)}…")
             guide = answer["guide"] or activity.rubric or inferred.get(answer["question"], "")
-            result = review_evidence(answer["prompt"], guide, [answer["answer"]], owner=owner, is_admin=is_admin)
+            work = [answer["answer"]] if answer["answer"] else []
+            result = assignment_drafts.review_evidence(
+                answer["prompt"], guide, work + assignment_drafts.evidence(own), owner=owner, is_admin=is_admin,
+                spoken=assignment_drafts.spoken(own))
             if not guide and result.criteria:
                 inferred[answer["question"]] = "\n".join(result.criteria)
             if result.score_percent is None:
                 raise ValueError(result.feedback)
             plan = {"full_name": label, "proposed_grade": round(maximum * result.score_percent / 100, 2),
                     "maximum_points": maximum, "proposed_feedback": result.feedback,
-                    "criteria": [{"label": rule} for rule in result.criteria]}
+                    "criteria": [{"label": rule} for rule in result.criteria],
+                    **assignment_drafts.heard(result, own)}
             if for_save:
                 plan.update(matricula=answer["matricula"], usage_id=answer["id"], slot=answer["slot"],
                             question=answer["question"], sequence=answer["sequence"],

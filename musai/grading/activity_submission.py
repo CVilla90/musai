@@ -16,11 +16,12 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.grading import recordings, student_work
 from musai.grading.activity_grader import (
     InventoryRefused,
     open_mapped_course,
@@ -147,6 +148,75 @@ def _sniff_artifact_type(body: bytes) -> str:
     return ""
 
 
+def fetch_own_files(context, urls: list[str], *, host: str, area: str,
+                    destination: Optional[Path] = None) -> list[dict]:
+    """The recordings, pictures and documents inside a student's own text, as artifacts. `student_work.Unread`
+    when one of them is something MUS+AI can't look at."""
+    found = []
+    for url in urls:
+        if not student_work.own(url, host, area):
+            raise student_work.Unread(student_work.UNSEEN)
+        response = context.request.get(url, timeout=60000, fail_on_status_code=False)
+        body = response.body() if response.ok else b""
+        kind = recordings.sniff(body) or _sniff_artifact_type(body)
+        suffix = recordings.TYPES.get(kind) or SUPPORTED_ARTIFACT_TYPES.get(kind)
+        if not suffix or kind == "video/mp4" or len(body) > MAX_ARTIFACT_BYTES:
+            raise student_work.Unread(student_work.UNSEEN)
+        item = {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body), "content_type": kind,
+                "original_name": ""}
+        if destination is not None:
+            path = Path(destination) / f"own-{item['sha256'][:16]}{suffix}"
+            path.write_bytes(body)
+            item["path"] = str(path)
+        found.append(item)
+    return found
+
+
+def fetch_heard(context, groups: list[list[str]], *, host: str, area: str, destination: Path) -> list[list[dict]]:
+    """`fetch_own_files` for each group of one student's addresses (one group a post), with their recordings
+    measured together. Raises `student_work.Unread` or `recordings.Unheard`."""
+    found = [fetch_own_files(context, urls, host=host, area=area, destination=destination) for urls in groups]
+    recordings.listen(context, [item for items in found for item in items])
+    return found
+
+
+#: The whole of what a student typed, from the page the grading table links to. Read as a document that never
+#: runs, before Moodle's player rebuilds it. The first box inside is the student's text; a similarity report, when
+#: the site has one, sits beside it and changes by itself.
+_TEXT_BOX = """html => {
+  const box = new DOMParser().parseFromString(html, 'text/html').querySelector('.submissionfull');
+  return box && (box.querySelector('.no-overflow') || box).innerHTML;
+}"""
+_TEXT_AREA = "/assignsubmission_onlinetext/submissions_onlinetext/"
+
+
+def _text_box(context, page, row, *, host, destination) -> list[dict]:
+    """What the student wrote and recorded in Moodle's own text box, as artifacts. Nothing when it is empty."""
+    link = row.locator('a[href*="plugin=onlinetext"][href*="viewpluginassignsubmission"]')
+    if not link.count():
+        return []
+    url = urljoin(page.url, link.first.get_attribute("href") or "")
+    parts = urlparse(url)
+    if (parts.scheme, (parts.hostname or "").lower(), parts.path) != ("https", host.lower(), "/mod/assign/view.php"):
+        raise InventoryRefused("A submission link is not a Moodle assignment-file URL.")
+    response = context.request.get(url, timeout=60000, fail_on_status_code=False)
+    html = page.evaluate(_TEXT_BOX, response.text()) if response.ok else None
+    if html is None:
+        raise InventoryRefused("Moodle did not show the text this student sent.")
+    work = student_work.read(html, host=host, area=_TEXT_AREA)
+    if work.unseen:
+        raise student_work.Unread(student_work.UNSEEN)
+    typed = [{"sha256": hashlib.sha256(work.text.encode()).hexdigest(), "bytes": len(work.text.encode()),
+              "content_type": "text/plain", "original_name": "", "text": work.text}] if work.text else []
+    files = fetch_own_files(context, work.files, host=host, area=_TEXT_AREA, destination=destination)
+    return [item | {"text_box": True} for item in typed + files]
+
+
+def attached_names(artifacts: list[dict]) -> list[str]:
+    """The names of the attached files, the ones the grading row lists."""
+    return [item["original_name"] for item in artifacts if not item.get("text_box")]
+
+
 def fetch_artifacts_on_page(
     context,
     page,
@@ -155,8 +225,12 @@ def fetch_artifacts_on_page(
     moodle_user_id: str,
     destination: Optional[Path] = None,
     max_artifact_bytes: int = MAX_ARTIFACT_BYTES,
+    whole_work: bool = False,
 ) -> list[dict]:
-    """Fetch and fingerprint every file linked from one freshly rendered grading row."""
+    """Fetch and fingerprint every file linked from one freshly rendered grading row.
+
+    `whole_work` also takes what the student typed or recorded in Moodle's text box, and accepts recordings
+    among the attached files. The workbook graders, which only look at photos, leave it off."""
     if not 0 < max_artifact_bytes <= 50 * 1024 * 1024:
         raise InventoryRefused('Artifact retrieval requires a bound of at most 50 MiB.')
     grade = page.locator(f'input[name="quickgrade_{moodle_user_id}"]')
@@ -165,7 +239,7 @@ def fetch_artifacts_on_page(
     row = grade.locator("xpath=ancestor::tr[1]")
     links = row.locator(
         'a[href*="pluginfile.php"][href*="assignsubmission_file/submission_files"]')
-    if links.count() == 0:
+    if links.count() == 0 and not whole_work:
         raise InventoryRefused("The submitted row has no downloadable assignment file.")
 
     if destination is not None:
@@ -189,7 +263,10 @@ def fetch_artifacts_on_page(
         content_type = _clean_type(response.headers.get("content-type", ""))
         if content_type in {"", "application/octet-stream", "binary/octet-stream"}:
             content_type = _sniff_artifact_type(body)
-        suffix = SUPPORTED_ARTIFACT_TYPES.get(content_type)
+        # By its bytes: Moodle calls a phone's recording a video.
+        sound = recordings.sniff(body) if whole_work else ""
+        content_type = sound or content_type
+        suffix = recordings.TYPES[sound] if sound else SUPPORTED_ARTIFACT_TYPES.get(content_type)
         if suffix is None:
             raise InventoryRefused(
                 f"Submission file {index + 1} has unsupported type "
@@ -208,6 +285,10 @@ def fetch_artifacts_on_page(
             path.write_bytes(body)
             item["path"] = str(path)
         artifacts.append(item)
+    if whole_work:
+        artifacts += _text_box(context, page, row, host=host, destination=destination)
+        if not artifacts:
+            raise InventoryRefused("The submitted row has no downloadable assignment file.")
     return artifacts
 
 
@@ -257,8 +338,12 @@ def download_submissions(
     verify_maximum: bool = False,
     submission_interval: tuple[datetime | None, datetime] | None = None,
     allowed_matriculas: set[str] | None = None,
+    whole_work: bool = False,
 ) -> dict:
     """Fresh-read and privately download a checked set of submitted rows in one login.
+
+    With `whole_work` (see `fetch_artifacts_on_page`) a row whose work can't be opened or heard keeps its place
+    in the downloads, with no artifacts and a `problem` that says why.
 
     ``allow_existing`` is deliberately explicit.  It is needed when students submit after a
     deterministic no-submission zero was saved; the returned draft binds itself to that exact
@@ -325,16 +410,21 @@ def download_submissions(
                 ).hexdigest()[:12]
                 row_dir = destination / f"submission-{index:03d}-{opaque}"
                 row_dir.mkdir()
+                problem = ""
                 try:
                     artifacts = fetch_artifacts_on_page(
-                        context, page, host=host,
-                        moodle_user_id=target["moodle_user_id"], destination=row_dir)
+                        context, page, host=host, moodle_user_id=target["moodle_user_id"],
+                        destination=row_dir, **({"whole_work": True} if whole_work else {}))
+                    if whole_work:
+                        recordings.listen(context, artifacts)
+                except (recordings.Unheard, student_work.Unread) as exc:
+                    artifacts, problem = [], str(exc)
                 except InventoryRefused:
                     if not pending_only:
                         raise
                     unreadable.append(target["full_name"])
                     continue
-                if [item["original_name"] for item in artifacts] != target["file_names"]:
+                if not problem and attached_names(artifacts) != target["file_names"]:
                     raise InventoryRefused(
                         "Downloaded filenames no longer match the freshly read row.")
                 downloads.append({
@@ -354,6 +444,7 @@ def download_submissions(
                     "current_comment": target["current_comment"],
                     "file_names": target["file_names"],
                     "artifacts": artifacts,
+                    "problem": problem,
                 })
                 step(f"Downloaded {index}/{len(targets)} submitted row(s) privately…")
 

@@ -14,7 +14,8 @@ enrolment, read in the same session: Moodle user ids differ between spaces, so n
 A forum graded with ratings (`assessed`) is refused: its grade comes from rating each post, in Moodle.
 
 A student's work goes to Gemini as text: their posts, the discussion names and a short excerpt of each post
-they replied to, without its author. Attached files are counted, not sent.
+they replied to, without its author. Their voice notes, pictures and documents go with the post they came in,
+recorded in Moodle or attached; a post with anything else (a video, an embedded page) is left for the professor.
 """
 
 from __future__ import annotations
@@ -23,15 +24,18 @@ import hashlib
 import json
 import math
 import re
+import tempfile
 from datetime import datetime, timezone
 from html import unescape
+from pathlib import Path
 from urllib.parse import urlencode
 
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.grading import recordings, student_work
 from musai.grading.activity_grader import InventoryRefused
-from musai.grading.activity_submission import matricula_from_identity, open_mapped_course
+from musai.grading.activity_submission import fetch_heard, matricula_from_identity, open_mapped_course
 from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
 
@@ -58,17 +62,15 @@ WORDS = (RATINGS, NOT_POINTS, CHANGED_SINCE,
          "A proposed forum grade has missing or out-of-range data.",
          "Moodle could not read this student's posts.",
          "Moodle did not return the student's forum grade.",
-         "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle.",
-         "This student's posts have a picture, video, recording or file that MUS+AI can't see. Grade them in Moodle.")
+         "Moodle doesn't show this student's email, so MUS+AI can't match them. Grade them in Moodle.")
 
 
 class GradedInMoodle(InventoryRefused):
     """The professor grades this forum in Moodle (ratings, or no whole-forum grade in points): nothing to draft."""
 
 _TAGS = re.compile(r"<[^>]+>")
-#: A picture, video or recording inside the post. Moodle's own emoticons and emoji are pictures too, and mean nothing.
-_MEDIA = re.compile(r"<(?:video|audio|iframe|object|embed)\b|<img\b(?![^>]*\bclass=\"[^\"]*\b(?:emoticon|emoji|icon)\b)", re.I)
-UNSEEN = "This student's posts have a picture, video, recording or file that MUS+AI can't see. Grade them in Moodle."
+#: Where Moodle keeps what is recorded or pasted in a post, and what is attached to it.
+FILES = "/mod_forum/"
 _BODY_CLASSES = re.compile(r"<body\b[^>]*\bclass=\"([^\"]*)\"", re.I)
 
 
@@ -137,8 +139,9 @@ def only(found: dict[str, dict], student: str) -> dict[str, dict]:
     return matches
 
 
-def user_posts(payload: dict, uid: str, *, until: datetime | None = None) -> list[dict]:
-    """The student's own posts, oldest first, each with the excerpt of the post it replies to."""
+def user_posts(payload: dict, uid: str, *, host: str = "", until: datetime | None = None) -> list[dict]:
+    """The student's own posts, oldest first, each with the excerpt of the post it replies to, the addresses of its
+    own files, and `unseen` when it has something else in it."""
     posts = []
     for discussion in (payload or {}).get("discussions") or []:
         container = discussion.get("posts") or {}
@@ -150,29 +153,33 @@ def user_posts(payload: dict, uid: str, *, until: datetime | None = None) -> lis
             if until is not None and created > until.timestamp():
                 continue
             parent = parents.get(str(post.get("parentid") or ""))
+            work = student_work.read(post.get("message") or "", host=host, area=FILES)
+            attached = [str(item.get("url") or "") for item in post.get("attachments") or []]
+            answered = plain((parent or {}).get("message") or "")[:REPLY_EXCERPT]
             posts.append({"id": str(post.get("id")), "discussion": plain(discussion.get("name") or ""),
-                          "subject": plain(post.get("subject") or ""), "text": plain(post.get("message") or ""),
-                          "files": len(post.get("attachments") or []),
-                          "media": bool(_MEDIA.search(post.get("message") or "")), "created": created,
+                          "subject": plain(post.get("subject") or ""), "text": work.text,
+                          "files": work.files + attached, "created": created,
+                          "unseen": work.unseen or not all(student_work.own(url, host, FILES) for url in attached),
                           "modified": int(post.get("timemodified") or created),
-                          "reply_to": plain((parent or {}).get("message") or "")[:REPLY_EXCERPT]})
+                          "reply_to": answered or ("(a recording, picture or file)" if parent else "")})
     return sorted(posts, key=lambda post: (post["created"], post["id"]))
 
 
-def evidence(posts: list[dict]) -> str:
+def evidence(posts: list[dict]) -> list[str]:
+    """One block of text for each post."""
     blocks = []
     for number, post in enumerate(posts, 1):
         # Counted here: Gemini told a 12-word post it met a 60-word minimum (live check, December 21, 2026).
-        words = len(post["text"].split())
+        words = student_work.count(post["text"])
         kind = "a reply" if post["reply_to"] else "a new post"
         lines = [f"Post {number} · {kind} · {words} words · discussion: {post['discussion']}"]
         if post["reply_to"]:
             lines.append(f"(A reply to a classmate's post that begins: {post['reply_to']})")
         lines.append(f"{post['subject']}\n{post['text']}".strip())
         if post["files"]:
-            lines.append(f"[{post['files']} attached file(s), not shown]")
+            lines.append(f"[Sent with this post: {len(post['files'])} file(s), next]")
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
+    return blocks
 
 
 def fingerprint(posts: list[dict]) -> str:
@@ -245,7 +252,7 @@ class Forum:
         return found
 
     def posts(self, uid: str, *, until=None) -> list[dict]:
-        return user_posts(self.call(POSTS, userid=int(uid), cmid=int(self.cmid)), uid, until=until)
+        return user_posts(self.call(POSTS, userid=int(uid), cmid=int(self.cmid)), uid, host=self.host, until=until)
 
     def grade(self, uid: str):
         return current_grade(self.call(FETCH, component=COMPONENT, contextid=int(self.context), itemname=ITEM,
@@ -293,10 +300,15 @@ def _open(pw, course, identity):
     return browser, page, host
 
 
-def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
-          allowed_matriculas=None, submission_interval=None, closes_at=None):
+def draft(*args, **kwargs):
     """`{plans, unavailable}` for the students who posted and have no forum grade yet. Saves nothing."""
-    from musai.grading.assignment_drafts import review_evidence
+    with tempfile.TemporaryDirectory(prefix="musai-forum-drafts-") as folder:
+        return _draft(Path(folder), *args, **kwargs)
+
+
+def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
+           allowed_matriculas=None, submission_interval=None, closes_at=None):
+    from musai.grading import assignment_drafts
 
     until = (submission_interval or (None, None))[1] or closes_at
     until = until.replace(tzinfo=timezone.utc) if isinstance(until, datetime) and until.tzinfo is None else until
@@ -315,7 +327,16 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                 on_step(f"Reading forum posts for student {index} of {len(people)}…")
                 posts = forum.posts(uid, until=until)
                 if posts and forum.grade(uid) is None:
-                    waiting.append((uid, person, posts))
+                    problem, files = "", [[] for _ in posts]
+                    try:
+                        if any(post["unseen"] for post in posts):
+                            raise student_work.Unread(student_work.UNSEEN)  # half of the work would look like any other
+                        if any(post["files"] for post in posts):
+                            files = fetch_heard(page.context, [post["files"] for post in posts], host=host, area=FILES,
+                                                destination=folder)
+                    except (student_work.Unread, recordings.Unheard) as exc:
+                        problem = str(exc)
+                    waiting.append((uid, person, posts, files, problem))
         finally:
             browser.close()
     if student and not people and not forum.unmatched:
@@ -331,20 +352,25 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
     if student and not people and not unavailable:
         return {"plans": [], "unavailable": [], "state": "student_not_found"}
     instructions = f"Forum: {activity.name}\n{settings['intro']}".strip()
-    for index, (uid, person, posts) in enumerate(waiting, 1):
+    for index, (uid, person, posts, files, problem) in enumerate(waiting, 1):
         on_step(f"Drafting forum grade {index} of {len(waiting)}…")
         try:
-            if any(post["files"] or post.get("media") for post in posts):
-                raise ValueError(UNSEEN)  # a grade on half of the work would look like any other
-            text = evidence(posts)
-            if len(text) > MAX_TEXT:
+            if problem:
+                raise ValueError(problem)
+            blocks, sent = evidence(posts), [item for items in files for item in items]
+            if sum(map(len, blocks)) > MAX_TEXT:
                 raise ValueError("Open this forum in Moodle to assess these longer posts.")
-            review = review_evidence(instructions, activity.rubric or "", [text], owner=owner, is_admin=is_admin)
+            assignment_drafts.fits(sent)
+            work = [part for block, items in zip(blocks, files) for part in (block, *assignment_drafts.evidence(items))]
+            review = assignment_drafts.review_evidence(
+                instructions, activity.rubric or "", work if sent else ["\n\n".join(blocks)], owner=owner,
+                is_admin=is_admin, spoken=assignment_drafts.spoken(sent))
             if review.score_percent is None:
                 raise ValueError(review.feedback)
             plan = {"full_name": person["name"], "proposed_grade": round(settings["maximum"] * review.score_percent / 100, 2),
                     "maximum_points": settings["maximum"], "proposed_feedback": review.feedback,
-                    "criteria": [{"label": rule} for rule in review.criteria], "posts": len(posts)}
+                    "criteria": [{"label": rule} for rule in review.criteria], "posts": len(posts),
+                    **assignment_drafts.heard(review, sent)}
             if for_save:
                 plan.update(matricula=person["matricula"], moodle_user_id=uid, evidence_hash=fingerprint(posts),
                             until=until.isoformat() if until else None, instructor_note=review.instructor_note)

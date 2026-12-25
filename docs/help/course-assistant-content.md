@@ -44,6 +44,7 @@ Courses page (**Save and refresh courses**) so they appear.
 - **Late work or a second chance**: *accept late work in Parcial 1 until the end of the course worth 80%*. It
   needs scheduled work, which the owner turns on in Settings.
 - **Grade** homework, quiz essays or a forum: *grade homework 2*. You review the proposed grades first.
+  Voice notes count too, recorded in Moodle or uploaded as an audio file.
 - **The Gradebook**: give or correct a mark by hand, add an activity outside Moodle, refresh it from Moodle, or
   download it as Excel.
 - **A period's grades**: compute them, apply or remove the curve, set one by hand, give extra credit, change what

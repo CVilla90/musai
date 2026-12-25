@@ -1,6 +1,7 @@
 """The activity-grader's first slice: setup plus read-only inventory shaping."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -560,3 +561,60 @@ def test_a_deadline_that_cannot_be_read_still_asks_before_zeroes():
     inventory = _inventory(_row(1))
     assert W.build_zero_plan({**inventory, "deadline": "soon"}, timezone="America/Chihuahua")["before_deadline"] is True
     assert W.build_zero_plan({**inventory, "deadline": ""}, timezone="America/Chihuahua")["before_deadline"] is False
+
+
+class _GradingPage:
+    """A newer Moodle's grading page: what it shows follows two display preferences set from its address."""
+
+    def __init__(self, browser, students, *, quick, size, toggle=True):
+        self.students, self.quick, self.size, self.toggle, self.asked = students, quick, size, toggle, []
+        self.page = browser.new_page()
+        self.page.route("**/*", self.serve)
+
+    def serve(self, route):
+        from urllib.parse import parse_qs, urlparse
+
+        asked = {key: value[0] for key, value in parse_qs(urlparse(route.request.url).query).items()}
+        self.asked.append(route.request.url)
+        self.quick = asked.get("quickgrading", self.quick)
+        self.size = asked.get("perpage", self.size)
+        shown = self.students if self.size == "-1" else self.students[:int(self.size)]
+        rows = "".join(f'<tr><td class="cell c1">{name}</td><td class="cell c2">{name}@uach.mx</td><td>' + (
+            f'<input name="quickgrade_{n}"><textarea name="quickgrade_comments_{n}"></textarea>' if self.quick == "1" else "-")
+            + "</td></tr>" for n, name in enumerate(shown, 1))
+        sizes = "".join(f'<option value="{n}" {"selected" if n == self.size else ""}>{n}</option>' for n in ("10", "20", "-1"))
+        checkbox = f'<input type="checkbox" id="quickgrading-6b2" {"checked" if self.quick == "1" else ""}>' if self.toggle else ""
+        route.fulfill(content_type="text/html", body=f'{checkbox}<form><table><thead><tr><th class="header c1 fullname">Name</th>'
+                      f'<th class="header c2 email">Email</th></tr></thead>{rows}</table></form><select name="perpage">{sizes}</select>')
+
+
+@pytest.fixture(scope="module")
+def browser():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        yield browser
+        browser.close()
+
+
+@pytest.mark.parametrize("students, counted, quick, size, visits", [
+    (5, 5, "1", "10", 1), (5, 5, "0", "10", 2), (39, 39, "1", "10", 2), (39, 39, "0", "10", 3), (39, 39, "1", "-1", 1),
+    (11, 10, "1", "10", 2),  # ten students and the professor's own test: a full page hides one
+    (6, 5, "1", "10", 1)])
+def test_every_student_is_read_whatever_the_professor_last_chose_to_see(browser, students, counted, quick, size, visits):
+    moodle = _GradingPage(browser, [f"a{100000 + n}" for n in range(students)], quick=quick, size=size)
+    activity = SimpleNamespace(moodle_cmid=55, name="Homework")
+    rows = G.read_rows_on_page(moodle.page, host="virtual3.uach.mx", activity=activity, participants=counted)
+    assert len(rows) == students and len(moodle.asked) == visits
+    assert all("virtual3.uach.mx/mod/assign/view.php?id=55&action=grading" in url for url in moodle.asked)
+    moodle.page.close()
+
+
+@pytest.mark.parametrize("students, counted, toggle, reason", [(3, 5, True, "5 participants"), (3, 3, False, "no Moodle quick")])
+def test_a_table_that_misses_students_or_has_no_switch_is_still_refused(browser, students, counted, toggle, reason):
+    moodle = _GradingPage(browser, [f"a{n}" for n in range(students)], quick="1" if toggle else "0", size="10", toggle=toggle)
+    with pytest.raises(G.InventoryRefused, match=reason):
+        G.read_rows_on_page(moodle.page, host="virtual3.uach.mx",
+                                          activity=SimpleNamespace(moodle_cmid=55, name="Homework"), participants=counted)
+    moodle.page.close()

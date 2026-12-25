@@ -10,11 +10,17 @@ from sqlmodel import Session
 from musai.ai import budget, gemini, refusals
 from musai.coursebuild import syllabus
 from musai.db import engine
-from musai.grading import activity_submission, activity_submission_writer
+from musai.grading import activity_submission, activity_submission_writer, recordings
 from musai.metering import record_safely
 
 PROFILE = gemini.Profile("assignment_draft", max_remote_calls=1, max_output_tokens=900,
                          timeout_s=75, temperature=0, retry_on_empty=False)
+
+
+class Heard(BaseModel):
+    heard: str = Field(default="", max_length=1500)
+    #: Asked for one by one: without it, Gemini wrote down "it have" and still praised the grammar.
+    mistakes: list[str] = Field(default_factory=list, max_length=10)
 
 
 class Review(BaseModel):
@@ -24,16 +30,52 @@ class Review(BaseModel):
     instructor_note: str | None = Field(default=None, max_length=350)
 
 
-def _evidence(files):
+class SpokenReview(Review, Heard):
+    """`heard` and `mistakes` come first: what the student said is written down and checked before it is judged."""
+
+
+#: What one request may carry. Written as text it grows by a third, and the desktop app's road to Gemini takes 24 MB.
+MAX_BYTES = 17 * 1024 * 1024
+
+SPOKEN = (" The work includes the student's own voice. Listen to every recording to the end. In `heard`, write down "
+          "exactly what the student says, in the language they speak, up to the first 60 words, with every mistake "
+          "left as spoken: write 'he go' if they say 'he go'. In `mistakes`, when the criteria judge the language, "
+          "check every sentence and list each wrong form as 'he go → he goes'; leave it empty for any other work, and "
+          "never list an accent. Count those mistakes in the score. Grade only what you hear, never what the directions "
+          "asked them to say. Each recording comes with its "
+          "measured length: use it for any length the directions ask for. When nobody speaks, or the words can't be "
+          "made out, leave `heard` empty and return a null score.")
+
+
+def spoken(files) -> bool:
+    return any(item["content_type"] in recordings.TYPES for item in files)
+
+
+def fits(files) -> None:
+    if sum(item["bytes"] for item in files) > MAX_BYTES:
+        raise ValueError("The submission exceeds this grader's file limit.")
+
+
+def evidence(files):
+    """The student's work as Gemini reads it: words as text, pictures, PDFs and recordings as files."""
     from google.genai import types
 
-    if sum(item["bytes"] for item in files) > 20 * 1024 * 1024:
-        raise ValueError("The submission exceeds this grader's file limit.")
-    parts = []
+    fits(files)
+    parts, voices = [], 0
     for item in files:
         mime_type = item["content_type"]
+        if mime_type == "text/plain":
+            parts.append("Typed by the student:\n" + item["text"])
+            continue
         body = Path(item["path"]).read_bytes()
-        if mime_type.endswith(".document"):
+        if mime_type in recordings.TYPES:
+            voices += 1
+            if item["silent"]:
+                parts.append(f"Recording {voices}: no sound in it.")
+            else:
+                parts += [f"Recording {voices}, {item['seconds']} seconds long:",
+                          types.Part.from_bytes(data=body, mime_type=mime_type)]
+        elif mime_type.endswith(".document"):
             parts.append(syllabus.extract("submission.docx", body))
         elif mime_type in {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"}:
             parts.append(types.Part.from_bytes(data=body, mime_type=mime_type))
@@ -42,7 +84,8 @@ def _evidence(files):
     return parts
 
 
-def review_evidence(instructions, guide, evidence, *, owner, is_admin):
+def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=False):
+    """The draft for one student's work. `spoken` when it includes their voice: the draft then says what was heard."""
     with Session(engine) as sess:
         allowed, _ = budget.check(sess, owner, is_admin=is_admin)
         sess.commit()
@@ -60,8 +103,9 @@ def review_evidence(instructions, guide, evidence, *, owner, is_admin):
                 "Award 0–100 percent and explain the mark. Return a null score when the evidence "
                 "is unreadable or insufficient to assess the work. Leave instructor_note null unless there is a "
                 "specific grading ambiguity or exceptional concern the instructor should inspect. "
-                "Do not include names, identifiers, or quotations from the work in that note or feedback."),
-        contents=[context, *evidence], profile=PROFILE, response_schema=Review,
+                "Do not include names, identifiers, or quotations from the work in that note or feedback."
+                + (SPOKEN if spoken else "")),
+        contents=[context, *evidence], profile=PROFILE, response_schema=SpokenReview if spoken else Review,
     )
     with Session(engine) as sess:
         budget.record(sess, owner, result)
@@ -72,9 +116,16 @@ def review_evidence(instructions, guide, evidence, *, owner, is_admin):
         raise ValueError(refusals.explain(
             result.reason, "The Course Assistant could not draft a grade. Try again later."))
     try:
-        return Review.model_validate_json(result.text)
+        return (SpokenReview if spoken else Review).model_validate_json(result.text)
     except ValidationError:
         raise ValueError("The Course Assistant returned an incomplete draft.") from None
+
+
+def heard(review, files) -> dict:
+    """What the professor sees beside a grade for a voice: the words MUS+AI heard, and how long they lasted."""
+    if not spoken(files):
+        return {}
+    return {"heard": review.heard.strip(), "mistakes": review.mistakes, "seconds": sum(item.get("seconds") or 0 for item in files)}
 
 
 def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
@@ -84,7 +135,7 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
     with tempfile.TemporaryDirectory(prefix="musai-assignment-drafts-") as destination:
         response = activity_submission.download_submissions(
             course=course, activity=activity, identity=identity, destination=Path(destination),
-            pending_only=True, student=student, on_step=on_step, verify_maximum=for_save,
+            pending_only=True, student=student, on_step=on_step, verify_maximum=for_save, whole_work=True,
             **({"submission_interval": submission_interval} if submission_interval is not None else {}),
             **({"allowed_matriculas": allowed_matriculas} if allowed_matriculas is not None else {}),
         )
@@ -96,11 +147,13 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
         for index, item in enumerate(response["downloads"], 1):
             on_step(f"Drafting submission {index} of {len(response['downloads'])}…")
             try:
+                if item.get("problem"):
+                    raise ValueError(item["problem"])
                 matricula = activity_submission.matricula_from_identity(item.get("email") or "")
                 if for_save and not matricula:
                     raise ValueError("Moodle did not provide a verified student ID for the gradebook.")
-                review = review_evidence(item["description"], guide, _evidence(item["artifacts"]),
-                                         owner=owner, is_admin=is_admin)
+                review = review_evidence(item["description"], guide, evidence(item["artifacts"]), owner=owner,
+                                         is_admin=is_admin, spoken=spoken(item["artifacts"]))
                 if review.score_percent is None:
                     unavailable.append({"name": item["full_name"], "reason": review.feedback})
                     continue
@@ -111,6 +164,7 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                     feedback=review.feedback, criteria=[{"label": rule} for rule in review.criteria],
                 )
                 plan.pop("email", None)
+                plan |= {"whole_work": True, **heard(review, item["artifacts"])}
                 if for_save:
                     note = "\n".join(part for part in (late_note, review.instructor_note) if part)
                     plan.update(matricula=matricula, instructor_note=note or None)

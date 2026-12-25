@@ -219,7 +219,16 @@ def _exact_cmid(page, expected: int) -> None:
             f"Moodle landed on activity id {got or 'unknown'}, expected {expected}. Refusing.")
 
 
-def _all_students_on_one_page(page, expected: Optional[int]) -> None:
+def _show(page, cmid: int, name: str, value) -> None:
+    """Change how this professor sees the grading table, the way a newer Moodle's own page does it: with one more
+    word in the address. It is a display preference, never a grade."""
+    page.goto(f"https://{urlparse(page.url).hostname}/mod/assign/view.php?id={cmid}&action=grading&{name}={value}",
+              wait_until="domcontentloaded", timeout=60000)
+    _wait(page)
+    _exact_cmid(page, cmid)
+
+
+def _all_students_on_one_page(page, expected: Optional[int], cmid: int) -> None:
     """Select Moodle's All preference only when completeness requires it.
 
     This writes a harmless teacher display preference, never a grade.  Before submitting that
@@ -227,9 +236,12 @@ def _all_students_on_one_page(page, expected: Optional[int]) -> None:
     same page and confusing them would be a student-facing write.
     """
     grades = page.locator('input[name^="quickgrade_"]')
-    if expected is None or grades.count() >= expected:
-        return
     perpage = page.locator('select[name="perpage"]')
+    size = perpage.first.input_value() if perpage.count() else ""
+    # A full page can hide the rest even when it already has as many rows as Moodle counts students: the
+    # professor's own test takes a row too, and is not counted.
+    if not (size.isdigit() and grades.count() >= int(size)) and (expected is None or grades.count() >= expected):
+        return
     if not perpage.count():
         raise InventoryRefused(
             f"Moodle reports {expected} participants but rendered {grades.count()} grade rows, "
@@ -239,19 +251,23 @@ def _all_students_on_one_page(page, expected: Optional[int]) -> None:
     if "-1" not in options:
         raise InventoryRefused("The grading table is paginated and offers no All option.")
     form = perpage.locator("xpath=ancestor::form[1]")
+    if not form.locator('[name="submitbutton"]').count():  # found live on Capacitación, December 25, 2026
+        _show(page, cmid, "perpage", -1)
+        rendered = page.locator('input[name^="quickgrade_"]').count()
+        if expected is not None and rendered < expected:
+            raise InventoryRefused(
+                f"Moodle reports {expected} participants but All rendered {rendered} grade rows.")
+        return
     if (form.locator('input[name^="quickgrade_"],textarea[name^="quickgrade_comments_"]')
             .count()):
         raise InventoryRefused(
             "Moodle put the page-size control inside the grade form; refusing to submit it.")
     perpage.select_option("-1")
-    submit = form.locator('[name="submitbutton"]')
-    if not submit.count():
-        raise InventoryRefused("The safe page-size form has no Save and update control.")
-    submit.first.click()
+    form.locator('[name="submitbutton"]').first.click()
     page.wait_for_load_state("domcontentloaded", timeout=60000)
     _wait(page)
     rendered = page.locator('input[name^="quickgrade_"]').count()
-    if rendered != expected:
+    if expected is not None and rendered < expected:
         raise InventoryRefused(
             f"Moodle reports {expected} participants but All rendered "
             f"{rendered} grade rows.")
@@ -306,11 +322,15 @@ def read_rows_on_page(page, *, host: str, activity,
     _exact_cmid(page, cmid)
     # The per-student quick-grade fields are what quick grading means. Live virtual3 on December 20, 2026
     # rendered all 39 of them but no `quickgrading` option field, which this check used to require.
+    if (not page.locator('input[name^="quickgrade_"]').count()
+            and page.locator('input[type="checkbox"][id^="quickgrading"]:not(:checked)').count()):
+        _show(page, cmid, "quickgrading", 1)  # off until a professor turns it on once in that Moodle
     if not page.locator('input[name^="quickgrade_"]').count():
         raise InventoryRefused("This assignment has no Moodle quick-grading table.")
-    _all_students_on_one_page(page, participants)
+    _all_students_on_one_page(page, participants, cmid)
     rows = shape_rows(page.evaluate(_GRADING_ROWS_JS))
-    if participants is not None and len(rows) != participants:
+    # More rows than students is the professor's own test, sent as a student: Moodle shows it and doesn't count it.
+    if participants is not None and len(rows) < participants:
         raise InventoryRefused(
             f"Moodle reports {participants} participants but exposed {len(rows)} "
             "quick-grading rows.")

@@ -212,7 +212,8 @@ def python_strings() -> set[str]:
     out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
     out |= set(upcoming.WORDS) | set(routes_work.WORDS) | set(scheduled.WORDS) | set(content_changes.WORDS) | set(course_passing.WORDS) | set(course_student_dates.WORDS)  # the Scheduled tab
     from musai import jobs
-    from musai.grading import freshness
+    from musai.grading import empty_marks, freshness
+    out |= set(empty_marks.WORDS)  # what is missing before a period is closed
     out.add(jobs.COURSE_BUSY)
     out |= set(freshness.WORDS)  # weights that lower every grade, on the SEGA and recompute cards
     from musai.grading import forum_drafts

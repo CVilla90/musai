@@ -169,9 +169,11 @@ def review(sess, professor, course, partial) -> dict:
         missing = exc.missing
     except RuntimeError:
         problems.append((RECOMPUTE, {"period": partial.name}))
+    empty = []
     if not special:
-        from musai.grading import freshness
+        from musai.grading import empty_marks, freshness
 
+        empty = empty_marks.find(sess, partial)
         gaps = freshness.gaps(sess, partial)
         problems += gaps + ([(freshness.FIX, {"period": partial.name})] if gaps else [])
     from musai.mapping import sega_group_of
@@ -187,7 +189,8 @@ def review(sess, professor, course, partial) -> dict:
     except credentials.CredentialsMissing:
         problems.append((NO_LOGIN, {}))
     return {"period": partial.id, "period_name": partial.name, "group": group, "evaluation": evaluation,
-            "values": values, "names": names, "problems": problems, "special": special, "missing": missing}
+            "values": values, "names": names, "problems": problems, "special": special, "missing": missing,
+            "empty": empty}
 
 
 def describe(found: dict, lang: str, *, date: str = "") -> str:
@@ -219,6 +222,10 @@ def describe(found: dict, lang: str, *, date: str = "") -> str:
               for mat in ordered[:SHOWN]]
     if count > SHOWN:
         lines.append(t("- and {count} more", count=count - SHOWN))
+    if found.get("empty"):
+        from musai.grading import empty_marks
+
+        lines += ["", *empty_marks.lines(found["empty"], found["period_name"], lang)]
     lines += ["", t("Evaluation date: **{date}**, as you asked.", date=date) if date else
               t("Evaluation date: the one SEGA already has, or today's date if it has none."),
               "", t("Nothing is sent yet. First, MUS+AI reads SEGA and compares it with these grades (read-only).")]

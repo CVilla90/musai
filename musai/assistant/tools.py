@@ -47,7 +47,7 @@ from sqlmodel import Session, func, select
 from musai.assistant import charts as drawing
 from musai.assistant import help as help_docs
 from musai.db import ro_engine
-from musai.grading import freshness, gradebook_changes, gradebook_sheet, passing
+from musai.grading import empty_marks, freshness, gradebook_changes, gradebook_sheet, passing
 from musai.grading.engine import one_decimal
 from musai.models import Activity, Grade, Course, Partial, PartialGrade, Semester, Student, Enrollment
 from musai.professors import courses_owned_by
@@ -226,9 +226,10 @@ def _group_status(professor_id: Optional[int], group_code: str, partial: str = "
 
 
 def _lowered(s: Session, partial: Partial) -> dict:
-    """Weights that make every grade of this partial come out lower than it should."""
+    """Weights and empty marks that make grades of this partial come out lower than they should."""
     found = [freshness.say(gap) for gap in freshness.gaps(s, partial)]
-    return {"warning": found} if found else {}
+    empty = empty_marks.brief(empty_marks.find(s, partial))
+    return ({"warning": found} if found else {}) | ({"empty_marks_counted_as_0": empty} if empty else {})
 
 
 def _estimated(finals) -> dict:

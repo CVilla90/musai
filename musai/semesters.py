@@ -106,12 +106,13 @@ def term_of(starts_on: date, ends_on: Optional[date] = None) -> str:
 
 
 def teaching_start(semester: Semester) -> date:
-    """The first day of classes: the second Monday of August or January when the row only has the calendar's bounds."""
+    """The first day of classes, when the row only has the calendar's bounds: the second Monday of August, and the first
+    Monday from January 19 on (UACH began on January 19 in 2026 and on January 25 in 2027)."""
     start = semester.starts_on
     if (start.month, start.day) not in ((1, 1), (7, 1)):
         return start
-    first = date(start.year, 1 if start.month == 1 else 8, 1)
-    return first + timedelta(days=(7 - first.weekday()) % 7 + 7)
+    first = date(start.year, 1, 19) if start.month == 1 else date(start.year, 8, 8)
+    return first + timedelta(days=-first.weekday() % 7)
 
 
 def semester_label(name: str, lang: str = "es") -> str:

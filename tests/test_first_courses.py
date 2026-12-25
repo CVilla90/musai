@@ -178,7 +178,7 @@ def test_the_term_of_a_moodle_course(starts, ends, term):
     assert semesters.term_of(date.fromisoformat(starts), ends and date.fromisoformat(ends)) == term
 
 
-@pytest.mark.parametrize(("name", "first"), [("2026-2", "2026-08-10"), ("2027-1", "2027-01-11"), ("2027-2", "2027-08-09")])
+@pytest.mark.parametrize(("name", "first"), [("2026-2", "2026-08-10"), ("2026-1", "2026-01-19"), ("2027-1", "2027-01-25"), ("2027-2", "2027-08-09")])
 def test_the_suggested_calendar_starts_with_the_classes_not_with_the_calendar(name, first):
     from musai.coursedates import store
 

@@ -3,12 +3,12 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
-from sqlmodel import Session
+from sqlmodel import Session, update
 
 from musai import audit
 from musai.assistant import course_history, course_reader
 from musai.db import engine
-from musai.models import Course, JobRequest, Partial
+from musai.models import AuditLog, Course, JobRequest, Partial
 from tests.test_course_weights import weighted_course  # noqa: F401  (fixture)
 
 NOW = datetime.utcnow()
@@ -21,6 +21,8 @@ def history(weighted_course):  # noqa: F811
         course = sess.get(Course, course_id)
         course.group_code = f"HIST-{course_id}"
         sess.add(course)
+        # SQLite gives a deleted test course's id to the next one: what other tests did with it is old news here.
+        sess.exec(update(AuditLog).values(created_at=NOW - timedelta(days=4000)))
         sess.commit()
 
         def add(action, target, detail=None, *, dry_run=False, days_ago=0):

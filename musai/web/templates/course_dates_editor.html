@@ -142,6 +142,9 @@
         <button class="btn btn-ghost" type="submit" name="action" value="calculate" formnovalidate>{{ t('Suggest dates') }}</button>
       </div>
       <p class="dates-hint">{{ t('Suggest dates replaces the period dates in this draft. Clear the last day to calculate it from the term length.') }}</p>
+      {% if spring_break %}
+      <p class="dates-hint" data-spring-break>{{ t("Spring break: {first} to {last}. The suggested dates don't close anything in it.", first=day_name(spring_break[0]), last=day_name(spring_break[1])) }}</p>
+      {% endif %}
       <div class="dates-defaults">
         <div data-late-scope>
           <label class="dates-check">

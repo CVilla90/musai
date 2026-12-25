@@ -12,7 +12,7 @@ from typing import Dict, Optional, Tuple
 
 from sqlmodel import Session, select
 
-from musai.coursedates import periods, tabmap
+from musai.coursedates import breaks, periods, tabmap
 from musai.coursedates.plan import CoursePlan, build_plan
 from musai.models import Course, CourseSchedule, Semester
 from musai.semesters import active_semester, teaching_start
@@ -39,7 +39,7 @@ DEFAULTS: Dict = {
 
 
 def suggest_window(semester: Optional[Semester]) -> Tuple[str, str]:
-    """A teaching window biased to the owner: the semester's start, fifteen whole weeks.
+    """A teaching window biased to the owner: the semester's start, fifteen whole weeks of classes (and the spring break).
 
     Deliberately NOT `Semester.ends_on` — that is the university's administrative close
     (2026-12-18 for 2026-2) and using it would push every deadline a month past the last
@@ -51,7 +51,7 @@ def suggest_window(semester: Optional[Semester]) -> Tuple[str, str]:
     start = teaching_start(semester) if semester is not None else date.today()
     if start.weekday():
         start += timedelta(days=7 - start.weekday())
-    return start.isoformat(), (start + timedelta(days=DEFAULT_TEACHING_WEEKS * 7 - 1)).isoformat()
+    return start.isoformat(), breaks.lengthened(start, DEFAULT_TEACHING_WEEKS * 7).isoformat()
 
 
 def _row(sess: Session, course_id: int, *, commit: bool = True) -> CourseSchedule:

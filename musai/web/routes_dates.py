@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 
 from musai import audit, jobs, scheduled_work
 from musai.config import settings
-from musai.coursedates import editor, periods, scheduled_grading, store, upcoming
+from musai.coursedates import breaks, editor, periods, scheduled_grading, store, upcoming
 from musai.db import engine
 from musai.models import Activity, Course, JobRequest, Partial, Professor, ScheduledGradingRun
 from musai.moodle_spaces import PORTAL, course_host
@@ -157,6 +157,7 @@ def _render_editor(request, sess, professor, course, *, schedule=None, action=""
     context = {
         "request": request, "course": course, "schedule": schedule, "definitions": definitions,
         "duration_fields": editor.duration_fields, "term_labels": editor.TERM_LABELS,
+        "spring_break": breaks.inside(schedule.starts, schedule.ends),
         "show_preview": action in {"preview", "review"}, "groups": groups, "targets": len(plan.writable),
         "late_count": len(late), "has_inventory": has_inventory, "error": error, "job": job,
         # A one-activity run (step 6C) names its activity; its stage is "activity".

@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import List, Optional, Tuple
 
+from musai.coursedates import breaks
+
 WEEK = 7
 DAY_NAMES_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
@@ -141,7 +143,8 @@ def split_periods(
         raise PeriodError("The exam window must be at least one day.")
 
     notes: List[str] = []
-    total_days = (ends_on - starts_on).days + 1
+    gap = breaks.inside(starts_on, ends_on)
+    total_days = (ends_on - starts_on).days + 1 - breaks.days(gap)
     whole_weeks = total_days // WEEK
     leftover = total_days - whole_weeks * WEEK
 
@@ -158,6 +161,10 @@ def split_periods(
             f"{DAY_NAMES_ES[(starts_on.weekday() - 1) % 7]}."
         )
 
+    if gap:
+        notes.append(f"Las vacaciones de primavera ({gap[0].isoformat()} a {gap[1].isoformat()}) no cuentan como semanas "
+                     f"de clase: ningún parcial cierra en ellas.")
+
     base, extra = divmod(whole_weeks, count)
     if extra:
         notes.append(
@@ -169,7 +176,7 @@ def split_periods(
     cursor = starts_on
     for i in range(count):
         weeks = base + (1 if i < extra else 0)
-        p_end = cursor + timedelta(days=WEEK * weeks - 1)
+        p_end = breaks.last_day(cursor, WEEK * weeks, gap)
         window = min(exam_window_days, WEEK * weeks)
         if window < exam_window_days:
             notes.append(
@@ -181,7 +188,8 @@ def split_periods(
             name=f"Parcial {i + 1}",
             starts_on=cursor,
             ends_on=p_end,
-            exam_opens_on=p_end - timedelta(days=window - 1),
+            exam_opens_on=(gap[1] + timedelta(days=1) if gap and gap[0] <= p_end - timedelta(days=window - 1) <= gap[1]
+                           else p_end - timedelta(days=window - 1)),
         ))
         cursor = p_end + timedelta(days=1)
 

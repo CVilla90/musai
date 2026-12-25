@@ -7,7 +7,7 @@ import re
 from pydantic import BaseModel, Field, model_validator
 from sqlmodel import select
 
-from musai.coursedates import store
+from musai.coursedates import breaks, store
 from musai.coursedates.plan import (PLANNED, SKIPPED, ActivityPlan, CoursePlan,
                                     dated_activity)
 from musai.grading.weights import LOCAL, UNASSIGNED
@@ -184,8 +184,9 @@ def definitions(sess, course):
 def suggested(starts, ends, term, exam_minutes, late, definitions):
     if term not in TERM_WEEKS:
         raise DateError("Choose a term length.")
-    ends = ends or starts + timedelta(days=7 * TERM_WEEKS[term] - 1)
-    days = (ends - starts).days + 1
+    ends = ends or breaks.lengthened(starts, 7 * TERM_WEEKS[term])
+    gap = breaks.inside(starts, ends)  # weeks without classes: they make no period shorter, and none closes in them
+    days = (ends - starts).days + 1 - breaks.days(gap)
     ordinary = [period["key"] for period in definitions if not period["special"]]
     if days < max(len(ordinary), 4) or days > 367:
         raise DateError("Choose a course end within one year of its start.")
@@ -205,15 +206,18 @@ def suggested(starts, ends, term, exam_minutes, late, definitions):
     for key, size in [*regular, *[(key, 7) for key, _ in special]]:
         if key in PERIODS[3:]:
             cursor = ends + timedelta(days=dict(special)[key])
+        last = breaks.last_day(cursor, size, gap if key not in PERIODS[3:] else None)
         opens = datetime.combine(cursor, time.min)
-        closes = datetime.combine(cursor + timedelta(days=size - 1), time(23, 59))
+        closes = datetime.combine(last, time(23, 59))
         exam_opens = None
         if exam_minutes:
             span = timedelta(minutes=exam_minutes - (exam_minutes % 1440 == 0))
             exam_opens = max(opens, closes - span)
+            if gap and gap[0] <= exam_opens.date() <= gap[1]:
+                exam_opens = datetime.combine(gap[1] + timedelta(days=1), time.min)
         windows[key] = Window(opens=opens, closes=closes, exam_opens=exam_opens,
                               exam_closes=closes if exam_opens else None)
-        cursor += timedelta(days=size)
+        cursor = last + timedelta(days=1)
     return Schedule(starts=starts, ends=ends, term=term, exam_minutes=exam_minutes, late=late, windows=windows)
 
 

@@ -2404,6 +2404,7 @@ CATALOGUE: dict[str, str] = {
     'That activity has no dates in Moodle yet. Give it exact dates.': 'Esa actividad aún no tiene fechas en Moodle. Dale fechas exactas.',
     'These dates are the plan MUS+AI suggests.': 'Estas fechas son el plan que sugiere MUS+AI.',
     'Unsaved changes.': 'Cambios sin guardar.',
+    "Spring break: {first} to {last}. The suggested dates don't close anything in it.": 'Vacaciones de primavera: del {first} al {last}. Las fechas sugeridas no cierran nada en ellas.',
     '{count} activities keep their own dates and move with their period.': '{count} actividades conservan sus fechas propias y se mueven con su periodo.',
     "This grading proposal can't be used any more. Ask again in the chat.": 'Esta propuesta de calificación ya no se puede usar. Vuelve a pedirla en el chat.',
     "The course's activities changed since this preview. Ask again in the chat.": 'Las actividades del curso cambiaron desde esta vista previa. Vuelve a pedirla en el chat.',

@@ -206,7 +206,8 @@ def test_the_dates_page_forgives_last_terms_last_day(my_course, sign_in, monkeyp
     page = client.post(f"/courses/{course.id}/cronograma/editor", data={
         "csrf": routes_dates._date_csrf(professor.id, course.id), "action": "calculate", "term": "semester",
         "starts": "2027-01-18", "ends": "2026-11-22", "exam_duration": "0", "exam_unit": "day"})
-    assert 'name="starts" value="2027-01-18"' in page.text and 'name="ends" value="2027-05-02"' in page.text
+    assert 'name="starts" value="2027-01-18"' in page.text and 'name="ends" value="2027-05-16"' in page.text  # 15 weeks and the break
+    assert "Spring break: Monday, March 22" in page.text and "data-spring-break" in page.text
 
 
 # ── what Gemini answers ───────────────────────────────────────────────────────

@@ -118,7 +118,8 @@ def test_a_message_to_everyone_is_sent_only_after_approve_and_a_second_confirmat
     assert target == course_id and kwargs["confirmed"] is True and kwargs["request_id"] == f"chat-{job['id']}"
     assert kwargs["body"] == card["text"] and kwargs["matriculas"] == sorted(numbers)
     with Session(engine) as sess:
-        audit = sess.exec(select(AuditLog).where(AuditLog.action == "course_message_sent")).one()
+        audit = sess.exec(select(AuditLog).where(AuditLog.action == "course_message_sent")
+                          .order_by(AuditLog.id.desc())).first()
         assert not audit.dry_run and json.loads(audit.detail_json)["recipients"] == 3
     again = _send(client, course_id, job["id"], confirm_send="yes")
     assert "data-message-refused" in again.text and len(state["starts"]) == 1

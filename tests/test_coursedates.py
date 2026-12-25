@@ -252,6 +252,7 @@ def test_the_exploratory_exam_is_not_a_boundary_either():
 def test_specials_are_recognised_with_and_without_accents():
     assert tabmap.classify("Examen de Recuperación") == tabmap.KIND_MAKEUP
     assert tabmap.classify("Examen de Recuperacion") == tabmap.KIND_MAKEUP
+    assert tabmap.classify("Extraordinary") == tabmap.classify("Examen extraordinario") == tabmap.KIND_MAKEUP
     assert tabmap.classify("Evaluación diagnóstica") == tabmap.KIND_ALWAYS_OPEN
 
 
@@ -271,9 +272,9 @@ def test_spanish_exam_names_are_boundaries_too():
 
 def test_a_tab_moodle_already_hides_is_skipped_whatever_it_is_called():
     """The hidden flag is a measurement; the name is a heuristic. The measurement wins."""
-    m = tabmap.guess([{"section": 0, "label": "First Term"},
+    m = tabmap.guess([{"section": 0, "label": "Family"},
                       {"section": 1, "label": "Exam 1", "hidden": True},
-                      {"section": 2, "label": "Second Term"},
+                      {"section": 2, "label": "Travel"},
                       {"section": 3, "label": "Exam 2"}])
     assert m.rule_for(1).kind == tabmap.KIND_SKIP
     # ...and a hidden exam is not a boundary, so §2 stays in parcial 1.
@@ -286,6 +287,64 @@ def test_too_few_exam_tabs_asks_for_review_instead_of_guessing():
                       {"section": 2, "label": "Unidad C"}])
     assert m.needs_review
     assert m.notes
+
+
+def _strip(*names, hidden=()):
+    return [{"section": n, "label": name, "hidden": name in hidden} for n, name in enumerate(names)]
+
+
+def _periods(m):
+    return [r.period if r.kind == tabmap.KIND_PERIOD else r.kind for r in m.rules]
+
+
+def test_tabs_that_say_their_period_give_it_to_the_weeks_after_them():
+    """English I to IV: weeks inside "Partial N", a welcome before and a library after."""
+    m = tabmap.guess(_strip("Start here", "Partial 1", "Week 1", "Week 2", "Exam 1", "Partial 2", "Week 3", "Exam 2",
+                            "Partial 3", "Week 4", "Exam 3", "Library", "Extraordinary", "For professors", hidden=("For professors",)))
+    assert _periods(m) == ["skip", 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, "skip", "makeup", "skip"]
+    assert [r.label for r in m.rules if r.slot == tabmap.SLOT_EXAM] == ["Exam 1", "Exam 2", "Exam 3"]
+    assert not m.needs_review
+
+
+@pytest.mark.parametrize("names", [
+    ("Bienvenida", "Parcial 1", "Célula", "Parcial 2", "Tejidos", "Parcial 3", "Órganos"),
+    ("Encuadre", "📘 1er parcial: Suma", "Tema 1", "2do Parcial", "Tema 2", "3er parcial", "Tema 3"),
+    ("Inicio", "Periodo I", "Lectura", "Periodo II", "Ensayo", "Periodo III", "Debate"),
+])
+def test_any_subject_in_spanish_without_exam_tabs(names):
+    m = tabmap.guess(_strip(*names))
+    assert _periods(m) == ["skip", 1, 1, 2, 2, 3, 3] and not m.needs_review
+    assert all(r.slot == tabmap.SLOT_CONTENT for r in m.rules)     # "Parcial 1" is the whole period, not its last week
+
+
+def test_parcial_as_the_name_of_the_exam_stays_a_boundary():
+    m = tabmap.guess(_strip("Unidad 1", "Unidad 2", "Parcial 1", "Unidad 3", "Parcial 2", "Unidad 4", "Parcial 3"))
+    assert _periods(m) == [1, 1, 1, 2, 2, 3, 3]
+    assert m.rule_for(2).slot == tabmap.SLOT_EXAM
+
+
+def test_a_hidden_period_still_names_the_tabs_after_it():
+    m = tabmap.guess(_strip("Partial 1", "Week 1", "Partial 2", "Week 2", "Partial 3", "Week 3", hidden=("Partial 2", "Partial 3")))
+    assert _periods(m) == [1, 1, "skip", 2, "skip", 3]
+
+
+def test_names_that_leave_a_doubt_ask_for_review():
+    short = tabmap.guess(_strip("Partial 1", "Week 1", "Partial 2", "Week 2"))
+    assert _periods(short) == [1, 1, 2, 2] and short.needs_review
+    before = tabmap.guess(_strip("Unit zero", "Partial 1", "Week 1", "Partial 2", "Week 2", "Partial 3", "Week 3"))
+    assert _periods(before)[0] == "skip" and before.needs_review and "Unit zero" in before.notes[0]
+    mixed = tabmap.guess(_strip("Partial 2", "Week 1", "Partial 1", "Week 2"))
+    assert mixed.needs_review
+
+
+def test_terms_are_used_only_when_the_exams_are_not_there():
+    m = tabmap.guess(_strip("First Term", "Reading", "Second Term", "Essay", "Third Term", "Debate"))
+    assert _periods(m) == [1, 1, 2, 2, 3, 3] and not m.needs_review
+
+
+def test_content_that_only_starts_like_a_welcome_keeps_its_period():
+    m = tabmap.guess(_strip("Partial 1", "Introduction to the past", "Partial 2", "Help your body", "Partial 3", "General chemistry"))
+    assert _periods(m) == [1, 1, 2, 2, 3, 3]
 
 
 def test_the_map_round_trips_through_json():

@@ -13,9 +13,8 @@ LONGEST_NAME = 36
 RULES = f"""Good practice, unless the professor asks for something else:
 - Names: when you choose the name of an activity, use at most {LONGEST_NAME} characters, so it fits on a phone. A name the
   professor gives stays exactly as they wrote it.
-- On your own, do not describe the course, a tab or an activity as short, easy, quick, simple or fun, or say how few minutes
-  it takes, in any language: the design shows it. If the professor asks for those words, write them. Real limits stay, such
-  as a time limit or the length of what students hand in.
+- Tone: speak to students with confidence. Do not plead with them or sell them a task so that they do it, as in "it's super
+  easy, please do it!". Saying that something is easy or how long it takes is fine when it helps them.
 - Criteria: each one names one thing that can be seen in the work, in the language of the content.
 - A shortanswer question lists every correct way to write its answer, such as "do not" and "don't", or "0.5" and "1/2".
 - Never send students to something they cannot open yet."""

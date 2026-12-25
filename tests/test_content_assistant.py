@@ -959,6 +959,29 @@ def lesson_actions():
     ]
 
 
+def test_homework_opens_at_once_and_takes_text_voice_and_files_unless_a_date_is_asked_for():
+    from musai.coursebuild import content_lesson
+
+    snapshot = {**authoring_snapshot(), "introduction_authoring": True}
+    homework, forum = lesson_actions()[4], lesson_actions()[2]
+    tab = snapshot["sections"][0]["name"]
+
+    def plan(action):
+        return content_agent.validated(json.dumps({"message": "Ready", "actions": [{**action, "section": tab}]}),
+                                       snapshot, hidden=True).actions[0]
+
+    # Gemini leaves out every date nobody asked for, so this must not cost a second request.
+    action = plan({**homework, "opens": ""})
+    assert action.opens is None and action.closes and plan(homework).opens
+    parts = {"day": range(1, 32), "month": range(1, 13), "year": range(2026, 2029), "hour": range(24), "minute": range(60)}
+    dates = {f"duedate[{part}]": [str(n) for n in numbers] for part, numbers in parts.items()}
+    fields = content_lesson.resource_fields({"controls": dates}, action, "<p>Talk about your city.</p>")
+    assert fields["allowsubmissionsfromdate[enabled]"] == "0" and fields["duedate[enabled]"] == "1"
+    assert fields["assignsubmission_onlinetext_enabled"] == fields["assignsubmission_file_enabled"] == "1"
+    with pytest.raises(content_agent.InvalidProposal):
+        plan({**forum, "opens": "2027-02-01T08:00"})
+
+
 PICTURE = {"sha256": "a" * 64, "name": "ana-lopez.jpg", "mime": "image/jpeg", "width": 800, "height": 1000,
            "bytes": 1234}
 

@@ -315,8 +315,10 @@ def resource_fields(form, action, html, *, syllabus_build=False):
     elif action.kind == "book":
         fields["numbering"] = "1"
     elif action.kind == "assignment":
+        # Students type it, record it with the editor's microphone, or attach a photo, a document or a voice file:
+        # MUS+AI grades all of them.
         fields.update({"grade[modgrade_type]": "point", "grade[modgrade_point]": "100",
-                       "assignsubmission_onlinetext_enabled": "1", "assignsubmission_file_enabled": "0",
+                       "assignsubmission_onlinetext_enabled": "1", "assignsubmission_file_enabled": "1",
                        "sendnotifications": "0", "sendlatenotifications": "0", "sendstudentnotifications": "0",
                        **initial_date("allowsubmissionsfromdate", action.opens), **initial_date("duedate", action.closes)})
         for name in ("cutoffdate", "gradingduedate", "timelimit"):

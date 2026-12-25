@@ -281,7 +281,8 @@ The only actions are:
   Book: supply a descriptive title, description and 2 to 6 ordered chapters, each with
   title and body. Moodle supplies the chapter numbers. Teach with a model, guided
   practice and examples at the course level.
-  Assignment: include a clear deliverable, how to submit online, opens/closes, and
+  Assignment: include a clear deliverable, how to submit online (typing in Moodle's text box, recording
+  their voice with its microphone, or attaching a photo, document or audio file: name only what fits), opens/closes, and
   criteria totaling 100 (one criterion is enough when they grade by completion). Choice: an ungraded one-answer check-in with 2 to 5 options.
   Write every description and chapter as plain text with light marks: a blank line between
   blocks, a one-line "## " block for a short subheading, a block of "- " lines for bullets,
@@ -692,8 +693,9 @@ class Action(BaseModel):
                 raise ValueError("A due date and grading criteria worth 100 points are required")
             if any(not c.criterion.strip() for c in self.criteria):
                 raise ValueError("Each grading criterion needs a description")
-            if not syllabus_build and (self.kind == "assignment") != bool(self.opens):
-                raise ValueError("Only the assignment requires an opening date")
+            # Homework with no opening date is open from the start: Gemini leaves out every date nobody asked for.
+            if not syllabus_build and self.kind == "forum" and self.opens:
+                raise ValueError("A forum has no opening date")
         elif self.criteria or self.opens or self.closes:
             raise ValueError("Unexpected grading or dates")
         if self.kind == "book":

@@ -1,4 +1,4 @@
-{% from "content_thread.html" import answer_body, dates_review, expired, inbox_review, sega_review with context %}
+{% from "content_thread.html" import answer_body, audit_requests, dates_review, expired, inbox_review, sega_review with context %}
 {% from "chrome.html" import ai_off_badge, asterisk with context %}
 {% from "content_questions.html" import review_questions with context %}
 {% set result = content_job.result %}
@@ -199,6 +199,7 @@
   {% elif result.backup %}{% with history=false %}{% include "content_backup_review.html" %}{% endwith %}
   {% elif result.sega %}{{ sega_review(content_job) }}
   {% elif result.dates %}{{ dates_review(content_job) }}
+  {% elif result.audit %}{{ answer_body(result.answer) }}{{ audit_requests(result.audit) }}
   {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
   <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"

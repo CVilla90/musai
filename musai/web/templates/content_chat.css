@@ -198,6 +198,8 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 }
 .chat-backup button { min-height: 2.75rem; border-radius: 2rem; }
 .chat-backup > .partial-link { justify-self: start; }
+.audit-requests { display: grid; justify-items: start; gap: .5rem; margin-top: 1rem; }
+.audit-requests .btn { height: auto; min-height: 2.75rem; padding-block: .5rem; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .chat-backup [data-backup-start] [role=status] { flex-basis: 100%; }
 .chat-backup [data-backup-start] .btn { margin-left: auto; }
 @media (scripting: none) {

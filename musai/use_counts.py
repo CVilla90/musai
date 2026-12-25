@@ -26,7 +26,7 @@ from musai.semesters import campus_time, today_local
 DAYS = 14
 _CHAT = "content_assistant"
 KINDS = ("question", "change", "dates", "student_dates", "mapping", "gradebook", "partials", "weights", "grading", "passing",
-         "home", "inbox", "message", "backup", "restore")
+         "home", "inbox", "message", "backup", "restore", "audit")
 #: `not_done`: the chat asked back, or said it could not. The most useful one.
 OUTCOMES = ("answered", "approved", "declined", "waiting", "not_done", "failed")
 REASONS = ("not_understood", "wrong", "cannot", "slow")

@@ -52,6 +52,16 @@
   {% if decision and decision.preview %}</details>{% endif %}
 {%- endmacro %}
 
+{# What an audit offers: each one goes to the message box, to read, complete and send. Nothing starts by itself. #}
+{% macro audit_requests(audit) -%}
+  {% if audit.requests %}
+  <div class="audit-requests" data-audit-requests>
+    <p>{{ t("Choose one, complete it if it needs something, and I'll prepare it for your approval:") }}</p>
+    {% for request in audit.requests %}<button type="button" class="btn btn-ghost" data-chat-suggestion="{{ request }}">{{ (request ~ '…' if request.endswith(' ') else request) | truncate(90, true, '…') }}</button>{% endfor %}
+  </div>
+  {% endif %}
+{%- endmacro %}
+
 {% macro inbox_review(result, history=false) -%}
   {# A successful read appends one source paragraph. Keep it separate from the answer,
      including when the last sentence is a list item or a quotation. #}
@@ -214,7 +224,7 @@
       {% set local = result.gradebook or result.mapping %}
       {% if result.student_dates and result.student_dates.job %}<div hx-get="/courses/{{ course.id }}/content-assistant/{{ job.id }}/student-dates/status" hx-trigger="load" hx-swap="outerHTML" class="sega-status"><p role="status">{{ t('Loading…') }}</p></div>{% endif %}
       {% if result.passing and result.passing.saved %}{% with error='', mark=result.passing.after %}{% include "content_passing_result.html" %}{% endwith %}{% endif %}
-      {{ answer_body(result.answer, local or result.grading) }}
+      {{ answer_body(result.answer, local or result.grading) }}{% if result.audit %}{{ audit_requests(result.audit) }}{% endif %}
       {% if result.grading and result.grading.applied %}
       {% set run = result.grading.applied %}{% include "content_grading_started.html" %}
       {% endif %}

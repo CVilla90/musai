@@ -23,7 +23,7 @@ from sqlmodel import Session
 
 from musai import access, activitymap, activitysync, audit, i18n, jobs, metering, use_counts
 from musai.ai import budget, gemini, refusals
-from musai.assistant import course_dates, course_forms, course_gradebook, course_mapping, course_reader
+from musai.assistant import course_audit, course_dates, course_forms, course_gradebook, course_mapping, course_reader
 from musai.automation.credentials import CredentialsMissing, resolve_for_professor
 from musai.automation.moodle_direct import MoodleSourceError
 from musai.automation.restore import RestoreAborted
@@ -1649,6 +1649,19 @@ def _backup(job_id, professor, course, params):
                                   chat_job=job_id)
 
 
+def _audit(job_id, professor, course, params):
+    """A look over the whole course: what to fix, what could be better (`course_audit`). Reads Moodle, no AI, no writes."""
+    from musai.assistant import course_audit
+
+    started = monotonic()
+    trace(job_id, "audit_started", course_id=course.id, result={"route": course_reader.AUDIT}, message=course_audit.STARTED)
+    with content_moodle.connect(int(course.moodle_course_id), resolve_for_professor(professor), host=course_host(course)) as site:
+        result = course_audit.propose(site, lang=params.get("language") or "en",
+                                      on_step=lambda message: jobs.update(job_id, step=message))
+    trace(job_id, "audit_finished", ok=True, found=result["audit"]["found"], elapsed_ms=round((monotonic() - started) * 1000))
+    return result
+
+
 def _restore(job_id, professor, course, params):
     """A backup of a whole course put into this one: a card to pick the backup, a read-only check, then a typed
     phrase (task 23 step 8B)."""
@@ -1782,6 +1795,8 @@ def _prepare(job_id, professor_id, params):
         actor = professor.email
         if params.get("form"):
             return _by_form(job_id, professor, course, params)
+        if not params.get("picture") and not params.get("documents") and course_audit.asks(params["prompt"]):
+            return _audit(job_id, professor, course, params)  # it uses no AI: it works with the AI off, too
         with Session(engine) as sess:
             allowed, reason = budget.check(sess, actor, is_admin=access.is_owner(actor))
             sess.commit()
@@ -1828,6 +1843,8 @@ def _prepare(job_id, professor_id, params):
                 return _backup(job_id, professor, course, params)
             if kind == course_reader.RESTORE:
                 return _restore(job_id, professor, course, params)
+            if kind == course_reader.AUDIT:
+                return _audit(job_id, professor, course, params)
             if kind == course_reader.PASSING:
                 return _passing(job_id, professor, course, params)
             if kind == course_reader.STUDENT_DATES:

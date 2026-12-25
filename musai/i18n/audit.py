@@ -242,7 +242,9 @@ def python_strings() -> set[str]:
     out.add(inbox.UNAVAILABLE)
     out |= job_messages()
     from musai.automation import sega_writer
+    from musai.assistant import course_audit
     from musai.coursebuild import content_agent, practice
+    out |= set(course_audit.WORDS)
     out.add(sega_writer.SavePaused.MESSAGE)
     out.add(content_agent.InvalidProposal.MESSAGE)
     out |= {content_agent.ABOVE_TABS, content_agent.UNKNOWN_LINK, content_agent.NO_TOP_TEXT}
@@ -327,8 +329,8 @@ SPOKEN_MODULES = tuple("musai/" + name + ".py" for name in """
     activitysync mapping transfer professors
     automation/backup automation/credentials automation/moodle_direct automation/moodle_export automation/restore
     automation/sega_exams automation/sega_session automation/sega_writer
-    assistant/course_messages assistant/course_reader assistant/course_sega
-    coursebuild/content_activities coursebuild/content_changes coursebuild/content_lesson coursebuild/content_moodle coursebuild/content_resume
+    assistant/course_audit assistant/course_messages assistant/course_reader assistant/course_sega
+    coursebuild/audit_look coursebuild/content_activities coursebuild/content_changes coursebuild/content_lesson coursebuild/content_moodle coursebuild/content_resume
     coursebuild/jobs coursebuild/publish_section coursebuild/syllabus
     coursedates/discover coursedates/editor coursedates/late_windows coursedates/scheduled_grading
     grading/activity_grader grading/activity_submission grading/activity_submission_writer grading/activity_writer

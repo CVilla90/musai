@@ -1,4 +1,14 @@
 {
+ "audit": [
+  "is anything broken in my course?",
+  "¿mi curso está listo para los alumnos?",
+  "how can I improve this course?",
+  "what is missing in my course before classes start?",
+  "revisa que no haya enlaces rotos en todo el curso",
+  "dime qué puedo mejorar de este curso",
+  "does my course look good on a phone?",
+  "haz una revisión general del curso y dime qué arreglar"
+ ],
  "backup": [
   "back up everything in this course",
   "Back up the course",
@@ -25,7 +35,10 @@
   "Back up the final exam quiz",
   "back up the Unit 3 quiz",
   "Cambia el quiz 2 a 3 intentos",
+  "cambia mi foto de la portada",
   "Can you add a quiz about greetings to Week 2?",
+  "change my title on the home page to M.Ed.",
+  "change the WhatsApp group link to https://chat.whatsapp.com/abc",
   "crea un cuestionario que se apruebe con 8",
   "crea una pestaña Parcial 2 con un foro",
   "Crea una tarea para el parcial 2 que venza en dos semanas",
@@ -50,12 +63,14 @@
   "I'd like a colorful welcome label in the first tab",
   "make a backup of the forum in Week 2",
   "Make a quiz with 5 questions about the past tense, open Monday, close Wednesday",
+  "make the home page green",
   "Make the Unit 3 forum visible",
   "Move the forum to the Review tab",
   "move the forum to the Review tab",
   "mueve el quiz a la pestaña Unidad 3",
   "Oculta el examen",
   "Please move the quiz to the Review tab",
+  "pon en la portada que soy maestra en educación",
   "Pon un foro nuevo en la pestaña de la unidad 2",
   "Ponle un banner azul a la semana 1",
   "post an announcement in the forum that class is cancelled",
@@ -71,6 +86,7 @@
   "set the quiz's grade to pass to 8",
   "Sube a 8 la calificación para aprobar del quiz 2",
   "Sí, hazlo",
+  "update the topics of Parcial 2 on the home page",
   "¿Puedes crear un foro de presentación?",
   "¿Qué tareas faltan por calificar? Y crea un recordatorio para el grupo"
  ],
@@ -197,14 +213,6 @@
   "Mark the unit 3 essays for Ana and Luis only",
   "Revisa y califica la tarea 2 de todos menos Juan",
   "Can you grade just María's homework 4?"
- ],
- "home": [
-  "cambia mi foto de la portada",
-  "change my title on the home page to M.Ed.",
-  "change the WhatsApp group link to https://chat.whatsapp.com/abc",
-  "make the home page green",
-  "pon en la portada que soy maestra en educación",
-  "update the topics of Parcial 2 on the home page"
  ],
  "inbox": [
   "any new messages?",

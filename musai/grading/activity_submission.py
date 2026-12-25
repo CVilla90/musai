@@ -21,7 +21,7 @@ from urllib.parse import unquote, urljoin, urlparse
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.grading import recordings, student_work
+from musai.grading import recordings, student_work, videos
 from musai.grading.activity_grader import (
     InventoryRefused,
     open_mapped_course,
@@ -148,12 +148,20 @@ def _sniff_artifact_type(body: bytes) -> str:
     return ""
 
 
+#: The student's work is there and MUS+AI can't grade it; the message says why.
+CANT = (student_work.Unread, recordings.Unheard, videos.Unwatched)
+
+
 def fetch_own_files(context, urls: list[str], *, host: str, area: str,
                     destination: Optional[Path] = None) -> list[dict]:
-    """The recordings, pictures and documents inside a student's own text, as artifacts. `student_work.Unread`
-    when one of them is something MUS+AI can't look at."""
+    """The recordings, pictures, documents and YouTube videos inside a student's own text, as artifacts.
+    `student_work.Unread` when one of them is something MUS+AI can't look at."""
     found = []
     for url in urls:
+        if videos.found(url) == [url]:  # stays where it is; another video has another address
+            found.append({"sha256": hashlib.sha256(url.encode()).hexdigest(), "bytes": 0, "content_type": videos.TYPE,
+                          "original_name": "", "url": url})
+            continue
         if not student_work.own(url, host, area):
             raise student_work.Unread(student_work.UNSEEN)
         response = context.request.get(url, timeout=60000, fail_on_status_code=False)
@@ -174,10 +182,16 @@ def fetch_own_files(context, urls: list[str], *, host: str, area: str,
 
 def fetch_heard(context, groups: list[list[str]], *, host: str, area: str, destination: Path) -> list[list[dict]]:
     """`fetch_own_files` for each group of one student's addresses (one group a post), with their recordings
-    measured together. Raises `student_work.Unread` or `recordings.Unheard`."""
+    measured together. Raises one of `CANT` when the work can't be graded."""
     found = [fetch_own_files(context, urls, host=host, area=area, destination=destination) for urls in groups]
-    recordings.listen(context, [item for items in found for item in items])
+    measure(context, [item for items in found for item in items])
     return found
+
+
+def measure(context, items: list[dict]) -> None:
+    """How long each recording and video is, or why the student's work can't be graded."""
+    videos.look(context, items)
+    recordings.listen(context, items)
 
 
 #: The whole of what a student typed, from the page the grading table links to. Read as a document that never
@@ -416,8 +430,8 @@ def download_submissions(
                         context, page, host=host, moodle_user_id=target["moodle_user_id"],
                         destination=row_dir, **({"whole_work": True} if whole_work else {}))
                     if whole_work:
-                        recordings.listen(context, artifacts)
-                except (recordings.Unheard, student_work.Unread) as exc:
+                        measure(context, artifacts)
+                except CANT as exc:
                     artifacts, problem = [], str(exc)
                 except InventoryRefused:
                     if not pending_only:

@@ -1,9 +1,9 @@
 """What a student put in one of Moodle's text boxes: homework typed online, a forum post, a quiz essay.
 
 The box holds more than words. Moodle's recorder leaves the voice note inside it, and pictures are pasted into
-it. `read` gives the words, the addresses of the student's own files in reading order, and whether there is
-something MUS+AI can't look at (a video from another site, an embedded page): a grade on half of the work would
-look like any other, so the professor gets those.
+it. `read` gives the words, the addresses of the student's own files and YouTube videos in reading order, and
+whether there is something MUS+AI can't look at (a video from another site, an embedded page): a grade on half of
+the work would look like any other, so the professor gets those.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlsplit
+
+from musai.grading import videos
 
 UNSEEN = "This student's work has a video, link or file that MUS+AI can't open. Grade it in Moodle."
 WORDS = (UNSEEN,)
@@ -44,6 +46,11 @@ class _Box(HTMLParser):
         self.playing += tag in _PLAYERS
         if tag in _LINES:
             self.words.append("\n")
+        # Moodle turns a YouTube link into a player, with the address inside one of its settings.
+        seen = videos.found(" ".join(attrs.values())) if tag in _SHOWN | {"a"} else []
+        self.files += [video for video in seen if video not in self.files]
+        if seen:
+            return
         url = attrs.get("href" if tag == "a" else "data" if tag == "object" else "src", "").strip()
         if not url or tag not in _SHOWN | {"a"}:
             return
@@ -51,8 +58,8 @@ class _Box(HTMLParser):
         if own(url, self.host, self.area):
             if url not in self.files:
                 self.files.append(url)
-        elif tag == "a":
-            self.link = "" if self.playing or not url.startswith("http") else url
+        elif tag == "a" and not self.playing:
+            self.link = url if url.startswith("http") else ""
         elif not (tag == "img" and _ICONS & set(attrs.get("class", "").split())):
             self.unseen = True
 
@@ -71,6 +78,7 @@ class _Box(HTMLParser):
     def handle_data(self, data):
         if not self.playing:  # inside a player, Moodle writes the file's name: nobody typed it
             self.words.append(data)
+            self.files += [video for video in videos.found(data) if video not in self.files]
 
 
 def count(text: str) -> int:

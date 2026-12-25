@@ -287,3 +287,75 @@ def test_a_quiz_essay_gives_its_recording_and_not_the_players_buttons(browser):
     old = {key: typed[key] for key in ("id", "slot", "max", "heading", "prompt", "guide", "answer")}
     assert quiz_drafts.response_fingerprint(typed) == quiz_drafts.response_fingerprint(old)
     page.close()
+
+
+WATCH = "https://www.youtube.com/watch?v=abcdefghijk"
+
+
+@pytest.mark.parametrize("html", [
+    '<p>My video: <a href="https://youtu.be/abcdefghijk?si=x1">here</a></p>', "<p>My video: https://www.youtube.com/shorts/abcdefghijk</p>",
+    '<iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0"></iframe>',
+    '<p><a href="https://m.youtube.com/watch?app=desktop&amp;v=abcdefghijk&amp;t=5s">https://m.youtube.com/watch?app=desktop&amp;v=abcdefghijk</a></p>',
+    # What Moodle's own player makes of a pasted link.
+    '<div class="mediaplugin mediaplugin_videojs d-block"><video data-setup-lazy="{&quot;techOrder&quot;: [&quot;youtube&quot;], '
+    '&quot;sources&quot;: [{&quot;src&quot;:&quot;https:\\/\\/youtu.be\\/abcdefghijk&quot;}]}" class="video-js"><a class="mediafallbacklink" '
+    'href="https://youtu.be/abcdefghijk">My talk</a></video></div>'])
+def test_a_youtube_video_is_found_however_the_student_pasted_it(html):
+    work = student_work.read(html, host=HOST, area=BOX)
+    assert work.files == [WATCH] and not work.unseen and "not opened" not in work.text
+
+
+@pytest.mark.parametrize("html, unseen", [
+    ('<video class="video-js"><a class="mediafallbacklink" href="https://vimeo.com/76979871">Talk</a></video>', True),
+    ('<a href="https://www.youtube.com/@somebody">my channel</a>', False), ('<a href="https://drive.google.com/file/d/1/view">v</a>', False)])
+def test_another_site_is_never_taken_for_a_youtube_video(html, unseen):
+    work = student_work.read(html, host=HOST, area=BOX)
+    assert work.files == [] and work.unseen is unseen and ("not opened" in work.text) is not unseen
+
+
+def _youtube(answers):
+    """YouTube's two public answers about a video: (status, its page)."""
+    def get(url, **_):
+        status, page = answers[0] if "oembed" in url else (200, answers.pop(0)[1])
+        return SimpleNamespace(ok=status == 200, status=status, text=lambda: page)
+
+    outside = SimpleNamespace(request=SimpleNamespace(get=get), close=lambda: None)
+    return SimpleNamespace(browser=SimpleNamespace(new_context=lambda **_: outside))
+
+
+def _page(seconds, more='"isUnlisted":false'):
+    return f'"videoDetails":{{"videoId":"abcdefghijk","title":"My talk","lengthSeconds":"{seconds}"}},{more}'
+
+
+def test_a_video_is_measured_and_one_gemini_cannot_open_is_refused_before_it_costs():
+    from musai.grading import videos
+
+    def look(*answers):
+        items = [{"content_type": videos.TYPE, "url": WATCH} for _ in answers]
+        videos.look(_youtube(list(answers)), [*items, {"content_type": "text/plain"}])
+        return [item["seconds"] for item in items]
+
+    assert look((200, _page(150))) == [150] and look((200, _page(300)), (200, _page(300))) == [300, 300]
+    for answers, reason in [([(401, "")], "public"), ([(400, "")], "public"), ([(200, _page(90, '"isUnlisted":true'))], "public"),
+                            ([(200, _page(0))], "didn't answer"), ([(200, "Sign in to confirm")], "didn't answer"),
+                            ([(500, "")], "didn't answer"), ([(200, _page(400)), (200, _page(400))], "10 minutes")]:
+        with pytest.raises(videos.Unwatched, match=reason):
+            look(*answers)
+
+
+def test_a_video_goes_to_gemini_by_its_address_with_its_length(monkeypatch):
+    item = activity_submission.fetch_own_files(None, [WATCH], host=HOST, area=BOX)[0] | {"seconds": 150}
+    asked = []
+
+    def generate(**call):
+        asked.append(call)
+        return gemini.AiResult(ok=True, calls=1, text='{"heard": "Hi", "score_percent": 80, "feedback": "Good.", "criteria": []}')
+
+    monkeypatch.setattr(assignment_drafts.gemini, "generate", generate)
+    monkeypatch.setattr(assignment_drafts.budget, "check", lambda *a, **k: (True, ""))
+    review = assignment_drafts.review_evidence("Present a place.", "", assignment_drafts.evidence([item]), owner="p@uach.mx",
+                                               is_admin=False, spoken=assignment_drafts.spoken([item]))
+    _, label, video = asked[0]["contents"]
+    assert "150 seconds" in label and video.file_data.file_uri == WATCH and video.video_metadata.end_offset == "150s"
+    assert assignment_drafts.WATCHED in asked[0]["system"] and asked[0]["profile"].name == "video_draft"
+    assert assignment_drafts.heard(review, [item])["seconds"] == 150

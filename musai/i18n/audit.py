@@ -221,8 +221,8 @@ def python_strings() -> set[str]:
     out |= set(_sega.SPECIAL_WORDS)  # why a special exam can't go to SEGA yet, on the chat's SEGA card
     from musai.grading.automatic import IN_RECOVERY
     out |= {IN_RECOVERY}
-    from musai.grading import recordings, student_work
-    out |= set(recordings.WORDS) | set(student_work.WORDS)  # why a student's voice or files can't be graded
+    from musai.grading import recordings, student_work, videos
+    out |= set(recordings.WORDS) | set(student_work.WORDS) | set(videos.WORDS)  # why a student's voice or files can't be graded
     out |= set(forum_drafts.WORDS)  # a forum draft's refusal, shown on the grading card and the Grades page
     out |= {transfer.MOVED, transfer.CHANGED, transfer.CHAT_CHECK}  # shown on the job card through msg()
     out |= set(course_weights.WORDS) | set(course_inbox.WORDS) | set(course_messages.WORDS)  # validation and exclusions (Codex's 22J request)

@@ -191,6 +191,26 @@ def raw(cloud, body=None, key="k" * 43, model="gemini-3.5-flash-lite", **more):
     return answer.status_code
 
 
+VIDEO = {"fileData": {"fileUri": "https://www.youtube.com/watch?v=abcdefghijk"}, "videoMetadata": {"startOffset": "0s", "endOffset": "90s"}}
+NOT_A_VIDEO = [{"fileData": VIDEO["fileData"]}, {**VIDEO, "text": "x"}, {**VIDEO, "videoMetadata": {"endOffset": "601s"}},
+               {**VIDEO, "videoMetadata": {"endOffset": "0s"}}, {**VIDEO, "videoMetadata": {"endOffset": "90s", "fps": 24}},
+               {**VIDEO, "videoMetadata": {"endOffset": "90s", "startOffset": "-900s"}},
+               {**VIDEO, "videoMetadata": {"endOffset": "9000s", "end_offset": "90s"}},
+               *({**VIDEO, "fileData": {"fileUri": uri}} for uri in (
+                   "gs://bucket/file.mp4", "https://generativelanguage.googleapis.com/v1beta/files/x",
+                   "https://www.youtube.com/watch?v=abcdefghijk&list=x", "https://www.youtube.com.evil.example/watch?v=abcdefghijk"))]
+
+
+def test_a_students_youtube_video_travels_by_its_address_with_its_end_written(app):
+    from musai.grading import videos
+
+    result = ask([videos.part({"url": "https://www.youtube.com/watch?v=abcdefghijk", "seconds": 90}), "Grade it"])
+    assert result.ok, result.reason
+    body = {"contents": [{"parts": [VIDEO]}], "generationConfig": {"maxOutputTokens": 5}}
+    assert raw(app, body) == 200
+    assert gemini._most(json.dumps(body).encode())[0] > 9900
+
+
 def test_nothing_else_gets_through(app):
     part = {"contents": [{"parts": [{"text": "hi"}]}]}
     assert raw(app) == 200
@@ -203,6 +223,9 @@ def test_nothing_else_gets_through(app):
                {**part, "generationConfig": {"maxOutputTokens": 5}, "tools": [{"googleSearch": {}}]},
                {**part, "generationConfig": {"maxOutputTokens": 5}, "cachedContent": "x"},
                {"contents": [{"parts": [{"fileData": {"fileUri": "x"}}]}], "generationConfig": {"maxOutputTokens": 5}},
+               *({"contents": [{"parts": [part]}], "generationConfig": {"maxOutputTokens": 5}} for part in NOT_A_VIDEO),
+               {"contents": [{"parts": [VIDEO] * 4}], "generationConfig": {"maxOutputTokens": 5}},
+               {**part, "systemInstruction": {"parts": [VIDEO]}, "generationConfig": {"maxOutputTokens": 5}},
                {"contents": [{"parts": [{"file_data": {"file_uri": "x"}}]}], "generationConfig": {"maxOutputTokens": 5}},
                {**part, "systemInstruction": {"parts": [{"fileData": {"fileUri": "x"}}]}, "generationConfig": {"maxOutputTokens": 5}},
                {"contents": [{"parts": [{"functionResponse": {"name": "f", "response": {}, "parts": [{"fileData": {}}]}}]}],

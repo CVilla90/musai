@@ -12,8 +12,8 @@ from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
 from musai.grading.activity_grader import InventoryRefused
-from musai.grading import assignment_drafts, recordings, student_work
-from musai.grading.activity_submission import fetch_heard, matricula_from_identity, open_mapped_course
+from musai.grading import assignment_drafts, student_work, videos
+from musai.grading.activity_submission import CANT, fetch_heard, matricula_from_identity, open_mapped_course
 from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
 
@@ -40,10 +40,10 @@ _ANSWERS = r"""() => {
     // What isn't words, as Moodle wrote it: its player rebuilds a recording into a box full of buttons.
     const media = element => {
       const made = document.createElement('div');
-      for (const item of element?.querySelectorAll('audio, video, source, img, iframe, embed, object') || []) {
+      for (const item of element?.querySelectorAll('audio, video, source, img, iframe, embed, object, a[href]') || []) {
         const copy = document.createElement(item.matches('source') ? item.parentElement.localName : item.localName);
-        for (const name of ['src', 'data', 'class']) if (item.getAttribute(name)) copy.setAttribute(name, item.getAttribute(name));
-        if (copy.hasAttribute('src') || copy.hasAttribute('data')) made.append(copy);
+        for (const name of ['src', 'data', 'href', 'class', 'data-setup-lazy']) if (item.getAttribute(name)) copy.setAttribute(name, item.getAttribute(name));
+        if (['src', 'data', 'href', 'data-setup-lazy'].some(name => copy.hasAttribute(name))) made.append(copy);
       }
       return made.innerHTML;
     };
@@ -106,7 +106,8 @@ def with_files(answer, host):
     work = student_work.read(answer.get("media") or "", host=host, area=FILES)
     attached = answer.get("attached") or []
     seen = not work.unseen and all(student_work.own(url, host, FILES) for url in attached)
-    return {**answer, "files": list(dict.fromkeys(work.files + attached)), "simple": answer["simple"] and seen}
+    linked = videos.found(answer.get("answer") or "")
+    return {**answer, "files": list(dict.fromkeys(work.files + linked + attached)), "simple": answer["simple"] and seen}
 
 
 def response_fingerprint(answer):
@@ -202,7 +203,7 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
                 if answer.get("files") and answer["simple"]:
                     try:
                         answer["own"] = fetch_heard(context, [answer["files"]], host=host, area=FILES, destination=folder)[0]
-                    except (student_work.Unread, recordings.Unheard) as exc:
+                    except CANT as exc:
                         answer["problem"] = str(exc)
         finally:
             browser.close()

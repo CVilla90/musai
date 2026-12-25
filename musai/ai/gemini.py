@@ -30,6 +30,7 @@ Never more than 2 attempts, ever. `AiResult.calls` reports what was actually bil
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from math import ceil
@@ -243,12 +244,14 @@ def _usage(resp) -> tuple[int, int]:
 
 def _most(body: bytes) -> tuple[int, int]:
     """(input, output) tokens a request can have cost when Google never said: about 4 letters a token, 100
-    characters of a file a token, and every token it was allowed to write."""
+    characters of a file a token, 110 a second of a video, and every token it was allowed to write."""
     sent = json.loads(body)
     files = sum(len((part.get("inlineData") or {}).get("data") or "")
                 for content in sent["contents"] for part in content.get("parts") or [])
+    cuts = [part.get("videoMetadata") or {} for content in sent["contents"] for part in content.get("parts") or []]
+    seconds = sum(int(re.sub(r"\D", "", str(cut.get("end_offset") or cut.get("endOffset"))) or 0) for cut in cuts)
     letters = len(body.decode()) - files
-    return ceil(letters / 4) + ceil(files / 100), sent["generationConfig"]["maxOutputTokens"]
+    return ceil(letters / 4) + ceil(files / 100) + 110 * seconds, sent["generationConfig"]["maxOutputTokens"]
 
 
 def forward(model: str, body: bytes, *, timeout: float) -> tuple[int, bytes, AiResult]:

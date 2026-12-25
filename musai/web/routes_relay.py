@@ -7,6 +7,7 @@ and records what it cost. The text and the answer are never stored and never log
 
 import json
 import logging
+import re
 import threading
 import time
 from collections import Counter
@@ -50,9 +51,27 @@ def _error(status: int, message: str, headers=None) -> JSONResponse:
 _PART = {"text", "inlineData", "functionCall", "functionResponse", "thought", "thoughtSignature"}
 
 
-def _plain(content) -> bool:
-    """Only the parts the app writes. A file by address or a result with files inside would be read with the owner's key."""
+#: The one file taken by its address: a public YouTube video a student handed in, never longer than this.
+_VIDEO = re.compile(r"https://www\.youtube\.com/watch\?v=[\w-]{11}", re.A)
+MAX_VIDEO = 10 * 60
+
+
+def _video(part) -> bool:
+    """With its end written, because its length is what it costs. Google's library writes these two names with an
+    underscore; one spelling at a time, so that both can't be sent with different lengths."""
+    cut = part.get("videoMetadata") or {}
+    first, last = ("start_offset", "end_offset") if "end_offset" in cut else ("startOffset", "endOffset")
+    end = re.fullmatch(r"([0-9]{1,4})s", str(cut.get(last)))
+    return (set(part) == {"fileData", "videoMetadata"} and set(part["fileData"]) <= {"fileUri", "mimeType"}
+            and bool(_VIDEO.fullmatch(str(part["fileData"].get("fileUri")))) and set(cut) <= {first, last}
+            and cut.get(first) in (None, "0s") and bool(end) and 0 < int(end[1]) <= MAX_VIDEO)
+
+
+def _plain(content, *, videos=False) -> bool:
+    """Only the parts the app writes. Another file by address or a result with files inside would be read with the
+    owner's key."""
     return set(content) <= {"role", "parts"} and all(
+        (videos and _video(part)) if "fileData" in part else
         set(part) <= _PART and set(part.get("functionResponse") or {}) <= {"id", "name", "response"}
         for part in content.get("parts") or [])
 
@@ -66,7 +85,9 @@ def _checked(body: bytes) -> bytes:
                 and type(config.get("maxOutputTokens")) is int and 0 < config["maxOutputTokens"] <= MAX_OUTPUT
                 and config.get("candidateCount") in (None, 1)
                 and all(set(tool) <= {"functionDeclarations"} for tool in sent.get("tools") or [])
-                and all(_plain(content) for content in [*sent["contents"], sent.get("systemInstruction") or {}]))
+                and all(_plain(content, videos=True) for content in sent["contents"])
+                and _plain(sent.get("systemInstruction") or {})
+                and sum("fileData" in part for content in sent["contents"] for part in content.get("parts") or []) <= 3)
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         fine = False
     if not fine:

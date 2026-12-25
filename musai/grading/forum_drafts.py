@@ -15,7 +15,8 @@ A forum graded with ratings (`assessed`) is refused: its grade comes from rating
 
 A student's work goes to Gemini as text: their posts, the discussion names and a short excerpt of each post
 they replied to, without its author. Their voice notes, pictures and documents go with the post they came in,
-recorded in Moodle or attached; a post with anything else (a video, an embedded page) is left for the professor.
+recorded in Moodle or attached, and so do their public YouTube videos; a post with anything else (a video from
+another site, an embedded page) is left for the professor.
 """
 
 from __future__ import annotations
@@ -33,9 +34,9 @@ from urllib.parse import urlencode
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.grading import recordings, student_work
+from musai.grading import student_work
 from musai.grading.activity_grader import InventoryRefused
-from musai.grading.activity_submission import fetch_heard, matricula_from_identity, open_mapped_course
+from musai.grading.activity_submission import CANT, fetch_heard, matricula_from_identity, open_mapped_course
 from musai.moodle_spaces import course_host
 from musai.sega_periods import normalized
 
@@ -334,7 +335,7 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
                         if any(post["files"] for post in posts):
                             files = fetch_heard(page.context, [post["files"] for post in posts], host=host, area=FILES,
                                                 destination=folder)
-                    except (student_work.Unread, recordings.Unheard) as exc:
+                    except CANT as exc:
                         problem = str(exc)
                     waiting.append((uid, person, posts, files, problem))
         finally:

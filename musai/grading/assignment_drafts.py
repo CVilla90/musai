@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
@@ -10,11 +11,13 @@ from sqlmodel import Session
 from musai.ai import budget, gemini, refusals
 from musai.coursebuild import syllabus
 from musai.db import engine
-from musai.grading import activity_submission, activity_submission_writer, recordings
+from musai.grading import activity_submission, activity_submission_writer, recordings, videos
 from musai.metering import record_safely
 
 PROFILE = gemini.Profile("assignment_draft", max_remote_calls=1, max_output_tokens=900,
                          timeout_s=75, temperature=0, retry_on_empty=False)
+#: Google fetches the video first, so its answer takes longer.
+VIDEO = replace(PROFILE, name="video_draft", timeout_s=110)
 
 
 class Heard(BaseModel):
@@ -47,8 +50,14 @@ SPOKEN = (" The work includes the student's own voice. Listen to every recording
           "made out, leave `heard` empty and return a null score.")
 
 
+WATCHED = (" The student handed in a video: it is their work too, so everything said about recordings goes for it. Watch it "
+           "to the end. Judge what is seen (their face, a visual aid, a demonstration) when the criteria ask for it, "
+           "and only what is really there. If it can't be opened, return a null score.")
+
+
 def spoken(files) -> bool:
-    return any(item["content_type"] in recordings.TYPES for item in files)
+    """Whether there is a voice to listen to: a recording, or a video."""
+    return any(item["content_type"] in recordings.TYPES or item["content_type"] == videos.TYPE for item in files)
 
 
 def fits(files) -> None:
@@ -61,11 +70,15 @@ def evidence(files):
     from google.genai import types
 
     fits(files)
-    parts, voices = [], 0
+    parts, voices, shown = [], 0, 0
     for item in files:
         mime_type = item["content_type"]
         if mime_type == "text/plain":
             parts.append("Typed by the student:\n" + item["text"])
+            continue
+        if mime_type == videos.TYPE:
+            shown += 1
+            parts += [f"Video {shown}, {item['seconds']} seconds long:", videos.part(item)]
             continue
         body = Path(item["path"]).read_bytes()
         if mime_type in recordings.TYPES:
@@ -86,6 +99,7 @@ def evidence(files):
 
 def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=False):
     """The draft for one student's work. `spoken` when it includes their voice: the draft then says what was heard."""
+    watched = any(getattr(part, "file_data", None) for part in evidence)
     with Session(engine) as sess:
         allowed, _ = budget.check(sess, owner, is_admin=is_admin)
         sess.commit()
@@ -104,8 +118,8 @@ def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=Fa
                 "is unreadable or insufficient to assess the work. Leave instructor_note null unless there is a "
                 "specific grading ambiguity or exceptional concern the instructor should inspect. "
                 "Do not include names, identifiers, or quotations from the work in that note or feedback."
-                + (SPOKEN if spoken else "")),
-        contents=[context, *evidence], profile=PROFILE, response_schema=SpokenReview if spoken else Review,
+                + (SPOKEN if spoken else "") + (WATCHED if watched else "")),
+        contents=[context, *evidence], profile=VIDEO if watched else PROFILE, response_schema=SpokenReview if spoken else Review,
     )
     with Session(engine) as sess:
         budget.record(sess, owner, result)

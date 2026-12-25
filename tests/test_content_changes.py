@@ -27,9 +27,9 @@ class FakeMoodle(content_moodle.ContentMoodle):
     """What Moodle did in the test course: a hidden tab hides its activities and gives back what was visible, and an
     activity that leaves a hidden tab for a visible one recovers what it was."""
 
-    def __init__(self, *, ignores=()):
+    def __init__(self, *, ignores=(), sorts=False):
         super().__init__(None, "https://capacitacion.uach.mx", 162, "key")
-        self.authoring, self.calls, self.ignores = True, [], set(ignores)
+        self.authoring, self.calls, self.ignores, self.sorts = True, [], set(ignores), sorts
         self.tabs = [{"id": i, "name": n, "visible": v} for i, n, v in TABS]
         self.items = [{"id": i, "name": n, "module": m, "tab": s, "visible": v, "old": True if i == "36" else v}
                       for i, n, m, s, v in ITEMS]
@@ -70,7 +70,7 @@ class FakeMoodle(content_moodle.ContentMoodle):
                             item["visible"] = item["old"]
         elif action == "cm_move":
             to = str(args["targetsectionid"])
-            moving = [item for item in self.items if item["id"] in ids]
+            moving = [item for item in self.items if item["id"] in ids][::-1 if self.sorts else 1]
             self.items = [item for item in self.items if item["id"] not in ids]
             place = next((n for n, item in enumerate(self.items) if item["id"] == str(args.get("targetcmid"))), len(self.items))
             for item in moving:
@@ -251,6 +251,16 @@ def test_moving_never_shows_what_students_could_not_see():
     assert site.inside("9001") == ["31", "33", "36", "37", "32"] and (saved["count"], saved["tab"]) == (3, "Week 1")
     assert not site.see("36") and not site.see("37") and site.see("33")
     assert site.calls == [("cm_move", [33, 36, 37], 32), ("cm_hide", [36])]
+
+
+def test_a_moodle_that_sorts_a_group_its_own_way_still_ends_in_order():
+    for before, end in (("activity:32", ["31", "33", "36", "37", "32"]), (None, ["31", "32", "33", "36", "37"])):
+        site = FakeMoodle(sorts=True)
+        saved = _apply(site, {"kind": "move", "targets": ["activity:33", "activity:36", "activity:37"], "section": "section:9001",
+                              **({"before": before} if before else {})})[0]
+        assert site.inside("9001") == end and saved["count"] == 3
+        assert not site.see("36") and not site.see("37") and site.see("33")
+        assert [call[1] for call in site.calls if call[0] == "cm_move"] == [[33, 36, 37], [37], [36], [33]]
 
 
 def test_moving_into_a_hidden_tab_says_it_hides():

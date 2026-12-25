@@ -388,8 +388,9 @@ def rename(site, action, *, progress) -> dict:
 
 
 def move(site, action, *, progress) -> dict:
-    """Moodle moves them together and keeps their order. In a visible tab it can bring back what a hidden tab hid:
-    whatever students could not see before stays hidden."""
+    """All together first, in one request. Moodle can sort a group its own way (seen in the English courses, December
+    24, 2026): then they go again one by one, the last one first. In a visible tab Moodle can bring back what a hidden
+    tab hid: whatever students could not see before stays hidden."""
     require = _allowed(site)
     tabs, items = _seen(site.state())
     ids = [entry["id"] for entry in action.affected]
@@ -404,6 +405,13 @@ def move(site, action, *, progress) -> dict:
     site.ajax("core_courseformat_update_course", action="cm_move", ids=[int(cmid) for cmid in ids],
               targetsectionid=int(action.section_id), **({"targetcmid": int(before)} if before else {}))
     tabs, items = _seen(site.state())
+    if len(ids) > 1 and all(items.get(cmid, {}).get("tab") == action.section_id for cmid in ids) and tabs[action.section_id]["items"] != wanted:
+        after = before
+        for cmid in reversed(ids):
+            site.ajax("core_courseformat_update_course", action="cm_move", ids=[int(cmid)],
+                      targetsectionid=int(action.section_id), **({"targetcmid": int(after)} if after else {}))
+            after = cmid
+        tabs, items = _seen(site.state())
     if revealed := [cmid for cmid in unseen if cmid in items and items[cmid]["visible"] and tabs[items[cmid]["tab"]]["visible"]]:
         site.ajax("core_courseformat_update_course", action="cm_hide", ids=[int(cmid) for cmid in revealed])
         tabs, items = _seen(site.state())

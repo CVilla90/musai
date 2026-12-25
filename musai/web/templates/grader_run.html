@@ -101,7 +101,10 @@
       {% endif %}
       {% if plan.seconds %}
       <div class="grader-evidence">
-        <p>{{ t('Voice recording: {length}', length='%d:%02d' % (plan.seconds // 60, plan.seconds % 60)) }}</p>
+        {% set length = '%d:%02d' % (plan.seconds // 60, plan.seconds % 60) %}
+        <p>{% if plan.videos %}{{ t('Video: {length}', length=length) }}
+          {% for video in plan.videos %}<a class="grader-link" href="{{ video }}" target="_blank" rel="noopener noreferrer">{{ t('Watch it on YouTube') }}</a>{% endfor %}
+          {% else %}{{ t('Voice recording: {length}', length=length) }}{% endif %}</p>
         {% if plan.heard %}<p>{{ t('What MUS+AI heard first: “{words}”', words=plan.heard) }}</p>{% endif %}
         {% if plan.mistakes %}<p>{{ t('Mistakes it heard:') }} {{ plan.mistakes | join(' · ') }}</p>{% endif %}
       </div>

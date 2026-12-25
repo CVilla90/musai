@@ -210,7 +210,7 @@ def test_the_draft_hears_the_voice_with_its_length_and_shows_what_it_heard(tmp_p
         "downloads": [row, problem], "unreadable": [], "maximum_points": 10} if options["whole_work"] else None)
     monkeypatch.setattr(assignment_drafts.gemini, "generate", generate)
     monkeypatch.setattr(assignment_drafts.budget, "check", lambda *a, **k: (True, ""))
-    activity = SimpleNamespace(rubric="", max_points=10, id=1)
+    activity = SimpleNamespace(name="Speak", rubric="", max_points=10, id=1)
     monkeypatch.setattr("musai.coursedates.late_windows.apply_score", lambda c, a, when, score: (score, ""))
     result = assignment_drafts.draft(SimpleNamespace(id=1), activity, None, owner="p@uach.mx", is_admin=False, student="",
                                      on_step=lambda _: None, for_save=True)
@@ -333,14 +333,36 @@ def test_a_video_is_measured_and_one_gemini_cannot_open_is_refused_before_it_cos
     def look(*answers):
         items = [{"content_type": videos.TYPE, "url": WATCH} for _ in answers]
         videos.look(_youtube(list(answers)), [*items, {"content_type": "text/plain"}])
-        return [item["seconds"] for item in items]
+        kept, = videos.handed_in([items], "Upload your video")
+        return [item["seconds"] for item in kept]
 
     assert look((200, _page(150))) == [150] and look((200, _page(300)), (200, _page(300))) == [300, 300]
     for answers, reason in [([(401, "")], "public"), ([(400, "")], "public"), ([(200, _page(90, '"isUnlisted":true'))], "public"),
                             ([(200, _page(0))], "didn't answer"), ([(200, "Sign in to confirm")], "didn't answer"),
-                            ([(500, "")], "didn't answer"), ([(200, _page(400)), (200, _page(400))], "10 minutes")]:
+                            ([(500, "")], "didn't answer"), ([(200, _page(400)), (200, _page(400))], "10 minutes"),
+                            ([(200, _page(5))] * 11, "more than 10")]:
         with pytest.raises(videos.Unwatched, match=reason):
             look(*answers)
+
+
+@pytest.mark.parametrize("directions, words, more, watched", [
+    ("Graba un video de dos minutos sobre tu ciudad", 200, [], True), ("Record yourself in English", 40, [], True),
+    ("Exposición: tu tema en el foro", 60, [], True), ("Essay: the causes of the war", 3, [], True),
+    ("Essay: the causes of the war", 200, [], False), ("Ensayo sobre el grabado mexicano", 200, [], False),
+    ("Solve the exercises", 0, [{"content_type": "application/pdf"}], False),
+    (f"Watch {WATCH} and record your opinion", 0, [], False)])
+def test_a_video_is_the_students_work_or_a_source_they_cite(directions, words, more, watched):
+    from musai.grading import videos
+
+    long = {"content_type": videos.TYPE, "url": WATCH, "seconds": 90}
+    (item, *_), rest = videos.handed_in([[long, *more], []], directions, words)
+    assert rest == [] and (item == long if watched else item["content_type"] == "text/plain" and WATCH in item["text"])
+    broken = {"content_type": videos.TYPE, "url": WATCH, "problem": videos.NOT_PUBLIC}
+    if watched:
+        with pytest.raises(videos.Unwatched):
+            videos.handed_in([[broken, *more]], directions, words)
+    else:  # a source nobody can open doesn't stop the grade of the writing
+        assert WATCH in videos.handed_in([[broken, *more]], directions, words)[0][0]["text"]
 
 
 def test_a_video_goes_to_gemini_by_its_address_with_its_length(monkeypatch):
@@ -358,4 +380,5 @@ def test_a_video_goes_to_gemini_by_its_address_with_its_length(monkeypatch):
     _, label, video = asked[0]["contents"]
     assert "150 seconds" in label and video.file_data.file_uri == WATCH and video.video_metadata.end_offset == "150s"
     assert assignment_drafts.WATCHED in asked[0]["system"] and asked[0]["profile"].name == "video_draft"
-    assert assignment_drafts.heard(review, [item])["seconds"] == 150
+    told = assignment_drafts.heard(review, [item])
+    assert told["seconds"] == 150 and told["videos"] == [WATCH]

@@ -301,10 +301,12 @@ def resource_fields(form, action, html, *, syllabus_build=False):
             return date_fields(form, prefix, date)
         return {f"{prefix}[enabled]": "0"}
 
+    # What the criteria add up to; a homework of a whole-course build may have none yet.
+    worth = str(sum(item.points for item in action.criteria) or 100)
     if action.kind == "forum":
-        # A forum with a rubric is graded as a whole out of 100; without one it is a plain
+        # A forum with a rubric is graded as a whole; without one it is a plain
         # discussion (an ungraded forum is Unassigned in MUS+AI and never counts as zero).
-        grading = ({"grade_forum[modgrade_type]": "point", "grade_forum[modgrade_point]": "100"}
+        grading = ({"grade_forum[modgrade_type]": "point", "grade_forum[modgrade_point]": worth}
                    if action.criteria else {"grade_forum[modgrade_type]": "none"})
         fields.update({"type": "general", "forcesubscribe": "3", "assessed": "0", **grading,
                        **initial_date("duedate", action.closes)})
@@ -317,7 +319,7 @@ def resource_fields(form, action, html, *, syllabus_build=False):
     elif action.kind == "assignment":
         # Students type it, record it with the editor's microphone, or attach a photo, a document or a voice file:
         # MUS+AI grades all of them.
-        fields.update({"grade[modgrade_type]": "point", "grade[modgrade_point]": "100",
+        fields.update({"grade[modgrade_type]": "point", "grade[modgrade_point]": worth,
                        "assignsubmission_onlinetext_enabled": "1", "assignsubmission_file_enabled": "1",
                        "sendnotifications": "0", "sendlatenotifications": "0", "sendstudentnotifications": "0",
                        **initial_date("allowsubmissionsfromdate", action.opens), **initial_date("duedate", action.closes)})

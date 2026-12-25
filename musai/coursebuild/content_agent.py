@@ -60,6 +60,8 @@ COLOR_FIELDS = {"background_color": "background", "text_color": "text", "accent_
 #: More colors for a multicolor request: the panel becomes a gradient from the background through
 #: these. Three colors could not say "very colorful" (December 14: it came out yellow with a red accent).
 GRADIENT_FIELD = "gradient_colors"
+#: What homework or a graded forum may be worth. Any other sum of its criteria is a mistake in the addition.
+TOTALS = (100, 5, 10, 20, 50)
 #: The professor's attached picture can go in these; on any other kind the flag is dropped.
 PICTURE_KINDS = (*LESSON_ACTIONS, "page")
 PICTURE_FIELDS = ("image", "image_alt")
@@ -277,13 +279,14 @@ The only actions are:
   with the paperclip button and send the request again.
   Forum: write a prompt and post/reply expectations. It is ungraded (empty criteria) unless
   the professor asks for a graded forum or mentions points; set closes only for a requested
-  deadline. A graded forum needs closes and criteria totaling 100. Do not set opens.
+  deadline. A graded forum needs closes and criteria totaling 100, or the total the professor
+  names (5, 10, 20 or 50). Do not set opens.
   Book: supply a descriptive title, description and 2 to 6 ordered chapters, each with
   title and body. Moodle supplies the chapter numbers. Teach with a model, guided
   practice and examples at the course level.
   Assignment: include a clear deliverable, how to submit online (typing in Moodle's text box, recording
   their voice with its microphone, or attaching a photo, document or audio file: name only what fits), opens/closes, and
-  criteria totaling 100 (one criterion is enough when they grade by completion). Choice: an ungraded one-answer check-in with 2 to 5 options.
+  criteria totaling 100, or the total the professor names (5, 10, 20 or 50); one criterion is enough when they grade by completion. Choice: an ungraded one-answer check-in with 2 to 5 options.
   Write every description and chapter as plain text with light marks: a blank line between
   blocks, a one-line "## " block for a short subheading, a block of "- " lines for bullets,
   a block of "1. " lines for ordered steps, and **bold** for a few key words.
@@ -296,6 +299,8 @@ The only actions are:
   request, also list 2 to 4 more vivid colors in gradient_colors: the panel becomes a
   gradient from background_color through them and the application keeps the text
   readable. Otherwise gradient_colors is [].
+  Whenever students must hand in a video, in homework or a forum, tell them to upload it to YouTube
+  as Public (not Unlisted or Private) and paste its link: MUS+AI can only watch those.
   A request that names a color or says colorful, colors, bright, vivid, colorido or de
   colores REQUIRES all three color fields on that resource; never leave them empty then.
   Use named colors exactly (black background with white text = #000000 and #FFFFFF), and
@@ -689,8 +694,9 @@ class Action(BaseModel):
             if self.opens:
                 raise ValueError("Unexpected grading or dates")
         elif self.kind in ("forum", "assignment"):
-            if not syllabus_build and (not self.closes or sum(c.points for c in self.criteria) != 100):
-                raise ValueError("A due date and grading criteria worth 100 points are required")
+            if not syllabus_build and (not self.closes or sum(c.points for c in self.criteria) not in TOTALS):
+                raise ValueError("A due date is required, and grading criteria that add up to 100 points (or to the 5, 10, "
+                                 "20 or 50 the professor named)")
             if any(not c.criterion.strip() for c in self.criteria):
                 raise ValueError("Each grading criterion needs a description")
             # Homework with no opening date is open from the start: Gemini leaves out every date nobody asked for.

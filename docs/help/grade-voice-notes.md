@@ -32,4 +32,4 @@ measures the length, so "speak for 30 seconds" works. An accent never lowers a g
 
 - A recording with no sound in it: MUS+AI tells you, and you can ask the student to record it again.
 - More than 15 minutes of recordings from one student.
-- Videos, and work that is only a link.
+- Videos that are not on YouTube. See **Grade videos from YouTube**.

@@ -67,6 +67,12 @@ def _video(part) -> bool:
             and cut.get(first) in (None, "0s") and bool(end) and 0 < int(end[1]) <= MAX_VIDEO)
 
 
+def _short(parts) -> bool:
+    """All the videos of one request together: what one student may hand in."""
+    ends = [part["videoMetadata"].get("end_offset") or part["videoMetadata"]["endOffset"] for part in parts]
+    return len(ends) <= 10 and sum(int(end[:-1]) for end in ends) <= MAX_VIDEO
+
+
 def _plain(content, *, videos=False) -> bool:
     """Only the parts the app writes. Another file by address or a result with files inside would be read with the
     owner's key."""
@@ -87,7 +93,7 @@ def _checked(body: bytes) -> bytes:
                 and all(set(tool) <= {"functionDeclarations"} for tool in sent.get("tools") or [])
                 and all(_plain(content, videos=True) for content in sent["contents"])
                 and _plain(sent.get("systemInstruction") or {})
-                and sum("fileData" in part for content in sent["contents"] for part in content.get("parts") or []) <= 3)
+                and _short([part for content in sent["contents"] for part in content.get("parts") or [] if "fileData" in part]))
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         fine = False
     if not fine:

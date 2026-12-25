@@ -13,7 +13,7 @@ from musai import activitymap, activitysync, special_exams
 from musai.coursedates import store
 from musai.db import engine
 from musai.grading import (activity_grader, activity_submission, activity_submission_writer, assignment_drafts,
-                           automatic, methods, queue, quiz_drafts, quiz_writer, status)
+                           automatic, methods, queue, quiz_drafts, quiz_writer, status, videos)
 from musai.grading.ingest import ingest_gradebook
 from musai.mapping import sega_group_code
 from musai.models import (Activity, ActivityGradingOverride, ActivityUnassigned, Course, CourseSchedule,
@@ -662,3 +662,21 @@ def test_gradebook_sega_preview_limits_special_grades_to_the_registered_roster(c
     all_periods = client.get(url, params={"selection": "all"}).text
     assert all("95.05" in page and "8.4" in page for page in (multi, all_periods))
     assert client.get(url, params={"period_id": 9876543}).status_code == 404
+
+
+@pytest.mark.parametrize("lang, words", [("en", ["Video: 1:15", "Watch it on YouTube", "Voice recording: 0:12", "isn&#39;t public"]),
+                                         ("es", ["Video: 1:15", "Verlo en YouTube", "Grabación de voz: 0:12", "no es público"])])
+def test_a_draft_shows_the_video_or_the_recording_it_is_about(course_queue, monkeypatch, lang, words):
+    client, _, course, quiz, _ = course_queue
+    draft = {"proposed_grade": 7, "maximum_points": 10, "proposed_feedback": "You showed the bridge.", "criteria": [], "mistakes": []}
+    result = {"state": "drafted", "plans": [
+        {**draft, "full_name": "Ada Example", "heard": "Hello, this is a bridge", "seconds": 75, "videos": ["https://www.youtube.com/watch?v=abcdefghijk"]},
+        {**draft, "full_name": "Grace Example", "heard": "Good morning", "seconds": 12}],
+        "unavailable": [{"name": "Alan Example", "reason": videos.NOT_PUBLIC}]}
+    monkeypatch.setattr(routes_grader, "_queue_job", lambda *_: {
+        "id": 1, "kind": routes_grader.QUEUE_KIND, "status": "done", "running": False, "stale": False,
+        "params": {"mode": "preview", "dry_run": True}, "result": {"activities": {str(quiz.id): result}}})
+    client.cookies.set("musai_lang", lang)
+    page = client.get(f"/courses/{course.id}/grader/runs/1").text
+    assert all(word in page for word in words), page
+    assert page.count('href="https://www.youtube.com/watch?v=abcdefghijk"') == 1

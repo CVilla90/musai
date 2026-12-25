@@ -7,6 +7,9 @@ tab: Grades
 keywords: audiovisual, forum, presentation, video, youtube, audio, oral presentation, participation, feedback
 ---
 
+MUS+AI can watch public YouTube videos and draft these grades for you: see **Grade videos from YouTube**.
+Use the steps below for videos in other places, or to grade by yourself.
+
 Use this workflow when each student is expected to start a Moodle discussion and submit a
 video. You can stop after screening links, try one student, or grade the entire group.
 

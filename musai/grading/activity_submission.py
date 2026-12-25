@@ -189,7 +189,8 @@ def fetch_heard(context, groups: list[list[str]], *, host: str, area: str, desti
 
 
 def measure(context, items: list[dict]) -> None:
-    """How long each recording and video is, or why the student's work can't be graded."""
+    """How long each recording and video is. A recording that can't be graded raises; `videos.handed_in` decides
+    about a video."""
     videos.look(context, items)
     recordings.listen(context, items)
 

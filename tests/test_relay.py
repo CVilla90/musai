@@ -224,7 +224,7 @@ def test_nothing_else_gets_through(app):
                {**part, "generationConfig": {"maxOutputTokens": 5}, "cachedContent": "x"},
                {"contents": [{"parts": [{"fileData": {"fileUri": "x"}}]}], "generationConfig": {"maxOutputTokens": 5}},
                *({"contents": [{"parts": [part]}], "generationConfig": {"maxOutputTokens": 5}} for part in NOT_A_VIDEO),
-               {"contents": [{"parts": [VIDEO] * 4}], "generationConfig": {"maxOutputTokens": 5}},
+               {"contents": [{"parts": [VIDEO] * 7}], "generationConfig": {"maxOutputTokens": 5}},
                {**part, "systemInstruction": {"parts": [VIDEO]}, "generationConfig": {"maxOutputTokens": 5}},
                {"contents": [{"parts": [{"file_data": {"file_uri": "x"}}]}], "generationConfig": {"maxOutputTokens": 5}},
                {**part, "systemInstruction": {"parts": [{"fileData": {"fileUri": "x"}}]}, "generationConfig": {"maxOutputTokens": 5}},

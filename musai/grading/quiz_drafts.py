@@ -226,6 +226,8 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
             on_step(f"Drafting quiz response {index} of {len(candidates)}…")
             guide = answer["guide"] or activity.rubric or inferred.get(answer["question"], "")
             work = [answer["answer"]] if answer["answer"] else []
+            own, = videos.handed_in([own], f"{answer['prompt']}\n{answer['guide'] or activity.rubric or ''}",
+                                    student_work.count(answer["answer"]))
             result = assignment_drafts.review_evidence(
                 answer["prompt"], guide, work + assignment_drafts.evidence(own), owner=owner, is_admin=is_admin,
                 spoken=assignment_drafts.spoken(own))

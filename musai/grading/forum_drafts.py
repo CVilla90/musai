@@ -34,7 +34,7 @@ from urllib.parse import urlencode
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.grading import student_work
+from musai.grading import student_work, videos
 from musai.grading.activity_grader import InventoryRefused
 from musai.grading.activity_submission import CANT, fetch_heard, matricula_from_identity, open_mapped_course
 from musai.moodle_spaces import course_host
@@ -358,6 +358,8 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
         try:
             if problem:
                 raise ValueError(problem)
+            files = videos.handed_in(files, f"{instructions}\n{activity.rubric or ''}",
+                                     sum(student_work.count(post["text"]) for post in posts))
             blocks, sent = evidence(posts), [item for items in files for item in items]
             if sum(map(len, blocks)) > MAX_TEXT:
                 raise ValueError("Open this forum in Moodle to assess these longer posts.")

@@ -11,7 +11,7 @@ from sqlmodel import Session
 from musai.ai import budget, gemini, refusals
 from musai.coursebuild import syllabus
 from musai.db import engine
-from musai.grading import activity_submission, activity_submission_writer, recordings, videos
+from musai.grading import activity_submission, activity_submission_writer, recordings, student_work, videos
 from musai.metering import record_safely
 
 PROFILE = gemini.Profile("assignment_draft", max_remote_calls=1, max_output_tokens=900,
@@ -52,7 +52,8 @@ SPOKEN = (" The work includes the student's own voice. Listen to every recording
 
 WATCHED = (" The student handed in a video: it is their work too, so everything said about recordings goes for it. Watch it "
            "to the end. Judge what is seen (their face, a visual aid, a demonstration) when the criteria ask for it, "
-           "and only what is really there. If it can't be opened, return a null score.")
+           "and only what is really there. A song or a source they only share isn't their voice. If it can't be opened, "
+           "return a null score.")
 
 
 def spoken(files) -> bool:
@@ -139,7 +140,9 @@ def heard(review, files) -> dict:
     """What the professor sees beside a grade for a voice: the words MUS+AI heard, and how long they lasted."""
     if not spoken(files):
         return {}
-    return {"heard": review.heard.strip(), "mistakes": review.mistakes, "seconds": sum(item.get("seconds") or 0 for item in files)}
+    watched = [item["url"] for item in files if item["content_type"] == videos.TYPE]
+    return {"heard": review.heard.strip(), "mistakes": review.mistakes, "seconds": sum(item.get("seconds") or 0 for item in files),
+            **({"videos": watched} if watched else {})}
 
 
 def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
@@ -166,8 +169,10 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                 matricula = activity_submission.matricula_from_identity(item.get("email") or "")
                 if for_save and not matricula:
                     raise ValueError("Moodle did not provide a verified student ID for the gradebook.")
-                review = review_evidence(item["description"], guide, evidence(item["artifacts"]), owner=owner,
-                                         is_admin=is_admin, spoken=spoken(item["artifacts"]))
+                files, = videos.handed_in([item["artifacts"]], f"{activity.name}\n{item['description']}\n{guide}", sum(
+                    student_work.count(part["text"]) for part in item["artifacts"] if part["content_type"] == "text/plain"))
+                review = review_evidence(item["description"], guide, evidence(files), owner=owner, is_admin=is_admin,
+                                         spoken=spoken(files))
                 if review.score_percent is None:
                     unavailable.append({"name": item["full_name"], "reason": review.feedback})
                     continue
@@ -178,7 +183,7 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                     feedback=review.feedback, criteria=[{"label": rule} for rule in review.criteria],
                 )
                 plan.pop("email", None)
-                plan |= {"whole_work": True, **heard(review, item["artifacts"])}
+                plan |= {"whole_work": True, **heard(review, files)}
                 if for_save:
                     note = "\n".join(part for part in (late_note, review.instructor_note) if part)
                     plan.update(matricula=matricula, instructor_note=note or None)

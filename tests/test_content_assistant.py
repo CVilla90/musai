@@ -1548,6 +1548,22 @@ def test_a_hidden_activity_named_in_the_plan_must_be_that_activity():
     assert parse({"kind": "show", "target": "section:8902", "name": "Elsewhere"}).actions[0].name is None
 
 
+def test_an_activity_is_worth_what_the_professor_says():
+    """"10 points" was refused and asked for again, a second paid request (live, December 25, 2026)."""
+    dates = {f"{name}[{part}]": [str(n)] for name in ("allowsubmissionsfromdate", "duedate")
+             for part, n in (("day", 12), ("month", 1), ("year", 2097), ("hour", 23), ("minute", 59))}
+    for kind, name in [("assignment", "grade[modgrade_point]"), ("forum", "grade_forum[modgrade_point]")]:
+        action = {"kind": kind, "name": "Famous bridges", "section": "Week 1", "description": "Share your video.",
+                  "closes": "2097-01-12T23:59:00"}
+        for points in ([6, 4], [100], [30, 20], [12, 8], [5]):
+            made = content_agent.Action.model_validate(
+                {**action, "criteria": [{"criterion": f"Part {n}", "points": n} for n in points]})
+            assert content_lesson.resource_fields({"controls": dates}, made, "<p>x</p>")[name] == str(sum(points))
+        for points in ([60, 30], [60, 50], [3, 4]):  # a mistake in the addition
+            with pytest.raises(ValueError, match="add up"):
+                content_agent.Action.model_validate({**action, "criteria": [{"criterion": "x", "points": n} for n in points]})
+
+
 def test_homework_graded_by_completion_needs_only_one_criterion():
     """"100 points for a complete answer" was refused twice and ended in "try again" (live, December 21, 2026)."""
     action = {"kind": "assignment", "name": "Essay", "section": "Week 1", "description": "Write one page.",

@@ -245,7 +245,8 @@ Moodle, or download it as Excel. Answer "partials" when they want a grading peri
 MUS+AI computed, curved or adjusted: compute or recompute a period ("compute Parcial 1", "recalcula
 el parcial 2"), apply or remove the curve ("aplica la curva al parcial 1"), set a student's period
 grade by hand ("ponle 8.5 a Ana en el parcial 1") or remove it ("remove Ana's manual grade in
-Parcial 1"), give extra-credit points in a period ("add 0.5 extra credit to Juan in Parcial 2"), or
+Parcial 1"), give extra-credit points in a period ("add 0.5 extra credit to Juan in Parcial 2"), count
+missing work as 0 for a whole period or stop counting it ("ponle cero a lo que no entregaron en el parcial 1"), or
 send a period's grades to SEGA now, special exams too ("send Parcial 2 to SEGA", "sube el extraordinario a
 SEGA"), or see what would go to SEGA before sending ("¿cómo quedaría el parcial 1 en SEGA?", "what would go to SEGA
 for Parcial 2?"). A student's grade FOR A GRADING PERIOD (Parcial 1, Parcial 2, the

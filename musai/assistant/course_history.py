@@ -70,6 +70,8 @@ SAY = {
     "dates_1": "Changed the dates of 1 activity in Moodle", "dates_n": "Changed the dates of {n} activities in Moodle",
     "dates_1_failed": "Changed the dates of 1 activity in Moodle; {failed} could not be changed",
     "dates_n_failed": "Changed the dates of {n} activities in Moodle; {failed} could not be changed",
+    "moodle_zeros": "Moodle now counts missing work as 0 in {period}", "moodle_blanks": "Moodle leaves missing work out again in {period}",
+    "moodle_zeros_failed": "Moodle's gradebook was not fully changed for {period}",
     "own_dates_1": "Changed the dates of “{name}” for 1 student", "own_dates_n": "Changed the dates of “{name}” for {n} students",
     "own_dates_failed": "Tried to change one student's dates in Moodle; it was not saved",
     "sent_1": "Sent a Moodle message to 1 student", "sent_n": "Sent a Moodle message to {n} students",
@@ -227,6 +229,9 @@ def _tell(sess, course, row, detail, partials, starts) -> list[Event]:
         done = [Event(row.created_at, DATES, "own_dates_1" if count == 1 else "own_dates_n", {"name": name, "n": count},
                       detail.get("job"), "done", "") for name, count in detail.get("activities") or []]
         return done or one(DATES, "own_dates_failed", "failed")
+    if action == "missing_work_written":
+        say = "moodle_zeros_failed" if not detail.get("ok") else "moodle_zeros" if detail.get("count") else "moodle_blanks"
+        return one(GRADES, say, "done" if detail.get("ok") else "failed", period=detail.get("period") or "?")
     if action == "late_work_opened":
         return one(DATES, "late_opened", href="/scheduled", name=detail.get("activity") or "?")
     if action == "course_backup":
@@ -246,7 +251,8 @@ ACTIONS = ("content_apply_verified", "activity_mapping_changed", "curve_override
            "moodle_auto_grade_verified", "moodle_assignment_zero_batch", "coursebuild_publish_section",
            "recovery.prepare", "recovery.open", "activity_restore_verified", "course_hub_saved",
            "grade_category_created", "course_restore", "course_backup", "work_scheduled", "work_unscheduled",
-           "late_work_opened", "passing_grade_saved", "student_dates_written")
+           "late_work_opened", "passing_grade_saved", "student_dates_written",
+           "missing_work_written")
 
 
 def _message(when, job_id, params: dict, result: dict) -> Event:

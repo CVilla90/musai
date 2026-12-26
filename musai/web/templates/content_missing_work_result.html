@@ -1,0 +1,27 @@
+{# Missing work counted as 0 in Moodle, or left out again, after Approve: the Moodle job's progress, then its receipt. Only the running one asks again. #}
+{% from "job_feedback.html" import elapsed with context %}
+{% set run = job.result or {} if job else {} %}
+{% set running = job and job.running and not job.stale %}
+{% if error %}
+<div class="partial-result" role="alert" data-missing-work-result="refused" tabindex="-1"><p>{{ msg(error) }}</p></div>
+{% elif running %}
+<div class="sega-status" data-missing-work-result="running" hx-trigger="every 1500ms" hx-swap="outerHTML"
+     hx-get="/courses/{{ course.id }}/content-assistant/{{ job_id }}/missing-work/status">
+  <div class="sega-heading"><strong role="status">{{ t('Saving in Moodle…') }}</strong> {{ elapsed(job, 'running') }}</div>
+</div>
+{% else %}
+<div class="partial-result" role="{{ 'status' if run.ok else 'alert' }}" data-missing-work-result="{{ 'done' if run.ok else 'failed' }}" tabindex="-1">
+  {% if run.ok %}
+  <span><span aria-hidden="true">✓</span> {{ t('<strong>Saved in Moodle</strong> and read back.') }}</span>
+  {% else %}
+  <div>
+    {% if run.saved %}<p>{{ t('Saved in Moodle: {saved} of {total}. This is missing:', saved=run.saved, total=run.total) }}</p>
+    {% else %}<p>{{ t('It was interrupted. Check in Moodle what was saved.') if not run.failures and not run.error else t('Moodle did not save it.') }}</p>{% endif %}
+    {% if run.error %}<p>{{ msg(run.error) }}</p>{% endif %}
+    {% if run.failures %}<ul>{% for item in run.failures %}
+      <li>{% if item.name %}<strong>{{ item.name }}</strong>: {% endif %}{{ msg(item.error) }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% endif %}
+  <a class="partial-link" target="_blank" rel="noopener" href="https://{{ host }}/grade/edit/tree/index.php?id={{ course.moodle_course_id }}">{{ t('See it in Moodle') }} ↗</a>
+</div>
+{% endif %}

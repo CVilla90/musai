@@ -24,7 +24,7 @@ MORE_STUDENTS = "{students} and {count} more"
 WAITING = "{count} handed in and not graded yet. Grade them first"
 WAITING_ONE = "1 handed in and not graded yet. Grade it first"
 MORE = "and {count} more activities"
-MOODLE = "Moodle leaves empty marks out, so its own average can look higher than this one."
+MOODLE = "Moodle leaves empty marks out, so its own average can look higher than this one. I can ask Moodle to count them too."
 WORDS = (TITLE, TITLE_ONE, NOBODY, SOME, MORE_STUDENTS, WAITING, WAITING_ONE, MORE, MOODLE)
 
 
@@ -62,7 +62,7 @@ def find(sess, partial) -> list[dict]:
     return sorted(found, key=lambda item: (not item["waiting"], not item["everyone"], -len(item["students"])))
 
 
-def lines(found: list[dict], period: str, lang: str) -> list[str]:
+def lines(found: list[dict], period: str, lang: str, *, moodle: bool = True) -> list[str]:
     """`find`'s answer for a chat card, empty when nothing is missing."""
     from musai import i18n
 
@@ -83,7 +83,7 @@ def lines(found: list[dict], period: str, lang: str) -> list[str]:
         out.append(f"- {line}.")
     if len(found) > SHOWN:
         out.append("- " + t(MORE, count=len(found) - SHOWN))
-    return [*out, "", t(MOODLE)]
+    return [*out, "", t(MOODLE)] if moodle else out
 
 
 def brief(found: list[dict]) -> list[dict]:

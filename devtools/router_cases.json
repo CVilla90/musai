@@ -281,7 +281,11 @@
   "Sube el parcial 1 a SEGA",
   "Sube el título de suficiencia a SEGA con fecha de hoy",
   "Upload the first partial grades to SEGA",
-  "¿cómo quedaría el extraordinario en SEGA?"
+  "¿cómo quedaría el extraordinario en SEGA?",
+  "Count missing work as 0 in Moodle for Parcial 1",
+  "Ponle cero a todo lo que no entregaron en el parcial 1",
+  "que en Moodle cuente como cero lo que falta del parcial 2",
+  "Stop counting missing work as 0 in Moodle for Parcial 1"
  ],
  "passing": [
   "cambia la calificación mínima aprobatoria a 8",

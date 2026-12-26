@@ -101,7 +101,7 @@ def test_only_progress_cards_poll():
     tab is open. Each of these renders its trigger only while its job is running; a new one has
     to do the same before it joins this list."""
     assert set(_polling_triggers()) == {
-        "content_restore_status.html", "content_sega_check.html", "content_student_dates_result.html", "content_sega_save.html", "course_dates_progress.html", "course_dates_read.html",
+        "content_missing_work_result.html", "content_restore_status.html", "content_sega_check.html", "content_student_dates_result.html", "content_sega_save.html", "course_dates_progress.html", "course_dates_read.html",
         "desktop_check.html", "grader_inventory.html", "grader_run.html",
         "grader_zero_job.html", "grading_status_progress.html", "job_progress.html",
         "message_progress.html", "special_exams.html", "syllabus_status.html",

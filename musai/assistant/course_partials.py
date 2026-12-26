@@ -20,7 +20,8 @@ from musai.grading import empty_marks, freshness
 PROFILE = Profile("partials_chat", max_remote_calls=0, max_output_tokens=900, timeout_s=30, temperature=0.0)
 COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, UNCLEAR = "compute", "curve", "clear_curve", "override", "extra", "unclear"
 SEGA = "sega"
-INTENTS = (COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, SEGA, UNCLEAR)
+ZEROS, BLANKS = "moodle_zeros", "moodle_blanks"  # `course_missing`
+INTENTS = (COMPUTE, CURVE, CLEAR, OVERRIDE, EXTRA, SEGA, ZEROS, BLANKS, UNCLEAR)
 SHOWN = 12
 MAX_CHANGES = 60
 
@@ -68,6 +69,10 @@ one course in MUS+AI. "periods" lists each period's id and name. Choose the inte
   Extraordinario to SEGA", "sube el título de suficiencia a SEGA"). "date" is the
   evaluation date for SEGA, as YYYY-MM-DD, only when the professor gives one ("with the date December
   12", "con fecha de hoy", "cambia la fecha a ayer"); "today" is the professor's date. Otherwise empty.
+- "moodle_zeros": count as 0 the work nobody handed in during a whole period, in Moodle's own gradebook ("count missing work as
+  0 in Moodle for Parcial 1", "ponle cero a todo lo que no entregaron en el parcial 1").
+- "moodle_blanks": the way back, leave missing work out of Moodle's average again ("que Moodle ya no cuente como cero lo que
+  falta del parcial 1").
 - "unclear": anything else, or the period can't be told apart. Then write one short question in
   "message", in the professor's language.
 "period" is the id of the one period the request names. For override and extra, "changes" has one
@@ -151,7 +156,7 @@ def plan(sess, course, answer: dict, *, periods: dict) -> dict:
 
     intent = answer.get("intent")
     partial = periods.get(str(answer.get("period") or ""))
-    if intent not in INTENTS or intent == UNCLEAR or partial is None:
+    if intent not in INTENTS or intent in (UNCLEAR, SEGA, ZEROS, BLANKS) or partial is None:
         raise Question(str(answer.get("message") or "").strip()[:300] or "Say which grading period, and what to change in it.")
     if is_special_period(partial.sega_evaluacion):
         raise Question(SPECIAL)
@@ -241,12 +246,12 @@ def _memo(card: dict) -> str:
 
 
 def propose(*, professor, course, prompt: str, lang: str, conversation: list[dict], chat_job: int,
-            given: dict | None = None) -> dict:
+            given: dict | None = None, on_step=lambda message: None) -> dict:
     """One partials turn: a card to approve, or a question. Nothing is saved here. `given` is a form's answer (`course_forms`)."""
     from sqlmodel import Session, select
 
     from musai import i18n
-    from musai.assistant import asking, course_sega
+    from musai.assistant import asking, course_missing, course_sega
     from musai.models import Partial
     from musai.moodle_spaces import dates_and_gradebook
 
@@ -271,6 +276,9 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         partial = periods[str(answer["period"])]
         return course_sega.propose(professor=professor, course=course, partial=partial, prompt=prompt, lang=lang,
                                    chat_job=chat_job, date=str(answer.get("date") or ""))
+    if answer.get("intent") in (ZEROS, BLANKS) and str(answer.get("period") or "") in periods:
+        return course_missing.propose(professor=professor, course=course, partial=periods[str(answer["period"])], prompt=prompt,
+                                      lang=lang, chat_job=chat_job, count=answer["intent"] == ZEROS, on_step=on_step)
     try:
         with Session(engine, expire_on_commit=False) as sess:
             card = plan(sess, course, answer, periods=periods)

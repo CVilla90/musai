@@ -717,6 +717,42 @@ def student_dates_status(request: Request, course_id: int, job_id: int):
     return _student_dates_result(request, professor, course, job_id, "")
 
 
+@router.post("/{job_id}/missing-work/apply")
+def apply_missing_work(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Approve counting a period's missing work as 0 in Moodle, or the way back: a Moodle job starts, and the card follows it."""
+    from musai.assistant import course_missing
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get(course_missing.KIND) or {}
+    error = "" if card.get("job") else course_missing.start(professor, course, job_id, card)[1]
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/workspace/content?proposal={job_id}#content-proposal", status_code=303)
+    return _missing_work_result(request, professor, course, job_id, error)
+
+
+@router.get("/{job_id}/missing-work/status")
+def missing_work_status(request: Request, course_id: int, job_id: int):
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id)
+    return _missing_work_result(request, professor, course, job_id, "")
+
+
+def _missing_work_result(request, professor, course, job_id, error):
+    from musai.assistant.course_missing import KIND
+    from musai.web.app import templates
+
+    card = (_job(professor.email, course.id, job_id).get("result") or {}).get(KIND) or {}
+    run = jobs.get(card["job"], owner=professor.email) if card.get("job") else None
+    if not error and (run is None or run["kind"] != KIND):
+        raise HTTPException(404, "No such change.")
+    return templates.TemplateResponse(request, "content_missing_work_result.html",
+                                      {"course": course, "job_id": job_id, "job": run, "error": error, "host": course_host(course)},
+                                      headers={"Cache-Control": "no-store"})
+
+
 def _student_dates_result(request, professor, course, job_id, error):
     from musai.web.app import templates
 
@@ -1593,7 +1629,8 @@ def _partials(job_id, professor, course, params, memory, *, given=None):
     trace(job_id, "partials_started", course_id=course.id, result={"route": "partials"},
           message="Reading the partial grades…")
     result = course_partials.propose(professor=professor, course=course, prompt=params["prompt"],
-                                     lang=params.get("language") or "en", conversation=memory, chat_job=job_id, given=given)
+                                     lang=params.get("language") or "en", conversation=memory, chat_job=job_id, given=given,
+                                     on_step=lambda message: trace(job_id, "partials_read", message=message))
     card = result.get("partials") or {}
     trace(job_id, "partials_finished", ok=result["ok"], intent=card.get("intent"), changes=len(card.get("changes") or []),
           elapsed_ms=round((monotonic() - started) * 1000))

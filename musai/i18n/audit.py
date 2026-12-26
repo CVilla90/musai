@@ -214,6 +214,9 @@ def python_strings() -> set[str]:
     from musai import jobs
     from musai.grading import empty_marks, freshness
     out |= set(empty_marks.WORDS)  # what is missing before a period is closed
+    from musai.assistant import course_missing
+    from musai.grading import empty_in_moodle
+    out |= set(course_missing.WORDS) | set(empty_in_moodle.WORDS)  # and counted as 0 in Moodle too
     out.add(jobs.COURSE_BUSY)
     out |= set(freshness.WORDS)  # weights that lower every grade, on the SEGA and recompute cards
     from musai.grading import forum_drafts

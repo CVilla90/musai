@@ -21,6 +21,8 @@ In the course choose **Calificaciones**, open the menu at the top left and choos
 
 - **Natural** is Moodle's default: it adds points, so an activity over 100 weighs ten times one over 10. Use **Media ponderada de calificaciones** when you think in percentages.
 - **Excluir calificaciones vacías** changes the total a lot. Ticked, work without a grade doesn't count yet, and the student sees the average so far. Unticked, it counts as zero.
+  When a period is over, ask the Course Assistant: **count missing work as 0 in Moodle for Partial 1**. It unticks this in that
+  period's categories only, after you approve, and can put it back. It needs a category for the period in Moodle's gradebook.
 - Changing this in the middle of the term changes every total at once. Export the grades first; see `moodle-export-grades`.
 
 ## In MUS+AI

@@ -854,7 +854,6 @@ CATALOGUE: dict[str, str] = {
     "To compare these grades with the current SEGA roster, run":
         "Para comparar estas calificaciones con la lista actual de SEGA, ejecuta",
     "About": "Acerca de",
-    'Created by ~ <a href="/about">{name}</a>, 2026': 'Creado por ~ <a href="/about">{name}</a>, 2026',
     "About MUS+AI": "Acerca de MUS+AI",
     '{pct}% usage available':
         '{pct}% de uso disponible',

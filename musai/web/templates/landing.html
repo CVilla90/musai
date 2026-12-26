@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-{% from "chrome.html" import wordmark, load_theme, theme_toggle, creator_footer with context %}
+{% from "chrome.html" import wordmark, load_theme, theme_toggle, contact_footer with context %}
 {# 🔴 Computed, not typed. This file said `en` and `base.html` said `es` while both served
    English — see the note in `base.html`. Signed out there is no professor row yet, so the
    language here comes from the `musai_lang` cookie the picker below writes; it is adopted onto
@@ -22,8 +22,8 @@
 <body>
 <div class="wrap">
   <header class="topbar">
-    <a href="/" class="wordmark-link" aria-label="{{ t('Back to Home') if request.url.path in ('/about', '/install') else brand_name }}">
-      {% if request.url.path in ('/about', '/install') %}
+    <a href="/" class="wordmark-link" aria-label="{{ t('Back to Home') if request.url.path == '/install' else brand_name }}">
+      {% if request.url.path == '/install' %}
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <path d="M21 12H4m7-7-7 7 7 7"/>
       </svg>
@@ -190,14 +190,7 @@
 
   <div class="entry-footer">
     <span>{{ t("Moodle · University · System + AI") }}</span>
-    {% if request.url.path == '/about' %}
-    {{ creator_footer() }}
-    {% else %}
-    <div class="public-credit">
-      <span>{{ t("About MUS+AI") }}</span>
-      {{ creator_footer() }}
-    </div>
-    {% endif %}
+    {{ contact_footer() }}
     {% if cloud_app %}
     <a class="owner-door" href="{{ '/admin' if current_user(request) else '/auth/login?next=/admin' }}">{{ t("Admin") }}</a>
     {% elif not desktop_app %}

@@ -74,9 +74,9 @@ def test_a_professor_in_review_cannot_reach_any_cockpit_page(sign_in):
     assert client.post("/settings/moodle", data={}).status_code == 403
 
 
-def test_the_about_page_stays_open_with_the_public_layout(sign_in):
+def test_the_terms_stay_open_with_the_public_layout(sign_in):
     client = _client(sign_in, _address())
-    page = client.get("/about")
+    page = client.get("/terms")
     assert page.status_code == 200
     assert "app-nav" not in page.text
 

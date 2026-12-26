@@ -57,11 +57,6 @@ a { color: inherit; text-underline-offset: .18em; }
 }
 .entry-footer .site-footer { padding: 0; border: 0; margin: 0; font-size: inherit; }
 .entry-footer .site-footer a { font-weight: 600; }
-.public-credit { position: relative; text-align: center; }
-.public-credit > span { font-weight: 600; color: var(--ink-soft); }
-.public-credit .site-footer { font-size: .8125rem; }
-.public-credit a::after { content: ""; position: absolute; inset: 0; }
-.public-credit:hover > span { color: var(--brand-ink); }
 .entry-footer summary {
   cursor: pointer;
   color: var(--ink-soft);
@@ -178,6 +173,8 @@ button.gbtn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 /* A single square print. Fade only the assistant and its note during the greeting. */
 .home-art { width: min(100%, 68svh); justify-self: center; position: relative; }
 .home-art img { display: block; width: 100%; height: auto; }
+/* The assistant is purple in Campus and blue in Light and Dark, like the logo (the owner, December 25, 2026). */
+[data-theme="campus"] .home-art img { content: url("{{ ui_asset('home-campus.webp') }}"); }
 [data-theme="dark"] .home-art img { filter: drop-shadow(0 0 1px #fff4de80) drop-shadow(0 0 40px #ffeaca24); }
 .home-hello {
   position: absolute;

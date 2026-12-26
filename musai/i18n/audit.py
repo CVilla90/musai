@@ -68,7 +68,7 @@ _CONFIRM = re.compile(r"""confirm\(\s*'(?P<v>[^']*)'""", re.S)
 #: institutions, hostnames, units, and the handful of Spanish words MUSAI shows on purpose
 #: because they are what Moodle and SEGA call the thing.
 NEUTRAL: frozenset[str] = frozenset({
-    "MUSAI", "MUS+AI", "SUSAI", "Moodle", "SEGA", "UACH", "Gemini", "Google", "WhatsApp", "Playwright",
+    "MUSAI", "MUS+AI", "SUSAI", "Moodle", "SEGA", "UACH", "Gemini", "Google", "WhatsApp", "LinkedIn", "Playwright",
     "MUSAI — Cockpit", "Moodle · campusvirtual.uach.mx",
     "SEGA · sega.uach.mx", "campusvirtual.uach.mx", "sega.uach.mx", "virtual3", "aulas1", "aulas4.uach.mx",
     "Parcial 1", "Parcial 2", "Examen Final Ordinario", "Cronograma", "idc", "cmid",

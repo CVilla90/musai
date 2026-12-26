@@ -36,7 +36,7 @@ from musai.version import VERSION
 from musai.config import settings
 from musai.web.app import app
 with TestClient(app, base_url="http://localhost") as client:
-    pages = {{path: client.get(path, follow_redirects=False).status_code for path in ("/", "/about", "/health")}}
+    pages = {{path: client.get(path, follow_redirects=False).status_code for path in ("/", "/terms", "/health")}}
     script = client.get("/").text
 print(json.dumps({{
     "paths": sorted({{route.path for route in app.routes if hasattr(route, "path")}}), "pages": pages,
@@ -48,7 +48,7 @@ print(json.dumps({{
 
 def test_the_cloud_serves_no_courses_and_loads_nothing_heavy(tmp_path):
     seen = start("cloud", SURVEY, tmp_path, DATABASE_URL="sqlite:///./cloud.db")
-    assert seen["heavy"] == [] and seen["pages"] == {"/": 200, "/about": 200, "/health": 200}
+    assert seen["heavy"] == [] and seen["pages"] == {"/": 200, "/terms": 200, "/health": 200}
     assert "/admin" in seen["paths"]
     assert not [path for path in seen["paths"] if path.startswith(("/course", "/settings", "/webhook", "/cockpit", "/work"))]
 
@@ -63,7 +63,7 @@ from musai.web import auth
 from musai.web.app import app, templates
 def links(html): return sorted(set(re.findall(r'(?:href|action)="(/[^"#?]*)', html)))
 with TestClient(app, base_url="http://localhost") as client:
-    out = {"public": client.get("/").text, "about": client.get("/about").text,
+    out = {"public": client.get("/").text, "terms": client.get("/terms").text,
            "install": client.get("/install").text}
     out["too_soon"] = client.get("/download", headers={"accept": "text/html"}).status_code
     from musai import switches
@@ -71,7 +71,7 @@ with TestClient(app, base_url="http://localhost") as client:
     from sqlalchemy import event
     asked = []
     event.listen(engine, "before_cursor_execute", lambda *a: asked.append(a[2]))
-    for page in ("/", "/about", "/install", "/terms", "/health"): client.get(page)
+    for page in ("/", "/install", "/terms", "/health"): client.get(page)
     out["woke_the_database"] = asked[:3]
     with Session(engine) as sess:
         switches.save(sess, actor="owner", release="0.2.0 " + "a" * 64); sess.commit()
@@ -85,7 +85,7 @@ with TestClient(app, base_url="http://localhost") as client:
     page = client.get("/admin", follow_redirects=False)
     out["status"], out["admin"] = page.status_code, page.text
     served = [route.path_regex for route in app.routes if hasattr(route, "path_regex")]
-    out["dead"] = [link for name in ("public", "about", "install", "admin") for link in links(out[name])
+    out["dead"] = [link for name in ("public", "terms", "install", "admin") for link in links(out[name])
                    if not any(route.match(link) for route in served)]
 print(json.dumps(out))
 """

@@ -4,27 +4,9 @@ import threading
 
 from fastapi.testclient import TestClient
 
-from musai import version
 from musai.config import settings
 from musai.coursedates import late_windows
 from musai.coursedates.late_windows import maybe_check_on_request as real_check
-
-
-def test_the_about_page_thanks_the_faculty_and_links_linkedin():
-    from musai.web.app import app
-
-    page = TestClient(app).get("/about").text
-    assert "I intend to keep it non-profit" in page
-    assert "Faculty of Physical Culture Sciences (FCCF)" in page
-    assert 'href="https://www.linkedin.com/in/carlosvilla90"' in page
-    assert "messages" not in page.split("About MUS+AI", 2)[-1].split("</article>", 1)[0]
-
-
-def test_the_footer_names_the_beta():
-    from musai.web.app import app
-
-    assert version.LABEL == "Beta 0.1 · Calíope"
-    assert version.LABEL in TestClient(app).get("/about").text
 
 
 def test_the_always_on_loop_is_off_by_default():
@@ -68,5 +50,5 @@ def test_a_signed_in_request_triggers_the_due_work_check(sign_in, monkeypatch):
     monkeypatch.setattr(late_windows, "maybe_check_on_request", lambda: calls.append(1) or True)
     TestClient(app).get("/health")
     assert calls == []  # signed out: nothing runs
-    sign_in(TestClient(app, follow_redirects=False)).get("/about")
+    sign_in(TestClient(app, follow_redirects=False)).get("/terms")
     assert calls == [1]

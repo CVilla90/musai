@@ -10,7 +10,7 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup
@@ -40,7 +40,6 @@ from musai.web import charts
 from musai.web.markdown import render_markdown
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
-FOUNDER_PORTRAIT = Path(__file__).parent / "assets" / "founder-portrait.jpg"
 BRAND_NAME = "MUS+AI"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.globals["brand_name"] = BRAND_NAME
@@ -423,7 +422,7 @@ def home(request: Request, semester: str | None = None):
             },
         )
     if paths.MODE == paths.CLOUD:  # it has no courses to show
-        return RedirectResponse("/admin" if auth_mod.is_panel_owner(request) else "/about", status_code=303)
+        return RedirectResponse("/admin" if auth_mod.is_panel_owner(request) else "/install", status_code=303)
     if paths.MODE == paths.DESKTOP and not desktop_preferences.read()["checked"]:
         return RedirectResponse("/desktop/checkup", status_code=303)
     return _cockpit(request, semester)
@@ -438,9 +437,11 @@ def _inside(request: Request) -> bool:
         return access.may_use(sess, current_professor(request, sess).email)
 
 
-@app.get("/about", response_class=HTMLResponse)
-def about(request: Request):
-    return templates.TemplateResponse(request=request, name="about.html", context={"signed_in": _inside(request)})
+@app.get("/about")
+def about():
+    """The About page is put away for now (the owner, December 25, 2026): the footer has the contact. `about.html` and
+    the portrait stay in the project for when it comes back; an old link goes home."""
+    return RedirectResponse("/", status_code=303)
 
 
 @app.get("/terms", response_class=HTMLResponse)
@@ -485,12 +486,6 @@ def pending(request: Request):
             return RedirectResponse("/", status_code=303)
     return templates.TemplateResponse(request=request, name="pending.html",
                                       context={"email": prof.email}, headers={"Cache-Control": "no-store"})
-
-
-@app.get("/about/portrait.jpg")
-def about_portrait():
-    return FileResponse(FOUNDER_PORTRAIT, media_type="image/jpeg",
-                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 @cockpit.post("/cockpit/filters")

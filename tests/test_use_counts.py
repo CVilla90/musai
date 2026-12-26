@@ -200,6 +200,10 @@ def test_the_thumbs_in_the_chat(chat, pilot, monkeypatch):  # noqa: F811
     monkeypatch.setattr(use_counts, "mood", lambda email, answer: told.append(answer))
     assert "Thanks!" in press(mood="good") and "Thanks!" not in press(mood="dismissed") and told == ["good", "dismissed"]
     assert client.post(url + "/feedback", data={"csrf": "x", "vote": "up"}).status_code == 403
+    # The installed app has no testing space: in a Capacitación course the answer was refused, and the page said nothing.
+    for module in ("musai.moodle_spaces", "musai.web.deps"):
+        monkeypatch.setattr(f"{module}.capacitacion_testing", lambda professor, course: False)
+    assert "Thanks!" in press(mood="good")
 
 
 def test_the_cloud_forgets_after_six_months(desk):

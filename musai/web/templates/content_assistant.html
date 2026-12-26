@@ -606,7 +606,22 @@
             !fragment.content.firstElementChild.matches(expected)) event.detail.shouldSwap = false;
       });
       root.addEventListener('htmx:afterRequest', event => {
-        const {target, xhr} = event.detail;
+        const {target, xhr, elt, failed} = event.detail;
+        if (failed && !target.matches(cardRequests)) {
+          // Every other button in the chat: a press that was not saved says so under it.
+          const form = elt.closest('#content-thread form');
+          if (!form?.isConnected) return;
+          form.parentElement.querySelector(':scope > [data-not-saved]')?.remove();
+          const warning = document.createElement('p');
+          warning.className = 'chat-grading-warning';
+          warning.setAttribute('role', 'alert');
+          warning.dataset.notSaved = '';
+          warning.textContent = xhr.status >= 400 && xhr.status < 500 ?
+            {{ t('This was not saved. Reload the page and try again.') | tojson }} :
+            {{ t('MUS+AI did not answer. Reload the page to see whether it was saved.') | tojson }};
+          form.after(warning);
+          return;
+        }
         if (!target.isConnected || !target.matches(cardRequests)) return;
         let reason;
         if (xhr.status === 409) {

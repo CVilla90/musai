@@ -74,10 +74,14 @@ def propose(*, professor, course, prompt: str, lang: str, chat_job: int) -> dict
     from sqlmodel import Session
 
     from musai import i18n
+    from musai.assistant.course_partials import UNAVAILABLE
+    from musai.moodle_spaces import dates_and_gradebook
 
     def turn(text, memo, **extra):
         return {**_turn(text, memo, lang, **extra), "route": "passing"}
 
+    if not dates_and_gradebook(professor, course):  # the save's own rule, so Approve never refuses the card
+        return turn(i18n.translate(UNAVAILABLE, lang), "Said partial grades are unavailable: " + prompt)
     graduate, other = read(prompt)
     if graduate is None:
         return turn(i18n.translate(OTHER, lang, mark=other) if other else i18n.translate(ASK, lang),

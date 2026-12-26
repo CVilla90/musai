@@ -7,7 +7,7 @@ scheduler = None
 #: Brings the window to the front, after the sign-in in the browser.
 show: Callable[[], None] = lambda: None
 #: Opens the cloud's Admin in a window of its own. Only the owner's app has the button.
-open_admin: Callable[[str], None] = lambda address: None
+open_admin: Callable[..., None] = lambda address, theme="": None
 #: On sign-out: that window is a page of the server, signed in on its own.
 close_admin: Callable[[], None] = lambda: None
 #: Close the program. `delete=True` also removes everything it saved on this computer.

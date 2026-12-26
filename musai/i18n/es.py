@@ -3559,6 +3559,8 @@ CATALOGUE: dict[str, str] = {
     "Reload the activity list and try again.": "Recarga la lista de actividades e inténtalo de nuevo.",
     "Reload the grading setup and try again.": "Recarga la configuración de calificación e inténtalo de nuevo.",
     "Reload the page and try again.": "Recarga la página e inténtalo de nuevo.",
+    "This was not saved. Reload the page and try again.": "Esto no se guardó. Recarga la página e inténtalo de nuevo.",
+    "MUS+AI did not answer. Reload the page to see whether it was saved.": "MUS+AI no respondió. Recarga la página para ver si se guardó.",
     "Reload the simulation page and try again.": "Recarga la simulación e inténtalo de nuevo.",
     "Requested Moodle student row(s) are missing: {missing}.": "Faltan en Moodle las filas de estos estudiantes: {missing}.",
     "Restore page loaded but has no file picker: {restore_url}": "La página de restauración abrió sin selector de archivos: {restore_url}",

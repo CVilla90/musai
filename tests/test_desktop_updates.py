@@ -25,14 +25,15 @@ def test_the_owners_line_names_a_version_and_its_files():
 @pytest.fixture
 def world(monkeypatch, tmp_path):
     """An installed 0.1.0, a GitHub kept in memory, and Velopack's part played by a stand-in."""
-    here = types.SimpleNamespace(github={}, asked=[], installed=[], broken_changes=False, pending=None, deltas=True, newer=True)
+    here = types.SimpleNamespace(github={}, asked=[], installed=[], broken_changes=False, pending=None, deltas=True, newer=True, version="0.1.0")
 
     def put(name, content):
         here.github[f"https://x/v0.2.0/{name}"] = content
         return {"FileName": name, "SHA256": hashlib.sha256(content).hexdigest().upper()}
 
-    def publish(**changed):
-        files = [put("MUSAI-0.2.0-full.nupkg", b"everything"), put("MUSAI-0.2.0-delta.nupkg", b"changes")]
+    def publish(since="", **changed):
+        named = [{"FileName": "MUSAI-old-full.nupkg", "SHA256": SHA, "Version": since, "Type": "Full"}] if since else []
+        files = named + [put("MUSAI-0.2.0-full.nupkg", b"everything"), put("MUSAI-0.2.0-delta.nupkg", b"changes")]
         put(releases.FEED, json.dumps({"Assets": [{**file, **changed} for file in files]}).encode("utf-8-sig"))
         return "0.2.0 " + hashlib.sha256(here.github[f"https://x/v0.2.0/{releases.FEED}"]).hexdigest()
 
@@ -42,6 +43,9 @@ def world(monkeypatch, tmp_path):
     class Manager:
         def __init__(self, folder):
             assert folder == str(tmp_path / "updates")
+
+        def get_current_version(self):
+            return here.version
 
         def check_for_updates(self):
             assert (tmp_path / "updates" / releases.FEED).is_file()
@@ -88,6 +92,17 @@ def test_an_app_that_skipped_versions_gets_the_whole_one(world):
     world.broken_changes = True
     assert updates.look(world.publish(), "https://x") == "ready"
     assert world.asked[-1] == "MUSAI-0.2.0-full.nupkg"
+
+
+def test_the_list_says_which_version_the_changes_are_from(world):
+    """December 24, 2026: from beta.14 to beta.16 the changes since beta.15 were downloaded, and failed, first."""
+    assert updates.look(world.publish(since="0.1.5"), "https://x") == "ready"
+    assert world.asked == [releases.FEED, "MUSAI-0.2.0-full.nupkg"]
+    updates.look("", "https://x")
+    world.asked.clear()
+    world.version = "0.1.5"
+    assert updates.look(world.publish(since="0.1.5"), "https://x") == "ready"
+    assert world.asked == [releases.FEED, "MUSAI-0.2.0-delta.nupkg"]
 
 
 @pytest.mark.parametrize("attack", ("list", "file", "name"))

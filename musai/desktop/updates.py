@@ -81,8 +81,11 @@ def look(line: str | None = None, address: str = releases.ADDRESS) -> str:
             if found.TargetFullRelease.Version != version:
                 raise ValueError("the list of files names another version")
             _step, _version, _ready = "downloading", version, None
-            sums = {file["FileName"]: file["SHA256"] for file in
-                    json.loads((paths.UPDATES / releases.FEED).read_text("utf-8-sig"))["Assets"]}
+            files = json.loads((paths.UPDATES / releases.FEED).read_text("utf-8-sig"))["Assets"]
+            sums = {file["FileName"]: file["SHA256"] for file in files}
+            # The small file holds the changes since one version, which the list names too. After skipping one, the whole.
+            since = {file.get("Version") for file in files if file.get("Type") == "Full"} - {version}
+            changes = found.DeltasToTarget if not since or manager.get_current_version() in since else []
 
             def bring(files):
                 for file in files:
@@ -92,9 +95,9 @@ def look(line: str | None = None, address: str = releases.ADDRESS) -> str:
                 manager.download_updates(found)
 
             try:
-                bring(found.DeltasToTarget or [found.TargetFullRelease])
+                bring(changes or [found.TargetFullRelease])
             except Exception as error:
-                if not found.DeltasToTarget:
+                if not changes:
                     raise
                 # Only the changes are small, but they need every step in between; the whole version doesn't.
                 _log.info("update: the changes alone were not enough (%s)", type(error).__name__)

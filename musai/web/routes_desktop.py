@@ -92,8 +92,9 @@ def check_access():
 
 
 @router.post("/admin")
-def open_admin(request: Request):
-    """The owner's Admin lives in the cloud; the app opens it in a window of its own."""
+def open_admin(request: Request, theme: str = Form("")):
+    """The owner's Admin lives in the cloud; the app opens it in a window of its own, in the theme of the page
+    that asked. Never ask the page from here: it waits for this answer, and both would wait forever."""
     _professor(request)
     try:
         address = account.admin_address()
@@ -101,7 +102,7 @@ def open_admin(request: Request):
         address = ""
     if not address:
         return _settings(error="Admin could not be opened. Check your internet connection and try again.")
-    control.open_admin(address)
+    control.open_admin(address, theme)
     return Response(status_code=204)  # the app stays on the page it was on
 
 

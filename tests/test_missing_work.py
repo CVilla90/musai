@@ -217,3 +217,26 @@ def test_it_stops_at_the_first_category_moodle_does_not_confirm(asked):
     assert (run["ok"], run["saved"], run["total"]) == (False, 0, 3) and len(run["failures"]) == 1 and len(fake.posts) == 1
     shown = asked["client"].get(f"/courses/{asked['course']}/content-assistant/{job['id']}/missing-work/status").text
     assert "Partial 1" in shown and "did not confirm the change" in shown
+
+
+def test_a_card_that_can_be_offered_can_be_approved(asked, monkeypatch):
+    """In the owner's testing space the card was offered and its Approve refused, in silence (December 25, 2026)."""
+    job = ask(asked)
+    with Session(engine) as sess:
+        sess.get(Course, asked["course"]).moodle_env = "staging"
+        sess.commit()
+    for module in ("musai.moodle_spaces", "musai.web.deps"):
+        monkeypatch.setattr(f"{module}.capacitacion_testing", lambda professor, course: True)
+    monkeypatch.setattr("musai.web.deps.capacitacion_access", lambda professor, sess=None: True)
+    path = f"/courses/{asked['course']}/content-assistant/{job['id']}"
+    assert approve(asked, job).status_code == 200
+    assert asked["client"].get(path + "/missing-work/status").status_code != 409
+    assert asked["client"].post(path + "/student-dates/apply", data={"csrf": asked["csrf"]}, headers={"HX-Request": "true"}).status_code == 200
+    monkeypatch.setattr("musai.moodle_spaces.capacitacion_testing", lambda professor, course: False)
+    from musai.assistant import course_partials, course_passing
+
+    with Session(engine, expire_on_commit=False) as sess:
+        course = sess.get(Course, asked["course"])
+        professor = sess.get(Professor, course.professor_id)
+    said = course_passing.propose(professor=professor, course=course, prompt="this is a graduate course", lang="en", chat_job=job["id"])
+    assert "passing" not in said and said["answer"]["text"] == course_partials.UNAVAILABLE

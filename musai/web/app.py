@@ -333,6 +333,10 @@ async def capture_http_errors(request: Request, call_next):
         if response.status_code >= 500:
             await report(response.status_code)
         _log_if_slow(request, monotonic() - started)
+        if paths.MODE == paths.DESKTOP and request.method != "GET" and 400 <= response.status_code < 500:
+            # A button that did nothing. The page says it; the log says which one, without ids.
+            _slow_log.warning("Refused: %s %s answered %d", request.method,
+                              getattr(request.scope.get("route"), "path", None) or "unmatched", response.status_code)
         response.headers["X-Request-ID"] = reference
         if (request.method == "GET" and response.status_code == 200 and not request.headers.get("hx-request")
                 and (user := (request.scope.get("session") or {}).get("user"))):

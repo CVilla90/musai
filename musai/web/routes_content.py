@@ -671,7 +671,7 @@ def give_feedback(request: Request, course_id: int, job_id: int, csrf: str = For
     from musai.web.app import templates
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id, allow_testing=True)
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
     before = _job(professor.email, course.id, job_id)["result"]
@@ -700,7 +700,7 @@ def apply_student_dates(request: Request, course_id: int, job_id: int, csrf: str
     from musai.assistant import course_student_dates
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
     card = (_job(professor.email, course.id, job_id).get("result") or {}).get("student_dates") or {}
@@ -713,7 +713,7 @@ def apply_student_dates(request: Request, course_id: int, job_id: int, csrf: str
 @router.get("/{job_id}/student-dates/status")
 def student_dates_status(request: Request, course_id: int, job_id: int):
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_catalog=True)
     return _student_dates_result(request, professor, course, job_id, "")
 
 
@@ -723,7 +723,7 @@ def apply_missing_work(request: Request, course_id: int, job_id: int, csrf: str 
     from musai.assistant import course_missing
 
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
     card = (_job(professor.email, course.id, job_id).get("result") or {}).get(course_missing.KIND) or {}
@@ -736,7 +736,7 @@ def apply_missing_work(request: Request, course_id: int, job_id: int, csrf: str 
 @router.get("/{job_id}/missing-work/status")
 def missing_work_status(request: Request, course_id: int, job_id: int):
     with Session(engine, expire_on_commit=False) as sess:
-        professor, course = owned_course(request, sess, course_id)
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
     return _missing_work_result(request, professor, course, job_id, "")
 
 

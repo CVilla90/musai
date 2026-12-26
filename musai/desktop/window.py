@@ -203,10 +203,10 @@ class App:
         self.main.show()
         win.bring_forward(self.main.native.Handle.ToInt64())
 
-    def open_admin(self, address: str) -> None:
-        """In a window of its own: it is a web page from the server, and must not share the app's. It opens in the
-        theme the app has now; a theme chosen there afterwards stays."""
-        self._pass_theme = self._theme()
+    def open_admin(self, address: str, theme: str = "") -> None:
+        """In a window of its own: it is a web page from the server, and must not share the app's. It opens in
+        `theme`, the app's: each website keeps its own in the window. A theme chosen there afterwards stays."""
+        self._pass_theme = theme if theme in ("light", "dark", "campus") else ""
         if self.admin is not None:
             self.admin.load_url(address)
             self.admin.restore()
@@ -217,15 +217,6 @@ class App:
                                            background_color="#18191a" if self._pass_theme == "dark" else "#FFFFFF")
         self.admin.events.closed += self._admin_closed
         self.admin.events.loaded += self._dress_admin
-
-    def _theme(self) -> str:
-        """Each website keeps its own theme in the window, so the server's pages can't know the app's."""
-        try:
-            theme = self.main.evaluate_js("document.documentElement.dataset.theme")
-        except Exception as error:  # Admin matters more than its color
-            _log.warning("the theme could not be read (%s)", type(error).__name__)
-            return ""
-        return theme if theme in ("light", "dark", "campus") else ""
 
     def _dress_admin(self) -> None:
         theme, self._pass_theme = self._pass_theme, ""

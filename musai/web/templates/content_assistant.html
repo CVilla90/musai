@@ -9,14 +9,23 @@
   {% set user = current_user(request) %}
   {% set first_name = user.name.split() | first if user and user.name and user.name != user.email.split('@')[0] else '' %}
   <header class="chat-head" {% if not talking %}hidden{% endif %}>
-    <h2 class="eyebrow">{{ t('MUS+AI Course Assistant') }}</h2>
-    <button type="button" data-chat-shortcuts aria-controls="chat-shortcuts" aria-expanded="false">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-        {% for x in [1, 10] %}{% for y in [1, 10] %}<rect x="{{ x }}" y="{{ y }}" width="5" height="5" rx="1"/>{% endfor %}{% endfor %}
-      </svg>{{ t('Shortcuts') }}
+    <h2 class="sr-only">{{ t('MUS+AI Course Assistant') }}</h2>
+    <button type="button" class="chat-jump" data-chat-jump aria-controls="content-thread" hidden
+            aria-label="{{ t('Jump to latest') }}" title="{{ t('Jump to latest') }}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3v13M6 10l6 6 6-6M5 21h14"/>
+      </svg><span class="chat-wide">{{ t('Jump to latest') }}</span>
     </button>
-    <button type="button" class="chat-new" data-chat-new {% if not talking %}hidden{% endif %}>
-      <span aria-hidden="true">＋</span> {{ t('New conversation') }}
+    <button type="button" data-chat-shortcuts aria-controls="chat-shortcuts" aria-expanded="false" title="{{ t('Shortcuts') }}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <path d="M9 18c0-3-4-4-4-9a7 7 0 0 1 14 0c0 5-4 6-4 9zM10 21h4"/>
+      </svg>{{ t('Examples') }}
+    </button>
+    <button type="button" class="chat-new" data-chat-new aria-label="{{ t('New conversation') }}" {% if not talking %}hidden{% endif %}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M11 4H5q-2 0-2 2v13q0 2 2 2h13q2 0 2-2v-6M10 14l1-4 8-8 3 3-8 8z"/>
+      </svg>
+      <span class="chat-wide">{{ t('New conversation') }}</span><span class="chat-narrow">{{ t('New chat') }}</span>
     </button>
   </header>
   <section class="chat-empty" data-chat-empty aria-labelledby="content-assistant-title" {% if talking %}hidden{% endif %}>
@@ -26,13 +35,13 @@
       {% else %}{{ t('How can I help') }} <em>{{ t('today?') }}</em>{% endif %}
     </h2>
   </section>
-  <div class="chat-scroll" tabindex="{{ 0 if talking else -1 }}">
+  <div class="chat-scroll" tabindex="{{ 0 if talking else -1 }}" role="region" aria-label="{{ t('Conversation') }}">
     {% if content_moodle_ready %}
     <div class="chat-history" data-chat-history data-url="{{ assistant_url }}/history" data-before="{{ history_before or '' }}"
          data-loading="{{ t('Loading earlier messages…') }}" data-retry="{{ t('Try loading earlier messages again') }}"
-         data-end="{{ t('Start of history') }}" data-empty="{{ t('No earlier messages') }}"
+         data-end="{{ t('Start of history') }}" data-empty="{{ t('No earlier messages') }}" data-back="{{ t('View earlier messages') }}"
          data-loaded="{{ t('Earlier messages loaded. Scroll up to read them.') }}" {% if not history_before %}hidden{% endif %}>
-      <button type="button" aria-controls="content-thread">
+      <button type="button" aria-controls="content-thread" data-compact-label="{{ t('Older messages') }}">
         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
           <path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/>
@@ -48,6 +57,7 @@
       {% if active_job %}
       <li class="chat-turn chat-turn--current" data-turn-id="{{ active_job.id }}"{% if active_job.params.new_conversation %} data-new-conversation="{{ t('New conversation') }}"{% endif %}>
         {% if last_prompt %}{{ user_bubble(active_job) }}{% endif %}
+        {{ mark() }}
         <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
           {% if plan_job %}{% include "syllabus_status.html" %}
           {% else %}{% include "content_assistant_status.html" %}{% endif %}
@@ -72,7 +82,8 @@
       <div class="card content-composer-field">
         <textarea id="content-prompt" name="prompt" rows="2" required maxlength="{{ content_input_limit }}"
                   class="content-prompt text-base text-ink"
-                  placeholder="{{ t('Message the Course Assistant') if talking else t('Ask a question or describe a change…') }}"
+                  placeholder="{{ t('Message the assistant…') if talking else t('Ask a question or describe a change…') }}"
+                  data-follow-up="{{ t('Message the assistant…') }}"
                   data-welcome="{{ t('Ask a question or describe a change…') }}"
                   aria-label="{{ t('Message the Course Assistant') }}"
                   aria-describedby="content-prompt-hint content-prompt-count">{{ last_prompt if retry else '' }}</textarea>
@@ -94,24 +105,15 @@
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="m21.4 11.6-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l8.8-8.8a3.7 3.7 0 0 1 5.2 5.2l-8.8 8.8a1.8 1.8 0 0 1-2.6-2.6l8.1-8.1"></path></svg>
-            <span>{{ t('Attach file') }}</span>
+            <span aria-hidden="true">{{ t('Attach') }}</span><span class="sr-only">{{ t('Attach file') }}</span>
           </label>
-          <div class="chat-visibility" aria-live="polite">
-            <span id="content-visibility" class="chip chip-quiet" data-visible="{{ 'false' if hidden else 'true' }}"
-                  data-hidden-label="{{ t('Hidden from students') }}"
-                  data-visible-label="{{ t('Visible to students') }}">
-              {{ t('Hidden from students') if hidden else t('Visible to students') }}
-            </span>
-            <span id="content-automatic" class="chip chip-warning" {% if not automatic %}hidden{% endif %}>
-              {{ t('Auto-approval on') }}
-            </span>
-          </div>
           {% endif %}
           <button class="btn btn-ghost content-mic-cancel min-h-11" type="button" data-dictate-cancel hidden>{{ t('Cancel') }}</button>
           <button class="btn btn-ghost content-mic min-h-11" type="button" data-dictate data-state="idle" hidden
                   aria-label="{{ t('Speak your request') }}" title="{{ t('Speak your request: MUS+AI writes it here for you to read before you send it. Up to 2 minutes.') }}">
             <svg data-mic aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></svg>
+            <span class="chat-wide" data-mic>{{ t('Dictate') }}</span>
             <span data-stop aria-hidden="true"></span><span data-dictate-clock aria-hidden="true">0:00</span>
             <span class="spin" aria-hidden="true"></span>
           </button>
@@ -144,9 +146,21 @@
       {% endif %}
       <div class="content-composer-footer">
         {% if content_authoring %}
-        <details class="content-options">
-          <summary class="text-sm font-medium text-ink-soft">{{ t('Draft settings') }}</summary>
+        <details class="content-options chat-prefs">
+          <summary title="{{ t('Draft settings') }}">
+            <span class="sr-only">{{ t('Draft settings') }}</span>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path class="eye-hidden" d="M3 3l18 18M9 5q8-2 13 7l-2.5 3.5M5.5 6.5 2 12s4 7 10 7q3 0 5-1.5M9.8 9.8a3 3 0 0 0 4.4 4.4"/>
+              <path class="eye-open" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/>
+            </svg>
+            <span id="content-visibility" aria-live="polite" data-visible="{{ 'false' if hidden else 'true' }}"
+                  data-hidden-label="{{ t('Drafts hidden from students') }}" data-visible-label="{{ t('Drafts visible to students') }}">
+              {{ t('Drafts hidden from students') if hidden else t('Drafts visible to students') }}
+            </span>
+            <span id="content-automatic" class="chip chip-warning" {% if not automatic %}hidden{% endif %}>{{ t('Auto-approval on') }}</span>
+          </summary>
           <div class="card-flat content-option-panel">
+            <strong>{{ t('Draft settings') }}</strong>
             <label class="inline-flex min-h-8 items-center gap-2 text-sm text-ink">
               {% if content_always_hidden %}
               <input type="checkbox" checked disabled aria-describedby="content-hidden-hint">
@@ -209,7 +223,7 @@
     {% endif %}
   </div>
   <p id="content-announcement" class="sr-only" aria-live="polite"></p>
-  <template id="chat-form-template"><li class="chat-turn chat-form-turn chat-enter"><div class="chat-reply content-exchange">
+  <template id="chat-form-template"><li class="chat-turn chat-form-turn chat-enter">{{ mark() }}<div class="chat-reply content-exchange">
   <div class="card content-status-card p-4 sm:p-5" data-chat-form-place></div></div></li></template>
 <template id="chat-pending-template">
     <li class="chat-turn chat-turn--current chat-enter">
@@ -218,6 +232,7 @@
         <ul class="chat-bubble-files" hidden></ul>
         <p class="chat-bubble-text"></p>
       </div>
+      {{ mark() }}
       <div class="chat-reply content-exchange" role="region" aria-label="{{ t('Request and result') }}" tabindex="-1">
         <div class="chat-thinking">
           {{ asterisk('chat-mark is-working') }}
@@ -807,13 +822,43 @@
       const older = history?.querySelector('button');
       const caption = older?.querySelector('span');
       const earlier = caption?.textContent;
+      const historyLabel = text => {
+        caption.textContent = text;
+        older.title = text;
+        older.toggleAttribute('data-earlier', text === earlier);
+      };
+      const jump = root.querySelector('[data-chat-jump]');
+      const updateJump = () => {
+        const remaining = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+        jump.hidden = !empty.hidden || remaining < Math.max(160, scroll.clientHeight / 2);
+      };
+      jump.addEventListener('click', () => {
+        scroll.scrollTop = scroll.scrollHeight;
+        scroll.focus({preventScroll: true});
+      });
+      scroll.addEventListener('scroll', updateJump, {passive: true});
+      const sizes = new ResizeObserver(updateJump);
+      sizes.observe(thread);
+      sizes.observe(scroll);
+      // Keep the same cursor and controls on both screens. Above the chat, history stays in reach.
+      const positionHistory = () => {
+        if (!history) return;
+        if (empty.hidden) {
+          header.prepend(history);
+          historyLabel(caption.textContent === history.dataset.back ? earlier : caption.textContent);
+        } else {
+          scroll.prepend(history);
+          if (!history.hidden && !older.disabled) historyLabel(history.dataset.back);
+        }
+      };
+      positionHistory();
       let historyRequest;
       const stopHistory = () => {
         if (!historyRequest) return;
         historyRequest.abort();
         historyRequest = null;
         older.removeAttribute('aria-disabled');
-        caption.textContent = earlier;
+        historyLabel(earlier);
       };
       const announce = (message) => {
         if (message && announcement.textContent !== message) announcement.textContent = message;
@@ -823,20 +868,37 @@
         shortcuts.setAttribute('aria-expanded', String(open));
       };
       const setTalking = (talking) => {
+        thread.style.removeProperty('--history-room');
         root.classList.toggle('chat--talking', talking);
         root.classList.toggle('content-workflow--with-request', talking);
         scroll.tabIndex = talking ? 0 : -1;
-        prompt.placeholder = talking ? prompt.getAttribute('aria-label') : prompt.dataset.welcome;
+        prompt.placeholder = talking ? prompt.dataset.followUp : prompt.dataset.welcome;
         empty.hidden = talking;
         header.hidden = newButton.hidden = !talking;
+        positionHistory();
         setShortcuts(!talking);
+        updateJump();
       };
-      shortcuts.addEventListener('click', () => setShortcuts(suggestions.hidden));
+      shortcuts.addEventListener('click', () => {
+        setShortcuts(suggestions.hidden);
+        if (!suggestions.hidden) suggestions.querySelector('button')?.focus({preventScroll: true});
+      });
+      document.addEventListener('click', event => {
+        if (empty.hidden && !suggestions.hidden && !suggestions.contains(event.target) && !shortcuts.contains(event.target)) setShortcuts(false);
+      });
+      root.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !empty.hidden || suggestions.hidden) return;
+        setShortcuts(false);
+        shortcuts.focus();
+      });
       const reveal = (turn) => {
         if (!turn) return;
-        // With room for a single short exchange, keep the history button in view.
-        if (thread.children.length === 1 && scroll.clientHeight >= 490) return;
-        scroll.scrollTop += turn.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+        // Short turns stay together. Read a long proposal from the beginning.
+        const view = scroll.getBoundingClientRect();
+        const box = turn.getBoundingClientRect();
+        if (box.top < view.top || box.bottom > view.bottom) {
+          scroll.scrollTop += Math.min(box.top - view.top - 8, box.bottom - view.bottom + 8);
+        }
       };
 
       // The cursor is a history window only. Fetching it never edits the conversation boundary.
@@ -844,7 +906,7 @@
         if (historyRequest || older.disabled) return;
         const request = historyRequest = new AbortController();
         older.setAttribute('aria-disabled', 'true');
-        caption.textContent = history.dataset.loading;
+        historyLabel(history.dataset.loading);
         announce(caption.textContent);
         try {
           const url = new URL(history.dataset.url, location.href);
@@ -863,8 +925,8 @@
           const focused = document.activeElement === older;
           const top = anchor?.getBoundingClientRect().top;
           older.disabled = !history.dataset.before;
-          caption.textContent = !older.disabled ? earlier :
-            (anchor || turns.length ? history.dataset.end : history.dataset.empty);
+          historyLabel(!older.disabled ? earlier :
+            (anchor || turns.length ? history.dataset.end : history.dataset.empty));
           if (turns.length) {
             if (!anchor) setTalking(true);
             showMessageTimes(batch);
@@ -873,14 +935,21 @@
               const receipt = turn.querySelector('[data-backup-started],[data-restore-status="started"]');
               if (receipt) window.htmx?.process(receipt);
             }
-            if (anchor) scroll.scrollTop += anchor.getBoundingClientRect().top - top;
+            if (anchor) {
+              // A short conversation may not yet reach the composer. Keep its unused space
+              // while prepending history so that the first visible message stays put.
+              const target = scroll.scrollTop + anchor.getBoundingClientRect().top - top;
+              const room = target + scroll.clientHeight - scroll.scrollHeight;
+              if (room > 1) thread.style.setProperty('--history-room', parseFloat(getComputedStyle(thread).paddingBottom) + room + 'px');
+              scroll.scrollTop = target;
+            }
             else reveal(thread.lastElementChild);
             if (focused) scroll.focus({preventScroll: true});
           }
           announce(turns.length && (anchor || turns.length > 1) ? history.dataset.loaded : caption.textContent);
         } catch {
           if (!request.signal.aborted) {
-            caption.textContent = history.dataset.retry;
+            historyLabel(history.dataset.retry);
             announce(caption.textContent);
           }
         } finally {
@@ -899,7 +968,7 @@
           history.hidden = older.disabled = false;
           older.removeAttribute('aria-disabled');
           history.dataset.before = '';
-          caption.textContent = earlier;
+          historyLabel(earlier);
         }
         newField.value = 'true';
         thread.replaceChildren();
@@ -987,7 +1056,9 @@
         // Bring its end, with the buttons, into view; a taller one starts at its beginning.
         const view = scroll.getBoundingClientRect();
         const box = card.getBoundingClientRect();
-        if (box.bottom > view.bottom) scroll.scrollTop += Math.min(box.bottom - view.bottom + 8, box.top - view.top);
+        if (box.bottom > view.bottom && box.top < view.bottom && box.top >= view.top - 1) {
+          scroll.scrollTop += Math.min(box.bottom - view.bottom + 8, box.top - view.top);
+        }
         if (card.querySelector('[role=alert]')) return;
         showMessageTimes(card);
         // A follow-up draft replaces the preceding draft. Keep its text, never its Send button.
@@ -1078,14 +1149,50 @@
           if (place.dataset.opening !== mine || !place.isConnected) return;
           place.innerHTML = html;
           const opened = place.querySelector('[data-chat-form]');
+          if (place.hasAttribute('data-deadline-editor')) {
+            const card = place.closest('[data-answer]');
+            const adjust = card.querySelector('[data-deadline-adjust]');
+            // Reuse the ordinary dates form. Never choose a different activity as a fallback.
+            const activity = opened.elements.activity;
+            const scope = opened.querySelector('[name=scope][value=activity]');
+            const title = opened.querySelector('h3');
+            title.id += '-' + card.dataset.jobId;
+            opened.setAttribute('aria-labelledby', title.id);
+            if (!activity || !scope || ![...activity.options].some(item => item.value === adjust.dataset.deadlineAdjust)) {
+              throw new Error(place.dataset.unavailable);
+            }
+            scope.checked = true;
+            activity.value = adjust.dataset.deadlineAdjust;
+            title.textContent = activity.selectedOptions[0].textContent;
+            scope.closest('.chat-form-choices').hidden = true;
+            follow(opened);
+            // Only an explicit proposal timestamp is reusable. A relative change needs a new choice.
+            const stamp = adjust.dataset.closes.replace('T', ' ').split(' ');
+            opened.elements.day.value = stamp[0];
+            opened.elements.day.required = true;
+            opened.elements.time.value = stamp[1] || '23:59';
+            opened.elements.time.required = true;
+            opened.elements.day.focus({preventScroll: true});
+            opened.scrollIntoView({block: 'nearest'});
+            return;
+          }
           if (place.dataset.words) choose(opened, place.dataset.words);
           follow(opened);
           if (!focus) return;
           if (opened.hasAttribute('data-at-once')) return opened.requestSubmit();  // nothing to fill in: straight to its card
           reveal(place.closest('.chat-turn'));
           opened.querySelector('h3').focus({preventScroll: true});
-        } catch {
-          if (place.dataset.opening === mine) showError(place, genericError);
+        } catch (error) {
+          if (place.dataset.opening !== mine || !place.isConnected) return;
+          if (place.hasAttribute('data-deadline-editor')) {
+            place.hidden = true;
+            const adjust = place.closest('[data-answer]').querySelector('[data-deadline-adjust]');
+            const note = place.closest('[data-answer]').querySelector('[data-deadline-error]');
+            note.textContent = error.message === place.dataset.unavailable ? error.message : genericError;
+            note.hidden = false;
+            place.replaceChildren();
+            adjust.focus();
+          } else showError(place, genericError);
         }
       };
       const openFirst = (card) => {
@@ -1095,7 +1202,16 @@
         place.removeAttribute('data-first');
         openForm(action, place, false);
       };
-      const closeForm = (source) => {
+      const closeForm = (source, replaced = false) => {
+        const editor = source.closest('[data-deadline-editor]');
+        if (editor) {
+          const card = editor.closest('[data-answer]');
+          editor.hidden = true;
+          editor.replaceChildren();
+          if (replaced) card.querySelector('.deadline-hidden').hidden = false;
+          else card.querySelector('[data-deadline-adjust]').focus();
+          return;
+        }
         const off = source.closest('[data-chat-off]');
         if (off) {
           off.querySelector('[data-chat-form-place]').replaceChildren();
@@ -1106,6 +1222,22 @@
         }
       };
       root.addEventListener('click', event => {
+        const deadline = event.target.closest('[data-deadline-adjust],[data-deadline-dismiss],[data-deadline-show]');
+        if (deadline) {
+          const card = deadline.closest('[data-answer]');
+          const apply = card.querySelector('[data-dates-apply]');
+          if (!apply || !apply.querySelector('[role=status]').hidden || sending) return;
+          card.querySelector('[data-deadline-error]').hidden = true;
+          const hidden = card.querySelector('.deadline-hidden');
+          if (deadline.hasAttribute('data-deadline-adjust')) {
+            const editor = card.querySelector('[data-deadline-editor]');
+            editor.hidden = false;
+            return openForm('dates', editor);
+          }
+          hidden.hidden = deadline.hasAttribute('data-deadline-show');
+          (hidden.hidden ? card.querySelector('[data-deadline-dismiss]') : hidden.querySelector('button')).focus();
+          return;
+        }
         const pick = event.target.closest('[data-chat-action]');
         if (pick) {
           const off = pick.closest('[data-chat-off]');
@@ -1123,6 +1255,10 @@
         }
         if (event.target.closest('[data-chat-form-back]')) {
           const source = event.target.closest('[data-chat-form]');
+          if (source.closest('[data-deadline-editor]')) {
+            if (!sending) closeForm(source);
+            return;
+          }
           const list = source.closest('[data-chat-off]')?.querySelector('[data-chat-off-list]');
           closeForm(source);
           (list?.querySelector('button') || prompt).focus();
@@ -1148,7 +1284,7 @@
           const turn = document.getElementById('chat-pending-template').content.firstElementChild.cloneNode(true);
           thread.querySelector('.chat-turn--current')?.classList.remove('chat-turn--current');
           retire(document.getElementById('content-proposal'));
-          closeForm(source);
+          closeForm(source, true);
           thread.append(turn);
           setTalking(true);
           placeCard(turn.querySelector('.chat-reply'), html);
@@ -1179,7 +1315,8 @@
 
       // Capture the welcome geometry before changing layout. Only the decorative copies fade.
       const firstSend = () => {
-        if (empty.hidden || !form.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // On touch, a second tap can land in the thread while the composer is moving.
+        if (empty.hidden || !form.animate || matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches) return;
         const start = form.getBoundingClientRect();
         const mark = empty.querySelector('.chat-mark').getBoundingClientRect();
         const copies = [empty, suggestions].map(source => {
@@ -1196,7 +1333,7 @@
         });
         return (turn) => {
           const finish = form.getBoundingClientRect();
-          const icon = turn.querySelector('.chat-mark');
+          const icon = turn.querySelector('.chat-thinking .chat-mark');
           const end = icon.getBoundingClientRect();
           const timing = {duration: 300, easing: 'cubic-bezier(.22,.75,.24,1)'};
           form.animate([{transform: 'translateY(' + (start.top - finish.top) + 'px)'}, {transform: 'none'}], timing);
@@ -1219,7 +1356,7 @@
         stopHistory();
         const animate = firstSend();
         const turn = document.getElementById('chat-pending-template').content.firstElementChild.cloneNode(true);
-        if (newField.value) turn.dataset.newConversation = newButton.textContent.replace('＋', '').trim();
+        if (newField.value) turn.dataset.newConversation = newButton.getAttribute('aria-label');
         turn.querySelector('.chat-bubble-text').textContent = text.trim();
         const picture = attached.find(attachments.isPicture);
         const preview = picture && URL.createObjectURL(picture);
@@ -1325,10 +1462,19 @@
         (target === form ? send(event) : chosen ? sendForm(event) : act(event)).finally(() => { sending = false; syncSubmit(); });
       });
       if (thread.children.length && !location.hash.startsWith('#syllabus-task-')) {
-        requestAnimationFrame(() => {
+        const initialTurn = thread.querySelector('.chat-turn--current') || thread.lastElementChild;
+        const revealInitial = () => {
           const check = thread.querySelector('#content-proposal .sega-status');
           if (check) check.scrollIntoView({block: 'nearest'});
-          else reveal(thread.querySelector('.chat-turn--current') || thread.lastElementChild);
+          else reveal(initialTurn);
+        };
+        requestAnimationFrame(() => {
+          revealInitial();
+          // A font swap can wrap a proposal onto an extra line. Respect any manual scroll.
+          const top = scroll.scrollTop;
+          document.fonts.ready.then(() => {
+            if (scroll.scrollTop === top && initialTurn.isConnected && initialTurn === thread.lastElementChild) revealInitial();
+          });
         });
       }
       // Settings panels close on Escape or a click elsewhere, like menus.
@@ -1342,14 +1488,18 @@
         panel.open = false;
         panel.querySelector('summary').focus();
       });
-      // A write makes the server drop its copy of the course: read it again for the next request.
-      const menu = document.querySelector('.chat-actions-menu');
-      menu?.addEventListener('toggle', () => {  // never under the header, whatever the window's height
+      // The keyboard, long drafts and desktop zoom all change the space above the toolbar.
+      const sizePanel = menu => {
+        if (!menu.open) return;
         const top = document.querySelector('.workspace-bar')?.getBoundingClientRect().bottom || 0;
-        if (menu.open) menu.querySelector('.content-option-panel').style.maxHeight = `${menu.getBoundingClientRect().top - top - 16}px`;
-      });
+        const space = menu.getBoundingClientRect().top - top - 16;
+        menu.querySelector('.content-option-panel').style.maxHeight = Math.max(96, space) + 'px';
+      };
+      options.forEach(menu => menu.addEventListener('toggle', () => sizePanel(menu)));
+      window.visualViewport?.addEventListener('resize', () => options.forEach(sizePanel));
       const first = document.getElementById('content-proposal');
       if (first && !first.dataset.statusUrl) openFirst(first);
+      // A write makes the server drop its copy of the course: read it again for the next request.
       const rewarm = () => { warmedAt = 0; warm(); };
       return {announceCard, rewarm, closeShortcuts: () => { if (empty.hidden) setShortcuts(false); }};
     })();
@@ -1368,6 +1518,10 @@
       count.textContent = `${numberFormat.format(prompt.value.length)} / ${numberFormat.format(prompt.maxLength)}`;
     }
     prompt.addEventListener('input', edit);
+    // A repeat tap on the disabled arrow should leave the keyboard in the message field.
+    submit.addEventListener('pointerdown', event => {
+      if (submit.disabled && document.activeElement === prompt) event.preventDefault();
+    });
     form.addEventListener('dictation', syncSubmit);
 
     const fillPrompt = (text) => {

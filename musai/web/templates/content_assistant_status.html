@@ -66,6 +66,7 @@
 {% set answer = state == 'review' and proposal and not proposal.actions and not result.syllabus_plan_id %}
 {# One plain change: what it does and its buttons share a line. Anything with dates, files or a warning keeps its own rows. #}
 {% set only = actions[0] if reviewing and actions | length == 1 else none %}
+{% set quiz_review = only and only.kind == 'quiz' and only.questions %}
 {% set short = only and only.kind not in ('remove_many', 'format') and not (only.image or only.files or only.questions or only.opens or only.closes
     or only.limit_minutes or only.show_answers or only.attempts is not none and only.attempts is defined) and not (removal and result.removal_reviewed)
     and (only.kind not in listed or (only.affected | length == 1 and only.kind != 'move' and not only.kept
@@ -88,10 +89,10 @@
   {%- endif -%}
 {%- endmacro %}
 {# Everything that changes what a student sees or can do, in plain sight before Approve. #}
-{% macro facts(action) %}
-  {% if action.questions or action.opens or action.closes or action.limit_minutes or action.show_answers or (action.attempts is defined and action.attempts is not none) %}
+{% macro facts(action, count_questions=true) %}
+  {% if (count_questions and action.questions) or action.opens or action.closes or action.limit_minutes or action.show_answers or (action.attempts is defined and action.attempts is not none) %}
   <ul class="content-facts text-sm">
-    {% if action.questions %}<li>{{ t('New questions') if action.kind == 'edit_quiz' else t('Questions') }}: {{ action.questions | length }}</li>{% endif %}
+    {% if count_questions and action.questions %}<li>{{ t('New questions') if action.kind == 'edit_quiz' else t('Questions') }}: {{ action.questions | length }}</li>{% endif %}
     {% if action.opens %}<li>{{ t('Opens') }}: {{ moment(action.opens) }}</li>{% endif %}
     {% if action.closes %}<li>{{ t('Closes') if action.kind in ('quiz', 'edit_quiz', 'choice') else t('Due') }}: {{ moment(action.closes) }}</li>{% endif %}
     {% if action.limit_minutes %}<li>{{ t('Time limit') }}: {{ action.limit_minutes }} {{ t('minutes') }}</li>{% endif %}
@@ -185,7 +186,7 @@
   {% elif proposal and proposal.actions %}
   {# What the assistant wants to say about it: a doubt, or something it had to make up. It is the card's title when there is one. #}
   {% set lead = reviewing and proposal.message and proposal.message != 'Ready for review' %}
-  <h3 id="content-proposal-title" class="{{ 'sr-only' if lead else 'font-semibold text-ink' }}">{{ t('Review proposal') }}</h3>
+  <h3 id="content-proposal-title" class="{{ 'sr-only' if lead or quiz_review else 'font-semibold text-ink' }}">{{ t('Review proposal') }}</h3>
   {% if lead %}<p class="text-ink" data-proposal-message>{{ proposal.message }}</p>{% endif %}
   {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
   {% elif proposal %}
@@ -198,7 +199,7 @@
   {% elif result.restore %}{% with history=false %}{% include "content_restore_review.html" %}{% endwith %}
   {% elif result.backup %}{% with history=false %}{% include "content_backup_review.html" %}{% endwith %}
   {% elif result.sega %}{{ sega_review(content_job) }}
-  {% elif result.dates %}{{ dates_review(content_job) }}
+  {% elif result.dates %}{{ dates_review(content_job, editable=true) }}
   {% elif result.audit %}{{ answer_body(result.answer) }}{{ audit_requests(result.audit) }}
   {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
   {% if result.dates and result.dates.approval and not result.dates.applied %}
@@ -421,15 +422,27 @@
     </ul>
     {% endif %}
   {% elif reviewing %}
+    {% if quiz_review %}
+    <div class="chat-quiz">
+      <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-4M8 13l3 3 5-6"/>
+      </svg>
+      <div><h4>{{ step_name(only) }}</h4>
+        <p>{{ t('Quiz') }}{% if only.section %} · {{ t('Tab') }} “{{ only.section }}”{% endif %}
+          · {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</p>
+      </div>
+    </div>
+    {% else %}
     <div class="content-review-what mt-2 text-sm text-ink">{{ action_tag(actions[0].kind) }}
       {% if actions[0].kind in listed %}{% with action=actions[0] %}{% include "content_change_list.html" %}{% endwith %}
       {% else %}<strong>{{ step_name(actions[0]) }}</strong>
       {%- if actions[0].section %} <span class="text-muted">· {{ t('Tab') }} “{{ actions[0].section }}”</span>{% endif %}
       {%- if actions[0].kind in catalog or actions[0].kind == 'section' %} <span class="text-muted">· {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>{% endif %}
       {% endif %}</div>
+    {% endif %}
     {% if actions[0].image %}{{ picture_preview(actions[0]) }}{% endif %}
     {% if actions[0].files %}{{ shared_files(actions[0]) }}{% endif %}
-    {{ facts(actions[0]) }}
+    {{ facts(actions[0], count_questions=not quiz_review) }}
   {% endif %}
   {% if actions and result.decision and result.decision != 'decline' and (actions | length > 1 or state != 'success') %}
     {% if not (result.paused or content_job.interrupted) or content_job.running %}<p class="mt-2 text-sm font-medium text-ink">{{ t('{done} of {total} steps verified', done=completed|length, total=actions|length) }}</p>{% endif %}
@@ -512,6 +525,9 @@
   {% set questions = actions | selectattr('questions') | list | length > 0 %}
   <details class="content-run-details" data-content-workflow>
     {% set fold = t('See questions and details') if questions else t('See details') %}
+    {% if quiz_review %}
+      {% set fold = t('Review question') if only.questions | length == 1 else t('Review {count} questions', count=only.questions | length) %}
+    {% endif %}
     <summary aria-label="{{ fold }}" title="{{ fold }}"{% if questions %} data-long-fold{% endif %}>
       {% if reviewing %}{{ fold }}{% endif %}
       <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
@@ -598,7 +614,7 @@
         {% if action.kind == 'quiz' %}· {{ t('Shuffle answers') if action.shuffle else t('Keep answer order') }}{% endif %}
       </p>
       {{ facts(action) }}
-      {% if action.questions %}<details class="mt-2">
+      {% if action.questions %}<details class="mt-2" {% if quiz_review %}open{% endif %}>
         <summary class="cursor-pointer font-medium text-ink">{{ t('Review questions and answers') }}</summary>
         {{ review_questions(action.questions) }}
       </details>{% endif %}
@@ -634,10 +650,13 @@
     <button class="btn btn-danger min-h-11" name="decision" value="approve">{{ t('Review removal') }}</button>
     {% elif backup %}
     <button class="btn btn-accent min-h-11" name="decision" value="approve">{{ t('Create activity backup') }}</button>
+    {% elif quiz_review %}
+    <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Cancel') }}</button>
+    <button class="btn btn-create min-h-11" name="decision" value="approve">{{ t('Create in Moodle') }}</button>
     {% else %}
     <button class="btn {{ 'btn-change' if changing else 'btn-create' }} min-h-11" name="decision" value="approve">{{ t('Approve and apply to Moodle') }}</button>
     {% endif %}
-    <button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>
+    {% if not quiz_review %}<button class="btn btn-ghost min-h-11" name="decision" value="decline">{{ t('Decline') }}</button>{% endif %}
     {% if not removal or result.removal_reviewed %}<span role="status" class="self-center text-sm text-muted" data-content-submitting hidden>
       <span class="spin inline-block align-middle" aria-hidden="true"></span>
       {{ t('Preparing activity backup…') if backup else t('Applying to Moodle…') }}

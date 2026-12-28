@@ -26,9 +26,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Optional, TypedDict
 
 from musai.ai.gemini import Profile
 from musai.db import engine
@@ -586,12 +587,16 @@ CHANGED = "The course's dates changed since this proposal. Review them on the Da
 BUSY = "A date update is already running for this course."
 #: A card that schedules SEGA saves, confirmed without its second, distinct confirmation.
 SEGA_UNCONFIRMED = "Confirm that MUS+AI may save these grades to SEGA on its own (never confirming them), then apply."
+#: A newer card about the same dates took this one's place, or the professor cancelled it: in the chat, in
+#: another tab and on the Dates page.
+REPLACED = "A newer date proposal replaced this one. Use the newest one in the chat."
+CANCELLED = "You cancelled this date proposal. Ask again in the chat for a new one."
 #: On the Dates page, for a chat proposal whose plan has changed since (applied, or saved there).
 STALE = ("The course's dates changed since this chat proposal, so this page shows the current plan. "
          "Ask in the chat again for a new proposal.")
 
 #: The sentences `describe` builds the chat's text from, and the refusals, for the Spanish audit.
-WORDS = (GONE, CHANGED, BUSY, STALE, SEGA_UNCONFIRMED, LAST_TERM, ENDS_BEFORE, REPEAT_DATES,
+WORDS = (GONE, CHANGED, BUSY, STALE, REPLACED, CANCELLED, SEGA_UNCONFIRMED, LAST_TERM, ENDS_BEFORE, REPEAT_DATES,
     "Move the course by at most one year at a time.", "**The message isn't ready.** {reason}",
     "Apply these dates first, and then ask for the message.",
     "**The last date change was not finished.** Your plan has the new dates, but Moodle still has other dates for:",
@@ -731,6 +736,91 @@ def changed_activities(current, draft, edits: dict, dated: dict) -> list[dict]:
     return rows
 
 
+class Moment(TypedDict):
+    at: Optional[str]  # campus time, "2027-02-21T23:59"; None when the activity has no date there
+    label: str         # the same as people read it, in the comparison's language ("—" without a date)
+
+
+class FieldChange(TypedDict):
+    field: str  # "opens" or "closes"
+    before: Moment
+    after: Moment
+
+
+class Note(TypedDict):
+    code: str
+    text: str
+    warning: bool
+
+
+class Comparison(TypedDict):
+    """One activity's dates before and after, for a card that changes nothing else (Codex's request, December 28,
+    2026). The card reads this instead of taking the Markdown apart. Relative edits come resolved."""
+    version: int
+    scope: str  # always "activity"
+    activity: str
+    name: str
+    source: str  # where the dates before come from: "saved", "moodle" or "suggested"
+    language: str
+    changes: list[FieldChange]
+    notes: list[Note]
+
+
+def comparison(row: dict, *, source: str, lang: str, notes: list[tuple[str, str]]) -> Comparison:
+    """`row` is one of `changed_activities`; `notes` are `card_notes`, the same sentences the text ends with."""
+    from musai.web.format import short_moment
+
+    def moment(stamp: str) -> Moment:
+        known = stamp != "—"
+        return {"at": stamp.replace(" ", "T") if known else None, "label": short_moment(stamp, lang)}
+
+    return {"version": 1, "scope": "activity", "activity": row["cmid"], "name": row["name"], "source": source,
+            "language": lang,
+            "changes": [{"field": name, "before": moment(row[name][0]), "after": moment(row[name][1])}
+                        for name in ("opens", "closes") if row[name][0] != row[name][1]],
+            "notes": [{"code": code, "text": text, "warning": code in _WARNINGS} for code, text in notes]}
+
+
+#: The notes that ask for care before confirming; the others only inform.
+_WARNINGS = {"nothing_writable", "others", "suggested_plan", "moodle_unread"}
+
+
+def card_notes(writable: Optional[int], lang: str, *, others: int = 0, saved: bool = True, applicable: bool = False,
+               moodle_read: str = "", read_error: str = "") -> list[tuple[str, str]]:
+    """`(code, sentence)` for the end of the card: how many activities change and where the dates come from."""
+    from musai import i18n
+    from musai.web.format import short_moment
+
+    def t(text, **values):
+        return i18n.translate(text, lang, **{name: short_moment(value, lang) for name, value in values.items()})
+
+    notes = []
+    if writable is None:
+        notes.append(("unread_course", t("The Dates page shows which Moodle activities change.")))
+    else:
+        notes.append(("writable", t("1 Moodle activity would get new dates.") if writable == 1 else
+                      t("{count} Moodle activities would get new dates.", count=writable)) if writable else
+                     ("nothing_writable", t("No Moodle activity in these periods would change: graded, hidden or "
+                                            "unmatched activities keep their dates. The Dates page shows each one.")))
+        if others:
+            notes.append(("others", t("Applying the plan also sets 1 activity in another period to the plan's dates.")
+                          if others == 1 else
+                          t("Applying the plan also sets {count} activities in other periods to the plan's dates.",
+                            count=others)))
+    if moodle_read:
+        notes.append(("moodle_read", t("These dates start from the ones Moodle holds now (read {when}).",
+                                       when=moodle_read)))
+    elif not saved:
+        notes.append(("suggested_plan", t("This course has no saved date plan yet, so these dates start from the plan "
+                                          "MUS+AI suggests.")))
+        if read_error:
+            notes.append(("moodle_unread", t("Moodle's current dates could not be read: {reason}",
+                                             reason=t(read_error))))
+    if not applicable:  # otherwise the card's two buttons say it
+        notes.append(("review_page", t("Open the Dates page to review the plan, then save and apply it there.")))
+    return notes
+
+
 def describe(current, draft, rows: list[dict], writable: Optional[int], lang: str, *, others: int = 0,
              saved: bool = True, applicable: bool = False, moodle_read: str = "", read_error: str = "",
              activities: list[dict] = (), followed: int = 0, grading: Optional[dict] = None,
@@ -820,27 +910,82 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
     if switch_off:
         lines.append(t("Scheduled work is off in MUS+AI, so nothing can be scheduled. The owner can turn it on in Settings."))
     lines.append("")
-    if writable is None:
-        lines.append(t("The Dates page shows which Moodle activities change."))
-    else:
-        lines.append(t("1 Moodle activity would get new dates.") if writable == 1 else
-                     t("{count} Moodle activities would get new dates.", count=writable) if writable else t(
-            "No Moodle activity in these periods would change: graded, hidden or unmatched activities keep their "
-            "dates. The Dates page shows each one."))
-        if others:
-            lines.append(t("Applying the plan also sets 1 activity in another period to the plan's dates.")
-                         if others == 1 else
-                         t("Applying the plan also sets {count} activities in other periods to the plan's dates.",
-                           count=others))
-    if moodle_read:
-        lines.append(t("These dates start from the ones Moodle holds now (read {when}).", when=moodle_read))
-    elif not saved:
-        lines.append(t("This course has no saved date plan yet, so these dates start from the plan MUS+AI suggests."))
-        if read_error:
-            lines.append(t("Moodle's current dates could not be read: {reason}", reason=t(read_error)))
-    if not applicable:  # otherwise the card's two buttons say it
-        lines.append(t("Open the Dates page to review the plan, then save and apply it there."))
+    lines += [text for _, text in card_notes(writable, lang, others=others, saved=saved, applicable=applicable,
+                                             moodle_read=moodle_read, read_error=read_error)]
     return "\n".join(lines)
+
+
+# ── one card at a time for the same dates ─────────────────────────────────────
+
+#: Confirming a card and retiring it are exclusive, as with message drafts (`course_messages._DISPATCH`): whoever
+#: holds this reads the card again first. Production is one process. Never held across a Moodle read.
+DECIDING = threading.Lock()
+#: How many earlier turns of the course a new card looks through. Past it, `dates.base` still stops an old card
+#: once any plan is saved.
+_LOOK_BACK = 200
+_PENDING_MEMO = "Proposed date changes, not saved:"
+
+
+def touched(periods, activities, dated: dict, *, grading: bool = False) -> list[str]:
+    """What a card is about: its activities, its periods with the activities in them, and scheduled grading."""
+    periods = set(periods)
+    return sorted({f"period:{key}" for key in periods} | set(activities)
+                  | {cmid for cmid, info in dated.items() if info["period"] in periods} | ({"grading"} if grading else set()))
+
+
+def retired(dates: dict) -> str:
+    """Why this card can't be confirmed since another decision was taken, or ""."""
+    return REPLACED if dates.get("replaced") else CANCELLED if dates.get("declined") else ""
+
+
+def _retire(job_id: int, result: dict, memo: str, **mark) -> None:
+    """The card keeps its text and its edits; its approval and its review link go, in every tab."""
+    from musai import jobs
+
+    proposal = result.get("proposal") or {}
+    jobs.update(job_id, result={
+        "dates": {**result["dates"], "approval": "", **mark},
+        "answer": {key: value for key, value in (result.get("answer") or {}).items()
+                   if key not in ("review_url", "review_label", "applicable")},
+        "proposal": {**proposal, "memo": str(proposal.get("memo") or "").replace(_PENDING_MEMO, memo, 1)}})
+
+
+def replace_older(owner: str, course_id: int, newer: int, touches: list[str]) -> list[int]:
+    """A new card about the same activities or periods takes the place of the ones still waiting, so an old
+    Confirm can't undo a correction (Codex's request, December 28, 2026). Cards about other dates stay.
+    Called only once the new card exists: a request that failed or asked something back replaces nothing."""
+    from sqlmodel import Session
+
+    from musai.coursebuild import content_history
+
+    gone, about = [], set(touches)
+    with DECIDING:
+        with Session(engine) as sess:
+            turns, _ = content_history.history(sess, owner=owner, course_id=course_id, before=newer, limit=_LOOK_BACK)
+        for turn in turns:
+            result = turn.get("result") or {}
+            dates = result.get("dates") or {}
+            if dates.get("applied") or retired(dates) or not about & set(dates.get("touches") or ()):
+                continue
+            _retire(turn["id"], result, "Date changes replaced by a newer proposal, nothing saved:", replaced=newer)
+            gone.append(turn["id"])
+    return gone
+
+
+def cancel(owner: str, job_id: int) -> str:
+    """The professor drops this card for good. "" when it is cancelled (now or before), else why it can't be."""
+    from musai import jobs
+
+    with DECIDING:
+        result = (jobs.get(job_id, owner=owner) or {}).get("result") or {}
+        dates = result.get("dates") or {}
+        if not isinstance(dates.get("edits"), dict) or dates.get("applied"):
+            return GONE
+        if dates.get("replaced"):
+            return REPLACED
+        if not dates.get("declined"):
+            _retire(job_id, result, "Date changes cancelled by the professor, nothing saved:", declined=True)
+    return ""
 
 
 # ── the turn ──────────────────────────────────────────────────────────────────
@@ -1124,6 +1269,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                             dates={"edits": FINISH, "periods": [], "activities": [item.cmid for item in plan.writable],
                                    "writable": len(plan.writable), "others": 0, "saved_plan": True, "source": source,
                                    "approval": editor.approval(sess, course, schedule, plan, late, planned),
+                                   "touches": touched((), [item.cmid for item in plan.writable], dated),
                                    "base": fingerprint(current)})
     rows = changed_periods(current, draft, definitions)
     activity_rows = changed_activities(current, draft, edits, dated)
@@ -1213,11 +1359,17 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         from musai.assistant.course_messages import memo_later
 
         summary += ". " + memo_later(message)
+    moved_course = (current.starts, current.ends) != (draft.starts, draft.ends)
+    single = (comparison(activity_rows[0], source=source, lang=lang, notes=card_notes(
+                  writable, lang, others=others, saved=saved, applicable=bool(seal), moodle_read=moodle_read,
+                  read_error=read_error))
+              if len(activity_rows) == 1 and not (rows or taken or late_rows or grading or switch_off or moved_course
+                                                  or tell) else None)
     return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved, applicable=bool(seal),
                          moodle_read=moodle_read, read_error=read_error, activities=activity_rows,
                          followed=taken, grading=grading, runs=runs, switch_off=switch_off, late=late_rows)
                 + (f"\n\n{unsent}" if unsent else ""),
-                "Proposed date changes, not saved: " + summary,
+                f"{_PENDING_MEMO} {summary}",
                 review_url=review_url,
                 dates={"edits": {key: value for key, value in edits.items() if key != "unclear"},
                        "periods": [row["key"] for row in rows], "activities": sorted(named),
@@ -1225,6 +1377,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                        "grading": grading["keys"] if grading else None, "sega_schedule": sega_schedule,
                        "graded_activities": grading["graded"] if grading else None,
                        "saved_plan": saved, "source": source, "approval": seal, "base": fingerprint(current),
+                       "touches": touched(scope, named, dated, grading=bool(grading)),
+                       **({"comparison": single} if single else {}),
                        **({"message": message} if message else {})})
 
 

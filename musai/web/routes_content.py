@@ -542,28 +542,28 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
         professor, course = owned_course(request, sess, course_id, allow_testing=True)
         if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
             raise HTTPException(403, "Reload Course Assistant and try again.")
-        job = _job(professor.email, course.id, job_id)
-        if ((job.get("result") or {}).get("dates") or {}).get("sega_schedule") and confirm_sega_schedule != "yes":
-            from musai.assistant.course_dates import SEGA_UNCONFIRMED
-
-            run_id, error = None, SEGA_UNCONFIRMED
-        else:
-            run_id, error = None, _message_refused(professor, course, job)
-            if not error:
-                run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
+        with course_dates.DECIDING:  # the card as it is now: a newer one, or a cancel, may have retired it meanwhile
+            job = _job(professor.email, course.id, job_id)
+            if ((job.get("result") or {}).get("dates") or {}).get("sega_schedule") and confirm_sega_schedule != "yes":
+                run_id, error = None, course_dates.SEGA_UNCONFIRMED
+            else:
+                run_id, error = None, _message_refused(professor, course, job)
+                if not error:
+                    run_id, error = routes_dates.apply_chat_draft(request, sess, professor, course, job)
+            if run_id:
+                dates = {**job["result"]["dates"], "applied": run_id}
+                if dates.get("message"):  # it waits for this date change to finish (`messaging.scheduled.settle`)
+                    row = scheduled_messages.add(sess, professor, course, job_id, dates["message"], dates_job=run_id)
+                    sess.commit()
+                    dates["message"] = {**dates["message"], "scheduled": row.id}
+                proposal = {**job["result"]["proposal"],
+                            "memo": job["result"]["proposal"]["memo"].replace(
+                                "Proposed date changes, not saved:", "Date changes confirmed, Moodle job started:", 1)}
+                # The turn's review link would offer the applied edits again; the card links the run instead.
+                answer = {key: value for key, value in job["result"]["answer"].items()
+                          if key not in ("review_url", "review_label", "applicable")}
+                jobs.update(job_id, result={"dates": dates, "proposal": proposal, "answer": answer})
         if run_id:
-            dates = {**job["result"]["dates"], "applied": run_id}
-            if dates.get("message"):  # it waits for this date change to finish (`messaging.scheduled.settle`)
-                row = scheduled_messages.add(sess, professor, course, job_id, dates["message"], dates_job=run_id)
-                sess.commit()
-                dates["message"] = {**dates["message"], "scheduled": row.id}
-            proposal = {**job["result"]["proposal"],
-                        "memo": job["result"]["proposal"]["memo"].replace(
-                            "Proposed date changes, not saved:", "Date changes confirmed, Moodle job started:", 1)}
-            # The turn's review link would offer the applied edits again; the card links the run instead.
-            answer = {key: value for key, value in job["result"]["answer"].items()
-                      if key not in ("review_url", "review_label", "applicable")}
-            jobs.update(job_id, result={"dates": dates, "proposal": proposal, "answer": answer})
             progress = routes_dates._editor_job(professor, course, run_id)
     if request.headers.get("HX-Request") != "true":
         target = f"job_id={run_id}" if run_id else f"draft={job_id}"
@@ -575,6 +575,30 @@ def apply_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(
     return templates.TemplateResponse(request, "content_dates_refused.html",
                                       {"course": course, "error": error, "job_id": job_id},
                                       headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{job_id}/dates/decline")
+def decline_dates(request: Request, course_id: int, job_id: int, csrf: str = Form(...)):
+    """Cancel the chat's date proposal for good: its confirm stops working in every tab and on the Dates page.
+
+    Nothing in the plan or in Moodle changes. Answers with the card as it is now (`GET /{job_id}`), or with the
+    same refusal as the confirm when it was already applied or replaced."""
+    from musai.web.app import templates
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course = owned_course(request, sess, course_id, allow_testing=True)
+        if not hmac.compare_digest(csrf.encode(), _csrf(professor.id, course.id).encode()):
+            raise HTTPException(403, "Reload Course Assistant and try again.")
+        _job(professor.email, course.id, job_id)
+    error = course_dates.cancel(professor.email, job_id)
+    if request.headers.get("HX-Request") != "true":
+        return RedirectResponse(f"/courses/{course_id}/cronograma?draft={job_id}", status_code=303) if error else (
+            _redirect(course_id, job_id))
+    if error:
+        return templates.TemplateResponse(request, "content_dates_refused.html",
+                                          {"course": course, "error": error, "job_id": job_id},
+                                          headers={"Cache-Control": "no-store"})
+    return status(request, course_id, job_id)
 
 
 @router.post("/{job_id}/mapping/apply")
@@ -1583,6 +1607,8 @@ def _dates(job_id, professor, course, params, memory, *, handed=False, given=Non
                                   chat_job=job_id, given=given)
     if result.get("some_students"):  # read as the group's, but it names only some students
         return _student_dates(job_id, professor, course, params, memory, handed=True)
+    if (result.get("dates") or {}).get("touches"):  # a new card: the ones waiting about the same dates stop here
+        course_dates.replace_older(professor.email, course.id, job_id, result["dates"]["touches"])
     trace(job_id, "dates_finished", ok=result["ok"], periods=(result.get("dates") or {}).get("periods", []),
           writable=(result.get("dates") or {}).get("writable"), elapsed_ms=round((monotonic() - started) * 1000))
     return result

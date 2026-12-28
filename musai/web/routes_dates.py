@@ -48,7 +48,7 @@ def _chat_draft(request, sess, professor, course, chat_job_id):
     or by another proposal) shows the current plan with a notice. From here the page's own review
     and confirmation decide; nothing is saved.
     """
-    from musai.assistant.course_dates import STALE, fingerprint, plan_date_change
+    from musai.assistant.course_dates import STALE, fingerprint, plan_date_change, retired
     from musai.web.routes_content import KIND as CHAT
 
     job = jobs.get(chat_job_id, owner=professor.email)
@@ -58,6 +58,8 @@ def _chat_draft(request, sess, professor, course, chat_job_id):
         raise HTTPException(404, "No such date proposal.")
     if dates.get("applied"):
         return RedirectResponse(f"/courses/{course.id}/cronograma?job_id={int(dates['applied'])}", status_code=303)
+    if retired(dates):  # an old link, or a tab still open: the current plan, and why
+        return _render_editor(request, sess, professor, course, error=retired(dates))
     definitions, keys = editor.definitions(sess, course)
     current = editor.load(sess, course, definitions)
     if dates.get("base") != fingerprint(current):
@@ -267,9 +269,11 @@ def apply_chat_draft(request, sess, professor, course, chat_job):
     Moodle read, a changed course) refuses and sends the professor to review. Then it is the
     page's own confirm: the same lock, the same running-job check, the same job.
     """
-    from musai.assistant.course_dates import BUSY, CHANGED, GONE, fingerprint, plan_date_change
+    from musai.assistant.course_dates import BUSY, CHANGED, GONE, fingerprint, plan_date_change, retired
 
     dates = (chat_job.get("result") or {}).get("dates") or {}
+    if retired(dates):
+        return None, retired(dates)
     sealed = dates.get("approval")
     if not isinstance(dates.get("edits"), dict) or not isinstance(sealed, str) or dates.get("applied"):
         return None, GONE

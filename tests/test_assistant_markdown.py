@@ -53,3 +53,24 @@ def test_invalid_or_hostile_chart_is_shown_as_escaped_source():
     assert "<img" not in html
     assert "&lt;img" in html
     assert "<svg" not in html
+
+
+CHART = '{"type":"bar","title":"Outcomes","labels":["Passed"],"datasets":[{"label":"Students","data":[17]}]}'
+
+
+def test_the_text_around_an_old_chart_keeps_its_format_and_its_escaping():
+    """Codex, December 28, 2026: a chart inside an answer turned the paragraphs before it into visible tags."""
+    html = str(render_markdown(f"Before **bold** <script>x</script>\n\n```chart\n{CHART}\n```\n\nAfter **bold** <img src=x>\n\n"
+                               f"```chart\n{CHART}\n```\n\n- last"))
+
+    assert html.startswith("<p>Before <strong>bold</strong> &lt;script&gt;x&lt;/script&gt;</p>")
+    assert "<p>After <strong>bold</strong> &lt;img src=x&gt;</p>" in html and "<li>last</li>" in html
+    assert html.count('<details class="assistant-chart"') == 2
+    assert "&lt;p&gt;" not in html and "&amp;lt;" not in html and "<script" not in html and "<img" not in html
+
+
+def test_a_malformed_chart_leaves_the_text_around_it_alone():
+    html = str(render_markdown("Before **bold**\n\n```chart\n{<b>not json\n```\n\nAfter **bold**"))
+
+    assert html.count("<strong>bold</strong>") == 2 and "This chart could not be displayed" in html
+    assert "&lt;b&gt;not json" in html and "<b>" not in html

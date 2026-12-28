@@ -153,6 +153,15 @@ def _auth_secrets_are_fake(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_gemini_key(monkeypatch):
+    """🔴 No test may reach Google with the owner's key. Fifth instance of the same lesson: on December 28, 2026
+    a desktop test that faked the relay as offline got a live answer, because `.env` held a key and
+    `gemini._access` uses it first. Each of those calls is the owner's money. Without a key, a call ends in
+    "no_key" (or at the fake cloud above, in desktop mode). A test that wants a key sets a fake one."""
+    monkeypatch.setattr(_settings, "gemini_api_key", "")
+
+
+@pytest.fixture(autouse=True)
 def _access_review_off(monkeypatch):
     """Most tests sign in as a brand-new address, which the pilot review would hold at the
     "request sent" page. The review has its own tests, which turn it back on."""

@@ -88,7 +88,8 @@ def _fence(tokens, index, options, env) -> str:
     if language != "chart":
         return _DEFAULT_FENCE(tokens, index, options, env)
     try:
-        return charts.draw(_chart_spec(token.content))
+        # A plain string: markdown-it adds the pieces with `+=`, and a Markup there escapes everything before it.
+        return str(charts.draw(_chart_spec(token.content)))
     except (TypeError, ValueError, json.JSONDecodeError):
         # Preserve the answer when a model makes a malformed chart.  The JSON remains escaped
         # by markdown-it's ordinary fence renderer and no partially trusted SVG is emitted.

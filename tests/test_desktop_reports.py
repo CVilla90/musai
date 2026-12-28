@@ -66,6 +66,15 @@ def test_versions():
     assert not switches.too_old("0.2.0", "0.2.0") and not switches.too_old("0.1.0", "") and not switches.too_old("", "9.9.9")
 
 
+def test_the_suite_never_sees_the_owners_gemini_key():
+    """`.env` on the owner's computer holds a key that costs money (Codex, December 28, 2026)."""
+    from musai.ai import gemini
+    from musai.config import settings
+
+    assert settings.gemini_api_key == "" and gemini._access() == ("", "", "no_key")
+    assert gemini.generate(system="", contents="").reason == "no_key"
+
+
 def test_the_apps_side_of_the_switches(monkeypatch):
     from musai import scheduled_work
     from musai.ai import gemini

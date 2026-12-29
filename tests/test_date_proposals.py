@@ -97,11 +97,11 @@ def test_a_wider_change_has_no_single_comparison(cards, edits):
 
 
 def test_a_comparison_in_spanish_with_an_opening_a_missing_date_and_its_warnings():
-    row = {"cmid": "11", "name": "Ensayo <b>", "opens": ["—", "2027-01-18 08:00"], "closes": ["2027-02-01 23:59", "2027-02-03 23:59"]}
+    row = {"cmid": "11", "name": "Ensayo <b>", "opens": ["—", "2027-01-18 08:00"], "closes": ["2027-02-01 23:59", "2027-02-03 23:59"]}  # "—": no date
     notes = course_dates.card_notes(1, "es", others=2, saved=False, read_error="No such course.")
     made = course_dates.comparison(row, source="suggested", lang="es", notes=notes)
     assert [change["field"] for change in made["changes"]] == ["opens", "closes"]
-    assert made["changes"][0]["before"] == {"at": None, "label": "—"}
+    assert made["changes"][0]["before"] == {"at": None, "label": "sin fecha"}
     assert made["changes"][1]["after"] == {"at": "2027-02-03T23:59", "label": "mié 3 feb 2027, 23:59"}
     assert made["name"] == "Ensayo <b>"  # as stored: the page escapes it
     assert [note["code"] for note in made["notes"] if note["warning"]] == ["others", "suggested_plan", "moodle_unread"]

@@ -363,8 +363,9 @@ def compare(plan, data: Optional[dict], *, rewrite=()) -> None:
         item.expected_dates = {c.field: (_when(fields[c.field]),) for c in item.changes}
 
 
-def record_written(sess, course, plan, verified: set) -> None:
-    """After a Dates job: the stored readings take the dates just written and verified."""
+def record_written(sess, course, plan, verified: set, wrote: Optional[dict] = None) -> None:
+    """After a Dates job: the stored readings take the dates just written and verified. `wrote` is `{cmid: {field:
+    ISO date or None}}`, what the writer changed: a cut-off that moved or went with its due date is only there."""
     from musai.coursedates.apply import _snap
 
     data = stored(sess, course)
@@ -375,13 +376,16 @@ def record_written(sess, course, plan, verified: set) -> None:
         reading = readings.get(str(item.cmid))
         if str(item.cmid) not in verified or not reading or reading.get("error"):
             continue
-        for change in item.changes:
-            raw = dict((reading.get("fields") or {}).get(change.field) or {})
+        planned = {change.field: change.when if change.enable else None for change in item.changes}
+        carried = {name: when and datetime.fromisoformat(when)
+                   for name, when in ((wrote or {}).get(str(item.cmid)) or {}).items() if name not in planned}
+        for name, when in (planned | carried).items():
+            raw = dict((reading.get("fields") or {}).get(name) or {})
             if not raw:
                 continue
-            when = _snap(raw, change.when) if change.enable else None
-            raw["enabled"] = bool(change.enable)
+            when = _snap(raw, when) if when else None
+            raw["enabled"] = when is not None
             if when:
                 raw.update(day=when.day, month=when.month, year=when.year, hour=when.hour, minute=when.minute)
-            reading.setdefault("fields", {})[change.field] = raw
+            reading.setdefault("fields", {})[name] = raw
     store.save_settings(sess, course.id, moodle_dates=data)

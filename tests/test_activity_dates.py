@@ -285,6 +285,113 @@ class _Form(HTMLParser):
             self._select = None
 
 
+# ── taking a date away ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("edits, essay, exam", [
+    ({"activities": [{"activity": "11", "remove": ["closes"]}]}, (datetime(2026, 8, 10), None), None),
+    ({"activities": [{"activity": "11", "remove": ["opens"]}]}, (None, datetime(2026, 9, 13, 23, 59)), None),
+    ({"activities": [{"activity": "11", "remove": ["closes", "opens"]}]}, (None, None), None),
+    ({"activities": [{"activity": "11", "remove": ["opens"], "closes": "2026-09-20"}]}, (None, datetime(2026, 9, 20, 23, 59)), None),
+    ({"activities": [{"activity": "11", "remove": ["opens"]}, {"activity": "11", "closes": "2026-09-20"}]},  # in two items
+     (None, datetime(2026, 9, 20, 23, 59)), None),
+    # Every activity of the period; one named apart keeps what was said about it.
+    ({"periods": [{"period": "PARCIAL 1", "remove": ["closes"]}]}, (datetime(2026, 8, 10), None), (datetime(2026, 9, 12, 8, 0), None)),
+    ({"periods": [{"period": "PARCIAL 1", "remove": ["closes"]}], "activities": [{"activity": "12", "extend_days": 1}]},
+     (datetime(2026, 8, 10), None), (datetime(2026, 9, 12, 8, 0), datetime(2026, 9, 14, 23, 59))),
+    # "The homework of Parcial 1", said as the period and as its one activity: only that activity.
+    ({"periods": [{"period": "PARCIAL 1", "remove": ["closes"]}], "activities": [{"activity": "11", "remove": ["closes"]}]},
+     (datetime(2026, 8, 10), None), None),
+])
+def test_a_date_can_be_taken_away(my_course, sign_in, edits, essay, exam):
+    _, _, course, terms, keys, plan, dated = _plan(my_course, sign_in, _readings())
+    draft = course_dates.plan_date_change(plan, edits, terms, dated)
+    assert draft.windows == plan.windows  # the period keeps its own dates
+    assert {cmid: (own.opens, own.closes) for cmid, own in draft.activities.items()} == {
+        cmid: own for cmid, own in (("11", essay), ("12", exam)) if own}
+    writes = _writes(course, keys, draft)
+    assert writes["11"] == {"allowsubmissionsfromdate": essay[0], "duedate": essay[1]}
+    assert writes.get("12") == (exam and {"timeopen": exam[0], "timeclose": exam[1]})
+
+
+@pytest.mark.parametrize("edits", [
+    {"activities": [{"activity": "11", "remove": ["closes"], "closes": "2026-09-20"}]},
+    {"activities": [{"activity": "11", "remove": ["closes"], "extend_days": 2}]},
+    {"activities": [{"activity": "11", "remove": ["late"]}]}, {"activities": [{"activity": "11", "remove": "closes"}]},
+    {"periods": [{"period": "PARCIAL 1", "remove": ["ends"]}]}, {"activities": ["11"]}, {"activities": {"activity": "11"}}])
+def test_a_date_that_goes_and_stays_at_once_is_refused(my_course, sign_in, edits):
+    _, _, _, terms, _, plan, dated = _plan(my_course, sign_in, _readings())
+    with pytest.raises(editor.DateError, match="could not be read"):
+        course_dates.plan_date_change(plan, edits, terms, dated)
+
+
+def test_the_planner_can_only_remove_dates_that_activities_have():
+    offered = course_dates.schema(["PARCIAL 1"], ["11"])["properties"]
+    for one in ("periods", "activities"):
+        assert offered[one]["items"]["properties"]["remove"]["items"]["enum"] == ["opens", "closes"]
+    assert "remove" not in course_dates.schema(["PARCIAL 1"])["properties"]["periods"]["items"]["properties"]
+
+
+def _refresh(monkeypatch):
+    def refresh(professor, course, *, on_step):
+        with Session(engine, expire_on_commit=False) as sess:
+            moodle_dates.save(sess, course, _readings())
+
+    monkeypatch.setattr(moodle_dates, "refresh", refresh)
+
+
+def test_the_chat_takes_a_due_date_away_and_can_confirm_it(my_course, sign_in, monkeypatch):
+    _refresh(monkeypatch)
+    client, professor, course, job, csrf, launched = _dated_chat(
+        my_course, sign_in, monkeypatch, {"activities": [{"activity": "11", "remove": ["closes"]}]}, saved_plan=False)
+    result = job["result"]
+    text, dates = result["answer"]["text"], result["dates"]
+    assert "**Short essay**: closes Sun 13 Sep 2026, 23:55 → no date" in text or "**Short essay**: closes Sun 13 Sep 2026, 23:59 → no date" in text
+    assert "Without a due date, an assignment never closes" in text and dates["writable"] == 1 and dates["approval"]
+    [change], notes = dates["comparison"]["changes"], dates["comparison"]["notes"]
+    assert change["field"] == "closes" and change["after"] == {"at": None, "label": "no date"}
+    assert notes[0]["code"] == "no_close"
+    done = client.post(f"/courses/{course.id}/content-assistant/{job['id']}/dates/apply", data={"csrf": csrf},
+                       headers={"HX-Request": "true"})
+    assert done.status_code == 200 and len(launched) == 1
+    with Session(engine) as sess:
+        terms, _ = editor.definitions(sess, course)
+        own = editor.load(sess, course, terms).activities["11"]
+    assert own.closes is None and own.opens == datetime(2026, 8, 10)
+
+
+def test_an_exam_without_a_close_says_so_in_its_own_words_and_in_spanish(my_course, sign_in, monkeypatch):
+    _refresh(monkeypatch)
+    _, _, _, job, _, _ = _dated_chat(
+        my_course, sign_in, monkeypatch, {"periods": [{"period": "PARCIAL 1", "remove": ["closes"]}]}, saved_plan=False)
+    text = job["result"]["answer"]["text"]
+    assert text.count("→ no date") == 2 and "an assignment never closes" in text  # the essay is one of them
+    assert course_dates.card_notes(1, "es", no_close="other")[0] == ("no_close", "Sin fecha de cierre, una actividad nunca cierra.")
+    assert "cut-off" not in course_dates.card_notes(1, "en", no_close="other")[0][1]
+
+
+def test_what_grades_itself_at_the_close_asks_before_losing_it(my_course, sign_in):
+    _, _, _, terms, _, plan, dated = _plan(my_course, sign_in, _readings())
+    graded = plan.model_copy(update={"scheduled_grading": True, "grading_periods": [], "graded_activities": {
+        "11": editor.ActivityGrading(period="PARCIAL 1")}})
+    assert editor.never_graded(graded, dated) == []
+    gone = course_dates.plan_date_change(graded, {"activities": [{"activity": "11", "remove": ["closes"]}]}, terms, dated)
+    assert editor.never_graded(gone, dated) == ["11"]
+
+
+def test_the_stored_dates_follow_a_cutoff_that_went_with_its_due_date(my_course, sign_in):
+    readings = _readings()
+    readings["11"]["fields"]["cutoffdate"] = {**readings["11"]["fields"]["duedate"], "day": 15}
+    _, _, course, terms, keys, plan, dated = _plan(my_course, sign_in, readings)
+    draft = course_dates.plan_date_change(plan, {"activities": [{"activity": "11", "remove": ["closes"]}]}, terms, dated)
+    with Session(engine) as sess:
+        preview, _, _ = editor.preview(sess, course, draft, keys)
+        [essay] = preview.writable
+        assert essay.close_field == "duedate" and essay.close_at is None and essay.dependents == ("cutoffdate",)
+        moodle_dates.record_written(sess, course, preview, {"11"}, {"11": {"duedate": None, "cutoffdate": None}})
+        fields = moodle_dates.stored(sess, course)["activities"]["11"]["fields"]
+    assert [fields[name]["enabled"] for name in ("allowsubmissionsfromdate", "duedate", "cutoffdate")] == [True, False, False]
+
+
 def _fields(html):
     form = _Form()
     form.feed(html)

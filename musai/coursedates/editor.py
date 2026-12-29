@@ -244,6 +244,20 @@ def overtaken(schedule: Schedule, dated: dict) -> list[str]:
     return sorted(out)
 
 
+def never_graded(schedule: Schedule, dated: dict) -> list[str]:
+    """The activities graded on their own when they close that this plan leaves without a closing date."""
+    if not schedule.scheduled_grading:
+        return []
+    out = []
+    for cmid, choice in schedule.graded_activities.items():
+        info, window = dated.get(cmid), schedule.windows.get(choice.period)
+        if choice.at is None and info and window is not None:
+            own = schedule.activities.get(cmid)
+            if not (own.closes if own and own.period == choice.period else edges(window, info["exam"])[1]):
+                out.append(cmid)
+    return sorted(out)
+
+
 #: The Dates page's refusal; the chat names the activities instead.
 LATE_OPEN = "Late work is already open in a period you changed, so it can't change until it closes."
 OVERTAKEN = ("A new close would come after the time set to grade an activity on its own, so it would never be "

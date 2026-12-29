@@ -379,6 +379,16 @@ def apply_plan(
                     # unwritable or silently drop their grace period.
                     for dep in act.dependents:
                         was = _as_datetime(before.get(dep))
+                        if was and act.close_at is None and act.close_field and _as_datetime(before.get(act.close_field)):
+                            # The due date goes away. A cut-off left behind would still shut the assignment; one the
+                            # professor set on an assignment that never had a due date is not touched.
+                            if (form.write(dep, False, {}) or {}).get("status") != "disabled":
+                                raise RuntimeError(f"{dep}: could not be switched off.")
+                            effective[dep] = None
+                            step(f"{label} — {dep} desactivado junto con la fecha de entrega.")
+                            checks.append({"cmid": act.cmid, "name": act.name, "section": act.section, "field": dep,
+                                           "enable": False, "when": None})
+                            continue
                         if not was or not act.close_at or was >= act.close_at:
                             continue
                         moved = carry_forward(_as_datetime(before.get(act.close_field)),
@@ -415,9 +425,7 @@ def apply_plan(
                         "before": {k: (_as_datetime(v).isoformat()
                                        if _as_datetime(v) else None)
                                    for k, v in before.items()},
-                        "after": {c.field: (effective[c.field].isoformat()
-                                            if effective.get(c.field) else None)
-                                  for c in pending},
+                        "after": {name: when.isoformat() if when else None for name, when in effective.items()},
                     })
 
                     if dry_run:

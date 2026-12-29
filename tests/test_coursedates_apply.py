@@ -413,6 +413,38 @@ def test_a_dependent_with_no_previous_close_date_refuses_instead_of_guessing(fak
     assert "margen" in out["failures"][0]["error"]
 
 
+def _without_due(**fields):
+    """The assignment loses its due date (`plan.dated_activity` gives this plan)."""
+    plan = assign_plan(201)
+    [act] = plan.activities
+    act.changes, act.close_at, act.dependents = [FieldChange("duedate", False, None)], None, ("cutoffdate",)
+    return FakePage([FakeForm(201, modulename="assign", fields={**copy.deepcopy(ASSIGN_STALE), **fields}, minute_step=5)]), plan
+
+
+def test_a_due_date_that_goes_takes_the_cutoff_with_it(fake):
+    """A cut-off left behind would still shut the assignment."""
+    page, plan = _without_due()
+    out = run(fake, page, plan, dry_run=False, verify=True)
+    saved = page.forms["201"].saved
+    assert out["ok"] and out["written"] == 1 and not saved["duedate"]["enabled"] and not saved["cutoffdate"]["enabled"]
+    assert out["changes"][0]["after"] == {"duedate": None, "cutoffdate": None}
+    prior = {c["field"]: c["when"] for c in json.loads(open(out["backup"], encoding="utf-8").read())["activities"][0]["changes"]}
+    assert prior["cutoffdate"] == "2026-05-24T23:55:00"  # so it can be put back
+
+
+def test_a_cutoff_moodle_kept_after_the_due_date_went_is_not_called_done(fake):
+    page, plan = _without_due()
+    page.forms["201"].drop_on_save = {"cutoffdate"}
+    assert run(fake, page, plan, dry_run=False, verify=True)["ok"] is False
+
+
+def test_a_cutoff_without_a_due_date_is_the_professors_own(fake):
+    page, plan = _without_due(duedate={"enabled": False, "day": 22, "month": 5, "year": 2026, "hour": 0, "minute": 0})
+    plan.activities[0].changes.append(FieldChange("allowsubmissionsfromdate", True, datetime(2026, 5, 4)))
+    out = run(fake, page, plan, dry_run=False, verify=True)
+    assert out["ok"] and page.forms["201"].saved["cutoffdate"]["enabled"]
+
+
 def test_the_undo_file_records_a_dependent_the_run_moved(fake):
     """A backup missing the field we moved could not put it back."""
     page = FakePage([FakeForm(201, modulename="assign", fields=ASSIGN_STALE, minute_step=5)])

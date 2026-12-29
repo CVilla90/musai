@@ -188,11 +188,13 @@ def dated_activity(base, opens, closes, *, include_optional=(), note=""):
     if spec.open_field:
         changes.insert(0, FieldChange(spec.open_field, opens is not None, opens))
     written = {change.field for change in changes}
+    # A close that goes away takes the cut-off with it (`apply`): left behind, it would still shut the assignment.
     return ActivityPlan(**base, status=PLANNED, changes=changes,
-                        close_field=spec.close_fields[0] if spec.close_fields and closes else None,
+                        close_field=spec.close_fields[0] if spec.close_fields else None,
                         close_at=closes if spec.close_fields else None,
                         dependents=tuple(field for field in spec.optional_fields
-                                         if closes and field not in written and field in ALLOWED_FIELD_NAMES),
+                                         if (closes or field == "cutoffdate") and field not in written
+                                         and field in ALLOWED_FIELD_NAMES),
                         note=note)
 
 

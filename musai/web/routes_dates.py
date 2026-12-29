@@ -466,7 +466,8 @@ def _apply_editor_steps(job_id, professor_id, course_id, scope, plan, late, sche
     with Session(engine, expire_on_commit=False) as sess:
         from musai.coursedates import current as moodle_dates
 
-        moodle_dates.record_written(sess, sess.get(Course, course_id), plan, {str(cmid) for cmid in verified})
+        moodle_dates.record_written(sess, sess.get(Course, course_id), plan, {str(cmid) for cmid in verified},
+                                    {str(item["cmid"]): item["after"] for item in result.get("changes", ())})
         late_windows.arm(sess, course, job_id, late, verified)
         scheduled_grading.arm(sess, course, scheduled, verified)
         sess.commit()

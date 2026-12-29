@@ -391,18 +391,30 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat [data-proposal-steps] .content-facts, .chat [data-proposal-steps] .content-facts li { display: inline; }
 .chat [data-proposal-steps] .content-facts li::before { content: "· "; color: var(--muted); }
 .chat .content-review-what { overflow-wrap: anywhere; }
-.chat .content-status-card:has(> .chat-quiz) { max-width: 39rem; }
+.chat .content-status-card:has(> .chat-quiz) { max-width: 39rem; min-width: 0; overflow-wrap: anywhere; }
 .chat-quiz { display: flex; align-items: center; gap: .75rem; }
+.chat-quiz > div { min-width: 0; }
 .chat-quiz svg { flex: none; color: var(--success); background: var(--success-tint); padding: .6rem; border-radius: .8rem; }
 .chat-quiz h4 { font-weight: 680; font-size: 1.075rem; letter-spacing: -.02em; }
-.chat-quiz p { color: var(--muted); font-size: .875rem; }
-.chat .content-status-card:has(> .chat-quiz) > [data-proposal-message] { padding: 0; margin-bottom: .75rem; }
+.chat-quiz p { color: var(--muted); font-size: .875rem; text-wrap: pretty; }
+.chat-quiz p span::before { content: "· "; }
+.chat .chat-quiz ~ .content-facts { display: block; margin: .25rem 0 0 calc(42px + .75rem); color: var(--muted); text-wrap: pretty; }
+.chat-quiz ~ .content-facts li { display: inline; }
+.chat-quiz ~ .content-facts li:has(time) { display: block; }
+.chat-quiz ~ .content-facts li:not(:has(time)) + li::before { content: "· "; }
+.chat-quiz-note { margin-top: .75rem; padding: .6rem .8rem; border-radius: .75rem; font-size: .9rem; background: var(--warning-tint); color: var(--warning); }
+.chat-quiz ~ .content-run-details > .review-questions { font-size: .94rem; margin: .3rem 0 .75rem; }
+.chat-quiz-plan > summary { font-size: .9rem; color: var(--ink-soft); font-weight: 600; cursor: pointer; }
+.chat-quiz-plan .break-words { overflow-wrap: anywhere; }
 .chat .chat-quiz ~ .content-run-details { margin: .4rem 0 -.45rem; }
 .chat [data-reviewing] .chat-quiz ~ .content-run-details > summary {
   position: static; height: auto; min-height: 2.75rem; padding-inline: .5rem; margin-left: -.5rem;
   font-size: .9rem; gap: .35rem; color: var(--brand-ink);
 }
 .chat .chat-quiz ~ form [value=decline] { border-color: transparent; box-shadow: none; }
+:root[data-theme="dark"] .chat-quiz ~ form .btn-create:not(:disabled, [aria-disabled="true"]) {
+  background: var(--success); color: var(--accent-on);
+}
 .chat [data-reviewing] .content-run-details details > summary { padding-block: .65rem; }
 /* Approve and Decline stay in view while a long proposal scrolls behind them. */
 .chat .content-status-card[data-reviewing] { --review-pad: 1.25rem; padding: var(--review-pad); }
@@ -877,6 +889,10 @@ body:has(.chat) > .site-footer { padding-block: .4rem; }
   .chat-turn > :is(.chat-reply,.chat-bubble--assistant):has(.card:not([data-answer]),.chat-dates,.chat-message,.chat-partials,.chat-weights,.chat-sega,.chat-backup,.chat-grading,.chat-form,.assistant-markdown table) { grid-column: 1 / -1; }
   .chat .content-status-card { scroll-margin-top: .5rem; padding: 1rem; }
   .chat .content-status-card[data-reviewing] { --review-pad: .875rem; }
+  .chat-quiz { align-items: flex-start; }
+  .chat-quiz p span { display: block; }
+  .chat-quiz p span::before { content: none; }
+  .chat .chat-quiz ~ .content-facts { margin: .65rem 0 0; }
   .chat [data-reviewing] > form:has([name=decision]) { padding-block: .6rem .8rem; }
   /* A phone has no corner to spare for the words: the arrow alone opens the details. */
   .chat [data-reviewing] .content-run-details > summary { font-size: 0; gap: 0; height: 2.75rem; inset-block-start: .3rem; }

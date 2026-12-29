@@ -66,7 +66,13 @@
 {% set answer = state == 'review' and proposal and not proposal.actions and not result.syllabus_plan_id %}
 {# One plain change: what it does and its buttons share a line. Anything with dates, files or a warning keeps its own rows. #}
 {% set only = actions[0] if reviewing and actions | length == 1 else none %}
-{% set quiz_review = only and only.kind == 'quiz' and only.questions %}
+{# A quiz can need a new tab. The planner resolves the destination name and leaves
+   section_id empty for a new tab. Keep the full checklist for unrelated actions. #}
+{% set new_quiz_tab = reviewing and actions | length == 2 and actions[0].kind == 'section'
+    and actions[0].name and actions[1].kind == 'quiz' and not actions[1].section_id
+    and actions[1].section == actions[0].name %}
+{% set review_item = actions[1] if new_quiz_tab else only %}
+{% set quiz_review = review_item and review_item.kind == 'quiz' and review_item.questions %}
 {% set short = only and only.kind not in ('remove_many', 'format') and not (only.image or only.files or only.questions or only.opens or only.closes
     or only.limit_minutes or only.show_answers or only.attempts is not none and only.attempts is defined) and not (removal and result.removal_reviewed)
     and (only.kind not in listed or (only.affected | length == 1 and only.kind != 'move' and not only.kept
@@ -89,17 +95,30 @@
   {%- endif -%}
 {%- endmacro %}
 {# Everything that changes what a student sees or can do, in plain sight before Approve. #}
-{% macro facts(action, count_questions=true) %}
-  {% if (count_questions and action.questions) or action.opens or action.closes or action.limit_minutes or action.show_answers or (action.attempts is defined and action.attempts is not none) %}
+{% macro fact_time(value, compact) -%}
+  {% if compact %}<time datetime="{{ value }}">{{ (value | string)[:16] | short_moment }}</time>{% else %}{{ moment(value) }}{% endif %}
+{%- endmacro %}
+{% macro facts(action, compact=false) %}
+  {% if (not compact and action.questions) or action.opens or action.closes or action.limit_minutes or action.show_answers or (action.attempts is defined and action.attempts is not none) %}
   <ul class="content-facts text-sm">
-    {% if count_questions and action.questions %}<li>{{ t('New questions') if action.kind == 'edit_quiz' else t('Questions') }}: {{ action.questions | length }}</li>{% endif %}
-    {% if action.opens %}<li>{{ t('Opens') }}: {{ moment(action.opens) }}</li>{% endif %}
-    {% if action.closes %}<li>{{ t('Closes') if action.kind in ('quiz', 'edit_quiz', 'choice') else t('Due') }}: {{ moment(action.closes) }}</li>{% endif %}
+    {% if not compact and action.questions %}<li>{{ t('New questions') if action.kind == 'edit_quiz' else t('Questions') }}: {{ action.questions | length }}</li>{% endif %}
+    {% if action.opens %}<li>{{ t('Opens') }}: {{ fact_time(action.opens, compact) }}</li>{% endif %}
+    {% if action.closes %}<li>{{ t('Closes') if action.kind in ('quiz', 'edit_quiz', 'choice') else t('Due') }}: {{ fact_time(action.closes, compact) }}</li>{% endif %}
     {% if action.limit_minutes %}<li>{{ t('Time limit') }}: {{ action.limit_minutes }} {{ t('minutes') }}</li>{% endif %}
     {% if action.attempts is defined and action.attempts is not none %}
-    <li>{{ t('Attempts allowed') }}: {{ action.attempts if action.attempts else t('Unlimited') }}</li>
+      {% if compact %}
+      <li>{{ t('1 attempt') if action.attempts == 1 else t('{count} attempts', count=action.attempts) if action.attempts else t('Unlimited attempts') }}</li>
+      {% else %}
+      <li>{{ t('Attempts allowed') }}: {{ action.attempts if action.attempts else t('Unlimited') }}</li>
+      {% endif %}
     {% endif %}
-    {% if action.show_answers %}<li>{{ t('Right answers') }}: {{ {'now': t('after each attempt'), 'closed': t('when the quiz closes'), 'never': t('never shown')}[action.show_answers] }}</li>{% endif %}
+    {% if action.show_answers %}
+      {% if compact %}
+      <li>{{ {'now': t('Correct answers after each attempt'), 'closed': t('Correct answers when the quiz closes'), 'never': t('Correct answers hidden')}[action.show_answers] }}</li>
+      {% else %}
+      <li>{{ t('Right answers') }}: {{ {'now': t('after each attempt'), 'closed': t('when the quiz closes'), 'never': t('never shown')}[action.show_answers] }}</li>
+      {% endif %}
+    {% endif %}
   </ul>
   {% endif %}
 {% endmacro %}
@@ -184,11 +203,13 @@
   </h3>
   {% if result.decision == 'auto' %}<p class="mt-2 text-sm text-muted">{{ t('Applied using auto-approval for hidden drafts.') }}</p>{% endif %}
   {% elif proposal and proposal.actions %}
-  {# What the assistant wants to say about it: a doubt, or something it had to make up. It is the card's title when there is one. #}
+  {# A quiz leads with its title. Keep the assistant's explanation with the questions. #}
   {% set lead = reviewing and proposal.message and proposal.message != 'Ready for review' %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if lead or quiz_review else 'font-semibold text-ink' }}">{{ t('Review proposal') }}</h3>
-  {% if lead %}<p class="text-ink" data-proposal-message>{{ proposal.message }}</p>{% endif %}
-  {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
+  {% if not quiz_review %}
+    {% if lead %}<p class="text-ink" data-proposal-message>{{ proposal.message }}</p>{% endif %}
+    {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
+  {% endif %}
   {% elif proposal %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
   {% if result.answer %}
@@ -406,7 +427,7 @@
   {% endif %}
   {% endif %}
 
-  {% if actions | length > 1 %}
+  {% if actions | length > 1 and not quiz_review %}
     {% set mixed = actions | selectattr('kind', 'in', listed) | list | length > 0 %}
     {# A stopped or paused request says how far it got; what it was going to make is in its details. #}
     {% if not changing and not mixed and state in ('review', 'working', 'success') %}
@@ -436,9 +457,9 @@
       <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-4M8 13l3 3 5-6"/>
       </svg>
-      <div><h4>{{ step_name(only) }}</h4>
-        <p>{{ t('Quiz') }}{% if only.section %} · {{ t('Tab') }} “{{ only.section }}”{% endif %}
-          · {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</p>
+      <div><h4>{{ step_name(review_item) }}</h4>
+        <p>{{ t('Quiz') }}{% if review_item.section %} · {{ t('New tab') if new_quiz_tab else t('Tab') }} “{{ review_item.section }}”{% endif %}
+          <span>{{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span></p>
       </div>
     </div>
     {% else %}
@@ -449,9 +470,12 @@
       {%- if actions[0].kind in catalog or actions[0].kind == 'section' %} <span class="text-muted">· {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>{% endif %}
       {% endif %}</div>
     {% endif %}
-    {% if actions[0].image %}{{ picture_preview(actions[0]) }}{% endif %}
-    {% if actions[0].files %}{{ shared_files(actions[0]) }}{% endif %}
-    {{ facts(actions[0], count_questions=not quiz_review) }}
+    {% if review_item.image %}{{ picture_preview(review_item) }}{% endif %}
+    {% if review_item.files %}{{ shared_files(review_item) }}{% endif %}
+    {{ facts(review_item, compact=quiz_review) }}
+    {% if quiz_review %}
+      {% for note in proposal.notes or [] %}<p class="chat-quiz-note">{{ t(note) }}</p>{% endfor %}
+    {% endif %}
   {% endif %}
   {% if actions and result.decision and result.decision != 'decline' and (actions | length > 1 or state != 'success') %}
     {% if not (result.paused or content_job.interrupted) or content_job.running %}<p class="mt-2 text-sm font-medium text-ink">{{ t('{done} of {total} steps verified', done=completed|length, total=actions|length) }}</p>{% endif %}
@@ -535,7 +559,7 @@
   <details class="content-run-details" data-content-workflow>
     {% set fold = t('See questions and details') if questions else t('See details') %}
     {% if quiz_review %}
-      {% set fold = t('Review question') if only.questions | length == 1 else t('Review {count} questions', count=only.questions | length) %}
+      {% set fold = t('Review question') if review_item.questions | length == 1 else t('Review {count} questions', count=review_item.questions | length) %}
     {% endif %}
     <summary aria-label="{{ fold }}" title="{{ fold }}"{% if questions %} data-long-fold{% endif %}>
       {% if reviewing %}{{ fold }}{% endif %}
@@ -543,6 +567,12 @@
         <path d="m5 8 5 5 5-5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     </summary>
+    {% if quiz_review %}
+      {{ review_questions(review_item.questions) }}
+      {% if lead %}<p class="text-sm text-muted" data-proposal-message>{{ proposal.message }}</p>{% endif %}
+      <details class="chat-quiz-plan">
+        <summary>{{ t('See details') }}</summary>
+    {% endif %}
     {% if actions %}
     <ol class="content-run-timeline">
     {% for action in actions %}
@@ -623,7 +653,7 @@
         {% if action.kind == 'quiz' %}· {{ t('Shuffle answers') if action.shuffle else t('Keep answer order') }}{% endif %}
       </p>
       {{ facts(action) }}
-      {% if action.questions %}<details class="mt-2" {% if quiz_review %}open{% endif %}>
+      {% if action.questions and not quiz_review %}<details class="mt-2">
         <summary class="cursor-pointer font-medium text-ink">{{ t('Review questions and answers') }}</summary>
         {{ review_questions(action.questions) }}
       </details>{% endif %}
@@ -633,6 +663,7 @@
     {% endfor %}
     </ol>
     {% endif %}
+    {% if quiz_review %}</details>{% endif %}
     {% if result.steps %}
     <details class="mt-3 text-xs text-muted" data-content-log>
       <summary class="cursor-pointer font-medium">{{ t('Activity log') }} · {{ t('Request') }} #{{ content_job.id }}</summary>

@@ -81,26 +81,36 @@
   </div>
 {%- endmacro %}
 
+{% macro date_pair(opening, before, after, language) -%}
+  <dl class="deadline-pair" data-date-field="{{ 'opens' if opening else 'closes' }}">
+    {% for moment, label in [(before, t('Current opening') if opening else t('Current deadline')),
+                              (after, t('Proposed opening') if opening else t('Proposed deadline'))] %}
+    <div>
+      <dt>{{ label }}</dt>
+      <dd>{% if moment.at %}<time datetime="{{ moment.at }}" lang="{{ language }}">{{ moment.label }}</time>
+          {% else %}{{ moment.label }}{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+{%- endmacro %}
+
 {% macro dates_review(job, editable=false) -%}
   {% set answer, dates = job.result.answer, job.result.dates %}
-  {# The current server supplies formatted before/after labels only in its list.
-     Reflow one closing line for display only. No form value comes from Markdown.
-     All extra notes stay visible, and any more complex plan keeps the complete list. #}
-  {% set edits = dates.edits or {} %}
-  {% set changes = edits.activities or [] %}
-  {% set change = changes[0] if changes | length == 1 else none %}
-  {% set single = change and dates.activities | length == 1 and change.activity | string == dates.activities[0] | string
-       and not (dates.periods or dates.others or dates.grading or dates.graded_activities or dates.sega_schedule or dates.message)
-       and dates.source in ('moodle', 'saved') and dates.writable == 1 %}
-  {% set rows = answer.text.splitlines() %}
-  {% if single and rows | length > 3 and not rows[1] and not rows[3] and rows[2].startswith('- **') %}
-    {% set name, separator, values = rows[2][4:].partition('**: ' ~ t('closes') ~ ' ') %}
-    {% set pair = values.split(' → ') %}
-    {% set compare = separator and name and pair | length == 2 and ';' not in values and pair[0] and pair[1] %}
-  {% endif %}
-  <details class="chat-dates" {% if compare %}data-deadline{% endif %} {% if dates.graded_activities %}data-graded-activities{% endif %} {% if not dates.applied %}open{% endif %}>
-    <summary {% if not dates.applied %}hidden{% endif %}>{{ t('Original proposal') }} · {{ t('Dates') }}</summary>
-    {# End each Markdown list before the following note, including the SEGA warning. #}
+  {% set retired = dates.replaced or dates.declined %}
+  {% set original = dates.applied or retired %}
+  {% set comparison = dates.comparison %}
+  {% set fields = comparison.changes | map(attribute='field') | list if comparison and comparison.version == 1
+                  and comparison.scope == 'activity' and comparison.activity else [] %}
+  {% set typed = fields in (['opens'], ['closes'], ['opens', 'closes'], ['closes', 'opens']) %}
+  {% if typed %}
+    {% set name, activity = comparison.name, comparison.activity %}
+    {# The dates form only changes a closing time. Never drop a proposed opening. #}
+    {% set closes = comparison.changes[0].after.at if fields == ['closes'] else none %}
+    {% set can_adjust = closes %}
+  {% else %}
+    {# Preserve the original display for stored jobs from before comparisons existed.
+       A new multi-change plan or an unknown version keeps its complete Markdown. #}
+    {% set rows = answer.text.splitlines() %}
     {% set lines = [] %}
     {% for line in rows %}
       {% if loop.previtem and loop.previtem.startswith('- ') and line and not line.startswith('- ') %}
@@ -108,20 +118,50 @@
       {% endif %}
       {% set _ = lines.append(line) %}
     {% endfor %}
-    {% if compare %}
+    {% if dates.comparison is not defined and dates.touches is not defined %}
+      {% set changes = (dates.edits or {}).activities or [] %}
+      {% set change = changes[0] if changes | length == 1 else none %}
+      {% if change and dates.activities | length == 1 and change.activity | string == dates.activities[0] | string
+            and not (dates.periods or dates.others or dates.grading or dates.graded_activities or dates.sega_schedule or dates.message)
+            and dates.source in ('moodle', 'saved') and dates.writable == 1
+            and rows | length > 3 and not rows[1] and not rows[3] and rows[2].startswith('- **') %}
+        {% set name, separator, values = rows[2][4:].partition('**: ' ~ t('closes') ~ ' ') %}
+        {% set pair = values.split(' → ') %}
+        {% set legacy = separator and name and pair | length == 2 and ';' not in values and pair[0] and pair[1] %}
+        {% set activity, closes, can_adjust = change.activity, change.closes or '', legacy %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+  <details class="chat-dates" data-date-job="{{ job.id }}" {% if typed or legacy %}data-deadline{% endif %}
+           {% if dates.touches and not original %}data-date-touches='{{ dates.touches | tojson }}'{% endif %}
+           {% if dates.graded_activities %}data-graded-activities{% endif %} {% if not original %}open{% endif %}>
+    <summary {% if not original %}hidden{% endif %}>{{ t('Original proposal') }} · {{ name if typed or legacy else t('Dates') }}</summary>
+    {% if typed or legacy %}
     <div class="deadline-copy" data-answer-text>
-      {{ rows[0] | assistant_markdown }}
+      {{ (t('**Proposed date changes.** Nothing is saved yet.') if typed else rows[0]) | assistant_markdown }}
       <div class="deadline-name">
         <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
           <path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4M8 14h2m3 0h2M8 17h2"/>
         </svg>
-        <div><h4>{{ name }}</h4><p>{{ t('Closing date') }} · {{ course.group_code }}</p></div>
+        <div><h4>{{ name }}</h4><p>{{ t('Opening and closing dates') if fields | length == 2 else t('Opening date') if fields == ['opens'] else t('Closing date') }} · {{ course.group_code }}</p></div>
       </div>
-      <dl class="deadline-pair">
-        <div><dt>{{ t('Current deadline') }}</dt><dd>{{ pair[0] }}</dd></div>
-        <div><dt>{{ t('Proposed deadline') }}</dt><dd>{{ pair[1] }}</dd></div>
-      </dl>
-      <div class="deadline-notes">{{ lines[4:] | join('\n') | assistant_markdown }}</div>
+      {% if typed %}
+        {% for item in comparison.changes %}
+          {{ date_pair(item.field == 'opens', item.before, item.after, comparison.language) }}
+        {% endfor %}
+        <div class="deadline-notes" lang="{{ comparison.language }}">
+          {% for note in comparison.notes %}
+          <p data-date-note="{{ note.code }}"{% if note.warning %} class="deadline-warning"{% endif %}>
+            {% if note.warning %}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M10 4a2.3 2.3 0 0 1 4 0l8 14a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3zM12 9v4m0 4h.01"/>
+            </svg>{% endif %}{{ note.text }}
+          </p>
+          {% endfor %}
+        </div>
+      {% else %}
+        {{ date_pair(false, {'label': pair[0]}, {'label': pair[1]}, '') }}
+        <div class="deadline-notes">{{ lines[4:] | join('\n') | assistant_markdown }}</div>
+      {% endif %}
     </div>
     {% else %}
     <div class="assistant-markdown prose text-ink" data-answer-text>{{ lines | join('\n') | assistant_markdown }}</div>
@@ -139,25 +179,24 @@
   {% endif %}
   {% if dates.applied %}
   <a class="partial-link" href="/courses/{{ course.id }}/cronograma?job_id={{ dates.applied }}" data-dates-applied>{{ t('See the date update') }} →</a>
+  {% elif dates.replaced %}
+  <p class="chat-local-outcome" role="status" tabindex="-1" data-dates-replaced="{{ dates.replaced }}">
+    {{ t('This proposal was replaced.') }}
+    <a class="partial-link" href="/courses/{{ course.id }}/workspace/content?proposal={{ dates.replaced }}#content-proposal">{{ t('View newer proposal') }} →</a>
+  </p>
+  {% elif dates.declined %}
+  <p class="chat-local-outcome" role="status" tabindex="-1" data-dates-declined>{{ t('Date proposal cancelled.') }}</p>
   {% elif answer.review_url %}
   <a class="btn {{ 'btn-ghost' if answer.applicable else 'btn-accent' }}" href="{{ answer.review_url }}" data-answer-review>{{ answer.review_label or t('Review on the Dates page') }}</a>
   {% endif %}
-  {% if compare and editable and dates.approval and not dates.applied %}
-  <div class="deadline-tools">
-    {% if 'dates' in chat_actions %}
-    <button type="button" data-deadline-adjust="{{ dates.activities[0] }}" data-closes="{{ change.closes or '' }}">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14 5 4 15l-1 6 6-1L20 9q3-3 0-5t-6 1ZM14 5l5 5"/>
-      </svg>{{ t('Adjust') }}
-    </button>
-    {% endif %}
-    <button type="button" data-deadline-dismiss>{{ t('Hide proposal') }}</button>
-  </div>
+  {% if editable and not original and can_adjust and dates.approval and 'dates' in chat_actions %}
+  <button type="button" data-deadline-adjust="{{ activity }}" data-closes="{{ closes }}">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      <path d="M14 5 4 15l-1 6 6-1L20 9q3-3 0-5t-6 1ZM14 5l5 5"/>
+    </svg>{{ t('Adjust') }}
+  </button>
   <div data-deadline-editor data-unavailable="{{ t('This activity is no longer available here. Ask for a new proposal.') }}" hidden></div>
   <p class="text-sm text-danger" role="status" data-deadline-error hidden></p>
-  <p class="deadline-hidden" hidden>{{ t('Proposal hidden in this chat.') }}
-    <button type="button" data-deadline-show>{{ t('Show proposal again') }}</button>
-  </p>
   {% endif %}
 {%- endmacro %}
 

@@ -217,6 +217,28 @@ def test_the_date_label_is_the_campus_day_in_the_professors_language():
     assert label(datetime(2026, 12, 27, 2, 30), "es") == "26 dic"
 
 
+def test_the_gradebook_pages_write_the_date_in_spanish(sign_in, my_course):
+    from musai.db import engine
+    from musai.web.app import app
+
+    professor_id, course_id = my_course
+    with Session(engine) as sess:
+        professor, course = sess.get(Professor, professor_id), sess.get(Course, course_id)
+        before = professor.language, course.gradebook_ingested_at
+        professor.language, course.gradebook_ingested_at = "es", datetime(2026, 12, 27, 2, 30)
+        sess.commit()
+    try:
+        client = sign_in(TestClient(app))
+        for page in ("grades", "overview"):
+            text = client.get(f"/courses/{course_id}/{page}").text
+            assert "26 dic" in text and "26 Dec" not in text, page
+    finally:
+        with Session(engine) as sess:
+            professor, course = sess.get(Professor, professor_id), sess.get(Course, course_id)
+            professor.language, course.gradebook_ingested_at = before
+            sess.commit()
+
+
 # ── 1. the route exists and is on the right tab ───────────────────────────────
 def test_the_grades_tab_offers_the_refresh_and_explains_what_the_count_is(sign_in, my_course):
     """The button lives on Grades, not behind a new Participants tab: students, activities and

@@ -120,7 +120,7 @@ def _is_foreign(previous_html: Optional[str]) -> bool:
     return MARKER_PREFIX not in text
 
 
-def keep_copy(idc: str, section: int, previous_html: str) -> Optional[str]:
+def keep_copy(idc: str, section: int | str, previous_html: str) -> Optional[str]:
     """Write the outgoing summary to disk. Never let a backup failure stop a publish — but
     never claim a backup that did not happen, either: the path is None if it failed."""
     try:

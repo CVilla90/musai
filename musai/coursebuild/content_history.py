@@ -139,6 +139,9 @@ def outcome(job: dict) -> str:
             names = [f'"{entry["name"]}" to "{entry["to"]}"' if entry.get("to") else entry["name"] for entry in entries]
             return (f'{action["kind"]} ' + ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
                     + (f' to tab "{action["section"]}"' if action["kind"] == "move" else ""))
+        if action["kind"] == "edit_label" and entries:  # so that "put it back" has something to go by
+            changes = "; ".join(f'"{_clip(row["before"], 160)}" → "{_clip(row["after"], 160)}"' for row in (action.get("changes") or [])[:6])
+            return f'edit_label "{entries[0]["name"]}" ({changes})'
         return (f'{action["kind"]} "{action.get("name") or action.get("target") or ""}"'
                 + (f' in tab "{action["section"]}"' if action.get("section") else ""))
 

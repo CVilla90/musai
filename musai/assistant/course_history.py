@@ -42,7 +42,7 @@ SAY = {
     "edit_quiz_1": "Edited the quiz “{name}” and added 1 question",
     "edit_quiz_n": "Edited the quiz “{name}” and added {n} questions",
     "move_quiz": "Moved the quiz “{name}”", "rename_tab": "Renamed a tab to “{name}”",
-    "move_tab": "Moved the tab “{name}”", "section": "Created the tab “{name}”",
+    "move_tab": "Moved the tab “{name}”", "edit_label": "Changed the text of the label “{name}”", "section": "Created the tab “{name}”",
     "backup_activity": "Made a backup of “{name}”", "format": "Changed the course format",
     "quiz": "Created the quiz “{name}”", "assignment": "Created the homework “{name}”",
     "forum": "Created the forum “{name}”", "book": "Created the book “{name}”", "page": "Created the page “{name}”",

@@ -32,6 +32,9 @@ Courses page (**Save and refresh courses**) so they appear.
   other Moodle activities the Assistant lists.
 - **Show, hide, rename or move** activities and tabs, one or many at a time: *hide everything in Week 4 and move the
   forum to Review*. The card lists each change before you approve.
+- **Change what a label says**: a word, a date, a link, a new paragraph, or the whole text in another language: *in the
+  Welcome label, class now starts on February 2*. You see each paragraph before and after. Its design stays as it is,
+  and only labels can be changed this way for now.
 - **Remove** activities or tabs, one or many. It asks you twice, and deleting many offers a safety backup first.
 - **Change a quiz**: dates, time limit, attempts, its name, more questions, or its place in its tab.
 - **One student's dates**: more days, another attempt or more minutes only for them: *give Ana López two more days on
@@ -40,7 +43,8 @@ Courses page (**Save and refresh courses**) so they appear.
   (it arrives hidden).
 - **Move an activity to another period or category**, or say it does not count. This changes
   MUS+AI only, not Moodle or SEGA.
-- **Dates**: move a period, extend it, or give every activity the same dates: *move Parcial 2 a week later*.
+- **Dates**: move a period, extend it, or give every activity the same dates: *move Parcial 2 a week later*. You can
+  also take a date away: *remove the due date of Homework 3*. An assignment without one never closes.
 - **Late work or a second chance**: *accept late work in Parcial 1 until the end of the course worth 80%*. It
   needs scheduled work, which the owner turns on in Settings.
 - **Grade** homework, quiz essays or a forum: *grade homework 2*. You review the proposed grades first.

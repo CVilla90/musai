@@ -88,7 +88,11 @@
   "Sí, hazlo",
   "update the topics of Parcial 2 on the home page",
   "¿Puedes crear un foro de presentación?",
-  "¿Qué tareas faltan por calificar? Y crea un recordatorio para el grupo"
+  "¿Qué tareas faltan por calificar? Y crea un recordatorio para el grupo",
+  "Cambia el texto de la etiqueta de bienvenida: la clase empieza el 2 de febrero",
+  "Fix the typo in the Week 1 label, it says Wensday",
+  "Traduce la etiqueta de la Semana 1 al inglés",
+  "Update the date in the Week 2 label to March 5"
  ],
  "dates": [
   "abre la recuperación del parcial 1",
@@ -165,7 +169,10 @@
   "turn off automatic SEGA uploads",
   "ya no aceptes trabajos tarde en ningún parcial",
   "ya no califiques el quiz 4 automáticamente",
-  "ya no subas el parcial 1 a SEGA automáticamente"
+  "ya no subas el parcial 1 a SEGA automáticamente",
+  "Que el quiz 2 no tenga fecha de cierre",
+  "No due dates for the activities in Parcial 2",
+  "Deja sin fecha límite la tarea 1"
  ],
  "gradebook": [
   "Actualiza el calificador",

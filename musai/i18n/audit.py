@@ -206,11 +206,11 @@ def python_strings() -> set[str]:
     from musai.desktop import account
     out |= set(account.WHY.values())  # why the last check of the account failed (desktop_signin.html)
     from musai.assistant import course_passing, course_student_dates
-    from musai.coursebuild import content_changes
+    from musai.coursebuild import content_changes, label_text
     from musai.messaging import scheduled
     from musai.web import routes_work
     out |= set(course_history.WORDS) | set(course_history.LABELS.values()) - NEUTRAL  # the History tab
-    out |= set(upcoming.WORDS) | set(routes_work.WORDS) | set(scheduled.WORDS) | set(content_changes.WORDS) | set(course_passing.WORDS) | set(course_student_dates.WORDS)  # the Scheduled tab
+    out |= set(upcoming.WORDS) | set(routes_work.WORDS) | set(scheduled.WORDS) | set(content_changes.WORDS) | set(label_text.WORDS) | set(course_passing.WORDS) | set(course_student_dates.WORDS)  # the Scheduled tab
     from musai import jobs
     from musai.grading import empty_marks, freshness
     out |= set(empty_marks.WORDS)  # what is missing before a period is closed
@@ -272,7 +272,7 @@ def python_strings() -> set[str]:
 #: `msg()`), or as a refusal on the Course Assistant's own pages. Every literal message they
 #: raise or report needs Spanish; `test_i18n` enforces it.
 JOB_MESSAGE_MODULES = (
-    "musai/coursebuild/content_agent.py", "musai/coursebuild/content_moodle.py", "musai/coursebuild/content_changes.py",
+    "musai/coursebuild/content_agent.py", "musai/coursebuild/content_moodle.py", "musai/coursebuild/content_changes.py", "musai/coursebuild/label_text.py",
     "musai/coursebuild/content_lesson.py", "musai/coursebuild/content_activities.py",
     "musai/coursebuild/content_activity_details.py", "musai/coursebuild/content_resume.py",
     "musai/coursebuild/activity_restore.py", "musai/coursebuild/activity_backup.py",

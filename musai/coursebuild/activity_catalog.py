@@ -115,12 +115,18 @@ _CHANGES = re.compile(r"\b(?:restore|import|move|rename|remove|delete|edit|backu
                       r"mueve\w*|mover\w*|renombra\w*|quita\w*|elimina\w*|borra\w*|edita\w*|respald\w*|formato|oculta\w*)\b")
 
 
+#: "Add my Zoom link to the welcome label": new words in a label that is already there, not something new.
+_IN_A_LABEL = re.compile(r"\b(?:to|in|into|on|of|en|a|al|de|del)\s+(?:the|that|this|my|la|esa|esta|mi)\s+(?:\w+\s+){0,3}?(?:label|etiqueta)\b")
+
+
 def authoring_branches(prompt):
     """The recipes for a request to create something, however it is said. Everything is reviewed before Moodle."""
     plain = _plain(prompt)
     if not (_CREATE.search(plain) or _MAKE.search(plain)) or _CHANGES.search(plain):
         return ()
     selected = matches(prompt)
+    if set(selected) <= {"label", "url"} and _IN_A_LABEL.search(plain):
+        return ()
     if set(selected) & EXTENDED_KINDS or selected and "moodle activity & resource lab" in plain:
         return selected
     return ()

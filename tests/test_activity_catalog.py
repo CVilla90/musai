@@ -41,6 +41,10 @@ def test_selected_branch_exposes_only_needed_fields():
     # the general recipe knows these already, and everything that is there already is not a creation
     ("Crea un cuestionario de una lectura que ya vimos", ()), ("Haz un quiz con 5 preguntas", ()),
     ("Haz que la página cuente en el Parcial 1", ()), ("Mueve la página a la Unidad 2", ()),
+    # new words in a label that is there; a new label with another thing is still a creation
+    ("Add my Zoom link to the welcome label: https://zoom.us/j/1", ()),
+    ("Agrega el enlace https://zoom.us/j/1 a la etiqueta de bienvenida", ()),
+    ("Crea un wiki y una etiqueta en la Semana 1", ("label", "wiki")),
     ("Cambia el nombre de la página", ()), ("Rename the page", ()), ("Crea una copia y elimina la página", ()),
 ])
 def test_a_request_to_create_is_understood_however_it_is_said(prompt, kinds):

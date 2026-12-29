@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_va
 from musai.ai.gemini import Profile
 from musai.config import settings
 from musai.coursebuild import activity_catalog, content_changes, practice
+from musai.coursebuild.label_text import TextEdit
 
 PROFILE = Profile("content_agent", max_remote_calls=0, max_output_tokens=11000,
                   timeout_s=60, model="gemini-flash-lite-latest")
@@ -27,14 +28,14 @@ PILOT_SECTION = "8901"
 LESSON_ACTIONS = ("label", "forum", "book", "assignment", "choice")
 SYLLABUS_RESOURCES = ("page", "forum", "book", "assignment", "choice")
 EXISTING_ACTIONS = ("move_quiz", "edit_quiz", "rename_tab", "remove_quiz", "move_tab", "backup_activity",
-                    "hide", "show", "rename", "move", "remove", "remove_many")
+                    "hide", "show", "rename", "move", "remove", "remove_many", "edit_label")
 #: `rename` and `move` replaced these for new plans (December 23, 2026); saved plans may still have them.
 OLD_ACTIONS = ("move_quiz", "rename_tab")
 #: New things in one plan. Changes to what exists are short, and one action can hold many.
 MOST_NEW = 8
 #: How each action is shown for approval: create (green), change (blue), remove (red, two confirmations).
 TONES = {"hide": "change", "show": "change", "move_quiz": "change", "edit_quiz": "change", "rename_tab": "change",
-         "rename": "change", "move": "change", "move_tab": "change", "format": "change", "backup_activity": "read", "remove_quiz": "remove", "remove": "remove",
+         "rename": "change", "move": "change", "move_tab": "change", "edit_label": "change", "format": "change", "backup_activity": "read", "remove_quiz": "remove", "remove": "remove",
          "remove_many": "remove"}
 REMOVALS = ("remove_quiz", "remove", "remove_many")
 #: `remove_many`'s target for every tab and activity of the course.
@@ -309,7 +310,7 @@ The only actions are:
   #EEF4FF with #1D4ED8) and one accent per course. Keep text on its background at a
   contrast of at least 4.5:1. For requested bold text use **bold**. Leave the color
   fields empty for other action kinds. Never write HTML or CSS in content fields. If a
-  requested effect or an edit to an existing resource is unsupported, say so instead.
+  requested effect, or an edit to an existing resource other than a label's text, is unsupported, say so instead.
 - quiz: create a quiz inside a named section. Put the
   existing section's reference (for example "section:123") in action.section. For a
   section created by a preceding action, use its exact proposed name. Ask which
@@ -323,7 +324,14 @@ The only actions are:
   this; the first activity of the tab, to put them at the top). One move per destination.
 - rename: give existing tabs or activities of any type new names. renames lists {target, name} pairs with
   exact references, all of them in one action ("call the tabs Week 1 to Week 8" is one rename). A label has
-  no name to change.
+  no name of its own: its title is part of its text, so use edit_label.
+- edit_label: change what an existing label says: its title, some words, a date, a link, a new paragraph, one taken out,
+  the whole text rewritten or translated. target is its exact "activity:<id>" reference, with an empty name and
+  description; one action per label, at most 5. You don't see the label's full text and don't write it here: the
+  application reads it in Moodle and changes only what they asked. Propose it directly, without asking what the label
+  says now. A label's name in activities is the beginning of its text: match by its words or its tab, and ask which one
+  when several fit. Only labels: the text of any other activity can't be changed yet, and neither can a label's colors
+  or pictures.
 - edit_quiz: set one quiz's opening, closing, time limit in minutes, attempts, or show_answers, one action per quiz.
   Use the quiz reference as target and its tab reference as section. Leave name empty. Use attempts:1
   for a single attempt, and attempts:0 only for an explicit request for unlimited
@@ -338,7 +346,7 @@ The only actions are:
   want the tab with everything in it, list the tab and also each of its activities. "All the quizzes" (or
   forums, homework…) is a complete request: list every activity of that type. Available when lesson_authoring
   is true.
-Combined changes: hide, show, move, move_tab, rename and edit_quiz can go together in one proposal, and with new
+Combined changes: hide, show, move, move_tab, rename, edit_label and edit_quiz can go together in one proposal, and with new
 tabs and activities, when the professor asks for several things at once. Give every change they asked for, one
 action per kind of change; never do only the first and never ask to split it. The application puts them in order.
 - remove: delete one existing activity (target "activity:<id>") or one EMPTY tab
@@ -511,7 +519,7 @@ class Rename(BaseModel):
 
 class Action(BaseModel):
     kind: Literal["format", "section", "quiz", "move_quiz", "edit_quiz", "rename_tab", "remove_quiz",
-                  "move_tab", "hide", "show", "rename", "move", "remove", "remove_many", "label", "forum", "book", "assignment", "choice", "backup_activity",
+                  "move_tab", "hide", "show", "rename", "move", "remove", "remove_many", "edit_label", "label", "forum", "book", "assignment", "choice", "backup_activity",
                   "restore_activity", "page", "customcert", "data", "feedback", "resource", "folder",
                   "glossary", "imscp", "hvp", "lesson", "scorm", "url", "wiki", "workshop"]
     name: str | None = Field(default=None, max_length=200)
@@ -532,6 +540,10 @@ class Action(BaseModel):
     #: general, announcements, graded).
     targets: list[str] = Field(default_factory=list, max_length=500)
     renames: list[Rename] = Field(default_factory=list, max_length=200)
+    #: `edit_label`: the edits, the label they were made for and what changes, paragraph by paragraph (`label_text`).
+    edits: list[TextEdit] = Field(default_factory=list)
+    version: str | None = None
+    changes: list[dict[str, str]] = Field(default_factory=list)
     before_name: str | None = None
     kept: list[dict[str, str]] = Field(default_factory=list)
     first: bool = False
@@ -579,6 +591,10 @@ class Action(BaseModel):
                 raise ValueError("List in targets the exact references to move")
             if self.kind == "move" and not (self.section or self.section_id or self.before):
                 raise ValueError("Give in section the tab to move them to")
+            return self
+        if self.kind == "edit_label":
+            if not self.target:
+                raise ValueError("Give in target the exact reference of the label")
             return self
         quiz_settings = self.opens or self.closes or self.limit_minutes or self.attempts is not None or self.show_answers
         if any(value and (value.tzinfo or value.second or value.microsecond)
@@ -723,8 +739,9 @@ class Proposal(BaseModel):
     actions: list[Action] = Field(max_length=60)
     #: Gemini's one-line note of this turn, sent back as memory on the following turns.
     memo: str = Field(default="", max_length=400)
-    #: Fixed advice the application adds (English keys, translated on the page); never from Gemini.
-    notes: list[str] = Field(default_factory=list, max_length=4)
+    #: Fixed advice the application adds (English keys, translated on the page); never from Gemini. A label's new text
+    #: comes here too, line by line, until the card draws `Action.changes`.
+    notes: list[str] = Field(default_factory=list, max_length=2000)
 
     @model_validator(mode="before")
     @classmethod
@@ -917,18 +934,23 @@ def _address(text: str) -> str:
     return re.sub(r"^https?://", "", text, flags=re.I).rstrip("/.,;:!?")
 
 
-def check_links(proposal, said: str) -> None:
-    """Every link in new content is one the professor wrote, or a WhatsApp link to a number they wrote.
+def link_given(address: str, said: str) -> bool:
+    """The professor wrote this address, or it is a WhatsApp link to a number they wrote.
     `said` is their words in this conversation and the text of their files."""
-    written = {_address(word) for word in re.split(r"[\s()<>\"'\[\]]+", said) if "." in word}
+    if _address(address) in {_address(word) for word in re.split(r"[\s()<>\"'\[\]]+", said) if "." in word}:
+        return True
+    whatsapp = re.fullmatch(r"https://wa\.me/(?:52)?1?(\d{10})|https://wa\.me/(\d{8,15})", address.rstrip("/"))
     numbers = [re.sub(r"\D", "", number) for number in re.findall(r"\+?\d[\d ().-]{6,}\d", said)]
+    return bool(whatsapp) and any(digits and digits in number for digits in whatsapp.groups() for number in numbers)
+
+
+def check_links(proposal, said: str) -> None:
+    """Every link in new content is one the professor gave (`link_given`)."""
     for action in proposal.actions:
         parts = [text for part in (*action.chapters, *action.items) for text in (part.title, part.body)]
         for text in (action.description or "", *parts):
             for _, address in LINK.findall(text or ""):
-                whatsapp = re.fullmatch(r"https://wa\.me/(?:52)?1?(\d{10})|https://wa\.me/(\d{8,15})", address.rstrip("/"))
-                if _address(address) in written or whatsapp and any(
-                        digits and digits in number for digits in whatsapp.groups() for number in numbers):
+                if link_given(address, said):
                     continue
                 raise InvalidProposal(message=UNKNOWN_LINK, issues=[{
                     "field": "actions.description", "type": "unknown_link",
@@ -1074,7 +1096,7 @@ def typed_delete(typed: str, group: str) -> bool:
 def _resolve_edit(action, snapshot, course=None):
     if action.kind == "remove_many":
         return _resolve_many(action, snapshot)
-    if action.kind in (*content_changes.MANY, "move_tab"):
+    if action.kind in (*content_changes.MANY, "move_tab", "edit_label"):
         return content_changes.resolve(action, course or content_changes.Course(snapshot))
     if action.kind == "remove":
         if not snapshot.get("introduction_authoring"):

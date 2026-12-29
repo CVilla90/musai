@@ -10,7 +10,7 @@ from html import unescape
 
 #: Order inside one plan, whatever order Gemini wrote: names first, then places, then settings, and what students see
 #: last, so an activity moved out of a hidden tab can be shown in the same plan.
-ORDER = ("rename", "rename_tab", "move_tab", "move", "move_quiz", "edit_quiz", "show", "hide")
+ORDER = ("rename", "rename_tab", "move_tab", "move", "move_quiz", "edit_quiz", "edit_label", "show", "hide")
 #: Kinds that hold a list of things (`targets` or `renames`).
 MANY = ("hide", "show", "move", "rename")
 #: At the end of the course, for `move_tab`.
@@ -24,7 +24,8 @@ UNKNOWN = ("One of the things to change isn't in this course, or its name is rep
 GENERAL = "The course's general section cannot be hidden or removed."
 IN_HIDDEN_TAB = "“{name}” is in “{tab}”, a tab hidden from students. Ask me to show that tab too."
 ALL_VISIBLE, ALL_HIDDEN = "All of that is already visible.", "All of that is already hidden."
-LABELS = "A label shows its own text, so it has no name to change. Edit its text in Moodle."
+LABELS = "A label has no name of its own: it shows its text. Tell me what its text should say instead."
+ONLY_LABELS = "I can only change the text of a label, not of other activities. Edit “{name}” in Moodle."
 SUBSECTIONS = "MUS+AI can't move or rename subsections yet. Do it in Moodle."
 SAME_NAMES = "Two things in “{tab}” would have the same name, “{name}”. Choose different names."
 SAME_TABS = "Two tabs would have the same name, “{name}”. Choose different names."
@@ -35,7 +36,7 @@ VISIBLE, HIDDEN = "It is already visible.", "It is already hidden."
 BOTH_WAYS = "The plan both hides and shows the same thing. Ask again, saying what students should see."
 ALONE = ("Deleting and backups go on their own, because you confirm them in another way. Ask for the other changes first, "
          "and then for that.")
-WORDS = (EDITING_OFF, UNKNOWN, GENERAL, IN_HIDDEN_TAB, ALL_VISIBLE, ALL_HIDDEN, LABELS, SUBSECTIONS, SAME_NAMES,
+WORDS = (EDITING_OFF, UNKNOWN, GENERAL, IN_HIDDEN_TAB, ALL_VISIBLE, ALL_HIDDEN, LABELS, ONLY_LABELS, SUBSECTIONS, SAME_NAMES,
          SAME_TABS, SAME_NAME, NO_TAB, THERE_ALREADY, VISIBLE, HIDDEN, BOTH_WAYS, ALONE)
 
 
@@ -64,6 +65,15 @@ def fold(data: dict) -> dict:
 def gather(actions: list[dict]) -> list[dict]:
     """The same change asked in several actions is one change: one line on the card, one step in Moodle."""
     result, at = [], {}
+    # Each label is read and written on its own: one action each, whatever way they were listed.
+    actions = [one for action in actions for one in (
+        [action] if action.get("kind") != "edit_label" or action.get("edits") else
+        [{"kind": "edit_label", "target": target, "section": action.get("section")}
+         for target in dict.fromkeys([*(action.get("targets") or []), *([action["target"]] if action.get("target") else [])])]
+        or [action])]
+    seen = set()
+    actions = [action for action in actions if action.get("kind") != "edit_label" or not (
+        action.get("target") in seen or seen.add(action.get("target")))]
     # "Create a tab before Week 2" comes as one action (Gemini, December 23, 2026): a new tab, and then its place.
     placed = [action for action in actions if action.get("kind") == "section" and action.get("before")]
     actions = [{key: value for key, value in action.items() if key != "before"} if action in placed else action
@@ -163,8 +173,21 @@ def is_new(tab) -> bool:
 
 def resolve(action, course: Course) -> None:
     """Fill in what one action changes, or say why it can't be done."""
-    {"hide": _visibility, "show": _visibility, "rename": _rename, "move": _move, "move_tab": _move_tab}[action.kind](
-        action, course)
+    {"hide": _visibility, "show": _visibility, "rename": _rename, "move": _move, "move_tab": _move_tab,
+     "edit_label": _edit_label}[action.kind](action, course)
+
+
+def _edit_label(action, course):
+    """Which label it is. Its text is read in Moodle afterwards (`routes_content._label_edits`)."""
+    from musai.coursebuild.content_agent import _show_real_tab
+
+    if course.names_tab(action.target):
+        raise course.refuse(UNKNOWN)
+    item = course.item(action.target)
+    if item["module"] != "label":
+        raise course.refuse(ONLY_LABELS.format(name=item["name"]))
+    action.affected, action.name = [course.entry(item, "activity")], None
+    _show_real_tab(action, item, {"sections": course.tabs})
 
 
 def _visibility(action, course):

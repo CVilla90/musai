@@ -31,7 +31,7 @@ from musai.config import settings
 from musai.coursebuild import (
     activity_backup, activity_catalog, activity_restore, attachments, content_activities, content_agent, content_changes, content_history,
     content_lesson, content_snapshots,
-    content_moodle, content_resume, syllabus,
+    content_moodle, content_resume, label_text, syllabus,
 )
 from musai.coursedates.discover import snapshot_from_editor
 from musai.db import engine
@@ -1421,14 +1421,84 @@ def _target(professor_id, course_id):
         return professor, course
 
 
+def _said(actor, course, job_id, params, files) -> tuple[list[dict], str]:
+    """The conversation Gemini remembers, and the professor's own words in it with the text of their files."""
+    fresh = params.get("new_conversation")
+    return ([] if fresh else content_history.memory(actor, course.id, job_id),
+            "\n".join([params["prompt"], *([] if fresh else content_history.said(actor, course.id, job_id)),
+                       *(entry.get("text") or "" for entry in files or [])]))
+
+
+def _asked(job_id, course, actor, **request):
+    """One Gemini request of a proposal, traced and paid for."""
+    started = monotonic()
+    result = gemini.generate(**request)
+    trace(job_id, "gemini_finished", model=result.model, ok=result.ok, reason=result.reason, profile=request["profile"].name,
+          calls=result.calls, tokens_in=result.tokens_in, tokens_out=result.tokens_out,
+          elapsed_ms=round((monotonic() - started) * 1000))
+    if result.calls:
+        with Session(engine) as sess:
+            budget.record(sess, actor, result)
+            sess.commit()
+        metering.record_safely(actor, "content_proposal", detail=str(course.id), requests=result.calls,
+                               tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
+    if not result.ok:
+        if result.reason in refusals.SHORT:
+            raise AiStopped(result.reason)
+        raise content_agent.ReviewError(refusals.explain(
+            result.reason, "Gemini could not prepare a proposal. Try again in a moment."))
+    return result
+
+
+def _label_edits(job_id, course, actor, params, proposal, live, files) -> None:
+    """The new text of every label the plan changes: its text is read in Moodle, and Gemini answers with edits on it.
+    A label the request doesn't change after all leaves the plan. A doubt about one is a question, with nothing to approve."""
+    labels = [action for action in proposal.actions if action.kind == "edit_label"]
+    if not labels:
+        return
+    if len(labels) > label_text.MOST_LABELS:
+        raise content_agent.ReviewError(label_text.TOO_MANY)
+    conversation, said = _said(actor, course, job_id, params, files)
+    same = []
+    for action in labels:
+        label = action.affected[0]
+        trace(job_id, "label_read", label_id=label["id"], message="Reading the label's text…")
+        html = label_text.read(live(), label["id"])
+        contents = label_text.contents(html, name=label["name"], tab=label["tab"], prompt=params["prompt"],
+                                       conversation=conversation, language=params["language"])
+        for attempt in (1, 2):
+            with Session(engine) as sess:
+                allowed, reason = budget.check(sess, actor, is_admin=access.is_owner(actor))
+                sess.commit()
+            if not allowed:
+                raise AiStopped(reason)
+            answer = _asked(job_id, course, actor, system=label_text.SYSTEM, profile=label_text.PROFILE,
+                            response_schema=label_text.SCHEMA, contents=contents)
+            try:
+                action.edits, action.changes, unclear = label_text.answered(answer.text, html, said)
+                break
+            except content_agent.InvalidProposal as exc:
+                if attempt == 2:
+                    raise
+                trace(job_id, "proposal_validation_retry", validation_issues=exc.issues)
+                contents = json.dumps({**json.loads(contents), "validation_feedback": exc.issues}, ensure_ascii=False)
+        action.version = label_text.version(html)
+        if unclear:
+            proposal.actions, proposal.notes, proposal.message = [], [], unclear
+            return
+        if not action.edits:
+            same.append(action)
+    proposal.actions = [action for action in proposal.actions if action not in same]
+    if not proposal.actions:
+        raise content_agent.ReviewError(label_text.SAME)
+    proposal.notes += [line for action in proposal.actions for line in label_text.lines(action)]
+
+
 def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring, activity_branches=(),
                      documents=(), files=None):
     pilot = allow_authoring and snapshot.get("introduction_authoring", False)
     profile = content_agent.PILOT_PROFILE if pilot else content_agent.PROFILE
-    fresh = params.get("new_conversation")
-    conversation = [] if fresh else content_history.memory(actor, course.id, job_id)
-    said = "\n".join([params["prompt"], *([] if fresh else content_history.said(actor, course.id, job_id)),
-                      *(entry.get("text") or "" for entry in files or [])])
+    conversation, said = _said(actor, course, job_id, params, files)
     contents = content_agent.context(snapshot, subject=course.subject, hidden=params["hidden"],
                                      language=params["language"], prompt=params["prompt"],
                                      course_name=f"{course.subject} · {course.moodle_fullname or course.group_code}",
@@ -1446,22 +1516,7 @@ def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring
     if documents:
         system, schema = content_agent.with_files(system, schema)
     for attempt in (1, 2):
-        ai_started = monotonic()
-        result = gemini.generate(system=system, profile=profile, response_schema=schema, contents=contents)
-        trace(job_id, "gemini_finished", attempt=attempt, model=result.model, ok=result.ok, reason=result.reason,
-              calls=result.calls, tokens_in=result.tokens_in, tokens_out=result.tokens_out,
-              elapsed_ms=round((monotonic() - ai_started) * 1000))
-        if result.calls:
-            with Session(engine) as sess:
-                budget.record(sess, actor, result)
-                sess.commit()
-            metering.record_safely(actor, "content_proposal", detail=str(course.id), requests=result.calls,
-                                   tokens_in=result.tokens_in, tokens_out=result.tokens_out, model=result.model)
-        if not result.ok:
-            if result.reason in refusals.SHORT:
-                raise AiStopped(result.reason)
-            raise content_agent.ReviewError(refusals.explain(
-                result.reason, "Gemini could not prepare a proposal. Try again in a moment."))
+        result = _asked(job_id, course, actor, system=system, profile=profile, response_schema=schema, contents=contents)
         try:
             proposal = content_agent.validated(result.text, snapshot, hidden=params["hidden"],
                                                allow_authoring=allow_authoring, activity_branches=activity_branches,
@@ -1954,6 +2009,7 @@ def _prepare(job_id, professor_id, params):
             proposal = _generate_review(job_id, course, actor, params, snapshot,
                                         allow_authoring=allow_authoring, activity_branches=branches,
                                         documents=documents, files=files)
+            _label_edits(job_id, course, actor, params, proposal, live, files)
             _refuse_graded_removal(course, proposal)
             settings_version = None
             if len(proposal.actions) == 1 and proposal.actions[0].settings_only():
@@ -2206,6 +2262,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                                "choice": "Creating the check-in poll…", "backup_activity": "Preparing the activity backup…",
                                "hide": "Hiding it from students…", "show": "Showing it to students…",
                                "rename": "Changing the names…", "move": "Moving the activities…",
+                               "edit_label": "Changing the label's text…",
                                "remove": "Removing it from Moodle…", "remove_many": "Deleting from Moodle…",
                                }.get(operation, "Creating the Moodle activity…"))
                 pictured = {"picture": picture, "picture_blob": picture_blob} if action.image else {}
@@ -2234,6 +2291,8 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     saved = content_changes.set_visibility(site, action, progress=progress)
                 elif operation in ("rename", "move"):
                     saved = getattr(content_changes, operation)(site, action, progress=progress)
+                elif operation == "edit_label":
+                    saved = label_text.write(site, action)
                 elif operation == "remove":
                     saved = site.remove(action)
                 elif operation == "remove_many":
@@ -2263,7 +2322,7 @@ def _apply(job_id, professor_id, course_id, review, *, continuing=False):
                     checkpoint = _checkpoint(site, len(completed))
                     jobs.update(job_id, result={"checkpoint": checkpoint})
             sync_result = {}
-            if created_tabs or created_modules or {"rename", "rename_tab", "move", "move_tab"} & {item["kind"] for item in completed}:
+            if created_tabs or created_modules or {"rename", "rename_tab", "move", "move_tab", "edit_label"} & {item["kind"] for item in completed}:
                 sync_result["activity_sync"] = activitysync.after_write(
                     engine, job_id, professor.id, course, lambda: snapshot_from_editor(site),
                     required_ids=created_modules,

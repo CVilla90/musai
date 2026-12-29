@@ -520,7 +520,7 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 [data-sega-notice] { border-inline-start: 3px solid var(--warning); padding-inline-start: .7rem; color: var(--ink-soft); }
 [data-sega-counts] li:last-child { padding-bottom: 0; }
 
-/* One deadline, with its original review link and server-owned apply form. */
+/* A single activity may change its opening, closing or both. */
 .deadline-copy { padding-block: .95rem; font-size: 1rem; }
 .deadline-name { display: flex; align-items: center; gap: .75rem; margin: .85rem 0 1rem; }
 .deadline-name svg { flex: none; padding: .6rem; border-radius: .8rem; background: var(--brand-tint); color: var(--brand-ink); }
@@ -533,7 +533,20 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .deadline-pair div:last-child { background: var(--brand-tint); border-radius: .75rem; padding: .55rem .8rem; }
 .deadline-pair div:last-child :is(dt,dd) { color: var(--brand-ink); }
 .deadline-pair div:last-child dd { font-weight: 680; }
+.deadline-pair + .deadline-pair { margin-top: .6rem; }
 .deadline-notes { margin-top: .8rem; color: var(--ink-soft); }
+.chat .deadline-notes [data-date-note] { white-space: normal; }
+.chat .deadline-notes .deadline-warning {
+  display: flex; gap: .45rem; align-items: start; margin-block: .4rem;
+  padding: .55rem .7rem; border-radius: .65rem; color: var(--warning); background: var(--warning-tint);
+}
+.deadline-warning svg { flex: none; margin-top: .1rem; }
+.chat .chat-dates ~ :is([data-dates-replaced],[data-dates-declined]) {
+  display: flex; flex-wrap: wrap; gap: .25rem .65rem; align-items: center; flex: 1 0 100%;
+  margin-top: .1rem; padding: .25rem 0; background: none; color: var(--ink-soft);
+}
+.chat-dates:not([open]) summary { color: var(--ink-soft); font-size: .93rem; }
+.chat .chat-dates ~ [data-dates-declined] { padding-block: .55rem; }
 .chat .content-status-card[data-answer]:has(> [data-deadline]) {
   display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; max-width: 40rem;
   border: 1px solid var(--line); padding: 0 1.15rem .75rem; border-radius: 1.25rem; box-shadow: var(--shadow); background: var(--surface);
@@ -554,28 +567,33 @@ a.chat-file { text-decoration: underline; text-underline-offset: .15rem; }
 .chat [data-deadline-editor] { padding-top: 1rem; }
 /* Keep the selected activity in the form so its current date stays in sync. */
 .chat [data-deadline-editor] [data-when="activity"] { display: none; }
-.deadline-tools { display: flex; align-items: center; gap: .25rem; }
-.deadline-tools button, .deadline-hidden button {
+.chat [data-dates-decline] { display: inline-block; vertical-align: top; }
+.chat [data-deadline-adjust], .chat [data-dates-decline] button {
   display: inline-flex; gap: .4rem; align-items: center; min-height: 2.75rem; font-size: .9rem;
   padding: .45rem .5rem; border-radius: .75rem; color: var(--ink-soft); font-weight: 560;
 }
-.deadline-tools button:hover, .deadline-hidden button:hover { background: var(--line-soft); }
-.deadline-hidden { padding-top: .75rem; font-size: .92rem; }
-.deadline-hidden button { color: var(--brand-ink); }
-.content-status-card:has(> :is(.deadline-hidden,[data-deadline-editor]):not([hidden])) >
-  :is([data-deadline],[data-answer-review],[data-dates-apply],.deadline-tools,.chat-feedback),
-.content-status-card:not(:has(> [data-dates-apply] [role=status][hidden])) > :is(.deadline-tools,[data-deadline-error]) { display: none; }
-@media (scripting: none) { .deadline-tools { display: none; } }
+.chat [data-deadline-adjust]:hover, .chat [data-dates-decline] button:hover { background: var(--line-soft); }
+.chat [data-dates-decline] [role=status] { color: var(--muted); font-size: .9rem; }
+.chat [data-answer]:has(> [data-deadline-editor]:not([hidden])) >
+  :is([data-deadline],[data-answer-review],[data-dates-apply],[data-dates-decline],[data-deadline-adjust],.chat-feedback),
+.chat [data-date-revising] > :is([data-deadline-adjust],[data-answer-review],[data-dates-apply],[data-dates-decline]),
+.chat [data-dates-decline]:has(~ [data-dates-apply] .schedule-confirm:not([hidden])),
+.chat [data-date-deciding] > :is([data-deadline-adjust],[data-deadline-error]),
+.chat [data-date-deciding="apply"] > [data-dates-decline],
+.chat [data-date-deciding="decline"] > :is([data-dates-apply],[data-answer-review]),
+.chat [data-date-deciding="decline"] [data-dates-decline] button { display: none; }
+@media (scripting: none) { .chat [data-deadline-adjust] { display: none; } }
 @media (max-width: 45rem) {
   .chat .content-status-card[data-answer]:has(> [data-deadline]) { padding-inline: .8rem; }
   .deadline-name { margin-block: .6rem; }
   .deadline-pair { gap: .4rem; font-size: .92rem; }
   .deadline-pair div:last-child { padding: .4rem .55rem; }
   .chat [data-deadline] ~ [data-answer-review] { flex-basis: 100%; min-height: 2.4rem; justify-content: start; }
-  .deadline-tools button, .chat [data-deadline] ~ [data-dates-apply] button { font-size: .85rem; padding-inline: .45rem; }
+  .chat [data-deadline-adjust], .chat [data-dates-decline] button,
+  .chat [data-deadline] ~ [data-dates-apply] button { font-size: .85rem; padding-inline: .45rem; }
 }
 @media (max-width: 24rem) {
-  .deadline-tools { width: 100%; justify-content: space-between; }
+  .chat [data-deadline-adjust] ~ [data-dates-decline] { margin-left: auto; }
   .chat [data-deadline] ~ [data-dates-apply], .chat [data-deadline] ~ [data-dates-apply] button { width: 100%; }
 }
 

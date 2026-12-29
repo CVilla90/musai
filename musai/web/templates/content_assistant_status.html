@@ -202,7 +202,16 @@
   {% elif result.dates %}{{ dates_review(content_job, editable=true) }}
   {% elif result.audit %}{{ answer_body(result.answer) }}{{ audit_requests(result.audit) }}
   {% else %}{{ answer_body(result.answer, result.gradebook or result.mapping or result.grading) }}{% endif %}
-  {% if result.dates and result.dates.approval and not result.dates.applied %}
+  {% set pending_dates = result.dates and not (result.dates.applied or result.dates.replaced or result.dates.declined) %}
+  {% if pending_dates and result.dates.edits is mapping %}
+  <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/decline"
+        hx-post="{{ assistant_url }}/{{ content_job.id }}/dates/decline" hx-swap="outerHTML" hx-sync="this:drop" hx-history="false" data-dates-decline>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" title="{{ t('Cancel proposal') }}" aria-label="{{ t('Cancel proposal') }}">{{ t('Cancel') }}</button>
+    <span role="status" tabindex="-1" hidden>{{ t('Cancelling proposal…') }}</span>
+  </form>
+  {% endif %}
+  {% if pending_dates and result.dates.approval %}
   <form method="post" action="{{ assistant_url }}/{{ content_job.id }}/dates/apply"
         hx-post="{{ assistant_url }}/{{ content_job.id }}/dates/apply" hx-swap="outerHTML" hx-sync="this:drop" hx-history="false" data-dates-apply>
     <input type="hidden" name="csrf" value="{{ csrf }}">

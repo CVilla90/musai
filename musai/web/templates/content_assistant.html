@@ -478,7 +478,8 @@
       const segaSave = '[data-sega-save],[data-sega-save-load],[data-sega-save-result="running"]';
       const backupRequests = '[data-backup-start],[data-backup-started] > [hx-trigger="load"]';
       const restoreRequests = '[data-restore-status],[data-restore-status="started"] > [hx-trigger="load"]';
-      const cardRequests = [approvals, segaCheck, segaSave, backupRequests, restoreRequests, '[data-dates-apply]'].join(',');
+      const dateRequests = '[data-dates-apply],[data-dates-decline]';
+      const cardRequests = [approvals, segaCheck, segaSave, backupRequests, restoreRequests, dateRequests].join(',');
       root.addEventListener('click', event => {
         const change = event.target.closest('[data-restore-change]');
         if (!change) return;
@@ -548,12 +549,17 @@
           pending.scrollIntoView({block: 'nearest'});
           return;
         }
-        if (card.hasAttribute('data-dates-apply')) {
+        if (card.matches(dateRequests)) {
+          const panel = card.closest('[data-answer]');
           const confirm = card.elements.confirm_sega_schedule;
           const pending = card.querySelector('[role=status]');
-          if (!pending.hidden || (confirm && (confirm.matches(':disabled') ||
+          if (panel.matches('[data-date-deciding],[data-date-revising]') || !pending.hidden || (confirm && (confirm.matches(':disabled') ||
               event.detail.requestConfig.triggeringEvent?.submitter !== confirm))) return event.preventDefault();
-          card.querySelectorAll('button').forEach(button => button.disabled = true);
+          // Cancel and Apply are mutually exclusive, including if the response is lost.
+          panel.dataset.dateDeciding = card.hasAttribute('data-dates-decline') ? 'decline' : 'apply';
+          for (const decision of panel.querySelectorAll(dateRequests)) {
+            decision.querySelectorAll('button').forEach(button => button.disabled = true);
+          }
           if (confirm) confirm.closest('fieldset').hidden = true;
           pending.hidden = false;
           pending.focus({preventScroll: true});
@@ -602,7 +608,9 @@
         const {target, xhr} = event.detail;
         if (!event.detail.shouldSwap || !target.matches(cardRequests)) return;
         const dates = target.hasAttribute('data-dates-apply');
-        const expected = dates ? '#dates-progress,[data-dates-refused]' :
+        const decline = target.hasAttribute('data-dates-decline');
+        const expected = decline ? '#content-proposal,[data-dates-refused]' :
+          dates ? '#dates-progress,[data-dates-refused]' :
           target.hasAttribute('data-restore-status') ? '[data-restore-status]' :
           target.matches(restoreRequests) ? '[data-job-state]' :
           target.hasAttribute('data-backup-start') ? '[data-backup-started],[data-backup-refused]' :
@@ -617,8 +625,14 @@
         fragment.innerHTML = xhr.responseText;
         // A successful date update also removes its review link out of band.
         if (dates) fragment.content.querySelector('span[hx-swap-oob]')?.remove();
-        if (xhr.status !== 200 || fragment.content.childElementCount !== 1 ||
-            !fragment.content.firstElementChild.matches(expected)) event.detail.shouldSwap = false;
+        const next = fragment.content.firstElementChild;
+        if (xhr.status !== 200 || fragment.content.childElementCount !== 1 || !next.matches(expected)) {
+          event.detail.shouldSwap = false;
+        } else if (decline && next.id === 'content-proposal') {
+          // The success response is the complete card. A refusal replaces just the form.
+          event.detail.shouldSwap = false;
+          showDateDecision(target.closest('[data-answer]').querySelector('.chat-dates'), next, true);
+        }
       });
       root.addEventListener('htmx:afterRequest', event => {
         const {target, xhr, elt, failed} = event.detail;
@@ -706,8 +720,10 @@
           note.focus();
           return;
         }
-        if (target.hasAttribute('data-dates-apply')) {
-          note.textContent = reason || {{ t('MUS+AI could not verify the update. Check the Dates page before trying again.') | tojson }};
+        if (target.matches(dateRequests)) {
+          note.textContent = reason || (target.hasAttribute('data-dates-decline') ?
+            {{ t('Reload the chat to check whether the proposal was cancelled.') | tojson }} :
+            {{ t('MUS+AI could not verify the update. Check the Dates page before trying again.') | tojson }});
           note.className = 'chat-grading-warning';
           target.replaceWith(note);
           note.focus();
@@ -763,9 +779,10 @@
           event.target.scrollIntoView({block: 'nearest'});
           return;
         }
-        if (event.detail.target?.hasAttribute('data-dates-apply')) {
+        if (event.detail.target?.matches(dateRequests)) {
+          const plan = event.target.closest('[data-answer]')?.querySelector('.chat-dates');
+          if (plan && event.target.hasAttribute('data-dates-refused')) refreshDateDecision(plan);
           if (event.target.id === 'dates-progress') {
-            const plan = event.target.closest('[data-answer]')?.querySelector('.chat-dates');
             if (plan) {
               plan.querySelector('summary').hidden = false;
               plan.open = false;
@@ -1051,8 +1068,57 @@
         card.setAttribute('aria-labelledby', `content-proposal-title-${card.dataset.jobId}`);
         card.removeAttribute('id');
       };
+      // Match the job before replacing anything. A historical turn stays read-only and
+      // only the current card may own the polling and title IDs.
+      const showDateDecision = (plan, next, focus = false) => {
+        const outcome = next?.querySelector('[data-dates-replaced],[data-dates-declined]');
+        const original = next?.querySelector('.chat-dates');
+        if (!plan?.isConnected || !outcome || !original || next.dataset.jobId !== plan.dataset.dateJob) return;
+        const old = plan.parentElement;
+        const focused = focus || old.contains(document.activeElement);
+        const top = old.getBoundingClientRect().bottom;
+        if (old.matches('.chat-bubble--assistant')) {
+          old.replaceChildren(original, outcome);
+        } else {
+          if (!old.id) retire(next);
+          old.replaceWith(next);
+          window.htmx?.process(next);
+        }
+        if (focused) outcome.focus();
+        else if (top <= scroll.getBoundingClientRect().top) {
+          scroll.scrollTop += original.parentElement.getBoundingClientRect().bottom - top;
+        }
+      };
+      const refreshDateDecision = async plan => {
+        const panel = plan.parentElement;
+        panel.setAttribute('data-date-revising', '');
+        try {
+          const response = await fetch({{ assistant_url | tojson }} + '/' + plan.dataset.dateJob, {cache: 'no-store'});
+          if (!response.ok || response.redirected) return;
+          const fragment = document.createElement('template');
+          fragment.innerHTML = await response.text();
+          showDateDecision(plan, fragment.content.querySelector('#content-proposal'));
+        } catch { /* Keep the existing review or refusal. The server rechecks every decision. */ }
+        finally { panel.removeAttribute('data-date-revising'); }
+      };
+      let revisingDates;
       const announceCard = (card) => {
         if (!card) return;
+        if (revisingDates && !card.dataset.statusUrl) {
+          revisingDates.removeAttribute('data-date-revising');
+          revisingDates = null;
+        }
+        // Only a completed proposal can replace a previous one. A failed edit, a
+        // clarification or a request about other dates leaves the original available.
+        const proposal = card.querySelector('[data-date-touches]');
+        if (proposal) {
+          const touched = new Set(JSON.parse(proposal.dataset.dateTouches));
+          for (const plan of thread.querySelectorAll('[data-date-touches]')) {
+            if (Number(plan.dataset.dateJob) < Number(proposal.dataset.dateJob) &&
+                !plan.closest('[data-date-deciding]') &&
+                JSON.parse(plan.dataset.dateTouches).some(key => touched.has(key))) refreshDateDecision(plan);
+          }
+        }
         // Bring its end, with the buttons, into view; a taller one starts at its beginning.
         const view = scroll.getBoundingClientRect();
         const box = card.getBoundingClientRect();
@@ -1166,7 +1232,7 @@
             title.textContent = activity.selectedOptions[0].textContent;
             scope.closest('.chat-form-choices').hidden = true;
             follow(opened);
-            // Only an explicit proposal timestamp is reusable. A relative change needs a new choice.
+            // Use campus time as supplied. Only older relative edits lack a resolved date.
             const stamp = adjust.dataset.closes.replace('T', ' ').split(' ');
             opened.elements.day.value = stamp[0];
             opened.elements.day.required = true;
@@ -1202,14 +1268,17 @@
         place.removeAttribute('data-first');
         openForm(action, place, false);
       };
-      const closeForm = (source, replaced = false) => {
+      const closeForm = (source, submitted = false) => {
         const editor = source.closest('[data-deadline-editor]');
         if (editor) {
           const card = editor.closest('[data-answer]');
           editor.hidden = true;
           editor.replaceChildren();
-          if (replaced) card.querySelector('.deadline-hidden').hidden = false;
-          else card.querySelector('[data-deadline-adjust]').focus();
+          if (submitted) {
+            // Keep the previous controls out of reach until the correction finishes.
+            revisingDates = card;
+            card.setAttribute('data-date-revising', '');
+          } else card.querySelector('[data-deadline-adjust]').focus();
           return;
         }
         const off = source.closest('[data-chat-off]');
@@ -1222,21 +1291,14 @@
         }
       };
       root.addEventListener('click', event => {
-        const deadline = event.target.closest('[data-deadline-adjust],[data-deadline-dismiss],[data-deadline-show]');
+        const deadline = event.target.closest('[data-deadline-adjust]');
         if (deadline) {
           const card = deadline.closest('[data-answer]');
-          const apply = card.querySelector('[data-dates-apply]');
-          if (!apply || !apply.querySelector('[role=status]').hidden || sending) return;
+          if (card.hasAttribute('data-date-deciding') || sending) return;
           card.querySelector('[data-deadline-error]').hidden = true;
-          const hidden = card.querySelector('.deadline-hidden');
-          if (deadline.hasAttribute('data-deadline-adjust')) {
-            const editor = card.querySelector('[data-deadline-editor]');
-            editor.hidden = false;
-            return openForm('dates', editor);
-          }
-          hidden.hidden = deadline.hasAttribute('data-deadline-show');
-          (hidden.hidden ? card.querySelector('[data-deadline-dismiss]') : hidden.querySelector('button')).focus();
-          return;
+          const editor = card.querySelector('[data-deadline-editor]');
+          editor.hidden = false;
+          return openForm('dates', editor);
         }
         const pick = event.target.closest('[data-chat-action]');
         if (pick) {

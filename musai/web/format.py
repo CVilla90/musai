@@ -43,6 +43,11 @@ def short_moment(value, lang: str = "en"):
     return f"{text}, {found[2]}" if found[2] else text
 
 
+def day_month(day, lang: str = "en") -> str:
+    """"3 Aug" or "3 ago"."""
+    return f"{day.day} {_MONTHS[lang if lang in _MONTHS else 'en'][day.month - 1][:3]}"
+
+
 def recovery_deadline(value: str) -> str:
     """Preserved campus-local ISO date → compact professor-facing date."""
     return datetime.fromisoformat(value).strftime("%d/%m/%Y · %H:%M")

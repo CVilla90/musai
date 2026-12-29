@@ -1,6 +1,6 @@
 """Updates of the installed app (Velopack).
 
-After each check-in, `look` downloads the version the owner published, checks every file, and leaves
+After each check-in and sign-in, `look` downloads the version the owner published, checks every file, and leaves
 it ready. It is installed when the professor presses "Restart to update", or at the next start.
 Never while MUS+AI is working. Run from the source code, everything here does nothing.
 """

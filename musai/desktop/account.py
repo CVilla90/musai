@@ -384,6 +384,7 @@ class Attempt:
             return
         _accept(answer, answer["key"], since=int(time.time()))
         _settle(answer["email"])
+        updates.begin()  # a signed-out app never looks, and the next check-in can be six hours away
         self.step = "done"
         if self.finished is not None:
             self.finished()

@@ -30,10 +30,12 @@ from musai.models import (Activity, Course, CourseFaculty,
 from musai.moodle_spaces import PORTAL, course_host, dates_and_gradebook
 from musai.reporting.export import workbook_bytes
 from musai.sega_periods import PERIODS, SPECIAL_PERIODS, evaluation_label, is_special_period
+from musai.semesters import campus_time
 from musai.special_exams import course_board_url
 from musai.web import activity_views
 from musai.web.app import templates
 from musai.web.deps import my_course, owned_course
+from musai.web.format import day_month
 from musai.web.language import current
 
 router = APIRouter(prefix="/courses")
@@ -165,7 +167,7 @@ def course_overview(request: Request, course_id: int):
         "tab_badges": _tab_badges(state),
         "next_step": next_step(course, state, current(request)),
         **state,
-        **_gradebook_freshness(course, state.get('students', 0)),
+        **_gradebook_freshness(course, state.get('students', 0), current(request)),
     })
 
 
@@ -598,7 +600,7 @@ def _gradebook_work(job_id: int, professor_id: int, course_id: int,
 GRADEBOOK_STALE_DAYS = 14
 
 
-def _gradebook_freshness(course: Course, students: int = 0) -> dict:
+def _gradebook_freshness(course: Course, students: int = 0, lang: str = "en") -> dict:
     """How old this course's student count is, in the words the page prints.
 
     🔴 **THREE states, not two.** The first version had two and printed a falsehood: every course
@@ -613,8 +615,7 @@ def _gradebook_freshness(course: Course, students: int = 0) -> dict:
       calling an unreadable field a finding;
     * **never** — no timestamp and nobody enrolled, which is the only case that may say "never".
 
-    ⚠️ Formatted here rather than in Jinja because `strftime("%-d")` is glibc-only — on Windows it
-    raises, which would have turned the Grades tab into a 500 on the one machine this runs on.
+    The day is the campus one, in the professor's language: `strftime("%b")` wrote "26 Dec" on a Spanish page.
     """
     at = course.gradebook_ingested_at
     if at is None:
@@ -624,7 +625,7 @@ def _gradebook_freshness(course: Course, students: int = 0) -> dict:
     age = (datetime.utcnow() - at).days
     return {
         "gradebook_ingested_at": at,
-        "gradebook_ingested_label": f"{at.day} {at.strftime('%b')}",
+        "gradebook_ingested_label": day_month(campus_time(at), lang),
         "gradebook_age_days": age,
         "gradebook_stale": age >= GRADEBOOK_STALE_DAYS,
         "gradebook_state": "dated",
@@ -643,7 +644,7 @@ def grades_page(request: Request, course_id: int, view: str = "summary"):
             # Send it where the tab goes.
             return RedirectResponse(f"/courses/{course_id}/workspace/grading", status_code=303)
         state = _course_state(sess, course)
-        freshness = _gradebook_freshness(course, state["students"])
+        freshness = _gradebook_freshness(course, state["students"], current(request))
         if view != "tools":
             sheet = gradebook_sheet.build_sheet(sess, course, partials=state["partials"],
                                                activities=state["activities"], view=view)
@@ -711,7 +712,7 @@ def grade_matrix_page(request: Request, course_id: int):
     with Session(engine, expire_on_commit=False) as sess:
         course = my_course(request, sess, course_id)
         state = _course_state(sess, course)
-        matrix = build_grade_matrix(sess, course)
+        matrix = build_grade_matrix(sess, course, lang=current(request))
 
     return templates.TemplateResponse(request, "course_grade_matrix.html", {
         "request": request,

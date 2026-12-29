@@ -24,7 +24,7 @@ from sqlmodel import Session, select
 from musai import access
 from musai.config import settings
 from musai.db import engine
-from musai.desktop import account, identity, keys
+from musai.desktop import account, identity, keys, updates
 from musai.models import AuditLog, DesktopDevice, Professor
 from musai.web import auth
 from musai.web.app import app
@@ -48,6 +48,7 @@ def browser(address):
             pages[-1].append(c.get(settings.cloud_url + "/auth/me").json()["authenticated"])
     threading.Thread(target=visit).start(); return True
 webbrowser.open = browser
+looked = []; updates.begin = lambda: looked.append([account.status(), account.progress()["step"], "release" in account.told()])
 def trip():
     account.begin(); until = time.time() + 15
     while account.progress()["step"] in ("browser", "cloud") and time.time() < until: time.sleep(.02)
@@ -85,7 +86,7 @@ with Session(engine) as sess:
     device.last_seen_at = datetime.utcnow() - timedelta(days=91); sess.add(device); sess.commit()
 out["idle"] = post("/app/checkin", {}, Authorization="Bearer " + key)
 out["idle_app"] = [account.check_in(), "account" in kept]
-out["again"] = trip(); key = json.loads(kept["account"])["key"]
+looked.clear(); out["again"] = trip(); out["looked"] = list(looked); key = json.loads(kept["account"])["key"]
 with Session(engine) as sess:
     for name, owner in (("lost", 1), ("old", 1), ("colleague", 2)):
         sess.add(DesktopDevice(professor_id=owner, secret_hash=routes_app.digest(name[0] * 43), last_seen_at=datetime.utcnow()))
@@ -136,6 +137,7 @@ def test_the_whole_sign_in(tmp_path):
     assert seen["codes"] == [200, 401, 401, 401, 401, 401] and seen["keys"] == [401] * 4
     assert seen["idle"] == 401 and seen["idle_app"] == ["signed_out", False]
     assert seen["again"] == ["done", "ok"] and seen["signed_out"] == ["signed_out", False, 401]
+    assert seen["looked"] == [["ok", "cloud", True]]  # once, already signed in and knowing the published version
     # the idle one, the one that traded a good code, the lost and the old; then none are left. A colleague's stays.
     assert seen["others"] == [401, 4, 0, 401, 200] and seen["colleague"]
     assert seen["student"][:2] == ["failed", "signed_out"] and seen["student"][2:] == ["/", True]

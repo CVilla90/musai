@@ -205,15 +205,16 @@ def test_an_old_gradebook_is_called_stale_and_a_fresh_one_is_not():
     assert freshness(63)["gradebook_age_days"] == 63
 
 
-def test_the_date_label_does_not_use_a_glibc_only_format():
-    """⚠️ `strftime("%-d")` raises on Windows, which is the only machine this runs on. Formatting
-    happens in Python so the Grades tab cannot 500 on a platform difference."""
+def test_the_date_label_is_the_campus_day_in_the_professors_language():
+    """`strftime("%b")` wrote "26 Dec" on a Spanish page, and the stored time is UTC: an import after
+    6 PM in Chihuahua showed the next day."""
     from musai.web.routes_course import _gradebook_freshness
 
-    label = _gradebook_freshness(Course(
-        semester_id=1, subject="Inglés I", level=1, group_code="X",
-        gradebook_ingested_at=datetime(2026, 8, 3)))["gradebook_ingested_label"]
-    assert label == "3 Aug", label
+    def label(at, *lang):
+        return _gradebook_freshness(Course(semester_id=1, subject="Inglés I", level=1, group_code="X",
+                                           gradebook_ingested_at=at), 0, *lang)["gradebook_ingested_label"]
+    assert label(datetime(2026, 8, 3, 18)) == "3 Aug"
+    assert label(datetime(2026, 12, 27, 2, 30), "es") == "26 dic"
 
 
 # ── 1. the route exists and is on the right tab ───────────────────────────────

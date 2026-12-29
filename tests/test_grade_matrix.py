@@ -81,6 +81,13 @@ def test_matrix_uses_real_weights_and_calls_the_third_period_partial_3(session):
     assert [p["final"] for p in matrix["matrix_rows"][0]["partials"]] == [8.0, 9.0, 10.0]
     assert matrix["matrix_rows"][0]["course_final"] == pytest.approx(9.1)
 
+    def recorded(lang):
+        found = build_grade_matrix(session, course, lang=lang)
+        return (found["partial_blocks"][0]["activities"][0]["last_recorded_label"],
+                found["matrix_rows"][0]["partials"][0]["cells"][0]["recorded_label"])
+    assert recorded("en") == ("20 Aug 2026 · 06:00",) * 2  # noon UTC, on the campus clock
+    assert recorded("es") == ("20 ago 2026 · 06:00",) * 2
+
 
 def test_existing_grades_page_links_to_the_additive_experiment(sign_in, my_course):
     from musai.web.app import app

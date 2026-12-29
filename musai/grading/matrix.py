@@ -15,6 +15,7 @@ from musai.grading import freshness, gradebook_changes, weights
 from musai.grading.engine import ActivityResult, one_decimal, pct_to_10
 from musai.models import Activity, Course, Enrollment, Partial, PartialGrade, Student
 from musai.sega_periods import is_special_period
+from musai.semesters import campus_time
 
 
 COURSE_WEIGHTS = (0.30, 0.30, 0.40)
@@ -34,14 +35,17 @@ def _student_email(matricula: str) -> str | None:
     return f"a{clean}@uach.mx" if clean.isdigit() else None
 
 
-def _recorded_label(at: datetime | None) -> str | None:
+def _recorded_label(at: datetime | None, lang: str) -> str | None:
+    """On the campus clock. Deliberately called "recorded", not "graded"."""
     if at is None:
         return None
-    # Portable on Windows (unlike %-d), and deliberately called "recorded", not "graded".
-    return f"{at.day} {at.strftime('%b %Y · %H:%M')}"
+    from musai.web.format import day_month
+
+    at = campus_time(at)
+    return f"{day_month(at, lang)} {at:%Y · %H:%M}"
 
 
-def build_grade_matrix(sess: Session, course: Course, *, partials=None, activities=None) -> dict:
+def build_grade_matrix(sess: Session, course: Course, *, partials=None, activities=None, lang: str = "en") -> dict:
     """Build the complete read-only snapshot consumed by ``course_grade_matrix.html``.
 
     Activity edits in that page are browser-local previews.  This function therefore has no
@@ -101,7 +105,7 @@ def build_grade_matrix(sess: Session, course: Course, *, partials=None, activiti
                 "effective_weight_pct": effective_weight * 100,
                 "bonus_points": plan.bonus(activity),
                 "last_recorded_at": recorded_at,
-                "last_recorded_label": _recorded_label(recorded_at),
+                "last_recorded_label": _recorded_label(recorded_at, lang),
             })
         partial_blocks.append({
             "partial": partial,
@@ -133,7 +137,7 @@ def build_grade_matrix(sess: Session, course: Course, *, partials=None, activiti
                     "bucket": activity_row["bucket"],
                     "grade": grade,
                     "value": value, "revision": revision,
-                    "recorded_label": _recorded_label(grade.graded_at) if grade else None,
+                    "recorded_label": _recorded_label(grade.graded_at, lang) if grade else None,
                 })
                 results.append(ActivityResult(
                     activity_id=activity.id,

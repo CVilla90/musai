@@ -81,3 +81,11 @@ def in_spanish(text: str) -> bool:
     """The language of a description, for the few words MUS+AI adds to it."""
     words = re.findall(r"[a-záéíóúñü]+", (text or "").casefold())
     return sum(word in _SPANISH for word in words) > sum(word in _ENGLISH for word in words)
+
+
+def language(text: str) -> str | None:
+    """"es" or "en" only when the text is plainly in that one language; None when it is short or mixes both."""
+    words = re.findall(r"[a-záéíóúñü]+", (text or "").casefold())
+    spanish = sum(word in _SPANISH for word in words)
+    english = sum(word in _ENGLISH and word != "a" for word in words)  # "a" is a Spanish word too, and "a)" a list
+    return "es" if spanish > 1 and not english else "en" if english > 1 and not spanish else None

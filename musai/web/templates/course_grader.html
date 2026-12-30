@@ -170,6 +170,11 @@
       <p><span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
         {% if drafts %}{{ t('Live grading recalculates marks from the pending work.') }}
         {{ t('Saves marks in Moodle and refreshes Gradebook.') }}
+        {% if comments_on %}{{ t('Students also receive MUS+AI’s comments in Moodle.') }}{% endif %}
+        {% if comments_on and not forum_comments_private|default(true) %}
+        <strong class="grader-attention">{{ t('Forum replies are visible to the whole group.') }}</strong>
+        {% endif %}
+        <a class="grader-link" href="/settings?tab=moodle#student-comments">{{ t('Comments to students') }}</a>
         {% else %}{{ t('Imports the official Moodle grades into Gradebook.') }}{% endif %}
       </p>
       <button type="button" class="btn btn-ghost" data-approve-grading>{{ t('Confirm and grade') if drafts else t('Check Moodle grades') }}</button>
@@ -187,6 +192,106 @@
 
 {% block body_extra %}
 <script>
+  // A finished preview may arrive through the live progress poll.
+  (() => {
+    const changed = field => field.value !== field.defaultValue;
+    const dirtyFields = card => [...card.querySelectorAll('[data-draft-edit] :is(input[name=mark], textarea)')].filter(changed);
+    const confirmBox = card => card.querySelector('[name=confirm_grading]');
+    function message(scope, text, error = false) {
+      const note = scope.querySelector('[data-draft-note]');
+      note.setAttribute('role', error ? 'alert' : 'status');
+      note.textContent = text;
+      if (error) note.focus();
+    }
+    document.addEventListener('input', event => {
+      const form = event.target.closest('[data-draft-edit]');
+      if (!form) return;
+      if (event.target.name === 'comment') event.target.required = false;
+      confirmBox(form.closest('.grader-run')).checked = false;
+      message(form, '');
+    });
+    document.addEventListener('submit', async event => {
+      const form = event.target;
+      if (!form.matches('[data-draft-edit],[data-draft-restore],[data-draft-save]')) return;
+      event.preventDefault();
+      const card = form.closest('.grader-run');
+      if (card.hasAttribute('aria-busy')) return;
+      const row = form.closest('.grader-plan');
+      const saving = form.hasAttribute('data-draft-save');
+      const pending = dirtyFields(card);
+      if (saving && pending.length) {
+        const first = pending[0];
+        first.closest('.grader-plan').open = true;
+        confirmBox(card).checked = false;
+        message(first.form, {{ t('Update this draft before saving in Moodle.')|tojson }}, true);
+        first.focus();
+        return;
+      }
+      const body = new FormData(form);
+      if (form.hasAttribute('data-draft-edit')) {
+        for (const field of form.querySelectorAll('input[name=mark], textarea')) {
+          if (!changed(field)) body.delete(field.name);
+        }
+        // FastAPI treats an empty form field as omitted. A space is explicitly
+        // present and drafts.change strips it to an empty student comment.
+        if (body.get('comment') === '') body.set('comment', ' ');
+      }
+      card.setAttribute('aria-busy', 'true');
+      confirmBox(card).checked = false;
+      const controls = card.querySelectorAll('button, input:not([type=hidden]), textarea');
+      controls.forEach(control => control.disabled = true);
+      message(row || form, saving ? {{ t('Starting the grading run…')|tojson }} : {{ t('Updating draft…')|tojson }});
+      let locked = false;
+      try {
+        const response = await fetch(form.action, {method: 'POST', body, mode: 'same-origin',
+          headers: saving ? {Accept: 'application/json'} : {'HX-Request': 'true'}});
+        if ([409, 422].includes(response.status)) {
+          const problem = await response.json();
+          if (typeof problem.detail !== 'string') throw new Error();
+          message(row || form, problem.detail, true);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        if (saving) {
+          const next = new URL(response.url);
+          if (!response.redirected || next.origin !== location.origin ||
+              next.pathname !== location.pathname || !/^\d+$/.test(next.searchParams.get('job_id'))) throw new Error();
+          locked = true;
+          location.assign(next.href + '#grading-results');
+          return;
+        }
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const updated = doc.getElementById('grading-results');
+        const current = doc.getElementById(row.id);
+        if (response.redirected || !updated?.contains(current) || !updated.querySelector('[name=seal]')) throw new Error();
+        // Use the new receipt and seal. Keep other rows open and don't drop
+        // in-progress edits when replacing the entire results section.
+        for (const open of card.querySelectorAll('.grader-plan[open]')) {
+          doc.getElementById(open.id).open = true;
+        }
+        for (const input of pending) {
+          const parent = input.closest('.grader-plan');
+          if (parent === row) continue;
+          const field = doc.getElementById(parent.id).querySelector('[data-draft-edit]').elements.namedItem(input.name);
+          field.value = input.value;
+          if (field.name === 'comment') field.required = false;
+        }
+        card.replaceWith(updated);
+        window.htmx?.process(updated);
+        message(current, {{ t('Draft updated.')|tojson }});
+        current.querySelector('[data-draft-edit]').querySelector('button').focus();
+      } catch {
+        locked = saving;
+        message(row || form, saving
+          ? {{ t('Could not verify the save. Reload Grades and check Moodle before trying again.')|tojson }}
+          : {{ t('Could not verify the change. Reload the preview to check the draft.')|tojson }}, true);
+      } finally {
+        card.removeAttribute('aria-busy');
+        if (!locked) controls.forEach(control => control.disabled = false);
+      }
+    });
+  })();
+
   (() => {
     const form = document.getElementById('activity-grading');
     if (!form) return;

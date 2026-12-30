@@ -6,6 +6,24 @@
 {% set live = mode == 'live' %}
 {% set origin = job.params.get('origin') %}
 {% set results = job.result.get('activities', {}) %}
+{% set review_url = '/courses/' ~ course.id ~ '/grader/runs/' ~ job.id %}
+{% set totals = namespace(marks=0, comments=0, public=false, missing=false) %}
+{% if drafts_seal %}
+  {% for key, outcome in results.items() if outcome.plans %}
+    {% if not run_records.get(key) %}{% set totals.missing = true %}{% endif %}
+    {% set totals.marks = totals.marks + outcome.plans|length %}
+    {% for item in outcome.plans if item.for_student and item.proposed_feedback|default('', true)|trim %}
+      {% set totals.comments = totals.comments + 1 %}
+      {% if item.public %}{% set totals.public = true %}{% endif %}
+    {% endfor %}
+  {% endfor %}
+{% endif %}
+{% set editable = drafts_seal and not totals.missing %}
+{% macro draft_fields(activity_id, index) %}
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="activity_id" value="{{ activity_id }}">
+  <input type="hidden" name="draft" value="{{ index }}">
+{% endmacro %}
 {% set attention = ['moodle_saved', 'moodle_save_pending', 'unavailable', 'changed', 'student_not_found'] %}
 {% set needs_review = results.values() | selectattr('state', 'in', attention) | list
                       or results.values() | selectattr('unavailable') | list %}
@@ -40,6 +58,15 @@
   <p class="job-keep">{{ msg(job.result.steps[-1].msg) }}</p>
   {% endif %}
   {% if job.result.error %}<p class="job-keep text-danger">{{ msg(job.result.error) }}</p>{% endif %}
+  {% if job.result.applied %}
+  <p class="job-keep">{{ t('These drafts went to live grading.') }}
+    <a class="grader-link" href="/courses/{{ course.id }}/grader?job_id={{ job.result.applied }}#grading-results">{{ t('See the grading run') }}</a>
+  </p>
+  {% elif totals.missing %}
+  <p class="job-warning">{{ t("The course's activities changed since this preview. Ask for a new one.") }}</p>
+  {% elif editable %}
+  <p class="job-keep">{{ t('Open a draft to review or edit it. Updating a draft leaves Moodle unchanged.') }}</p>
+  {% endif %}
   {% if live and (job.stale or job.status == 'failed') %}
   <p class="job-warning">{{ t('Check the marks in Moodle before grading again. Some marks may already be saved.') }}</p>
   {% endif %}
@@ -87,12 +114,23 @@
       <a class="grader-link" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
     </div>
     {% endif %}
+    {% if result.comments and result.comments.meant %}
+    <p class="{{ 'grader-attention' if result.comments.sent < result.comments.meant else 'grader-outcome' }}">
+      {{ t('Comments sent in Moodle · {sent} of {meant}', sent=result.comments.sent, meant=result.comments.meant) }}
+      {% if result.comments.sent < result.comments.meant %}
+      {{ t('Moodle saved the marks. Some comments are missing. Check the activity in Moodle.') }}
+      {% endif %}
+    </p>
+    {% endif %}
     {% if result.plans and result.inferred_criteria %}
     <p>{{ t('Criteria inferred from the activity instructions. You can add an instructor guide for future drafts.') }}</p>
     {% endif %}
     {% for plan in result.get('plans', []) %}
-    <details class="grader-plan">
-      <summary><span>{{ plan.full_name }}</span><strong>{{ plan.proposed_grade }}/{{ plan.maximum_points }}</strong></summary>
+    {% set draft_id = 'draft-' ~ activity_id ~ '-' ~ loop.index0 %}
+    <details class="grader-plan" id="{{ draft_id }}">
+      <summary><span>{{ plan.full_name }}
+        {% if plan.drafted %}<small class="grader-edited">{{ t('Edited') }}</small>{% endif %}
+      </span><strong>{{ plan.proposed_grade }}/{{ plan.maximum_points }}</strong></summary>
       {% if plan.submitted_at or plan.file_names %}
       <div class="grader-evidence">
         {% if plan.submitted_at %}<p>{{ plan.submitted_at }}</p>{% endif %}
@@ -109,9 +147,63 @@
         {% if plan.mistakes %}<p>{{ t('Mistakes it heard:') }} {{ plan.mistakes | join(' · ') }}</p>{% endif %}
       </div>
       {% endif %}
+      {% if not plan.for_student %}
+      <p class="grader-private">{{ t('Explanation for you only') }}</p>
       <p class="whitespace-pre-wrap">{{ plan.proposed_feedback }}</p>
+      {% elif not editable %}
+      <p class="grader-private">{{ t('Forum reply for the whole group') if plan.public else t('Comment for the student') }}</p>
+      <p class="whitespace-pre-wrap">{{ plan.proposed_feedback or t('No comment') }}</p>
+      {% endif %}
       {% if plan.criteria %}
       <ul class="list-disc pl-5 mt-2">{% for criterion in plan.criteria %}<li>{{ criterion.label }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if editable %}
+      <form method="post" action="{{ review_url }}/draft" class="grader-edit" data-draft-edit autocomplete="off">
+        {{ draft_fields(activity_id, loop.index0) }}
+        <label class="grader-mark">{{ t('Mark') }}
+          <input name="mark" value="{{ plan.proposed_grade }}" inputmode="decimal" maxlength="20" required>
+          <span>/ {{ plan.maximum_points }}</span>
+        </label>
+        {% if plan.for_student %}
+        <label for="{{ draft_id }}-comment">{{ t('Forum reply for the whole group') if plan.public else t('Comment for the student') }}</label>
+        <textarea name="comment" id="{{ draft_id }}-comment" rows="3" maxlength="{{ comment_limit }}"
+                  aria-describedby="{{ draft_id }}-hint"{% if plan.proposed_feedback %} required{% endif %}>{{ plan.proposed_feedback or '' }}</textarea>
+        <small id="{{ draft_id }}-hint">
+          {% if plan.public and comments_on %}
+          <strong class="grader-attention block">{{ t('Forum replies are now private in Settings.') if forum_comments_private|default(false) else t('The whole group can read this reply. Moodle may email it to them.') }}</strong>
+          {% endif %}
+          {% if comments_on %}{{ t('Leave blank to send only the mark.') }}
+          {% else %}{{ t('Comments are off in Settings. Students will receive only their marks.') }}{% endif %}
+          {{ t('Up to {count} characters.', count=comment_limit) }}
+        </small>
+        {% endif %}
+        <div class="grader-actions">
+          <button class="btn btn-tint" type="submit">{{ t('Update draft') }}</button>
+          <span data-draft-note role="status" tabindex="-1"></span>
+        </div>
+      </form>
+      {% if plan.for_student and plan.proposed_feedback %}
+      <noscript>
+        <form method="post" action="{{ review_url }}/draft">
+          {{ draft_fields(activity_id, loop.index0) }}
+          <button class="grader-link" name="comment" value=" ">{{ t('Remove the student comment from this draft') }}</button>
+        </form>
+      </noscript>
+      {% endif %}
+      {% endif %}
+      {% if plan.drafted %}
+      <details class="grader-original">
+        <summary>{{ t('Original draft') }} · {{ plan.drafted.proposed_grade }}/{{ plan.maximum_points }}</summary>
+        {% if plan.for_student %}<p class="whitespace-pre-wrap">{{ plan.drafted.proposed_feedback or t('No comment') }}</p>{% endif %}
+        {% if editable %}
+        <form method="post" action="{{ review_url }}/draft" data-draft-restore>
+          {{ draft_fields(activity_id, loop.index0) }}
+          <input type="hidden" name="mark" value="{{ plan.drafted.proposed_grade }}">
+          {% if plan.for_student %}<input type="hidden" name="comment" value="{{ plan.drafted.proposed_feedback or ' ' }}">{% endif %}
+          <button class="grader-link" type="submit">{{ t('Restore original draft') }}</button>
+        </form>
+        {% endif %}
+      </details>
       {% endif %}
     </details>
     {% endfor %}
@@ -129,7 +221,7 @@
       </p>
     </div>
     {% endfor %}
-    {% if result.plans and not job.params.get('dry_run') %}
+    {% if result.plans and not job.params.get('dry_run') and not drafts_seal and not job.result.applied %}
     <p>{{ t('After saving the reviewed marks in Moodle, refresh the Gradebook to capture the official grades.') }}
       <a class="grader-link" href="/courses/{{ course.id }}/grades#gradebook-import">{{ t('Open Gradebook') }}</a>
     </p>
@@ -137,5 +229,29 @@
   </article>
   {% endif %}
   {% endfor %}
+  {% if editable %}
+  <form method="post" action="{{ review_url }}/save" class="grader-save" data-draft-save autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="seal" value="{{ drafts_seal }}">
+    <p><span class="job-mode" data-mode="live">{{ t('LIVE') }}</span>
+      <strong>{{ t('Marks to save · {count}', count=totals.marks) }}</strong>
+      {% if comments_on %} · {{ t('Comments for students · {count}', count=totals.comments) }}{% endif %}
+    </p>
+    <p>{% if not comments_on %}{{ t('Comments are off in Settings. Students will receive only their marks.') }}
+      {% elif totals.comments %}{{ t('Students will see the comments with their marks in Moodle.') }}
+      {% else %}{{ t('Students will get only their mark.') }}{% endif %}
+      <a class="grader-link" href="/settings?tab=moodle#student-comments">{{ t('Comments to students') }}</a>
+    </p>
+    {% if totals.public and comments_on and not forum_comments_private|default(false) %}
+    <p class="grader-attention">{{ t('This includes forum replies the whole group can read.') }}</p>
+    {% endif %}
+    <label><input type="checkbox" name="confirm_grading" value="save" required>
+      {{ t('I reviewed the preview. Save these marks in Moodle.') }}</label>
+    <div class="grader-actions">
+      <button class="btn btn-accent" type="submit">{{ t('Save marks in Moodle') }}</button>
+      <span data-draft-note role="status" tabindex="-1"></span>
+    </div>
+  </form>
+  {% endif %}
   {{ quick_log(job.result.steps, state) }}
 </section>

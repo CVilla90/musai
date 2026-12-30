@@ -180,6 +180,25 @@
 {% if tab == 'courses' %}{% include "settings_courses.html" %}{% endif %}
 
 {% if tab == 'moodle' %}
+<form id="student-comments" method="post" action="/settings/comments" class="card-flat account-panel max-w-2xl mb-4">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <h2>{{ t('Comments to students') }}</h2>
+  <label class="flex items-start gap-3 py-2 text-ink cursor-pointer">
+    <input type="checkbox" name="send" value="1" class="mt-1" aria-describedby="scheduled-comments"{% if comments_on %} checked{% endif %}>
+    <span>{{ t('Send students MUS+AI’s comments with their marks in Moodle.') }}</span>
+  </label>
+  <p class="account-hint" id="scheduled-comments">{{ t('This applies to all your courses. Scheduled grading sends comments automatically, without your review.') }}</p>
+  <input type="hidden" name="forum_choice" value="1">
+  <label class="flex items-start gap-3 py-2 text-ink cursor-pointer border-t border-line mt-4">
+    <input type="checkbox" name="forum_private" value="1" class="mt-1" aria-describedby="forum-audience"
+           {% if forum_comments_private|default(true) %}checked{% endif %}>
+    <span>{{ t('Keep forum replies private') }}</span>
+  </label>
+  <p class="account-hint" id="forum-audience">{{ t('When comments are on, MUS+AI replies to the student’s forum post. Only that student and the course teachers see a private reply.') }}
+    <strong class="text-ink">{{ t('If you uncheck this box, the whole group can read the reply and Moodle may email it to them.') }}</strong>
+  </p>
+  <button class="btn btn-accent mt-4" type="submit">{{ t('Save changes') }}</button>
+</form>
 <form method="post" action="/settings/moodle" class="card-flat account-panel max-w-2xl">
   <fieldset id="moodle-source-options">
     <legend class="font-semibold text-ink">{{ t("Spaces to refresh from") }}</legend>

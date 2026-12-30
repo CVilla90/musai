@@ -130,13 +130,34 @@
 .grader-counts .grader-link { margin-left: auto; }
 .grader-plan, .grader-exception { margin-block: .65rem; }
 .grader-plan[open] { padding-bottom: .5rem; }
-.grader-plan summary { display: flex; gap: .65rem; align-items: center; min-height: 3rem; color: var(--ink); }
-.grader-plan summary::before {
+.grader-plan > summary { display: flex; gap: .65rem; align-items: center; min-height: 3rem; color: var(--ink); }
+.grader-plan > summary::before {
   content: ""; flex: none; width: .5rem; height: .5rem; border: solid var(--ink-soft);
   border-width: 2px 2px 0 0; transform: rotate(45deg);
 }
-.grader-plan[open] summary::before { transform: rotate(135deg); }
-.grader-plan summary strong { margin-left: auto; white-space: nowrap; }
+.grader-plan[open] > summary::before { transform: rotate(135deg); }
+.grader-plan > summary strong { margin-left: auto; }
+.grader-edited { color: var(--brand-ink); background: var(--brand-tint); padding: .15rem .45rem; border-radius: .45rem; }
+.grader-private, .grader-edit label { color: var(--ink); font-weight: 620; }
+.grader-edit, .grader-save { display: grid; gap: .55rem; margin-top: .6rem; }
+.grader-edit { max-width: 48rem; }
+.grader-edit small, .grader-original { font-size: .86rem; }
+.grader-mark, .grader-save label { display: flex; align-items: center; gap: .65rem; }
+.grader-mark { flex-wrap: wrap; }
+.grader-mark input {
+  min-height: 2.75rem; width: 6rem; padding: .5rem .75rem; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink); border-radius: .75rem;
+}
+.grader-edit textarea { resize: vertical; }
+.grader-original { margin-top: .65rem; padding-inline: .8rem; background: var(--paper); border-radius: .8rem; }
+.grader-original summary { padding-block: .7rem; color: var(--ink-soft); font-size: .86rem; }
+.grader-save { padding: 1rem var(--job-pad); border-top: 1px solid var(--line); font-size: .93rem; }
+.grader-save .job-mode { margin-right: .4rem; }
+.grader-save label { cursor: pointer; min-height: 2.75rem; }
+.grader-save input { flex: none; width: 1.15rem; height: 1.15rem; accent-color: var(--brand-ink); }
+.grader-run [data-draft-note] { color: var(--success); font-size: .9rem; }
+.grader-run [data-draft-note][role=alert] { color: var(--danger-deep); }
+.grader-run [data-draft-note]:empty { display: none; }
 .grader-evidence { margin-bottom: .65rem; padding: .65rem .85rem; border-radius: .8rem; background: var(--paper); }
 .grader-exception, .grader-submission { padding-top: .85rem; }
 .grader-exception strong { margin-left: .4rem; }

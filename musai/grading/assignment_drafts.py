@@ -62,10 +62,15 @@ TO_STUDENT = ("Award 0–100 percent. The student reads `feedback` in Moodle as 
               "language the assignment's directions are written in: English directions get an English comment, Spanish "
               "directions get one in the Spanish of Mexico (tú, 'escribiste' and not 'has escrito'). Speak to the student "
               "directly, in two to five plain sentences without headings, lists or symbols: what they did well, then what "
-              "to improve and how. When they made mistakes, show one or two in their own words with the correct form. Say "
-              "only what this work shows. Leave out the score, any percentage, the instructor's guide and how the work "
-              "was graded, and don't give the full solution. With a null score, `feedback` is for the instructor "
-              "instead: say why it can't be graded. ")
+              "to improve and how. {mistakes}Say only what this work shows. Leave out the score, any percentage, the "
+              "instructor's guide and how the work was graded, and don't give the full solution. With any "
+              "number, zero included, the work was graded: tell the student kindly what the activity asked for and how to "
+              "do it next time, never that it can't be graded. Only with a null score is `feedback` for the instructor: "
+              "say why it can't be graded. ")
+ALONE = "When they made mistakes, show one or two in their own words with the correct form. "
+#: A forum reply that everyone reads never exposes a student's mistakes.
+BEFORE_THE_GROUP = ("Classmates read it too: don't quote or point out the student's mistakes, and don't say the work is weak, "
+                    "late or incomplete. Give what to improve as one friendly tip for next time. ")
 
 
 def spoken(files) -> bool:
@@ -110,9 +115,10 @@ def evidence(files):
     return parts
 
 
-def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=False, for_student=False):
+def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=False, for_student=False,
+                    public=False):
     """The draft for one student's work. `spoken` when it includes their voice: the draft then says what was heard.
-    `for_student` when the student will read its text."""
+    `for_student` when the student will read its text, and `public` when their classmates will too."""
     watched = any(getattr(part, "file_data", None) for part in evidence)
     with Session(engine) as sess:
         allowed, _ = budget.check(sess, owner, is_admin=is_admin)
@@ -128,7 +134,7 @@ def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=Fa
                 "If they do not give explicit criteria, infer them from the assignment directions. "
                 "When no criteria can be inferred, use accuracy, completeness, and relevance to the task "
                 "as a default. Do not invent assignment requirements. State the criteria in your output. "
-                + (TO_STUDENT if for_student else EXPLAIN) + "Return a null score when the evidence "
+                + (TO_STUDENT.format(mistakes=BEFORE_THE_GROUP if public else ALONE) if for_student else EXPLAIN) + "Return a null score when the evidence "
                 "is unreadable or insufficient to assess the work. Leave instructor_note null unless there is a "
                 "specific grading ambiguity or exceptional concern the instructor should inspect. "
                 + ("Do not include names or identifiers in that note or feedback." if for_student else

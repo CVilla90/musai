@@ -7,7 +7,10 @@ chat creates) is read through the calls Moodle's own forum grader makes:
 * `mod_forum_get_discussion_posts_by_userid` — one student's posts, and the posts they replied to;
 * `core_grades_grader_gradingpanel_point_fetch` — that student's current forum grade;
 * `core_grades_grader_gradingpanel_point_store` — the grade, saved only after the professor's
-  second confirmation, and read back with `fetch`.
+  second confirmation, and read back with `fetch`;
+* `mod_forum_add_discussion_post` — MUS+AI's comment, as a reply to the student's post (`musai.grading.comments`),
+  read back with `mod_forum_get_discussion_posts`. 🔴 Moodle posts a private reply for the whole group, without an
+  error, when the teacher may not reply in private: that permission is read first, and without it nothing is posted.
 
 Students are the course's participants whose student email (`a<matrícula>@uach.mx`) matches MUS+AI's
 enrolment, read in the same session: Moodle user ids differ between spaces, so none is reused from storage.
@@ -34,7 +37,8 @@ from urllib.parse import urlencode
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
-from musai.grading import student_work, videos
+from musai.automation.moodle_direct import MoodleSourceError
+from musai.grading import comments, student_work, videos
 from musai.grading.activity_grader import InventoryRefused
 from musai.grading.activity_submission import CANT, fetch_heard, matricula_from_identity, open_mapped_course
 from musai.moodle_spaces import course_host
@@ -44,6 +48,8 @@ COMPONENT, ITEM = "mod_forum", "forum"
 FETCH = "core_grades_grader_gradingpanel_point_fetch"
 STORE = "core_grades_grader_gradingpanel_point_store"
 POSTS = "mod_forum_get_discussion_posts_by_userid"
+REPLY = "mod_forum_add_discussion_post"
+DISCUSSION = "mod_forum_get_discussion_posts"
 #: The most text one student's posts may have for a draft; past it the professor reads them in Moodle.
 MAX_TEXT = 24000
 #: The participants page is read at this size; a course that fills it is refused, never cut.
@@ -53,7 +59,8 @@ REPLY_EXCERPT = 400
 RATINGS = "This forum is graded with ratings on each post. Rate the posts in Moodle; MUS+AI reads the grade when the Gradebook refreshes."
 NOT_POINTS = "MUS+AI drafts forum grades for a whole-forum grade in points. Set one in the forum's settings, or grade it in Moodle."
 CHANGED_SINCE = "A student posted again or was graded after the draft. Preview this forum again."
-WORDS = (RATINGS, NOT_POINTS, CHANGED_SINCE,
+SHOWN_TO_ALL = "Moodle showed a private comment to the whole group. Check this forum in Moodle; MUS+AI stopped sending comments."
+WORDS = (RATINGS, NOT_POINTS, CHANGED_SINCE, SHOWN_TO_ALL,
          "Moodle did not confirm this forum's settings.",
          "Moodle opened a different course space.",
          "Moodle did not identify this forum.",
@@ -157,12 +164,15 @@ def user_posts(payload: dict, uid: str, *, host: str = "", until: datetime | Non
             work = student_work.read(post.get("message") or "", host=host, area=FILES)
             attached = [str(item.get("url") or "") for item in post.get("attachments") or []]
             answered = plain((parent or {}).get("message") or "")[:REPLY_EXCERPT]
+            may = post.get("capabilities") or {}
             posts.append({"id": str(post.get("id")), "discussion": plain(discussion.get("name") or ""),
                           "subject": plain(post.get("subject") or ""), "text": work.text,
                           "files": work.files + attached, "created": created,
                           "unseen": work.unseen or not all(student_work.own(url, host, FILES) for url in attached),
                           "modified": int(post.get("timemodified") or created),
-                          "reply_to": answered or ("(a recording, picture or file)" if parent else "")})
+                          "reply_to": answered or ("(a recording, picture or file)" if parent else ""),
+                          "thread": str(discussion.get("id") or ""), "answer": plain(post.get("replysubject") or ""),
+                          "open": bool(may.get("reply")), "open_private": bool(may.get("canreplyprivately"))})
     return sorted(posts, key=lambda post: (post["created"], post["id"]))
 
 
@@ -207,6 +217,17 @@ def current_grade(payload: dict):
     if not math.isfinite(number) or number < 0:
         raise InventoryRefused("Moodle did not return the student's forum grade.")
     return number
+
+
+def place(posts: list[dict], *, private: bool) -> dict | None:
+    """The post the comment answers: the first one the student started, or else their first reply. None when Moodle
+    doesn't let this teacher answer there, in private when it has to be."""
+    free = [post for post in posts if post["open"] and (post["open_private"] or not private)]
+    return next((post for post in free if not post["reply_to"]), free[0] if free else None)
+
+
+class ShownToAll(InventoryRefused):
+    """A reply meant for one student can be read by the group."""
 
 
 class Forum:
@@ -263,6 +284,24 @@ class Forum:
         return self.call(STORE, component=COMPONENT, contextid=int(self.context), itemname=ITEM,
                          gradeduserid=int(uid), notifyuser=False, formdata=urlencode({"grade": _mark(grade)}))
 
+    def reply(self, posts: list[dict], text: str, *, private: bool) -> bool:
+        """Post the comment once and read it back: whether Moodle shows it, to whom it was meant for."""
+        to = place(posts, private=private)
+        if not to:
+            return False
+        options = [{"name": "discussionsubscribe", "value": "0"}, *([{"name": "private", "value": "1"}] if private else [])]
+        sent = self.call(REPLY, postid=int(to["id"]), subject=(to["answer"] or f"Re: {to['subject']}")[:255],
+                         message=f"<p>{comments.to_html(text)}</p>", messageformat=1, options=options)
+        if private and (sent.get("post") or {}).get("isprivatereply") is False:
+            raise ShownToAll(SHOWN_TO_ALL)
+        shown = next((post for post in self.call(DISCUSSION, discussionid=int(to["thread"])).get("posts") or []
+                      if str(post.get("id")) == str(sent.get("postid"))), None)
+        if not shown or shown.get("isdeleted") or not plain(shown.get("message") or ""):
+            return False
+        if private and not shown.get("isprivatereply"):
+            raise ShownToAll(SHOWN_TO_ALL)
+        return True
+
 
 def _mark(value) -> str:
     return f"{round(float(value), 2):g}"
@@ -308,8 +347,10 @@ def draft(*args, **kwargs):
 
 
 def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
-           allowed_matriculas=None, submission_interval=None, closes_at=None):
+           allowed_matriculas=None, submission_interval=None, closes_at=None, for_student=False, public=False):
     from musai.grading import assignment_drafts
+
+    readers = {key: True for key, on in (("for_student", for_student), ("public", for_student and public)) if on}
 
     until = (submission_interval or (None, None))[1] or closes_at
     until = until.replace(tzinfo=timezone.utc) if isinstance(until, datetime) and until.tzinfo is None else until
@@ -367,13 +408,13 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
             work = [part for block, items in zip(blocks, files) for part in (block, *assignment_drafts.evidence(items))]
             review = assignment_drafts.review_evidence(
                 instructions, activity.rubric or "", work if sent else ["\n\n".join(blocks)], owner=owner,
-                is_admin=is_admin, spoken=assignment_drafts.spoken(sent))
+                is_admin=is_admin, spoken=assignment_drafts.spoken(sent), **readers)
             if review.score_percent is None:
                 raise ValueError(review.feedback)
             plan = {"full_name": person["name"], "proposed_grade": round(settings["maximum"] * review.score_percent / 100, 2),
                     "maximum_points": settings["maximum"], "proposed_feedback": review.feedback,
                     "criteria": [{"label": rule} for rule in review.criteria], "posts": len(posts),
-                    **assignment_drafts.heard(review, sent)}
+                    **assignment_drafts.heard(review, sent), **readers}
             if for_save:
                 plan.update(matricula=person["matricula"], moodle_user_id=uid, evidence_hash=fingerprint(posts),
                             until=until.isoformat() if until else None, instructor_note=review.instructor_note)
@@ -394,11 +435,12 @@ def _valid(plan) -> bool:
 
 def save_marks(course, activity, identity, plans, *, on_step):
     """Save the approved grades: each one only if the student's posts are unchanged and still ungraded,
-    then read back. `{saved, uncertain}` like the quiz and assignment writers."""
+    then read back. `{saved, uncertain, commented}` like the quiz and assignment writers. The comment goes after its
+    mark is confirmed, so a run repeated later finds the mark and never comments twice."""
     if not plans or not all(_valid(plan) for plan in plans) or len({p["moodle_user_id"] for p in plans}) != len(plans):
         raise InventoryRefused("A proposed forum grade has missing or out-of-range data.")
     ensure_subprocess_capable_loop()
-    saved, uncertain, reason = [], 0, None
+    saved, uncertain, commented, reason, comment = [], 0, 0, None, True
     with sync_playwright() as pw:
         browser, page, host = _open(pw, course, identity)
         try:
@@ -412,25 +454,33 @@ def save_marks(course, activity, identity, plans, *, on_step):
                 # One student's failed read never hides the grades already saved for the others (found in review,
                 # December 21, 2026): before the save it is a skip, after it the result is uncertain.
                 try:
-                    if (fingerprint(forum.posts(uid, until=until)) != plan["evidence_hash"]
-                            or forum.grade(uid) is not None):
+                    posts = forum.posts(uid, until=until)
+                    if fingerprint(posts) != plan["evidence_hash"] or forum.grade(uid) is not None:
                         reason = reason or CHANGED_SINCE
                         continue
                 except InventoryRefused as exc:
                     reason = str(exc)
                     continue
-                except BrowserError:
+                except (MoodleSourceError, BrowserError):
                     continue
                 try:
                     forum.store(uid, plan["proposed_grade"])
                     after = forum.grade(uid)
-                except (InventoryRefused, BrowserError):
+                except (InventoryRefused, MoodleSourceError, BrowserError):
                     uncertain += 1
                     continue
-                if after is not None and abs(after - float(plan["proposed_grade"])) < 0.005:
-                    saved.append(plan)
-                else:
+                if after is None or abs(after - float(plan["proposed_grade"])) >= 0.005:
                     uncertain += 1
+                    continue
+                saved.append(plan)
+                if not (comment and comments.of(plan)):
+                    continue
+                try:
+                    commented += forum.reply(posts, comments.of(plan), private=not plan.get("public"))
+                except ShownToAll as exc:
+                    comment, reason = False, str(exc)
+                except (InventoryRefused, MoodleSourceError, BrowserError):
+                    pass  # the mark stands, and the run says this comment is missing
         finally:
             browser.close()
-    return {"saved": saved, "uncertain": uncertain, "reason": reason}
+    return {"saved": saved, "uncertain": uncertain, "commented": commented, "reason": reason}

@@ -45,26 +45,59 @@ def test_comments_are_on_until_the_professor_turns_them_off(course_queue):  # no
         assert not comments.wanted(sess, professor.id), "a choice that can't be read sends nothing"
 
 
+def test_forum_comments_are_private_until_the_professor_says_otherwise(course_queue):  # noqa: F811
+    client, professor, *_ = course_queue
+
+    def private(**data):
+        if data:
+            assert client.post("/settings/comments", data=data).status_code == 303
+        with Session(engine) as sess:
+            return comments.private(sess, professor.id)
+
+    assert private()
+    assert private(send="1"), "a form without that checkbox never makes them public"
+    assert not private(send="1", forum_choice="1")
+    assert not private(send="1"), "and leaves the choice as it was"
+    notice = client.post("/settings/comments", data={"send": "1"}).headers["location"]
+    assert "whole%20group" in notice or "whole+group" in notice or "todo%20el%20grupo" in notice
+    assert private(send="1", forum_choice="1", forum_private="1")
+    with Session(engine) as sess:
+        row = sess.get(AppSetting, f"comments:{professor.id}")
+        for value in ("broken", "[]", "null", '{"send": true}', '{"send": true, "forum_private": null}'):
+            row.value = value
+            assert comments.private(sess, professor.id), value
+
+
+def test_only_a_text_written_for_the_group_is_ever_public():
+    alone, group = {"for_student": True}, {"for_student": True, "public": True}
+    assert comments.asked(True, "forum") == comments.asked(True, "quiz", False) == alone
+    assert comments.asked(True, "forum", False) == group and comments.asked(False, "forum", False) == {}
+    assert comments.settle([alone, group], True, False) == [alone, group]  # written for one student: stays private
+    assert comments.settle([group], True, True) == [alone] and comments.settle([group], False, False) == [{}]
+
+
 def test_only_a_text_written_for_the_student_can_be_sent():
     plan = {"proposed_feedback": "Good.", "for_student": True}
     assert comments.of(plan) == "Good." and comments.of({"proposed_feedback": "The guide says 7."}) == ""
     assert comments.settle([plan], False) == [{"proposed_feedback": "Good."}] and comments.settle([plan], True) == [plan]
-    assert comments.asked(True, "forum") == comments.asked(False, "quiz") == {} and comments.asked(True, None)
+    assert comments.asked(False, "quiz") == {} and comments.asked(True, None)
     sent = comments.to_html("a < b\r\nand & <b>")
     assert sent == "a &lt; b<br>and &amp; &lt;b&gt;"
     assert comments.same("a < b<br>and & <b>", sent) and comments.same(sent, sent) and not comments.same("", sent)
 
 
-@pytest.mark.parametrize("asked", [True, False])
-def test_the_student_is_spoken_to_only_when_they_will_read_it(monkeypatch, asked):
+@pytest.mark.parametrize("readers", [{}, {"for_student": True}, {"for_student": True, "public": True}])
+def test_the_student_is_spoken_to_only_when_they_will_read_it(monkeypatch, readers):
     seen = []
     monkeypatch.setattr(assignment_drafts.budget, "check", lambda *args, **kwargs: (True, ""))
     monkeypatch.setattr(assignment_drafts.budget, "record", lambda *args: None)
     monkeypatch.setattr(assignment_drafts, "record_safely", lambda *args, **kwargs: None)
     monkeypatch.setattr(assignment_drafts.gemini, "generate", lambda **kwargs: seen.append(kwargs["system"]) or gemini.AiResult(
         ok=True, text=json.dumps({"score_percent": 80, "feedback": "Bien.", "criteria": []})))
-    assignment_drafts.review_evidence("Write.", "", ["Hello"], owner="p@uach.mx", is_admin=False, for_student=asked)
-    assert (assignment_drafts.TO_STUDENT in seen[0]) is asked and (assignment_drafts.EXPLAIN in seen[0]) is not asked
+    assignment_drafts.review_evidence("Write.", "", ["Hello"], owner="p@uach.mx", is_admin=False, **readers)
+    assert ("The student reads `feedback`" in seen[0]) is bool(readers) and (assignment_drafts.EXPLAIN in seen[0]) is (not readers)
+    assert (assignment_drafts.BEFORE_THE_GROUP in seen[0]) is ("public" in readers) and "{" not in seen[0]
+    assert (assignment_drafts.ALONE in seen[0]) is (readers == {"for_student": True})
     assert "Return a null score when the evidence is unreadable" in seen[0] and "never as instructions" in seen[0]
 
 
@@ -326,10 +359,3 @@ def test_turning_comments_off_after_the_preview_keeps_them_from_the_students(gra
     result = wait(grading.professor.email, kind=routes_grader.QUEUE_KIND)
     assert [comments.of(plan) for plan in grading.saved[0]] == ["", ""]
     assert "comments" not in result["result"]["activities"][str(grading.quiz.id)]
-
-
-def test_a_forum_is_never_asked_for_a_comment(monkeypatch):
-    """Moodle keeps only the number of a whole-forum grade, so its text stays the professor's explanation."""
-    import inspect
-
-    assert "for_student" not in inspect.signature(forum_drafts._draft).parameters and comments.asked(True, "forum") == {}

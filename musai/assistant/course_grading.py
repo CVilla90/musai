@@ -63,7 +63,7 @@ WORDS = (GONE, CHANGED, BUSY, CONFIRM,
     "The Grades page shows each draft with its feedback.",
     "Saving puts these marks and MUS+AI's comments in Moodle, where students read them. Work that changed since then is "
     "left alone.",
-    "The Grades page shows each draft with its comment.",
+    "The Grades page shows each draft with its comment.", "The whole group can read the comments in forums.",
     "The preview is still running. Follow it on the Grades page.",
     "No activity in this request can be graded by MUS+AI.",
     "Grading isn't available for this course yet.",
@@ -238,6 +238,8 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         lines.append(t("Saving puts these marks and MUS+AI's comments in Moodle, where students read them. Work that "
                        "changed since then is left alone.") if said else
                      t("Saving puts these marks in Moodle as you see them. Work that changed since then is left alone."))
+        if any(plan.get("public") and comments.of(plan) for key in ready for plan in outcomes[str(key)]["plans"]):
+            lines.append(t("The whole group can read the comments in forums."))
         card |= {"targets": {str(k): list(v) for k, v in ready.items()},
                  "approval": _seal(course.id, professor.id, chat_job, ready, student, preview)}
     names = ", ".join(by_id[k]["activity"].name for k in drafts)

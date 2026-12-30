@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlmodel import Session
 
+from musai.automation.moodle_direct import MoodleSourceError
 from musai.db import engine
 from musai.grading import assignment_drafts, automatic, forum_drafts, queue
 from musai.grading.activity_grader import InventoryRefused
@@ -21,7 +22,8 @@ POINTS = {"grade_forum[modgrade_type]": "point", "grade_forum[modgrade_point]": 
 def post(pid, author, text, *, discussion=1, parent=None, created=1000, files=0, deleted=False):
     return {"id": pid, "author": {"id": author, "fullname": f"Person {author}"}, "subject": f"Re: topic {discussion}",
             "message": f"<p>{text}</p>", "timecreated": created, "timemodified": created, "parentid": parent,
-            "attachments": [{}] * files, "isdeleted": deleted}
+            "attachments": [{}] * files, "isdeleted": deleted, "replysubject": f"Re: topic {discussion} &amp; more",
+            "capabilities": {"reply": True, "canreplyprivately": True}}
 
 
 def payload(*discussions):
@@ -127,6 +129,15 @@ class FakeForum:
     def posts(self, uid, *, until=None):
         return forum_drafts.user_posts(payload((self.posts_by.get(uid, []), [])), uid, until=until)
 
+    replies, reply_error = [], None
+
+    def reply(self, posts, text, *, private):
+        assert self.stored and self.stored[-1][0] in self.people, "the mark goes first"
+        type(self).replies.append((posts[0]["id"], text, private))
+        if self.reply_error:
+            raise self.reply_error
+        return True
+
     def grade(self, uid):
         self.reads[uid] = self.reads.get(uid, 0) + 1
         if (uid, self.reads[uid]) in self.broken_reads:
@@ -150,6 +161,7 @@ def fake_moodle(monkeypatch):
     FakeForum.posts_by = {"11": [post(21, 11, "Hello, I am Ana.")], "12": [post(22, 12, "Hi, I'm Luis.")]}
     FakeForum.grades, FakeForum.stored = {"12": 9.0}, []
     FakeForum.refuse_store = FakeForum.keep_old_grade = False
+    FakeForum.replies, FakeForum.reply_error = [], None
     FakeForum.broken_reads, FakeForum.unmatched = (), frozenset()
     monkeypatch.setattr(forum_drafts, "sync_playwright", playwright)
     monkeypatch.setattr(forum_drafts, "_open", lambda pw, course, identity: (SimpleNamespace(close=lambda: None), None, "virtual3.uach.mx"))
@@ -213,7 +225,122 @@ def _plans():
 def test_an_approved_grade_is_saved_and_read_back(fake_moodle):
     plans = _plans()
     result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
-    assert result == {"saved": plans, "uncertain": 0, "reason": None} and FakeForum.stored == [("11", 8.5)]
+    assert result == {"saved": plans, "uncertain": 0, "commented": 0, "reason": None}
+    assert FakeForum.stored == [("11", 8.5)] and FakeForum.replies == []  # its text explains the mark to the professor
+
+
+# ── The comment, as a reply to the student's post ────────────────────────────────────────────────
+
+def _commented(**readers):
+    return forum_drafts.draft(COURSE, ACTIVITY, None, owner="p", is_admin=False, student="", on_step=lambda _: None,
+                              for_save=True, for_student=True, **readers)["plans"]
+
+
+@pytest.mark.parametrize("readers", [{}, {"public": True}])
+def test_the_comment_is_a_reply_after_the_mark_private_unless_it_was_written_for_the_group(fake_moodle, monkeypatch, readers):
+    asked = []
+    review = assignment_drafts.review_evidence
+    monkeypatch.setattr(assignment_drafts, "review_evidence", lambda *a, **k: asked.append(k) or review(*a, **k))
+    plans = _commented(**readers)
+    assert plans[0]["for_student"] and plans[0].get("public", False) is asked[0].get("public", False) is bool(readers)
+    result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
+    assert result["commented"] == 1 and FakeForum.replies == [("21", "Clear introduction.", not readers)]
+    # The same run again finds the mark, so nobody is ever answered twice.
+    again = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
+    assert (again["saved"], again["commented"], len(FakeForum.replies)) == ([], 0, 1)
+
+
+def test_a_mark_moodle_did_not_confirm_gets_no_comment(fake_moodle):
+    plans = _commented()
+    FakeForum.keep_old_grade = True
+    result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
+    assert result["uncertain"] == 1 and result["commented"] == 0 and FakeForum.replies == []
+
+
+@pytest.mark.parametrize(("error", "tries", "reason"), [
+    (InventoryRefused("x"), 2, None), (MoodleSourceError("x"), 2, None),
+    (forum_drafts.ShownToAll(forum_drafts.SHOWN_TO_ALL), 1, forum_drafts.SHOWN_TO_ALL)])
+def test_a_failed_comment_never_costs_a_mark_and_an_exposed_one_stops_the_rest(fake_moodle, error, tries, reason):
+    FakeForum.grades = {}
+    plans = _commented()
+    FakeForum.reply_error = error
+    result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
+    assert result["saved"] == plans and len(plans) == 2 and result["commented"] == 0
+    assert len(FakeForum.replies) == tries and result["reason"] == reason
+
+
+def test_one_students_moodle_error_never_hides_the_marks_already_saved(fake_moodle, monkeypatch):
+    FakeForum.grades = {}
+    plans, store_mark = _plans(), FakeForum.store
+
+    def store_one(self, uid, grade):
+        if uid == "12":
+            raise MoodleSourceError("Moodle refused a course request.")
+        store_mark(self, uid, grade)
+
+    monkeypatch.setattr(FakeForum, "store", store_one)
+    result = forum_drafts.save_marks(COURSE, ACTIVITY, None, plans, on_step=lambda _: None)
+    assert [plan["moodle_user_id"] for plan in result["saved"]] == ["11"] and result["uncertain"] == 1
+
+
+class Service:
+    """Moodle 4.5's forum service: without the permission, a private reply is posted for everyone, with no error."""
+
+    def __init__(self, *, may=True, hides=False):
+        self.may, self.hides, self.posted, self.key = may, hides, [], "key"
+
+    def request(self, path, *, method, params, data):
+        assert (path, method, params["sesskey"]) == ("/lib/ajax/service.php", "POST", "key")
+        args, name = data[0]["args"], data[0]["methodname"]
+        if name == forum_drafts.REPLY:
+            options = {item["name"]: item["value"] for item in args["options"]}
+            assert set(args) == {"postid", "subject", "message", "messageformat", "options"} and args["messageformat"] == 1
+            assert options["discussionsubscribe"] == "0"  # the professor isn't subscribed to every thread
+            mine = {"id": 900, "message": args["message"], "isdeleted": False,
+                    "isprivatereply": options.get("private") == "1" and self.may}
+            self.posted.append({**args, "private": mine["isprivatereply"]})
+            self.shown = [] if self.hides else [mine]
+            answer = {"postid": 900, "post": mine, "warnings": []}
+        else:
+            assert name == forum_drafts.DISCUSSION and args == {"discussionid": 1}
+            answer = {"posts": [{"id": 21, "message": "Hello", "isprivatereply": False}, *self.shown]}
+        return SimpleNamespace(json=lambda: [{"error": False, "data": answer}])
+
+
+def _forum(service):
+    forum = object.__new__(forum_drafts.Forum)
+    forum.site = service
+    return forum
+
+
+def _read(*mine, parents=()):
+    return forum_drafts.user_posts(payload((list(mine), list(parents))), "11")
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_the_reply_goes_under_the_students_own_topic_and_is_read_back(private):
+    posts = _read(post(20, 11, "Nice!", parent=5, created=900), post(21, 11, "My topic", created=1000),
+                  parents=[post(5, 12, "Luis's topic")])
+    service = Service()
+    assert _forum(service).reply(posts, "Good <start>\nKeep going", private=private)
+    (sent,) = service.posted
+    assert sent["postid"] == 21 and sent["private"] is private and sent["subject"] == "Re: topic 1 & more"
+    assert sent["message"] == "<p>Good &lt;start&gt;<br>Keep going</p>"
+    assert _forum(Service()).reply(posts[:1], "Good", private=private)  # only answered a classmate: there, then
+    assert not _forum(Service(hides=True)).reply(posts, "Good", private=private)
+
+
+def test_without_moodles_permission_a_private_comment_is_not_posted_at_all():
+    mine = post(21, 11, "My topic")
+    denied = {**mine, "capabilities": {"reply": True, "canreplyprivately": False}}
+    service = Service(may=False)
+    assert not _forum(service).reply(_read(denied), "You wrote 'I goed'", private=True) and service.posted == []
+    assert not _forum(service).reply(_read({**mine, "capabilities": {}}), "x", private=True) and service.posted == []
+    closed = {**mine, "capabilities": {"reply": False, "canreplyprivately": True}}
+    assert not _forum(service).reply(_read(closed), "x", private=False) and service.posted == []
+    # Taken away between the check and the post: the run stops there and says so.
+    with pytest.raises(forum_drafts.ShownToAll):
+        _forum(service).reply(_read(mine), "You wrote 'I goed'", private=True)
 
 
 @pytest.mark.parametrize("change", ["edited", "graded", "refused", "not_kept"])
@@ -282,6 +409,7 @@ def test_a_forum_graded_in_moodle_never_stops_a_scheduled_period(monkeypatch):
 
     monkeypatch.setattr(forum_drafts, "draft", refuse)
     monkeypatch.setattr(automatic.comments, "wanted", lambda *args: True)
+    monkeypatch.setattr(automatic.comments, "private", lambda *args: True)
     activity = SimpleNamespace(id=5, moodle_modname="forum")
     professor = SimpleNamespace(id=1, email="p@uach.mx", is_admin=False)
 

@@ -114,7 +114,8 @@ def _render_queue(request, professor, course, records, *, filters=None, selectio
 def _review(professor, job=None) -> dict:
     """For the page: whether comments go to students, and what saving this preview's drafts needs (`drafts_seal`)."""
     with Session(engine) as sess:
-        context = {"comments_on": comments.wanted(sess, professor.id), "comment_limit": comments.LIMIT}
+        context = {"comments_on": comments.wanted(sess, professor.id), "comment_limit": comments.LIMIT,
+                   "forum_comments_private": comments.private(sess, professor.id)}
     return context | ({"drafts_seal": grading_drafts.seal(job, settings.session_secret)} if job and grading_drafts.ready(job) else {})
 
 
@@ -281,7 +282,7 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
     identity = identity or credentials.resolve_for_professor(professor)
     with Session(engine) as sess:
         in_recovery = protected_activity_ids(sess, course.id)
-        send = comments.wanted(sess, professor.id)
+        send, forum_private = comments.wanted(sess, professor.id), comments.private(sess, professor.id)
     for activity in activities:
         if activity.id in in_recovery:
             results[str(activity.id)] = {"state": "unavailable", "reason": automatic.IN_RECOVERY}
@@ -289,7 +290,7 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
         try:
             draft = automatic.drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email,
                                  is_admin=professor.is_admin, student=student, on_step=on_step, for_save=True,
-                                 **comments.asked(send, activity.moodle_modname))
+                                 **comments.asked(send, activity.moodle_modname, forum_private))
         except activity_grader.InventoryRefused as exc:
             results[str(activity.id)] = {"state": "unavailable", "reason": str(exc)}
         except (BrowserError, RuntimeError):

@@ -61,7 +61,7 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
         jobs.update(job_id, step=message)
 
     with Session(engine) as sess:
-        send = comments.wanted(sess, professor.id)
+        send, forum_private = comments.wanted(sess, professor.id), comments.private(sess, professor.id)
 
     targets = {}
     notes = defaultdict(list)
@@ -78,7 +78,7 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
             draft = approved.get(activity.id, {"plans": [], "unavailable": [], "state": "unavailable"}) \
                 if approved is not None else drafter(activity.moodle_modname).draft(
                     course, activity, identity, owner=professor.email, is_admin=professor.is_admin, student=student,
-                    on_step=step, for_save=True, **comments.asked(send, activity.moodle_modname),
+                    on_step=step, for_save=True, **comments.asked(send, activity.moodle_modname, forum_private),
                     **((draft_options or {}).get(activity.id, {})))
         except forum_drafts.GradedInMoodle as exc:
             # On its own schedule, a forum the professor grades in Moodle is read like any other mark given there,
@@ -94,7 +94,7 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
         except (BrowserError, RuntimeError):
             results[key] = {"state": "unavailable"}
             continue
-        plans, unavailable = comments.settle(draft["plans"], send), draft["unavailable"]
+        plans, unavailable = comments.settle(draft["plans"], send, forum_private), draft["unavailable"]
         if not plans:
             results[key] = {"state": "unavailable" if unavailable else draft.get("state", "no_pending"),
                             "unavailable": unavailable}
@@ -142,7 +142,8 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
             audit_log(sess, "moodle_auto_grade_verified", actor=professor.email,
                       target=f"course:{course.id} activity:{activity.id}", env=course.moodle_env,
                       dry_run=False, detail={"job_id": job_id, "saved": len(saved), "uncertain": written["uncertain"],
-                                             "comments": written.get("commented", 0)})
+                                             "comments": written.get("commented", 0),
+                                             "public": any(plan.get("public") for plan in saved)})
             sess.commit()
         jobs.update(job_id, result={"activities": results})
 

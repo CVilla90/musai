@@ -209,7 +209,7 @@ def test_the_chat_schedules_one_period_with_sega_after_a_second_confirmation(my_
     assert "- **Scheduled grading**: off → Partial 2" in text and "- **Then saved to SEGA**: no → yes" in text
     assert "MUS+AI would grade on its own:" in text and re.search(r"- Partial 2: on \w{3} \d+ \w{3} 2096", text) and "then saved to SEGA" in text
     assert "Partial 1:" not in text and "never confirmed" in text
-    assert "students also get MUS+AI's comment, and you won't see it first" in text
+    assert "students also get MUS+AI's comment, and you won't see it first" in text and "whole group" not in text
     assert dates["grading"] == ["PARCIAL 2"] and dates["sega_schedule"] and dates["approval"]
     assert "scheduled grading Partial 2 then SEGA" in result["proposal"]["memo"]
 

@@ -6,9 +6,12 @@ grading too: "if the professor leaves that checked is because they want automati
 A draft carries `for_student` when its text was written for the student. Without it, the text explains the mark to
 the professor and never leaves MUS+AI, whatever the checkbox says later.
 
-A mark never waits for its comment: when Moodle has no place for the comment, or doesn't show it afterwards, the mark
-is saved all the same and the run says how many comments are missing. Forums have no place for one (Moodle 4.5 keeps
-only the number of a whole-forum grade).
+A mark never waits for its comment: when Moodle doesn't show the comment afterwards, the mark is saved all the same
+and the run says how many comments are missing.
+
+In a forum the comment is a reply to the student's post, because Moodle keeps only the number of a whole-forum grade.
+It is private (that student and the course's teachers) until the professor chooses otherwise in Settings. A draft
+carries `public` when its text was written for the whole group; only those are ever posted for everyone.
 """
 
 import html
@@ -36,22 +39,36 @@ def wanted(sess: Session, professor_id: int) -> bool:
         return False  # a choice that can't be read never sends anything to students
 
 
-def save(sess: Session, professor_id: int, send: bool, *, actor: str) -> None:
-    """Keep the choice. The caller commits."""
+def private(sess: Session, professor_id: int) -> bool:
+    """Whether a forum comment is a private reply. Only a clear "no" makes it public."""
+    row = sess.get(AppSetting, _key(professor_id))
+    try:
+        return json.loads(row.value).get("forum_private") is not False if row else True
+    except (ValueError, TypeError, AttributeError):
+        return True
+
+
+def save(sess: Session, professor_id: int, send: bool, *, actor: str, forum_private: bool | None = None) -> None:
+    """Keep the choices; `forum_private` None leaves that one as it is. The caller commits."""
+    keep = private(sess, professor_id) if forum_private is None else bool(forum_private)
     row = sess.get(AppSetting, _key(professor_id)) or AppSetting(key=_key(professor_id))
-    row.value = json.dumps({"send": bool(send)})
+    row.value = json.dumps({"send": bool(send), "forum_private": keep})
     row.updated_by, row.updated_at = actor, datetime.utcnow()
     sess.add(row)
 
 
-def asked(send: bool, modname: str | None) -> dict:
-    """What a drafter is told, for an activity where Moodle has a place for the comment."""
-    return {"for_student": True} if send and modname != "forum" else {}
+def asked(send: bool, modname: str | None, forum_private: bool = True) -> dict:
+    """What a drafter is told about who reads its text."""
+    if not send:
+        return {}
+    return {"for_student": True} | ({"public": True} if modname == "forum" and not forum_private else {})
 
 
-def settle(plans: list[dict], send: bool) -> list[dict]:
-    """The checkbox as it is when the marks are saved: off stops the comments of a preview made while it was on."""
-    return plans if send else [{key: value for key, value in plan.items() if key != "for_student"} for plan in plans]
+def settle(plans: list[dict], send: bool, forum_private: bool = True) -> list[dict]:
+    """The checkboxes as they are when the marks are saved. They only ever narrow who reads a preview's comments: a
+    text written for one student stays private even if the professor has since made forum comments public."""
+    drop = ({"public"} if forum_private else set()) if send else {"for_student", "public"}
+    return [{key: value for key, value in plan.items() if key not in drop} for plan in plans]
 
 
 def of(plan: dict) -> str:

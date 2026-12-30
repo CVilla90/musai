@@ -88,7 +88,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
         # 🔴 Scoped to `prof.email`, not to a shared constant. The whole point of the Usage tab
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
         shown = workspace_tabs.shown(sess, prof.id) if tab == "tabs" else ()
-        comments_on = comments.wanted(sess, prof.id)
+        comments_on, forum_private = comments.wanted(sess, prof.id), comments.private(sess, prof.id)
         spend = metering.credit(sess, prof.email) if tab == "usage" else None
         mine = _my_courses(sess, prof) if tab == "courses" else None
     computer = None
@@ -126,6 +126,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "course_tabs": workspace_tabs.OPTIONAL,
             "shown": shown,
             "comments_on": comments_on,
+            "forum_comments_private": forum_private,
             "spend": spend,
             "mine": mine,
             "computer": computer,
@@ -157,15 +158,21 @@ def save_tabs(request: Request, shown: list[str] = Form([])):
 
 
 @router.post("/settings/comments")
-def save_comments(request: Request, send: bool = Form(False), tab: str = Form("tabs", max_length=20)):
-    """Whether MUS+AI's comments go to the students with their marks. `tab` is where the checkbox lives."""
+def save_comments(request: Request, send: bool = Form(False), forum_private: bool = Form(False),
+                  forum_choice: bool = Form(False), tab: str = Form("tabs", max_length=20)):
+    """Whether MUS+AI's comments go to the students with their marks, and whether the ones in forums are private.
+    `tab` is where the checkboxes live. An unchecked box isn't sent, so `forum_choice` says the form had that one: a
+    form without it never makes forum comments public."""
     with Session(engine) as sess:
         professor = current_professor(request, sess)
-        comments.save(sess, professor.id, send, actor=professor.email)
+        comments.save(sess, professor.id, send, actor=professor.email,
+                      forum_private=forum_private if forum_choice else None)
         sess.commit()
+        public = not comments.private(sess, professor.id)
     language = current_language(request)
-    notice = (i18n.translate("Students will get a comment with their mark.", language) if send else
-              i18n.translate("Students will get only their mark.", language))
+    notice = (i18n.translate("Students will get only their mark.", language) if not send else
+              i18n.translate("Students will get a comment with their mark.", language) if not public else
+              i18n.translate("Students will get a comment with their mark. In forums, the whole group can read it.", language))
     return RedirectResponse(f"/settings?tab={tab if tab in TABS else TABS[0]}&notice={_q(notice)}", status_code=303)
 
 

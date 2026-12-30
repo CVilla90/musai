@@ -61,6 +61,9 @@ WORDS = (GONE, CHANGED, BUSY, CONFIRM,
     "Only for {student}.",
     "Saving puts these marks in Moodle as you see them. Work that changed since then is left alone.",
     "The Grades page shows each draft with its feedback.",
+    "Saving puts these marks and MUS+AI's comments in Moodle, where students read them. Work that changed since then is "
+    "left alone.",
+    "The Grades page shows each draft with its comment.",
     "The preview is still running. Follow it on the Grades page.",
     "No activity in this request can be graded by MUS+AI.",
     "Grading isn't available for this course yet.",
@@ -135,7 +138,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     from musai import access, i18n, metering
     from musai.ai import budget as bud
     from musai.assistant import agent
-    from musai.grading import queue, status
+    from musai.grading import comments, queue, status
     from musai.web import routes_grader
 
     def t(text, **values):
@@ -228,9 +231,13 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
         lines.extend(_lines(by_id[activity_id]["activity"].name, outcome, t))
         if outcome.get("state") == "drafted" and outcome.get("plans"):
             ready[activity_id] = target
-    lines += ["", t("The Grades page shows each draft with its feedback.")]
+    said = any(comments.of(plan) for key in ready for plan in outcomes[str(key)]["plans"])
+    lines += ["", t("The Grades page shows each draft with its comment.") if said else
+              t("The Grades page shows each draft with its feedback.")]
     if ready:
-        lines.append(t("Saving puts these marks in Moodle as you see them. Work that changed since then is left alone."))
+        lines.append(t("Saving puts these marks and MUS+AI's comments in Moodle, where students read them. Work that "
+                       "changed since then is left alone.") if said else
+                     t("Saving puts these marks in Moodle as you see them. Work that changed since then is left alone."))
         card |= {"targets": {str(k): list(v) for k, v in ready.items()},
                  "approval": _seal(course.id, professor.id, chat_job, ready, student, preview)}
     names = ", ".join(by_id[k]["activity"].name for k in drafts)

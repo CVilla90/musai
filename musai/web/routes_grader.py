@@ -17,7 +17,7 @@ from musai.automation import credentials
 from musai.config import settings
 from musai.coursedates import store as dates_store
 from musai.db import engine
-from musai.grading import activity_grader, activity_writer, automatic, methods, queue, status
+from musai.grading import activity_grader, activity_writer, automatic, comments, drafts as grading_drafts, methods, queue, status
 from musai.grading.ingest import protected_activity_ids
 from musai.models import Activity, Course, Professor
 from musai.moodle_spaces import course_host
@@ -107,7 +107,15 @@ def _render_queue(request, professor, course, records, *, filters=None, selectio
         **activity_views.context(professor, course, "grader", records, filters),
         "csrf": _queue_csrf(professor, course), "moodle_host": course_host(course),
         "run_records": {str(row["activity"].id): row for row in records},
+        **_review(professor, None if status_job else job),
     }, headers=_PRIVATE)
+
+
+def _review(professor, job=None) -> dict:
+    """For the page: whether comments go to students, and what saving this preview's drafts needs (`drafts_seal`)."""
+    with Session(engine) as sess:
+        context = {"comments_on": comments.wanted(sess, professor.id), "comment_limit": comments.LIMIT}
+    return context | ({"drafts_seal": grading_drafts.seal(job, settings.session_secret)} if job and grading_drafts.ready(job) else {})
 
 
 def _status_progress(request, course, *, job=None, notice=""):
@@ -230,7 +238,8 @@ def _start_queue(professor, course, targets, student, *, apply, origin="grades",
     rows when it starts. Shared by the Grades page and the Course Assistant (task 23 step 4).
     `approved` holds the previewed marks to save as they are (`approved_marks`)."""
     params = {"target": course.id, "activities": list(targets), "one_student": bool(student),
-              "mode": grading_mode(targets, apply=apply), "origin": origin}
+              "mode": grading_mode(targets, apply=apply), "origin": origin,
+              "targets": {str(activity_id): list(target) for activity_id, target in targets.items()}}
     if apply:
         params["live_grading"] = True
     scope = (course_host(course), course.moodle_course_id)
@@ -243,7 +252,8 @@ def _start_queue(professor, course, targets, student, *, apply, origin="grades",
 def approved_marks(professor, course, targets, preview: int) -> dict | None:
     """The marks a chat preview drafted, ready to save as shown. None when they are gone or incomplete."""
     job = jobs.get(preview, owner=professor.email) if preview else None
-    if not job or job["kind"] != QUEUE_KIND or job["status"] != "done" or job["params"].get("target") != course.id:
+    if (not job or job["kind"] != QUEUE_KIND or job["status"] != "done" or job["params"].get("target") != course.id
+            or job["result"].get("applied")):
         return None
     outcomes = (job.get("result") or {}).get("activities") or {}
     marks = {activity_id: outcomes.get(str(activity_id)) or {} for activity_id in targets}
@@ -252,7 +262,7 @@ def approved_marks(professor, course, targets, preview: int) -> dict | None:
     return {key: {"plans": mark["plans"], "unavailable": mark.get("unavailable") or []} for key, mark in marks.items()}
 
 
-def start_from_chat(professor, course, targets, student, *, apply, approved=None):
+def start_from_chat(professor, course, targets, student, *, apply, approved=None, origin="assistant"):
     """A grading run asked in the chat (task 23 step 4): the Grades page's own preview, or its live
     run after the card's second confirmation. None when a grading run or check is already running."""
     with _queue_lock:
@@ -260,7 +270,7 @@ def start_from_chat(professor, course, targets, student, *, apply, approved=None
                 or jobs.running_for(professor.email, QUEUE_KIND, target=course.id)
                 or (apply and jobs.course_busy(course.id))):
             return None
-        return _start_queue(professor, course, targets, student, apply=apply, origin="assistant", approved=approved)
+        return _start_queue(professor, course, targets, student, apply=apply, origin=origin, approved=approved)
 
 
 def preview_drafts(professor, course, activities, student, on_step, identity=None):
@@ -271,13 +281,15 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
     identity = identity or credentials.resolve_for_professor(professor)
     with Session(engine) as sess:
         in_recovery = protected_activity_ids(sess, course.id)
+        send = comments.wanted(sess, professor.id)
     for activity in activities:
         if activity.id in in_recovery:
             results[str(activity.id)] = {"state": "unavailable", "reason": automatic.IN_RECOVERY}
             continue
         try:
             draft = automatic.drafter(activity.moodle_modname).draft(course, activity, identity, owner=professor.email,
-                                 is_admin=professor.is_admin, student=student, on_step=on_step, for_save=True)
+                                 is_admin=professor.is_admin, student=student, on_step=on_step, for_save=True,
+                                 **comments.asked(send, activity.moodle_modname))
         except activity_grader.InventoryRefused as exc:
             results[str(activity.id)] = {"state": "unavailable", "reason": str(exc)}
         except (BrowserError, RuntimeError):
@@ -378,8 +390,73 @@ def queue_status(request: Request, course_id: int, job_id: int):
     headers = {**_PRIVATE, "HX-Refresh": "true"} if job["params"].get("live_grading") and job["status"] == "done" else _PRIVATE
     return templates.TemplateResponse(request=request, name="grader_run.html", context={
         "course": course, "job": job, "run_records": records, "grading_status_labels": status.STATE_LABELS,
-        "csrf": _queue_csrf(professor, course), "moodle_host": course_host(course),
+        "csrf": _queue_csrf(professor, course), "moodle_host": course_host(course), **_review(professor, job),
     }, headers=headers)
+
+
+def _open_preview(request, sess, course_id, job_id, csrf):
+    professor, course = owned_course(request, sess, course_id)
+    if not hmac.compare_digest(csrf.encode(), _queue_csrf(professor, course).encode()):
+        raise HTTPException(403, "Reload Grades and try again.")
+    job = _queue_job(professor, course_id, job_id)
+    if job["kind"] != QUEUE_KIND or not grading_drafts.ready(job):
+        raise HTTPException(409, i18n.translate(grading_drafts.GONE, current(request)))
+    return professor, course, job
+
+
+@router.post("/courses/{course_id}/grader/runs/{job_id}/draft")
+def edit_draft(request: Request, course_id: int, job_id: int, csrf: str = Form(""), activity_id: int = Form(0),
+               draft: int = Form(-1), mark: str | None = Form(None, max_length=20),
+               comment: str | None = Form(None, max_length=20_000)):
+    """Change one draft of a preview: its mark, its comment to the student, or both. Nothing goes to Moodle.
+
+    A field that isn't sent stays as it is; an empty comment sends only the mark."""
+    with _queue_lock, Session(engine, expire_on_commit=False) as sess:
+        professor, course, job = _open_preview(request, sess, course_id, job_id, csrf)
+        activities = job["result"]["activities"]
+        plans = (activities.get(str(activity_id)) or {}).get("plans") or []
+        if not 0 <= draft < len(plans):
+            raise HTTPException(404, "No such draft.")
+        try:
+            plans[draft] = grading_drafts.change(plans[draft], mark=mark, comment=comment)
+        except grading_drafts.Refused as exc:
+            raise HTTPException(422, i18n.translate(exc.text, current(request), **exc.values)) from None
+        jobs.update(job_id, result={"activities": activities})
+    if request.headers.get("HX-Request") == "true":
+        return queue_status(request, course_id, job_id)
+    return RedirectResponse(f"/courses/{course_id}/grader?job_id={job_id}#grading-results", status_code=303, headers=_PRIVATE)
+
+
+@router.post("/courses/{course_id}/grader/runs/{job_id}/save")
+def save_drafts(request: Request, course_id: int, job_id: int, csrf: str = Form(""), seal: str = Form("", max_length=64),
+                confirm_grading: str = Form("", max_length=64)):
+    """Save a preview's drafts in Moodle, as the page showed them. Each writer reads the work again first and leaves
+    alone what changed or was graded since."""
+    def refuse(text):
+        return HTTPException(409, i18n.translate(text, current(request)))
+
+    with Session(engine, expire_on_commit=False) as sess:
+        professor, course, job = _open_preview(request, sess, course_id, job_id, csrf)
+        if confirm_grading != "save":
+            raise refuse(grading_drafts.CONFIRM)
+        if not hmac.compare_digest(seal.encode(), grading_drafts.seal(job, settings.session_secret).encode()):
+            raise refuse(grading_drafts.STALE)
+        results = job["result"]["activities"]
+        targets = {int(key): tuple(target) for key, target in job["params"]["targets"].items()
+                   if (results.get(key) or {}).get("plans")}
+        rows = {row["activity"].id: row for row in queue.rows(sess, course.id)}
+        if any(key not in rows or target != (rows[key]["action"], rows[key]["activity"].moodle_cmid,
+                                             rows[key]["activity"].moodle_modname) for key, target in targets.items()):
+            raise refuse(grading_drafts.CHANGED)
+    approved = approved_marks(professor, course, targets, job_id)
+    if approved is None:
+        raise refuse(grading_drafts.GONE)
+    run = start_from_chat(professor, course, targets, "one student" if job["params"].get("one_student") else "",
+                          apply=True, approved=approved, origin="grades")
+    if run is None:
+        raise HTTPException(409, i18n.translate("A grading check is already running for this course.", current(request)))
+    jobs.update(job_id, result={"applied": run})
+    return RedirectResponse(f"/courses/{course_id}/grader?job_id={run}", status_code=303, headers=_PRIVATE)
 
 
 @router.get("/courses/{course_id}/activities/{activity_id}/grader",

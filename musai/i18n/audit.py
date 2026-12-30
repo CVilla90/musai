@@ -222,6 +222,8 @@ def python_strings() -> set[str]:
     from musai.grading import forum_drafts
     from musai.automation import sega as _sega
     out |= set(_sega.SPECIAL_WORDS)  # why a special exam can't go to SEGA yet, on the chat's SEGA card
+    from musai.grading import drafts as grading_drafts
+    out |= set(grading_drafts.WORDS)  # why a preview's drafts can't be changed or saved
     from musai.grading.automatic import IN_RECOVERY
     out |= {IN_RECOVERY}
     from musai.grading import recordings, student_work, videos

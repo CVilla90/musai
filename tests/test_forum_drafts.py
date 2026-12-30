@@ -281,8 +281,9 @@ def test_a_forum_graded_in_moodle_never_stops_a_scheduled_period(monkeypatch):
         raise forum_drafts.GradedInMoodle(forum_drafts.NOT_POINTS)
 
     monkeypatch.setattr(forum_drafts, "draft", refuse)
+    monkeypatch.setattr(automatic.comments, "wanted", lambda *args: True)
     activity = SimpleNamespace(id=5, moodle_modname="forum")
-    professor = SimpleNamespace(email="p@uach.mx", is_admin=False)
+    professor = SimpleNamespace(id=1, email="p@uach.mx", is_admin=False)
 
     def run(options):
         return automatic.run(None, 0, professor, COURSE, [{"activity": activity, "action": "draft"}],

@@ -11,7 +11,7 @@ from sqlmodel import Session
 from musai.ai import budget, gemini, refusals
 from musai.coursebuild import syllabus
 from musai.db import engine
-from musai.grading import activity_submission, activity_submission_writer, recordings, student_work, videos
+from musai.grading import activity_submission, activity_submission_writer, comments, recordings, student_work, videos
 from musai.metering import record_safely
 
 PROFILE = gemini.Profile("assignment_draft", max_remote_calls=1, max_output_tokens=900,
@@ -56,6 +56,18 @@ WATCHED = (" The student handed in a video: it is their work too, so everything 
            "return a null score.")
 
 
+#: Who reads `feedback`. The professor, to check the mark, or the student, in Moodle.
+EXPLAIN = "Award 0–100 percent and explain the mark. "
+TO_STUDENT = ("Award 0–100 percent. The student reads `feedback` in Moodle as their teacher's comment. Write it in the "
+              "language the assignment's directions are written in: English directions get an English comment, Spanish "
+              "directions get one in the Spanish of Mexico (tú, 'escribiste' and not 'has escrito'). Speak to the student "
+              "directly, in two to five plain sentences without headings, lists or symbols: what they did well, then what "
+              "to improve and how. When they made mistakes, show one or two in their own words with the correct form. Say "
+              "only what this work shows. Leave out the score, any percentage, the instructor's guide and how the work "
+              "was graded, and don't give the full solution. With a null score, `feedback` is for the instructor "
+              "instead: say why it can't be graded. ")
+
+
 def spoken(files) -> bool:
     """Whether there is a voice to listen to: a recording, or a video."""
     return any(item["content_type"] in recordings.TYPES or item["content_type"] == videos.TYPE for item in files)
@@ -98,8 +110,9 @@ def evidence(files):
     return parts
 
 
-def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=False):
-    """The draft for one student's work. `spoken` when it includes their voice: the draft then says what was heard."""
+def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=False, for_student=False):
+    """The draft for one student's work. `spoken` when it includes their voice: the draft then says what was heard.
+    `for_student` when the student will read its text."""
     watched = any(getattr(part, "file_data", None) for part in evidence)
     with Session(engine) as sess:
         allowed, _ = budget.check(sess, owner, is_admin=is_admin)
@@ -115,10 +128,11 @@ def review_evidence(instructions, guide, evidence, *, owner, is_admin, spoken=Fa
                 "If they do not give explicit criteria, infer them from the assignment directions. "
                 "When no criteria can be inferred, use accuracy, completeness, and relevance to the task "
                 "as a default. Do not invent assignment requirements. State the criteria in your output. "
-                "Award 0–100 percent and explain the mark. Return a null score when the evidence "
+                + (TO_STUDENT if for_student else EXPLAIN) + "Return a null score when the evidence "
                 "is unreadable or insufficient to assess the work. Leave instructor_note null unless there is a "
                 "specific grading ambiguity or exceptional concern the instructor should inspect. "
-                "Do not include names, identifiers, or quotations from the work in that note or feedback."
+                + ("Do not include names or identifiers in that note or feedback." if for_student else
+                   "Do not include names, identifiers, or quotations from the work in that note or feedback.")
                 + (SPOKEN if spoken else "") + (WATCHED if watched else "")),
         contents=[context, *evidence], profile=VIDEO if watched else PROFILE, response_schema=SpokenReview if spoken else Review,
     )
@@ -146,7 +160,7 @@ def heard(review, files) -> dict:
 
 
 def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
-          submission_interval=None, allowed_matriculas=None):
+          submission_interval=None, allowed_matriculas=None, for_student=False):
     from musai.coursedates.late_windows import apply_score
 
     with tempfile.TemporaryDirectory(prefix="musai-assignment-drafts-") as destination:
@@ -172,7 +186,7 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                 files, = videos.handed_in([item["artifacts"]], f"{activity.name}\n{item['description']}\n{guide}", sum(
                     student_work.count(part["text"]) for part in item["artifacts"] if part["content_type"] == "text/plain"))
                 review = review_evidence(item["description"], guide, evidence(files), owner=owner, is_admin=is_admin,
-                                         spoken=spoken(files))
+                                         spoken=spoken(files), **({"for_student": True} if for_student else {}))
                 if review.score_percent is None:
                     unavailable.append({"name": item["full_name"], "reason": review.feedback})
                     continue
@@ -180,10 +194,11 @@ def draft(course, activity, identity, *, owner, is_admin, student, on_step, for_
                 plan = activity_submission_writer.build_submission_plan(
                     item, maximum_points=maximum,
                     grade=round(score_percent * maximum / 100, 2),
-                    feedback=review.feedback, criteria=[{"label": rule} for rule in review.criteria],
+                    feedback=comments.late(review.feedback) if for_student and late_note else review.feedback,
+                    criteria=[{"label": rule} for rule in review.criteria],
                 )
                 plan.pop("email", None)
-                plan |= {"whole_work": True, **heard(review, files)}
+                plan |= {"whole_work": True, **heard(review, files), **({"for_student": True} if for_student else {})}
                 if for_save:
                     note = "\n".join(part for part in (late_note, review.instructor_note) if part)
                     plan.update(matricula=matricula, instructor_note=note or None)

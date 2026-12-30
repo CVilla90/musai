@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.grading import comments
 from musai.grading.activity_grader import InventoryRefused
 from musai.grading.activity_submission import open_mapped_course
 from musai.grading.quiz_drafts import report_groups, response_fingerprint, response_page
@@ -65,6 +66,33 @@ def prepare_form(page, host, activity, slot, question, plans):
     return save
 
 
+def add_comments(page, slot, plans):
+    """Put each student's comment in the form `prepare_form` left ready. Returns the attempts that carry one.
+
+    Moodle shows the comment in a text editor, which writes its own content over the box when the form is sent. So the
+    box gives its name to a hidden field with our text, and whatever the editor does stays behind. A comment that is
+    already there is the professor's: it stays."""
+    words = {plan["usage_id"]: comments.to_html(comments.of(plan)) for plan in plans if comments.of(plan)}
+    if not words:
+        return set()
+    return set(page.locator("#manualgradingform").evaluate(r"""(form, {slot, words}) =>
+      Object.entries(words).filter(([id, text]) => {
+        const name = 'q' + id + ':' + slot + '_-comment';
+        const box = form.elements.namedItem(name);
+        const format = form.elements.namedItem(name + 'format');
+        if (!(box instanceof HTMLTextAreaElement) || box.disabled || box.value.trim() || !format || format.disabled) return false;
+        if (format instanceof HTMLSelectElement) format.value = '1';
+        if (format.value !== '1') return false;
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = name;
+        field.value = text;
+        box.removeAttribute('name');
+        form.append(field);
+        return true;
+      }).map(([id]) => id)""", {"slot": slot, "words": words}))
+
+
 def _applicable(answer, plan):
     return (answer["simple"] and not answer["grade"] and answer.get("sequence") == plan["sequence"]
             and response_fingerprint(answer) == plan["evidence_hash"])
@@ -84,6 +112,7 @@ def save_marks(course, activity, identity, plans, *, on_step):
     ensure_subprocess_capable_loop()
     attempted = set()
     verified = set()
+    commented = set()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
@@ -101,6 +130,7 @@ def save_marks(course, activity, identity, plans, *, on_step):
                         if not batch:
                             continue
                         save = prepare_form(page, host, activity, slot, question, batch)
+                        add_comments(page, slot, batch)
                         on_step(f"Saving Moodle quiz marks for question {slot}…")
                         attempted.update((slot, plan["usage_id"]) for plan in batch)
                         try:
@@ -127,10 +157,13 @@ def save_marks(course, activity, identity, plans, *, on_step):
                                 if (uid in remaining and response_fingerprint(row) == wanted[uid]["evidence_hash"]
                                         and _mark(row["grade"]) == _mark(wanted[uid]["proposed_grade"])):
                                     verified.add((slot, uid))
+                                    words = comments.of(wanted[uid])
+                                    if words and comments.same(row.get("comment"), comments.to_html(words)):
+                                        commented.add((slot, uid))
                                     remaining.remove(uid)
                 except (InventoryRefused, BrowserError):
                     pass
         finally:
             browser.close()
     return {"saved": [plan for plan in plans if (plan["slot"], plan["usage_id"]) in verified],
-            "uncertain": len(attempted - verified)}
+            "uncertain": len(attempted - verified), "commented": len(commented)}

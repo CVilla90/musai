@@ -31,6 +31,7 @@ from musai import i18n, jobs, metering, my_courses, paths, professors as prof_st
 from musai.automation._log import safe_summary
 from musai.config import settings
 from musai.db import engine
+from musai.grading import comments
 from musai.models import Course, ProfessorCredential, ProfessorMoodleSources, Semester
 from musai.moodle_spaces import (CAPACITACION, PORTAL, capacitacion_access, course_host, development_access, source_host,
                                  source_preferences)
@@ -87,6 +88,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
         # 🔴 Scoped to `prof.email`, not to a shared constant. The whole point of the Usage tab
         # is that a professor sees THEIR spend; an unscoped rollup would show them the faculty's.
         shown = workspace_tabs.shown(sess, prof.id) if tab == "tabs" else ()
+        comments_on = comments.wanted(sess, prof.id)
         spend = metering.credit(sess, prof.email) if tab == "usage" else None
         mine = _my_courses(sess, prof) if tab == "courses" else None
     computer = None
@@ -123,6 +125,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
             "tabs": TABS,
             "course_tabs": workspace_tabs.OPTIONAL,
             "shown": shown,
+            "comments_on": comments_on,
             "spend": spend,
             "mine": mine,
             "computer": computer,
@@ -151,6 +154,19 @@ def save_tabs(request: Request, shown: list[str] = Form([])):
         sess.commit()
     notice = i18n.translate("Tabs saved.", current_language(request))
     return RedirectResponse(f"/settings?tab=tabs&notice={_q(notice)}", status_code=303)
+
+
+@router.post("/settings/comments")
+def save_comments(request: Request, send: bool = Form(False), tab: str = Form("tabs", max_length=20)):
+    """Whether MUS+AI's comments go to the students with their marks. `tab` is where the checkbox lives."""
+    with Session(engine) as sess:
+        professor = current_professor(request, sess)
+        comments.save(sess, professor.id, send, actor=professor.email)
+        sess.commit()
+    language = current_language(request)
+    notice = (i18n.translate("Students will get a comment with their mark.", language) if send else
+              i18n.translate("Students will get only their mark.", language))
+    return RedirectResponse(f"/settings?tab={tab if tab in TABS else TABS[0]}&notice={_q(notice)}", status_code=303)
 
 
 @router.post("/settings/moodle")

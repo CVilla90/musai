@@ -683,6 +683,8 @@ WORDS = (GONE, CHANGED, BUSY, STALE, REPLACED, CANCELLED, SEGA_UNCONFIRMED, LAST
     "Scheduled work is off in MUS+AI, so nothing can be scheduled. The owner can turn it on in Settings.",
     "when it closes", "on {time}", "- **{activity}**, graded on its own: {before} → {after}", "- {activity}: on {time}",
     "An activity graded on its own stays in Moodle and MUS+AI: SEGA takes grades only for a whole period.",
+    "In homework and quiz essays, students also get MUS+AI's comment, and you won't see it first. You can turn comments "
+    "off in Settings.",
     "{activities} already closed. Say when to grade it on its own.",
     "The new dates would close {activities} after the time set to grade it on its own, so it would never be "
     "graded. Say a later time to grade it, or to grade it when it closes.",
@@ -893,7 +895,8 @@ def card_notes(writable: Optional[int], lang: str, *, others: int = 0, saved: bo
 def describe(current, draft, rows: list[dict], writable: Optional[int], lang: str, *, others: int = 0,
              saved: bool = True, applicable: bool = False, moodle_read: str = "", read_error: str = "",
              activities: list[dict] = (), followed: int = 0, grading: Optional[dict] = None,
-             runs: list[dict] = (), switch_off: bool = False, late: list[dict] = (), no_close: str = "") -> str:
+             runs: list[dict] = (), switch_off: bool = False, late: list[dict] = (), no_close: str = "",
+             comments: bool = False) -> str:
     """The chat's Markdown: each moved window, the course dates if they moved, and the counts.
 
     `others` are activities outside the moved periods that applying the plan would also set, because
@@ -972,6 +975,9 @@ def describe(current, draft, rows: list[dict], writable: Optional[int], lang: st
                      (False, True): "- {period}: on {time}, then saved to SEGA",
                      (True, True): "- {period}, late work: on {time}, then saved to SEGA"}[(run["late"], run["sega"])]
             lines.append(t(words, period=t(run["label"]), time=run["time"]))
+        if runs and comments:
+            lines.append(t("In homework and quiz essays, students also get MUS+AI's comment, and you won't see it first. "
+                           "You can turn comments off in Settings."))
         if grading["sega"][1]:
             lines.append(t("Grades go to SEGA saved, never confirmed: confirming them stays with you."))
         if any(row["after"] != "off" for row in grading.get("activities") or ()):
@@ -1234,6 +1240,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
     from musai.ai import budget as bud
     from musai.assistant import agent
     from musai.coursedates import editor, scheduled_grading
+    from musai.grading import comments as student_comments
 
     def turn(text: str, memo: str, **extra) -> dict:
         answer = {"text": text, "sources": [], "tools": []}
@@ -1444,10 +1451,12 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
                   read_error=read_error, no_close=no_close))
               if len(activity_rows) == 1 and not (rows or taken or late_rows or grading or switch_off or moved_course
                                                   or tell) else None)
+    with Session(engine) as sess:
+        commented = student_comments.wanted(sess, professor.id)
     return turn(describe(current, draft, rows, writable, lang, others=others, saved=saved, applicable=bool(seal),
                          moodle_read=moodle_read, read_error=read_error, activities=activity_rows,
                          followed=taken, grading=grading, runs=runs, switch_off=switch_off, late=late_rows,
-                         no_close=no_close)
+                         no_close=no_close, comments=commented)
                 + (f"\n\n{unsent}" if unsent else ""),
                 f"{_PENDING_MEMO} {summary}",
                 review_url=review_url,

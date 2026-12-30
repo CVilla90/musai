@@ -1081,7 +1081,7 @@ def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = For
     """The card's second confirmation: the Grades page's live run for the activities the preview drafted."""
     from musai import i18n
     from musai.assistant import course_grading
-    from musai.grading import queue
+    from musai.grading import drafts as grading_drafts, queue
     from musai.web import routes_grader
 
     with Session(engine, expire_on_commit=False) as sess:
@@ -1101,6 +1101,9 @@ def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = For
             row = current_rows.get(activity_id)
             if row is None or target != (row["action"], row["activity"].moodle_cmid, row["activity"].moodle_modname):
                 raise HTTPException(409, i18n.translate(course_grading.CHANGED, lang))
+        preview = jobs.get(card.get("preview") or 0, owner=professor.email)
+        if preview and grading_drafts.edited(preview):
+            raise HTTPException(409, i18n.translate(grading_drafts.EDITED, lang))  # this card shows the marks before that
         approved = routes_grader.approved_marks(professor, course, targets, card.get("preview") or 0)
         if approved is None:
             raise HTTPException(409, i18n.translate(course_grading.GONE, lang))
@@ -1112,6 +1115,7 @@ def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = For
         proposal = {**result["proposal"], "memo": result["proposal"]["memo"].replace(
             "Previewed grading, nothing saved:", "Grading confirmed, saving the marks in Moodle:", 1)}
         jobs.update(job_id, result={"grading": {**card, "applied": run}, "proposal": proposal})
+        jobs.update(card["preview"], result={"applied": run})
     url = f"/courses/{course_id}/grader?job_id={run}"
     if request.headers.get("HX-Request") != "true":
         return RedirectResponse(url, status_code=303)

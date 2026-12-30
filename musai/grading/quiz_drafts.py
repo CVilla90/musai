@@ -57,6 +57,7 @@ _ANSWERS = r"""() => {
       return typed;
     };
     return {id: id?.[1], slot: id?.[2], grade: mark?.value,
+      comment: question.querySelector('textarea[name$="_-comment"]')?.value.trim() || '',
       sequence: id && form.elements.namedItem(mark.name.replace(/-mark$/, ':sequencecheck'))?.value,
       max: question.querySelector('input[name$="-maxmark"]')?.value,
       heading: text(heading).replace(/\s+/g, ' '),
@@ -169,7 +170,7 @@ def draft(*args, **kwargs):
 
 
 def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_step, for_save=False,
-           closes_at=None, allowed_matriculas=None):
+           closes_at=None, allowed_matriculas=None, for_student=False):
     ensure_subprocess_capable_loop()
     collected = []
     with sync_playwright() as pw:
@@ -230,7 +231,7 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
                                     student_work.count(answer["answer"]))
             result = assignment_drafts.review_evidence(
                 answer["prompt"], guide, work + assignment_drafts.evidence(own), owner=owner, is_admin=is_admin,
-                spoken=assignment_drafts.spoken(own))
+                spoken=assignment_drafts.spoken(own), **({"for_student": True} if for_student else {}))
             if not guide and result.criteria:
                 inferred[answer["question"]] = "\n".join(result.criteria)
             if result.score_percent is None:
@@ -238,7 +239,7 @@ def _draft(folder, course, activity, identity, *, owner, is_admin, student, on_s
             plan = {"full_name": label, "proposed_grade": round(maximum * result.score_percent / 100, 2),
                     "maximum_points": maximum, "proposed_feedback": result.feedback,
                     "criteria": [{"label": rule} for rule in result.criteria],
-                    **assignment_drafts.heard(result, own)}
+                    **assignment_drafts.heard(result, own), **({"for_student": True} if for_student else {})}
             if for_save:
                 plan.update(matricula=answer["matricula"], usage_id=answer["id"], slot=answer["slot"],
                             question=answer["question"], sequence=answer["sequence"],

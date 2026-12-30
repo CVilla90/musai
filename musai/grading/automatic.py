@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from musai import jobs
 from musai.audit import log as audit_log
-from musai.grading import activity_submission_writer, assignment_drafts, forum_drafts, queue, quiz_drafts, quiz_writer, status
+from musai.grading import activity_submission_writer, assignment_drafts, comments, forum_drafts, queue, quiz_drafts, quiz_writer, status
 from musai.grading.activity_grader import InventoryRefused
 from musai.grading.ingest import protected_activity_ids
 from musai.models import Course
@@ -47,15 +47,21 @@ def _write(course, activity, identity, plans, step):
     verified = {row["moodle_user_id"] for row in receipt.get("results", ()) if row["outcome"] == "saved"}
     return {"saved": [plan for plan in plans if plan["moodle_user_id"] in verified],
             "uncertain": sum(row["outcome"] == "unknown" for row in receipt.get("results", ())),
+            "commented": sum(bool(row.get("commented")) for row in receipt.get("results", ())),
             "reason": receipt.get("reason")}
 
 
 def run(engine, job_id, professor, course, rows, results, identity, student, import_grades, *, draft_options=None,
         approved=None):
     """Draft, save and import. With `approved` (`{activity_id: {"plans", "unavailable"}}`), nothing is drafted: the
-    marks the professor saw and confirmed are the ones saved, and each writer refuses work that changed since."""
+    marks the professor saw and confirmed are the ones saved, and each writer refuses work that changed since.
+
+    The comments to the students go with the marks while the professor keeps them on in Settings, on a schedule too."""
     def step(message):
         jobs.update(job_id, step=message)
+
+    with Session(engine) as sess:
+        send = comments.wanted(sess, professor.id)
 
     targets = {}
     notes = defaultdict(list)
@@ -72,7 +78,8 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
             draft = approved.get(activity.id, {"plans": [], "unavailable": [], "state": "unavailable"}) \
                 if approved is not None else drafter(activity.moodle_modname).draft(
                     course, activity, identity, owner=professor.email, is_admin=professor.is_admin, student=student,
-                    on_step=step, for_save=True, **((draft_options or {}).get(activity.id, {})))
+                    on_step=step, for_save=True, **comments.asked(send, activity.moodle_modname),
+                    **((draft_options or {}).get(activity.id, {})))
         except forum_drafts.GradedInMoodle as exc:
             # On its own schedule, a forum the professor grades in Moodle is read like any other mark given there,
             # and never stops the rest of the period.
@@ -87,7 +94,7 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
         except (BrowserError, RuntimeError):
             results[key] = {"state": "unavailable"}
             continue
-        plans, unavailable = draft["plans"], draft["unavailable"]
+        plans, unavailable = comments.settle(draft["plans"], send), draft["unavailable"]
         if not plans:
             results[key] = {"state": "unavailable" if unavailable else draft.get("state", "no_pending"),
                             "unavailable": unavailable}
@@ -125,12 +132,17 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
         results[key] = {"state": "moodle_saved" if saved else "moodle_save_pending" if written["uncertain"] else "unavailable",
                         "saved_marks": len(saved), "unsaved_marks": len(plans) - len(saved), "unavailable": unavailable,
                         "reason": written.get("reason")}
+        meant = sum(bool(comments.of(plan)) for plan in saved)
+        if meant:
+            # Said, never a reason to hold the marks: a period goes on to the Gradebook and SEGA without its comments.
+            results[key]["comments"] = {"sent": min(written.get("commented", 0), meant), "meant": meant}
         if saved and status.can_check(course, activity):
             status_targets[activity.id] = (activity, status.binding(course, activity))
         with Session(engine) as sess:
             audit_log(sess, "moodle_auto_grade_verified", actor=professor.email,
                       target=f"course:{course.id} activity:{activity.id}", env=course.moodle_env,
-                      dry_run=False, detail={"job_id": job_id, "saved": len(saved), "uncertain": written["uncertain"]})
+                      dry_run=False, detail={"job_id": job_id, "saved": len(saved), "uncertain": written["uncertain"],
+                                             "comments": written.get("commented", 0)})
             sess.commit()
         jobs.update(job_id, result={"activities": results})
 

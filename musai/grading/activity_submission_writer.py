@@ -16,6 +16,7 @@ from typing import Callable, Optional
 from playwright.sync_api import sync_playwright
 
 from musai.automation._loop import ensure_subprocess_capable_loop
+from musai.grading import comments
 from musai.grading.activity_grader import (
     InventoryRefused,
     read_meta_on_page,
@@ -140,19 +141,20 @@ def prepare_submission_form(page, *, moodle_user_id: str, grade: str, feedback: 
     return save
 
 
-def limit_to_submission_marks(save, user_ids: list[str]):
+def limit_to_submission_marks(save, user_ids: list[str], commented=()):
+    """Send only these students' marks, and the comments of `commented`: every other row stays out of the form."""
     form = save.locator("xpath=ancestor::form[1]")
-    ready = form.evaluate(r"""(form, ids) => {
+    ready = form.evaluate(r"""(form, {ids, commented}) => {
       if (!ids.every(id => ['quickgrade_', 'grademodified_', 'gradeattempt_'].every(prefix =>
           form.elements.namedItem(prefix + id) instanceof HTMLInputElement))) return false;
       const allowed = new Set(ids.flatMap(id => ['quickgrade_', 'grademodified_', 'gradeattempt_']
-        .map(prefix => prefix + id)));
+        .map(prefix => prefix + id)).concat(commented.map(id => 'quickgrade_comments_' + id)));
       for (const field of form.elements) {
         if (/^(quickgrade_|grademodified_|gradeattempt_|outcome_)/.test(field.name) &&
             !allowed.has(field.name)) field.disabled = true;
       }
       return true;
-    }""", user_ids)
+    }""", {"ids": user_ids, "commented": sorted(commented)})
     if not ready:
         raise InventoryRefused("The Moodle form could not identify the exact submissions to grade.")
 
@@ -288,6 +290,9 @@ def write_submission_plans(
     The preflight is all-or-nothing: if any row, artifact or current grade changed, no field is
     filled and the whole batch is refused.  After the single submit, verification is reported
     per student because Moodle may accept only part of a form without saying so.
+
+    With `marks_only`, a comment goes only with a plan written for the student (`comments.of`), and its mark counts
+    as saved with or without it.
     """
     if not expected_plans:
         raise InventoryRefused("At least one approved submitted-work plan is required.")
@@ -367,17 +372,20 @@ def write_submission_plans(
             if save_controls.count() != 1:
                 raise InventoryRefused(
                     "The approved batch has no unique quick-grading save control.")
+            words = {str(plan["moodle_user_id"]): comments.to_html(comments.of(plan)) for plan in expected_plans
+                     if marks_only and comments.of(plan)}
             for plan in expected_plans:
                 prepare_submission_form(
                     page,
                     moodle_user_id=str(plan["moodle_user_id"]),
                     grade=str(plan["proposed_grade"]),
-                    feedback=None if marks_only else str(plan.get("proposed_feedback") or ""),
+                    feedback=(words.get(str(plan["moodle_user_id"])) if marks_only
+                              else str(plan.get("proposed_feedback") or "")),
                     expected_current_grade=str(plan.get("expected_current_grade") or ""),
                     expected_current_comment=str(plan.get("expected_current_comment") or ""),
                 )
             if marks_only:
-                limit_to_submission_marks(save_controls.first, ids)
+                limit_to_submission_marks(save_controls.first, ids, words)
 
             step(f"Saving {len(expected_plans)} assignment marks in Moodle…" if marks_only else
                  f"Saving {len(expected_plans)} approved grade/comment pairs once…")
@@ -394,14 +402,16 @@ def write_submission_plans(
                 grade_saved = bool(verified and _numeric_equal(
                     verified["current_grade"], plan.get("proposed_grade")))
                 expected_comment = "expected_current_comment" if marks_only else "proposed_feedback"
-                feedback_saved = bool(verified and _same_comment(
-                    verified["current_comment"], str(plan.get(expected_comment) or "")))
+                feedback_saved = bool(verified and (
+                    comments.same(verified["current_comment"], words[uid]) if uid in words else
+                    _same_comment(verified["current_comment"], str(plan.get(expected_comment) or ""))))
                 results.append({
                     "moodle_user_id": uid,
                     "proposed_grade": str(plan.get("proposed_grade") or ""),
                     "grade_verified": grade_saved,
                     "feedback_verified": feedback_saved,
-                    "outcome": "saved" if grade_saved and feedback_saved else "unknown",
+                    "commented": uid in words and grade_saved and feedback_saved,
+                    "outcome": "saved" if grade_saved and (feedback_saved or uid in words) else "unknown",
                 })
             outcome = "saved" if all(r["outcome"] == "saved" for r in results) else "unknown"
             return {

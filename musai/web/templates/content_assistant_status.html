@@ -12,7 +12,7 @@
 {% set active = result.active_action | default(none) %}
 {% set labels = {'format': t('Change course format'), 'section': t('Create tab'), 'quiz': t('Create quiz'),
     'move_quiz': t('Move quiz'), 'edit_quiz': t('Edit quiz'), 'rename_tab': t('Rename tab'), 'remove_quiz': t('Remove quiz'),
-    'move_tab': t('Move tab'), 'rename': t('Rename'), 'move': t('Move'), 'label': t('Create label'), 'forum': t('Create forum'), 'book': t('Create book'),
+    'move_tab': t('Move tab'), 'rename': t('Rename'), 'move': t('Move'), 'label': t('Create label'), 'edit_label': t('Text'), 'forum': t('Create forum'), 'book': t('Create book'),
     'assignment': t('Create homework'), 'choice': t('Create check-in poll'), 'backup_activity': t('Back up activity'),
     'page': t('Create page'), 'hide': t('Hide from students'), 'show': t('Show to students'),
     'remove': t('Remove'), 'remove_many': t('Delete several things'), 'resource': t('Share a file'), 'folder': t('Share files in a folder')} %}
@@ -73,7 +73,7 @@
     and actions[1].section == actions[0].name %}
 {% set review_item = actions[1] if new_quiz_tab else only %}
 {% set quiz_review = review_item and review_item.kind == 'quiz' and review_item.questions %}
-{% set short = only and only.kind not in ('remove_many', 'format') and not (only.image or only.files or only.questions or only.opens or only.closes
+{% set short = only and only.kind not in ('remove_many', 'format', 'edit_label') and not (only.image or only.files or only.questions or only.opens or only.closes
     or only.limit_minutes or only.show_answers or only.attempts is not none and only.attempts is defined) and not (removal and result.removal_reviewed)
     and (only.kind not in listed or (only.affected | length == 1 and only.kind != 'move' and not only.kept
          and not (only.kind == 'show' and only.affected[0].type == 'section'))) %}
@@ -208,7 +208,21 @@
   <h3 id="content-proposal-title" class="{{ 'sr-only' if lead or quiz_review else 'font-semibold text-ink' }}">{{ t('Review proposal') }}</h3>
   {% if not quiz_review %}
     {% if lead %}<p class="text-ink" data-proposal-message>{{ proposal.message }}</p>{% endif %}
-    {% for note in proposal.notes or [] %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
+    {# Older proposals append label_text.lines to the notes. Drop only a matching
+       suffix, preserving every other warning and keeping user text out of t(). #}
+    {% set notes = proposal.notes or [] %}
+    {% set lines = [] %}
+    {% for action in actions if action.kind == 'edit_label' and action.changes and notes %}
+      {% for row in action.changes %}
+        {% set pair = '“' ~ row.before ~ '” → “' ~ row.after ~ '”' %}
+        {% set _ = lines.append('+ “' ~ row.after ~ '”' if row.op == 'add' else
+                              '− “' ~ row.before ~ '”' if row.op == 'remove' else
+                              '“' ~ row.text ~ '”: ' ~ pair if row.op == 'link' else pair) %}
+      {% endfor %}
+    {% endfor %}
+    {% set n = lines|length %}
+    {% if n and notes[-n:] == lines %}{% set notes = notes[:-n] %}{% endif %}
+    {% for note in notes %}<p class="mt-2 text-sm text-muted">{{ t(note) }}</p>{% endfor %}
   {% endif %}
   {% elif proposal %}
   <h3 id="content-proposal-title" class="{{ 'sr-only' if answer else 'font-semibold text-ink' }}">{{ t('Answer') if result.answer else t('Update your request') }}</h3>
@@ -428,7 +442,7 @@
   {% endif %}
 
   {% if actions | length > 1 and not quiz_review %}
-    {% set mixed = actions | selectattr('kind', 'in', listed) | list | length > 0 %}
+    {% set mixed = actions | selectattr('kind', 'in', listed + ('edit_label',)) | list | length > 0 %}
     {# A stopped or paused request says how far it got; what it was going to make is in its details. #}
     {% if not changing and not mixed and state in ('review', 'working', 'success') %}
     <div class="mt-2 flex flex-wrap gap-1.5 text-sm text-muted">
@@ -444,8 +458,9 @@
       {% for action in actions %}
       <li class="text-sm text-ink">{{ action_tag(action.kind) }}
         {% if action.kind in listed %}{% include "content_change_list.html" %}
+        {% elif action.kind == 'edit_label' %}{% include "content_label_review.html" %}
         {% else %}<strong>{{ step_name(action) }}</strong>{% endif %}
-        {% if action.section and action.kind not in listed %}<span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}
+        {% if action.section and action.kind not in listed and action.kind != 'edit_label' %}<span class="text-muted">· {{ t('Tab') }} “{{ action.section }}”</span>{% endif %}
         {% if mixed and action.kind not in tones %}<span class="text-muted">· {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>{% endif %}
         {{ facts(action) }}</li>
       {% endfor %}
@@ -465,6 +480,7 @@
     {% else %}
     <div class="content-review-what mt-2 text-sm text-ink">{{ action_tag(actions[0].kind) }}
       {% if actions[0].kind in listed %}{% with action=actions[0] %}{% include "content_change_list.html" %}{% endwith %}
+      {% elif actions[0].kind == 'edit_label' %}{% with action=actions[0] %}{% include "content_label_review.html" %}{% endwith %}
       {% else %}<strong>{{ step_name(actions[0]) }}</strong>
       {%- if actions[0].section %} <span class="text-muted">· {{ t('Tab') }} “{{ actions[0].section }}”</span>{% endif %}
       {%- if actions[0].kind in catalog or actions[0].kind == 'section' %} <span class="text-muted">· {{ t('Hidden from students') if result.hidden else t('Visible to students') }}</span>{% endif %}
@@ -501,6 +517,12 @@
       <a class="underline" href="{{ moodle_origin }}/mod/quiz/view.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
       {% elif action.kind in resource_links %}
       <a class="underline" href="{{ moodle_origin }}/mod/{{ resource_links[action.kind] }}/view.php?id={{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      {% elif action.kind == 'edit_label' %}
+      {% if action.was and action.was != action.name %}{{ action.was }} → {% endif %}
+      {% if action.id and action.section_id %}<a class="underline" href="{{ moodle_origin }}/course/section.php?id={{ action.section_id }}#module-{{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
+      {% else %}<strong>{{ action.name }}</strong>{% endif %}
+      · {{ t('1 change') if action.count == 1 else t('{count} changes', count=action.count) }}
+      {% if action.copy %}<p class="text-muted">{{ t('MUS+AI keeps a copy of the original text on this computer.') }}</p>{% endif %}
       {% elif action.kind == 'label' %}
       <a class="underline" href="{{ moodle_origin }}/course/section.php?id={{ action.section_id }}#module-{{ action.id }}" target="_blank" rel="noopener">{{ action.name }}</a>
       {% elif action.kind in catalog %}

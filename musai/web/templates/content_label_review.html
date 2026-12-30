@@ -1,0 +1,46 @@
+{# Keep the professor's exact words and addresses as escaped text, including line breaks. #}
+{% set label = action.affected[0] %}
+{% set parts = {'heading': t('Heading'), 'paragraph': t('Paragraph'), 'list item': t('List item'),
+                'table cell': t('Table cell'), 'text': t('Text')} %}
+{% set changes = action.changes or [] %}
+{% macro rows(items, start) %}
+<ol class="label-rows" start="{{ start }}">
+  {% for row in items %}
+  <li data-label-change="{{ row.op }}">
+    <div class="label-part">
+      {{ loop.index0 + start }} · {{ parts.get(row['in'], parts.text) }}
+      {% if row.op == 'link' %} · {{ t('Link') }} <bdi>“{{ row.text }}”</bdi>
+      {% elif row.op == 'add' %} · {{ t('Addition') }}
+      {% elif row.op == 'remove' %} · {{ t('Removal') }}{% endif %}
+    </div>
+    {% if row.op in ('link', 'set') %}
+    <div class="label-pair">
+      <span class="label-before" aria-hidden="true">{{ t('Before') }}</span>
+      <span class="label-after" aria-hidden="true">{{ t('Proposed') }}</span>
+      <div class="label-old" role="group" aria-label="{{ t('Before') }}" dir="auto">“{{ row.before }}”</div>
+      <span class="label-arrow" aria-hidden="true">→</span>
+      <div class="label-new" role="group" aria-label="{{ t('Proposed') }}" dir="auto">“{{ row.after }}”</div>
+    </div>
+    {% elif row.op == 'add' %}
+    <div class="label-new" dir="auto">+ “{{ row.after }}”</div>
+    {% elif row.op == 'remove' %}
+    <div class="label-old" dir="auto">− “{{ row.before }}”</div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+<strong>{{ label.name }}</strong>
+{% if label.tab %}<span class="text-muted"> · {{ t('Tab') }} “{{ label.tab }}”</span>{% endif %}
+{% if changes|length > 3 %}<strong class="inline-block">· {{ t('{count} changes', count=changes|length) }}</strong>{% endif %}
+{% if changes %}
+<div class="label-review">
+  {{ rows(changes[:3], 1) }}
+  {% if changes|length > 3 %}
+  <details>
+    <summary>{{ t('Review 1 more change') if changes|length == 4 else t('Review {count} more changes', count=changes|length - 3) }}</summary>
+    {{ rows(changes[3:], 4) }}
+  </details>
+  {% endif %}
+</div>
+{% endif %}

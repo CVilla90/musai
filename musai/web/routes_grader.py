@@ -6,7 +6,7 @@ import hmac
 from threading import Lock
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from playwright.sync_api import Error as BrowserError
 from sqlmodel import Session
@@ -114,9 +114,11 @@ def _render_queue(request, professor, course, records, *, filters=None, selectio
 def _review(professor, job=None) -> dict:
     """For the page: whether comments go to students, and what saving this preview's drafts needs (`drafts_seal`)."""
     with Session(engine) as sess:
-        context = {"comments_on": comments.wanted(sess, professor.id), "comment_limit": comments.LIMIT,
-                   "forum_comments_private": comments.private(sess, professor.id)}
-    return context | ({"drafts_seal": grading_drafts.seal(job, settings.session_secret)} if job and grading_drafts.ready(job) else {})
+        audience = comments.audience(sess, professor.id)
+    context = {"comments_on": audience[0], "forum_comments_private": audience[1], "comment_limit": comments.LIMIT}
+    if job and grading_drafts.ready(job):
+        context["drafts_seal"] = grading_drafts.seal(job, settings.session_secret, audience)
+    return context
 
 
 def _status_progress(request, course, *, job=None, notice=""):
@@ -250,9 +252,8 @@ def _start_queue(professor, course, targets, student, *, apply, origin="grades",
                                                    approved=approved), writes=course.id if apply else None)
 
 
-def approved_marks(professor, course, targets, preview: int) -> dict | None:
-    """The marks a chat preview drafted, ready to save as shown. None when they are gone or incomplete."""
-    job = jobs.get(preview, owner=professor.email) if preview else None
+def approved_marks(job, course, targets) -> dict | None:
+    """The marks a preview drafted, ready to save as shown. None when they are gone or incomplete."""
     if (not job or job["kind"] != QUEUE_KIND or job["status"] != "done" or job["params"].get("target") != course.id
             or job["result"].get("applied")):
         return None
@@ -263,15 +264,42 @@ def approved_marks(professor, course, targets, preview: int) -> dict | None:
     return {key: {"plans": mark["plans"], "unavailable": mark.get("unavailable") or []} for key, mark in marks.items()}
 
 
-def start_from_chat(professor, course, targets, student, *, apply, approved=None, origin="assistant"):
-    """A grading run asked in the chat (task 23 step 4): the Grades page's own preview, or its live
-    run after the card's second confirmation. None when a grading run or check is already running."""
+def _free(professor, course) -> bool:
+    return not (jobs.running_for(professor.email, STATUS_KIND, target=course.id)
+                or jobs.running_for(professor.email, QUEUE_KIND, target=course.id))
+
+
+def preview_from_chat(professor, course, targets, student):
+    """The Grades page's own preview, asked in the chat (task 23 step 4). None when a grading run or check is
+    already running."""
     with _queue_lock:
-        if (jobs.running_for(professor.email, STATUS_KIND, target=course.id)
-                or jobs.running_for(professor.email, QUEUE_KIND, target=course.id)
-                or (apply and jobs.course_busy(course.id))):
+        return _start_queue(professor, course, targets, student, apply=False, origin="assistant") \
+            if _free(professor, course) else None
+
+
+def save_preview(professor, course, preview: int, targets, student, *, origin, refusal):
+    """The live run for a preview the professor just confirmed. None when the course is busy.
+
+    One lock covers it all, the same one a change to a draft takes: reading the drafts, checking that they are the
+    ones on the professor's screen (`refusal(job, audience)` says why not), starting with those very drafts, and
+    marking the preview as used. Read in two steps, another tab could change a confirmed mark in between (found in
+    review, December 30, 2026). Raises `grading_drafts.Refused`."""
+    with _queue_lock:
+        job = jobs.get(preview, owner=professor.email) if preview else None
+        approved = approved_marks(job, course, targets)
+        if approved is None:
+            raise grading_drafts.Refused(grading_drafts.GONE)
+        with Session(engine) as sess:
+            audience = comments.audience(sess, professor.id)
+        if reason := refusal(job, audience):
+            raise grading_drafts.Refused(reason)
+        if not _free(professor, course) or jobs.course_busy(course.id):
             return None
-        return _start_queue(professor, course, targets, student, apply=apply, origin=origin, approved=approved)
+        # Who reads the comments is settled here too: a change in Settings from now on can only narrow it.
+        approved = {key: mark | {"plans": comments.settle(mark["plans"], *audience)} for key, mark in approved.items()}
+        run = _start_queue(professor, course, targets, student, apply=True, origin=origin, approved=approved)
+        jobs.update(preview, result={"applied": run})
+        return run
 
 
 def preview_drafts(professor, course, activities, student, on_step, identity=None):
@@ -282,7 +310,7 @@ def preview_drafts(professor, course, activities, student, on_step, identity=Non
     identity = identity or credentials.resolve_for_professor(professor)
     with Session(engine) as sess:
         in_recovery = protected_activity_ids(sess, course.id)
-        send, forum_private = comments.wanted(sess, professor.id), comments.private(sess, professor.id)
+        send, forum_private = comments.audience(sess, professor.id)
     for activity in activities:
         if activity.id in in_recovery:
             results[str(activity.id)] = {"state": "unavailable", "reason": automatic.IN_RECOVERY}
@@ -405,13 +433,19 @@ def _open_preview(request, sess, course_id, job_id, csrf):
     return professor, course, job
 
 
+async def _sent(request: Request) -> set[str]:
+    """The fields that came in the form. FastAPI reads an empty one as if it had not been sent."""
+    return set(await request.form())
+
+
 @router.post("/courses/{course_id}/grader/runs/{job_id}/draft")
 def edit_draft(request: Request, course_id: int, job_id: int, csrf: str = Form(""), activity_id: int = Form(0),
                draft: int = Form(-1), mark: str | None = Form(None, max_length=20),
-               comment: str | None = Form(None, max_length=20_000)):
+               comment: str | None = Form(None, max_length=20_000), sent: set[str] = Depends(_sent)):
     """Change one draft of a preview: its mark, its comment to the student, or both. Nothing goes to Moodle.
 
     A field that isn't sent stays as it is; an empty comment sends only the mark."""
+    mark, comment = (value or "" if name in sent else None for name, value in (("mark", mark), ("comment", comment)))
     with _queue_lock, Session(engine, expire_on_commit=False) as sess:
         professor, course, job = _open_preview(request, sess, course_id, job_id, csrf)
         activities = job["result"]["activities"]
@@ -440,8 +474,6 @@ def save_drafts(request: Request, course_id: int, job_id: int, csrf: str = Form(
         professor, course, job = _open_preview(request, sess, course_id, job_id, csrf)
         if confirm_grading != "save":
             raise refuse(grading_drafts.CONFIRM)
-        if not hmac.compare_digest(seal.encode(), grading_drafts.seal(job, settings.session_secret).encode()):
-            raise refuse(grading_drafts.STALE)
         results = job["result"]["activities"]
         targets = {int(key): tuple(target) for key, target in job["params"]["targets"].items()
                    if (results.get(key) or {}).get("plans")}
@@ -449,14 +481,18 @@ def save_drafts(request: Request, course_id: int, job_id: int, csrf: str = Form(
         if any(key not in rows or target != (rows[key]["action"], rows[key]["activity"].moodle_cmid,
                                              rows[key]["activity"].moodle_modname) for key, target in targets.items()):
             raise refuse(grading_drafts.CHANGED)
-    approved = approved_marks(professor, course, targets, job_id)
-    if approved is None:
-        raise refuse(grading_drafts.GONE)
-    run = start_from_chat(professor, course, targets, "one student" if job["params"].get("one_student") else "",
-                          apply=True, approved=approved, origin="grades")
+
+    def other(job, audience):
+        same = hmac.compare_digest(seal.encode(), grading_drafts.seal(job, settings.session_secret, audience).encode())
+        return "" if same else grading_drafts.STALE
+
+    try:
+        run = save_preview(professor, course, job_id, targets, "one student" if job["params"].get("one_student") else "",
+                           origin="grades", refusal=other)
+    except grading_drafts.Refused as exc:
+        raise refuse(exc.text) from None
     if run is None:
-        raise HTTPException(409, i18n.translate("A grading check is already running for this course.", current(request)))
-    jobs.update(job_id, result={"applied": run})
+        raise refuse("A grading check is already running for this course.")
     return RedirectResponse(f"/courses/{course_id}/grader?job_id={run}", status_code=303, headers=_PRIVATE)
 
 

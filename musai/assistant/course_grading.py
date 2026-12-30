@@ -7,7 +7,7 @@ The flow, on the rails, with the Grades page's own steps:
 1. A grading request ("grade …", "califica …") is sorted here without the router.
 2. The activities are matched by exact name; when none matches, Gemini picks from this course's
    gradable activities (names and ids only, no students' work).
-3. The chat starts the Grades page's **preview** run (`routes_grader.start_from_chat`): it drafts the
+3. The chat starts the Grades page's **preview** run (`routes_grader.preview_from_chat`): it drafts the
    marks and saves nothing in Moodle. The card shows each activity's drafts; the Grades page shows the
    same run with every draft's feedback.
 4. Saving is the card's **second confirmation**: it starts the Grades page's live run for the
@@ -208,7 +208,7 @@ def propose(*, professor, course, prompt: str, lang: str, conversation: list[dic
             lines.append(t("No activity in this request can be graded by MUS+AI."))
         return turn("\n".join(lines), "Named activities MUS+AI does not grade: " + prompt)
 
-    preview = routes_grader.start_from_chat(professor, course, drafts, student, apply=False)
+    preview = routes_grader.preview_from_chat(professor, course, drafts, student)
     if preview is None:
         return turn(t(BUSY), "A grading run was already going: " + prompt)
     if on_step:

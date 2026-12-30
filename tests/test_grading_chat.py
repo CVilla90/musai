@@ -160,7 +160,7 @@ def test_an_inexact_name_is_matched_by_gemini_from_the_course_list(course_queue,
 
 def test_a_busy_course_says_so_and_starts_nothing(course_queue, monkeypatch):  # noqa: F811
     client, professor, course, quiz, _ = course_queue
-    monkeypatch.setattr(routes_grader, "start_from_chat", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes_grader, "preview_from_chat", lambda *args, **kwargs: None)
     job = _ask(client, professor, course, "Grade the Examen Extraordinario 1")
     assert job["result"]["answer"]["text"] == course_grading.BUSY and not job["result"].get("grading")
 

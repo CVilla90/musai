@@ -6,6 +6,7 @@ own content over it when the form is sent.
 """
 import html
 import json
+import threading
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
@@ -294,7 +295,7 @@ def _preview(grading):
 
 
 def _seal(grading, job_id):
-    return drafts.seal(jobs.get(job_id, owner=grading.professor.email), routes_grader.settings.session_secret)
+    return routes_grader._review(grading.professor, jobs.get(job_id, owner=grading.professor.email))["drafts_seal"]
 
 
 def test_the_professor_changes_a_draft_and_saves_what_the_page_shows(grading):
@@ -325,6 +326,70 @@ def test_the_professor_changes_a_draft_and_saves_what_the_page_shows(grading):
     assert ana["drafted"]["proposed_feedback"] == "Bien hecho." and "drafted" not in other
     assert grading.client.post(url + "/save", data={**save, "seal": now}).status_code == 409, "once"
     assert grading.client.post(url + "/draft", data={**data, "mark": "1"}).status_code == 409 and len(grading.saved) == 1
+
+
+@pytest.mark.parametrize("path", ["page", "chat"])
+def test_another_tab_never_changes_a_mark_while_it_is_being_confirmed(grading, monkeypatch, path):
+    """Found in review: an edit between checking the drafts and reading them again saved a mark nobody confirmed."""
+    if path == "chat":
+        chat = f"/courses/{grading.course.id}/content-assistant"
+        csrf = routes_content._csrf(grading.professor.id, grading.course.id)
+        grading.client.post(chat + "/propose", data={"csrf": csrf, "prompt": "Grade the Examen Extraordinario 1"})
+        turn = wait(grading.professor.email)
+        preview, url = turn["result"]["grading"]["preview"], f"{chat}/{turn['id']}/grading/apply"
+        data, check = {"csrf": csrf, "confirm_grading": "save"}, "edited"
+    else:
+        preview = _preview(grading)["id"]
+        url = f"{grading.base}/runs/{preview}/save"
+        data, check = {"csrf": grading.csrf, "confirm_grading": "save", "seal": _seal(grading, preview)}, "seal"
+    real, answers, tabs = getattr(drafts, check), [], []
+
+    def other_tab():
+        answers.append(grading.client.post(f"{grading.base}/runs/{preview}/draft", data={
+            "csrf": grading.csrf, "activity_id": grading.quiz.id, "draft": 0, "mark": "6"}).status_code)
+
+    def during(*args):
+        found = real(*args)
+        if not tabs:
+            tabs.append(threading.Thread(target=other_tab))
+            tabs[0].start()
+            tabs[0].join(1)
+            assert tabs[0].is_alive(), "the change waits for the save"
+        return found
+
+    monkeypatch.setattr(drafts, check, during)
+    assert grading.client.post(url, data=data).status_code == 303
+    tabs[0].join(10)
+    wait(grading.professor.email, kind=routes_grader.QUEUE_KIND)
+    assert answers == [409] and [plan["proposed_grade"] for plan in grading.saved[0]] == [PLAN["proposed_grade"]] * 2
+    assert grading.client.post(url, data=data).status_code == 409 and len(grading.saved) == 1, "once"
+
+
+def test_the_confirmation_also_covers_who_reads_the_comments(grading):
+    job = _preview(grading)
+    url, seal = f"{grading.base}/runs/{job['id']}/save", _seal(grading, job["id"])
+    data = {"csrf": grading.csrf, "confirm_grading": "save", "seal": seal}
+    grading.client.post("/settings/comments", data={"send": "1", "forum_choice": "1"})  # forums: now for everyone
+    refused = grading.client.post(url, data=data)
+    assert refused.status_code == 409 and "settings for comments" in refused.text and not grading.saved
+    grading.client.post("/settings/comments", data={"send": "1", "forum_choice": "1", "forum_private": "1"})
+    assert grading.client.post(url, data=data).status_code == 303
+    wait(grading.professor.email, kind=routes_grader.QUEUE_KIND)
+    assert len(grading.saved) == 1
+
+
+def test_an_empty_field_is_an_answer_and_a_missing_one_is_not(grading):
+    job = _preview(grading)
+    url = f"{grading.base}/runs/{job['id']}/draft"
+
+    def change(**fields):
+        sent = grading.client.post(url, data={"csrf": grading.csrf, "activity_id": grading.quiz.id, "draft": 0, **fields})
+        plan = jobs.get(job["id"], owner=grading.professor.email)["result"]["activities"][str(grading.quiz.id)]["plans"][0]
+        return sent.status_code, plan["proposed_grade"], plan["proposed_feedback"]
+
+    assert change(mark="7") == (303, 7.0, "Bien hecho.")
+    assert change(comment="") == (303, 7.0, "")
+    assert change(mark="") == (422, 7.0, ""), "an empty mark is a mistake, not a zero"
 
 
 def test_a_change_taken_back_is_no_change(grading):

@@ -48,6 +48,11 @@ def private(sess: Session, professor_id: int) -> bool:
         return True
 
 
+def audience(sess: Session, professor_id: int) -> tuple[bool, bool]:
+    """`(comments go to students, forum comments are private)`, as `asked` and `settle` take them."""
+    return wanted(sess, professor_id), private(sess, professor_id)
+
+
 def save(sess: Session, professor_id: int, send: bool, *, actor: str, forum_private: bool | None = None) -> None:
     """Keep the choices; `forum_private` None leaves that one as it is. The caller commits."""
     keep = private(sess, professor_id) if forum_private is None else bool(forum_private)

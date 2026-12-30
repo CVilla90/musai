@@ -399,15 +399,6 @@ def _changes(text, sets, links, removed, adds) -> list[dict]:
     return rows
 
 
-def lines(action) -> list[str]:
-    """The changes in plain lines, for a card that doesn't draw them. Only signs around the professor's words: a
-    sentence would send those words through the translations too."""
-    quoted = [{key: f"“{value}”" for key, value in row.items()} for row in action.changes]
-    return [f"+ {row['after']}" if row["op"] == "“add”" else f"− {row['before']}" if row["op"] == "“remove”" else
-            f"{row['text']}: {row['before']} → {row['after']}" if row["op"] == "“link”" else
-            f"{row['before']} → {row['after']}" for row in quoted]
-
-
 def _read(flow, words) -> str:
     lines = "".join(words(item) if isinstance(item, Piece) else "\n" for item in flow)
     # A stretch of source on several lines is one line to a reader; only a line break is another.

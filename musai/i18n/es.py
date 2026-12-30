@@ -2545,7 +2545,7 @@ CATALOGUE: dict[str, str] = {
     "Saving puts these marks and MUS+AI's comments in Moodle, where students read them. Work that changed since then is left alone.": 'Al guardar, estas calificaciones y los comentarios de MUS+AI se ponen en Moodle, donde los leen los estudiantes. El trabajo que haya cambiado desde entonces no se toca.',
     'The Grades page shows each draft with its comment.': 'La página de Calificaciones muestra cada propuesta con su comentario.',
     "These drafts can't be saved any more. Ask for a new preview.": 'Estas propuestas ya no se pueden guardar. Pide una nueva vista previa.',
-    'These drafts changed after you opened this page. Look at them again, then save.': 'Estas propuestas cambiaron después de que abriste esta página. Revísalas de nuevo y luego guarda.',
+    'These drafts, or your settings for comments, changed after you opened this page. Look at them again, then save.': 'Estas propuestas, o tus ajustes de comentarios, cambiaron después de que abriste esta página. Revísalas de nuevo y luego guarda.',
     "The course's activities changed since this preview. Ask for a new one.": 'Las actividades del curso cambiaron desde esta vista previa. Pide una nueva.',
     'You changed these drafts on the Grades page. Save them from there.': 'Cambiaste estas propuestas en la página de Calificaciones. Guárdalas desde ahí.',
     'Write a mark from 0 to {maximum}.': 'Escribe una calificación de 0 a {maximum}.',

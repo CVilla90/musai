@@ -61,7 +61,7 @@ def run(engine, job_id, professor, course, rows, results, identity, student, imp
         jobs.update(job_id, step=message)
 
     with Session(engine) as sess:
-        send, forum_private = comments.wanted(sess, professor.id), comments.private(sess, professor.id)
+        send, forum_private = comments.audience(sess, professor.id)
 
     targets = {}
     notes = defaultdict(list)

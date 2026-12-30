@@ -1101,21 +1101,20 @@ def apply_grading(request: Request, course_id: int, job_id: int, csrf: str = For
             row = current_rows.get(activity_id)
             if row is None or target != (row["action"], row["activity"].moodle_cmid, row["activity"].moodle_modname):
                 raise HTTPException(409, i18n.translate(course_grading.CHANGED, lang))
-        preview = jobs.get(card.get("preview") or 0, owner=professor.email)
-        if preview and grading_drafts.edited(preview):
-            raise HTTPException(409, i18n.translate(grading_drafts.EDITED, lang))  # this card shows the marks before that
-        approved = routes_grader.approved_marks(professor, course, targets, card.get("preview") or 0)
-        if approved is None:
-            raise HTTPException(409, i18n.translate(course_grading.GONE, lang))
-        run = routes_grader.start_from_chat(professor, course, targets, card.get("student") or "", apply=True,
-                                            approved=approved)
+        try:
+            run = routes_grader.save_preview(
+                professor, course, card.get("preview") or 0, targets, card.get("student") or "", origin="assistant",
+                # This card shows the marks as they were before a change on the Grades page.
+                refusal=lambda preview, _: grading_drafts.EDITED if grading_drafts.edited(preview) else "")
+        except grading_drafts.Refused as exc:
+            raise HTTPException(409, i18n.translate(course_grading.GONE if exc.text == grading_drafts.GONE else exc.text,
+                                                    lang)) from None
         if run is None:
             raise HTTPException(409, i18n.translate(course_grading.BUSY, lang))
         result = job["result"]
         proposal = {**result["proposal"], "memo": result["proposal"]["memo"].replace(
             "Previewed grading, nothing saved:", "Grading confirmed, saving the marks in Moodle:", 1)}
         jobs.update(job_id, result={"grading": {**card, "applied": run}, "proposal": proposal})
-        jobs.update(card["preview"], result={"applied": run})
     url = f"/courses/{course_id}/grader?job_id={run}"
     if request.headers.get("HX-Request") != "true":
         return RedirectResponse(url, status_code=303)
@@ -1495,7 +1494,6 @@ def _label_edits(job_id, course, actor, params, proposal, live, files) -> None:
     proposal.actions = [action for action in proposal.actions if action not in same]
     if not proposal.actions:
         raise content_agent.ReviewError(label_text.SAME)
-    proposal.notes += [line for action in proposal.actions for line in label_text.lines(action)]
 
 
 def _generate_review(job_id, course, actor, params, snapshot, *, allow_authoring, activity_branches=(),

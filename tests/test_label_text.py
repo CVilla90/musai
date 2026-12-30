@@ -113,9 +113,6 @@ def test_what_changes_is_said_by_paragraph_as_people_read_it():
         {"op": "link", "in": "paragraph", "text": "Here", "before": "https://zoom.us/j/1", "after": "https://zoom.us/j/2"}]
     [added] = _edit(OURS, {"op": "add", "n": 4, "text": "See [a.mx/b](https://a.mx/b) and [this](https://a.mx/c)"})[1]
     assert added["after"] == "See a.mx/b and this (https://a.mx/c)"
-    assert label_text.lines(Action(kind="edit_label", target="activity:35", changes=changes)) == [
-        "+ “New one”", "“Hello, class. See the guide first.” → “Hello, class. See the workbook first.”", "− “Bring a pen”",
-        "“Zoom: zoom.us/j/1” → “Zoom: Here”", "“Here”: “https://zoom.us/j/1” → “https://zoom.us/j/2”"]
     assert _edit(THEIRS, {"op": "remove", "n": 4})[1] == [
         {"op": "set", "in": "text", "before": "Plain text here\nline two\nline three & more", "after": "Plain text here\nline three & more"}]
 
@@ -251,7 +248,9 @@ def test_from_the_request_to_the_new_text_in_moodle(label):
     action = job["result"]["proposal"]["actions"][0]
     assert action["changes"][0]["after"] == "Hello, class. See the cuaderno first." and action["version"]
     shown = label.card(job)
-    assert "“Hello, class. See the guide first.” → “Hello, class. See the cuaderno first.”" in shown and "+ “Clase el lunes.”" in shown
+    # Each change is drawn once: the card has its own rows, so the notes don't repeat it.
+    assert shown.count("“Hello, class. See the cuaderno first.”") == 1 == shown.count("+ “Clase el lunes.”")
+    assert shown.count("“Hello, class. See the guide first.”") == 1 and job["result"]["proposal"]["notes"] == []
     assert not label.forms and not label.copies  # nothing before the yes
     # Gemini saw the label's words and no HTML.
     asked = label.prompts[-1][1]

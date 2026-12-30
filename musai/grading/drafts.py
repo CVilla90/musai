@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from musai.grading import comments
 
 GONE = "These drafts can't be saved any more. Ask for a new preview."
-STALE = "These drafts changed after you opened this page. Look at them again, then save."
+STALE = "These drafts, or your settings for comments, changed after you opened this page. Look at them again, then save."
 CHANGED = "The course's activities changed since this preview. Ask for a new one."
 EDITED = "You changed these drafts on the Grades page. Save them from there."
 MARK = "Write a mark from 0 to {maximum}."
@@ -42,11 +42,11 @@ def edited(job: dict) -> bool:
                for plan in result.get("plans") or ())
 
 
-def seal(job: dict, secret: str) -> str:
-    """The marks and comments on the page, so a save never takes others."""
+def seal(job: dict, secret: str, audience: tuple[bool, bool]) -> str:
+    """The marks and comments on the page, and who reads them (`comments.audience`), so a save never takes others."""
     shown = [[activity_id, [[str(plan.get("proposed_grade")), comments.of(plan)] for plan in result.get("plans") or ()]]
              for activity_id, result in sorted((job["result"].get("activities") or {}).items())]
-    return hmac.digest(secret.encode(), b"grading-drafts:" + json.dumps([job["id"], shown]).encode(), "sha256").hex()
+    return hmac.digest(secret.encode(), b"grading-drafts:" + json.dumps([job["id"], shown, audience]).encode(), "sha256").hex()
 
 
 def _mark(text: str, maximum) -> Decimal:

@@ -13,7 +13,7 @@ import time
 from musai.config import settings
 
 SERVICE = "MUS+AI"
-VAULT, GEMINI, ACCOUNT = "vault-key", "gemini-key", "account"
+VAULT, GEMINI, ACCOUNT, OWN_AI = "vault-key", "gemini-key", "account", "own-ai"
 _log = logging.getLogger("uvicorn.error")
 
 
@@ -115,5 +115,5 @@ def save_gemini(value: str) -> bool:
 
 
 def forget_all() -> None:
-    for name in (VAULT, GEMINI, ACCOUNT):
+    for name in (VAULT, GEMINI, ACCOUNT, OWN_AI):
         write(name, "")

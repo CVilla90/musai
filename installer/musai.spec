@@ -23,6 +23,11 @@ a = Analysis(
     hiddenimports=[*collect_submodules("musai"), "velopack", "keyring.backends.Windows", "sqlalchemy.dialects.sqlite",
                    "logging.config"],
     excludes=["tkinter", "pytest", "_pytest", "psycopg2", "IPython", "matplotlib"])
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="MUSAI", console=False, upx=False,
-          icon=os.path.join(ROOT, "musai", "web", "assets", "app-icon.ico"))
-COLLECT(exe, a.binaries, a.datas, name="MUSAI", upx=False)
+icon = os.path.join(ROOT, "musai", "web", "assets", "app-icon.ico")
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="MUSAI", console=False, upx=False, icon=icon)
+# The small program a professor's own AI starts (`musai/own_ai/helper.py`). It talks over its input and output, so it has a console.
+b = Analysis([os.path.join(ROOT, "musai", "own_ai", "helper.py")], pathex=[ROOT],
+             hiddenimports=["keyring.backends.Windows", "mcp.server.stdio", "mcp.server.lowlevel"],
+             excludes=["tkinter", "pytest", "_pytest", "sqlalchemy", "sqlmodel", "pandas", "playwright", "PIL", "google", "IPython", "matplotlib"])
+helper = EXE(PYZ(b.pure), b.scripts, exclude_binaries=True, name="musai-mcp", console=True, upx=False, icon=icon)
+COLLECT(exe, helper, a.binaries, a.datas, b.binaries, b.datas, name="MUSAI", upx=False)

@@ -86,7 +86,7 @@ def email() -> str:
 
 
 def told() -> dict:
-    """The cloud's last answer: `off` (stopped features), `minimum`, `release`, `owner`."""
+    """The cloud's last answer: `off` (stopped features), `minimum`, `release`, `owner`, `own_ai`."""
     return _read() or {}
 
 
@@ -223,7 +223,7 @@ def _accept(answer: dict, key: str, *, since: int | None = None) -> None:
     """`since`: when this sign-in happened. What this computer did before is not its to report."""
     _keep({"key": key, "checked": time.time(), "access": answer["access"],
            "credit": answer.get("credit"), "credit_day": today_local().isoformat(), "since": since or (_read() or {}).get("since"),
-           **{name: answer.get(name) for name in ("off", "minimum", "release", "owner", "read")}, "email": answer["email"],
+           **{name: answer.get(name) for name in ("off", "minimum", "release", "owner", "own_ai", "read")}, "email": answer["email"],
            "name": answer["name"][:150], "picture": answer["picture"] if len(answer["picture"]) < 300 else ""})
 
 

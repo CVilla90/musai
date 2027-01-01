@@ -11,3 +11,5 @@ keyring==25.7.0
 truststore==0.10.5
 # The installer and its updates.
 velopack==1.2.161
+# The professor's own AI (`musai/own_ai/helper.py`): the official MCP package, for that small program only.
+mcp==2.4.1

@@ -320,9 +320,9 @@ def my_course():
     `AttributeError: 'NoneType' object has no attribute 'id'`, which is the least informative
     possible way to be told that a fixture was implicit.
 
-    Returns `(professor_id, course_id)`. Idempotent: reuses the professor's first course when the
-    copied database already has one, so it costs nothing on a populated machine and works on an
-    empty one.
+    Returns `(professor_id, course_id)`. Idempotent: reuses the professor's first course of the current
+    semester when the copied database already has one, so it costs nothing on a populated machine and
+    works on an empty one.
     """
     from sqlmodel import Session, select
 
@@ -339,9 +339,11 @@ def my_course():
             sess.commit()
             sess.refresh(prof)
 
-        course = sess.exec(select(Course).where(Course.professor_id == prof.id)).first()
+        # Of today's semester: from January 1, 2027 the copied courses were last semester's, and a test that ran after one
+        # that had created the new semester failed.
+        sem = ensure_current_semester(sess)
+        course = sess.exec(select(Course).where(Course.professor_id == prof.id, Course.semester_id == sem.id)).first()
         if course is None:
-            sem = ensure_current_semester(sess)
             course = Course(semester_id=sem.id, professor_id=prof.id, subject="INGLES I",
                             level=1, group_code="1-LED-A", moodle_course_id="9023",
                             moodle_env="prod")

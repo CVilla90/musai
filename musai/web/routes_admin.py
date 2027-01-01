@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import update
 from sqlmodel import Session, func, select
 
-from musai import access, audit, diagnostics, metering, retention, scheduled_work, switches
+from musai import access, audit, diagnostics, metering, retention, scheduled_work, switches, use_counts
 from musai.config import settings
 from musai.db import engine
 from musai.models import AuditLog, DesktopDevice, JobRequest, Professor, UsageEvent, UsageGrant
@@ -197,8 +197,9 @@ def diagnostics_page(request: Request, start: date | None = None, end: date | No
     with Session(engine) as sess:
         current_professor(request, sess)
         report = diagnostics.report(sess, start, end)
+        own_ai = use_counts.own_ai(sess, start, end)  # by account, so only on this page and never in the ZIP
     return templates.TemplateResponse(request=request, name="admin_diagnostics.html", context={
-        "report": report, "csrf": request.session["admin_csrf"],
+        "report": report, "own_ai": own_ai, "csrf": request.session["admin_csrf"],
     }, headers=_PRIVATE)
 
 
@@ -282,13 +283,13 @@ def set_scheduled_work(request: Request, csrf: str = Form(""), enabled: str = Fo
 
 @router.post("/settings/switches")
 def set_switches(request: Request, csrf: str = Form(""), on: list[str] = Form([]), minimum: str = Form(""),
-                 release: str = Form("")):
+                 release: str = Form(""), own_ai: str | None = Form(None)):
     """What every desktop app may do, and the oldest version allowed. Owner only, unlocked, audited."""
     _unlocked_owner(request, csrf)
     with Session(engine) as sess:
         try:
             switches.save(sess, actor=current_professor(request, sess).email, minimum=minimum.strip(), release=release.strip(),
-                          off=[name for name in switches.NAMES if name not in on])
+                          off=[name for name in switches.NAMES if name not in on], own_ai=own_ai)
         except ValueError:
             return RedirectResponse("/admin?tab=settings&done=not_saved", status_code=303, headers=_PRIVATE)
         sess.commit()

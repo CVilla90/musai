@@ -16,20 +16,29 @@ from musai.models import AppSetting
 KEY = "desktop_switches"
 AI, SCHEDULED, SEGA = "ai", "scheduled_work", "sega_save"
 NAMES = (AI, SCHEDULED, SEGA)
+#: Who may use MUS+AI with their own AI (`musai/own_ai`): the owner until they open it. Apart from `off`, because a cloud
+#: that says nothing about it must not open it.
+OWNER, EVERYONE, NOBODY = OWN_AI = ("owner", "everyone", "nobody")
+
+
+def own_ai_for(choice, *, owner: bool) -> bool:
+    return choice == EVERYONE or owner and choice != NOBODY
 
 
 def read(sess: Session) -> dict:
-    """`{"off": [...], "minimum": "0.1.0", "release": "0.2.0 <sha256>"}`. Nothing saved, or something unreadable, stops nothing."""
+    """`{"off": [...], "minimum": "0.1.0", "release": "0.2.0 <sha256>", "own_ai": "owner"}`. Nothing saved, or something
+    unreadable, stops nothing and opens nothing."""
     row = sess.get(AppSetting, KEY)
     try:
         value = json.loads(row.value) if row else {}
         return {"off": [name for name in NAMES if name in value.get("off", ())], "minimum": str(value.get("minimum", "")),
-                "release": str(value.get("release", ""))}
+                "release": str(value.get("release", "")), "own_ai": value["own_ai"] if value.get("own_ai") in OWN_AI else OWNER}
     except (ValueError, TypeError, AttributeError):
-        return {"off": [], "minimum": "", "release": ""}
+        return {"off": [], "minimum": "", "release": "", "own_ai": OWNER}
 
 
-def save(sess: Session, *, actor: str, off=None, minimum: str | None = None, release: str | None = None) -> None:
+def save(sess: Session, *, actor: str, off=None, minimum: str | None = None, release: str | None = None,
+         own_ai: str | None = None) -> None:
     """Audited; the caller commits."""
     value = read(sess)
     if off is not None:
@@ -42,6 +51,10 @@ def save(sess: Session, *, actor: str, off=None, minimum: str | None = None, rel
         if release and releases.parse(release) is None:
             raise ValueError("Paste the whole release line: the version, a space and its fingerprint.")
         value["release"] = release
+    if own_ai is not None:
+        if own_ai not in OWN_AI:
+            raise ValueError("Choose who may use their own AI.")
+        value["own_ai"] = own_ai
     # Asking for a version nobody can download would leave every app closed.
     if value["minimum"] and (not value["release"] or too_old(value["release"], value["minimum"])):
         raise ValueError("The oldest version allowed can't be newer than the newest version.")

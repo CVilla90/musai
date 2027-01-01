@@ -203,4 +203,4 @@ def test_the_oldest_version_allowed_must_be_one_people_can_download(monkeypatch)
             with pytest.raises(ValueError):
                 switches.save(sess, actor="owner", release=release, minimum=minimum)
         switches.save(sess, actor="owner", release=f"0.2.0 {SHA}", minimum="0.2.0")
-        assert switches.read(sess) == {"off": [], "minimum": "0.2.0", "release": f"0.2.0 {SHA}"}
+        assert switches.read(sess) == {"off": [], "minimum": "0.2.0", "release": f"0.2.0 {SHA}", "own_ai": "owner"}

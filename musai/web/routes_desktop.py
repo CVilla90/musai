@@ -11,6 +11,7 @@ from musai.db import engine
 from musai.config import settings
 from musai.desktop import account, checkup, control, keys, preferences, updates, win
 from musai.moodle_spaces import PORTAL, source_preferences
+from musai.own_ai import door
 from musai.version import VERSION
 from musai.web import language
 from musai.web.deps import current_professor
@@ -30,9 +31,9 @@ def _professor(request: Request):
         return current_professor(request, sess)
 
 
-def computer_settings() -> dict:
+def computer_settings(email: str = "") -> dict:
     """What the "This computer" tab shows."""
-    return {**preferences.read(), "startup": win.starts_with_windows(),
+    return {**preferences.read(), "own_ai": door.card(email) if email else None, "startup": win.starts_with_windows(),
             "startup_available": win.startup_command() is not None, "version": VERSION, "own_key": bool(settings.gemini_api_key)}
 
 
@@ -216,6 +217,21 @@ def save_gemini_key(request: Request, key: str = Form(""), intent: str = Form("s
     if not keys.save_gemini(key):
         return _settings(error="Windows did not allow this change.")
     return _settings("Your Gemini key was saved on this computer.")
+
+
+@router.post("/own-ai")
+def own_ai(request: Request, intent: str = Form(""), training_off: str = Form("")):
+    """Turn on or off the connection for the professor's own AI (`musai/own_ai`). Off always works."""
+    professor = _professor(request)
+    if intent != "connect":
+        return _settings("Your own AI is disconnected.") if door.turn_off() else _settings(error="Windows did not allow this change.")
+    if not door.allowed():
+        return _settings(error="Using your own AI isn't available for your account yet.")
+    if training_off != "yes":
+        return _settings(error="First turn off the use of your data for training in your AI account, and tick the box.")
+    if not door.turn_on(professor.email):
+        return _settings(error="Windows did not allow this change.")
+    return _settings("Connected. Now add MUS+AI to Claude with the line below.")
 
 
 @router.post("/other-computers")

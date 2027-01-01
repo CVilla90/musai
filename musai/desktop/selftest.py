@@ -27,6 +27,35 @@ def wanted() -> bool:
     return True
 
 
+def own_ai(connect: bool, stay: bool) -> dict:
+    """The professor's own AI, from the program Claude starts to this app, through the real Credential Manager. Nobody is
+    signed in to the trial, so the right answer is no. `stay`: leave one open, as Claude would, while the app updates."""
+    import subprocess
+
+    from musai.own_ai import catalog, door
+
+    connected = door.turn_on("selftest@example.com") if connect else door._door is not None
+    helper = subprocess.Popen(door.program(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              env={**os.environ, "MUSAI_KEYS": "MUS+AI selftest"}, creationflags=subprocess.CREATE_NO_WINDOW)
+    stop = threading.Timer(60, helper.kill)
+    stop.daemon = True
+    stop.start()
+
+    def ask(number: int, method: str, **params):
+        helper.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}).encode() + b"\n")
+        helper.stdin.flush()
+        return json.loads(helper.stdout.readline())["result"]
+
+    ask(1, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "selftest", "version": "1"})
+    helper.stdin.write(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\n')
+    tools, said = len(ask(2, "tools/list")["tools"]), ask(3, "tools/call", name="list_groups", arguments={})["content"][0]["text"]
+    stop.cancel()
+    if not stay:
+        helper.stdin.close()
+        helper.wait(10)
+    return {"ok": connected and tools == len(catalog.TOOLS) and said == door.SIGNED_OUT, "connected": connected, "tools": tools, "said": said[:120]}
+
+
 def run() -> int:
     from musai.desktop import checkup, keys, updates, window
     from musai.desktop.win import SingleInstance
@@ -58,7 +87,9 @@ def run() -> int:
             from musai.assistant import help as guide
 
             seen["help"] = len(guide.index())
-            seen["ok"] = bool(seen["page"]["heading"] and seen["page"]["fonts"] and seen["locked"] == 403 and seen["vault"]
+            # After the update it must still be connected, without the professor doing anything.
+            seen["own_ai"] = own_ai(connect=result.name != "updated.json", stay=bool(argument("--update-from")))
+            seen["ok"] = bool(seen["own_ai"]["ok"] and seen["page"]["heading"] and seen["page"]["fonts"] and seen["locked"] == 403 and seen["vault"]
                               and seen["help"] and answer.get("ok") and seen["browser"].get("ok") == "True")
         except Exception as error:
             import traceback

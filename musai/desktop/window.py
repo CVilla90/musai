@@ -116,6 +116,9 @@ class App:
             self.icon.visible = False  # at once: an icon whose program ended stays there until the mouse touches it
             self.icon.stop()
         if self.server is not None:
+            from musai.own_ai import door
+
+            door.close()
             self.server.stop()
         if self.delete:
             self._delete_data()
@@ -188,7 +191,18 @@ class App:
         control.open_admin, control.close_admin = self.open_admin, self.close_admin
         threading.Thread(target=account.keep_checking, args=(self._ended,), name="musai-check-in", daemon=True).start()
         self._show_icon()
+        self._open_to_own_ai()
         threading.Thread(target=self.scheduler.run, name="musai-scheduler", daemon=True).start()
+
+    @staticmethod
+    def _open_to_own_ai() -> None:
+        """Only if the professor left it on. A problem here never keeps MUS+AI from opening."""
+        from musai.own_ai import door
+
+        try:
+            door.begin()
+        except Exception as error:
+            _log.error("the connection for the professor's own AI did not open (%s)", type(error).__name__)
 
     def _show_icon(self) -> None:
         import pystray

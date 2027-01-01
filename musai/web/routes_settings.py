@@ -95,7 +95,7 @@ def _page(request: Request, *, notice: str = "", error: str = "", tab: str = "pa
     if tab == "computer":
         from musai.web.routes_desktop import computer_settings
 
-        computer = computer_settings()
+        computer = computer_settings(prof.email)
     mode, checked = moodle_selection or ("portal" if not sources or PORTAL in sources else "direct", sources)
     return _templates().TemplateResponse(
         request, "settings.html",

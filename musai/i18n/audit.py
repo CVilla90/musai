@@ -195,6 +195,7 @@ def python_strings() -> set[str]:
     from musai.coursedates import current as current_dates
     from musai import my_courses
     from musai.assistant import charts
+    from musai.own_ai import catalog as own_ai
     out |= set(dictation.WORDS) | set(charts.WORDS) | set(my_courses.WORDS)
     out |= set(course_forms.WORDS) | set(refusals.SHORT.values())  # the chat's actions without AI, and why they open
     out |= set(course_dates.WORDS) | set(course_mapping.WORDS) | set(course_start.WORDS) | set(course_gradebook.WORDS) | set(current_dates.WORDS)
@@ -251,6 +252,7 @@ def python_strings() -> set[str]:
     from musai.automation import sega_writer
     from musai.assistant import course_audit
     from musai.coursebuild import content_agent, practice
+    out |= set(own_ai.WORDS)  # the last questions of the professor's own AI, in Settings
     out |= set(course_audit.WORDS)
     out.add(sega_writer.SavePaused.MESSAGE)
     out.add(content_agent.InvalidProposal.MESSAGE)

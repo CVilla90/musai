@@ -2,9 +2,12 @@
 without being invasive).
 
 Three things: the kind of each chat request and how it ended, the thumbs and the one short question, and which pages
-are opened. **Never a word anyone wrote, a name, a grade, a course or the hour of anything.** The professor's computer
+are opened. And, for professors who use their own AI (`musai/own_ai`), how many questions it asked and how many were
+refused: that one goes with the account and is always told, like the usage of Gemini, so the owner can see misuse.
+**Never a word anyone wrote, a name, a grade, a course or the hour of anything.** The professor's computer
 adds up its own records and tells the cloud the totals of the last days at each check-in; the cloud replaces what it had
-for those days, so telling the same day twice counts it once. Settings has a switch that stops all of it.
+for those days, so telling the same day twice counts it once. Settings has a switch that stops all of it, except the questions of their
+own AI, which they stop by disconnecting it.
 """
 
 import json
@@ -19,7 +22,7 @@ from sqlmodel import Session, func, select
 
 from musai import paths
 from musai.db import engine
-from musai.models import JobRequest, UseCount
+from musai.models import AuditLog, JobRequest, UseCount
 from musai.semesters import campus_time, today_local
 
 #: Told again at each check-in: a card can be approved, or a thumb given, days after the request.
@@ -45,7 +48,7 @@ PAGES = {
     "/courses/{course_id}/syllabus": "syllabus",
 }
 #: What a total may be called when it arrives at the cloud: plain words, so nothing else can travel here.
-_NAME = re.compile(r"(chat|vote|why|mood|page)(\.[a-z_]{1,30}){1,2}")
+_NAME = re.compile(r"(chat|vote|why|mood|page|own_ai)(\.[a-z_]{1,30}){1,2}")
 MOST_NAMES, MOST = 200, 100_000
 
 #: The one question: at most every two weeks, and only to someone who has used the chat this much since.
@@ -128,16 +131,31 @@ def _requests(sess: Session, email: str, since: datetime) -> list:
         .order_by(JobRequest.id.desc()).limit(2000)).all()
 
 
+def _own_ai(sess: Session, email: str, begin: datetime, first: date, days: dict) -> None:
+    """From the activity log: which tool was used or why it was refused, and nothing else of that line."""
+    from musai.own_ai import door
+
+    for created, action, raw in sess.exec(select(AuditLog.created_at, AuditLog.action, AuditLog.detail_json).where(
+            AuditLog.actor == email, AuditLog.action.in_((door.READ, door.REFUSED)), AuditLog.created_at >= begin)):
+        detail, day = json.loads(raw or "{}"), campus_time(created).date()
+        if day >= first:
+            days[day.isoformat()][f"own_ai.read.{detail.get('tool')}" if action == door.READ
+                                  else f"own_ai.refused.{detail.get('why')}"] += 1
+
+
 def totals(email: str, *, since: datetime | None = None) -> dict[str, dict[str, int]]:
     """`{day: {what: count}}` for the last days: what the check-in tells. `since`: when they signed in here."""
-    if not sharing():
-        return {}
-    keep()
     first = today_local() - timedelta(days=DAYS - 1)
     begin = datetime.combine(first, datetime.min.time())
+    begin = max(begin, since) if since else begin
     days: dict = defaultdict(Counter)
     with Session(engine) as sess:
-        for created, status, raw in _requests(sess, email, max(begin, since) if since else begin):
+        _own_ai(sess, email, begin, first, days)
+    if not sharing():
+        return {day: dict(counts) for day, counts in days.items()}
+    keep()
+    with Session(engine) as sess:
+        for created, status, raw in _requests(sess, email, begin):
             result, day = json.loads(raw or "{}"), campus_time(created).date().isoformat()
             if day < first.isoformat() or not (ended := outcome(status, result)):
                 continue  # half of a day would replace the whole of it in the cloud
@@ -204,12 +222,27 @@ def summary(sess: Session, start: date, end: date) -> dict:
         if family in ("chat", "vote") and last in (*OUTCOMES, "up", "down"):
             chat[kind][last] += count
     table = [{"kind": kind, **row, "total": sum(row[name] for name in OUTCOMES)} for kind, row in chat.items()]
-    people = sess.exec(select(func.count(func.distinct(UseCount.actor))).where(UseCount.day >= start, UseCount.day <= end)).one()
+    people = sess.exec(select(func.count(func.distinct(UseCount.actor))).where(
+        UseCount.day >= start, UseCount.day <= end, ~UseCount.what.startswith("own_ai.", autoescape=True))).one()
     return {"people": people, "chat": sorted(table, key=lambda row: (-row["total"], row["kind"])),
             "why": {name: counts.get(f"why.{name}", 0) for name in REASONS},
             "mood": {name: counts.get(f"mood.{name}", 0) for name in MOODS},
             "pages": sorted(((what.removeprefix("page."), count) for what, count in counts.items() if what.startswith("page.")),
                             key=lambda row: (-row[1], row[0]))}
+
+
+def own_ai(sess: Session, start: date, end: date) -> list[dict]:
+    """For Admin: who uses MUS+AI with their own AI, how much, and what was refused. By account, most refused first."""
+    people: dict = defaultdict(lambda: {"questions": 0, "refused": 0, "why": Counter(), "last": start})
+    for email, day, what, count in sess.exec(select(UseCount.actor, UseCount.day, UseCount.what, UseCount.count).where(
+            UseCount.day >= start, UseCount.day <= end, UseCount.what.startswith("own_ai.", autoescape=True))):
+        row, (_, kind, name) = people[email], what.split(".")
+        row["questions" if kind == "read" else "refused"] += count
+        row["last"] = max(row["last"], day)
+        if kind != "read":
+            row["why"][name] += count
+    return sorted(({"email": email, **row, "why": [name for name, _ in row["why"].most_common(3)]} for email, row in people.items()),
+                  key=lambda row: (-row["refused"], -row["questions"], row["email"]))
 
 
 def daily(sess: Session, start: date, end: date) -> list[tuple]:

@@ -27,14 +27,15 @@ def wanted() -> bool:
     return True
 
 
-def own_ai(connect: bool) -> dict:
+def own_ai() -> dict:
     """The professor's own AI, from the program Claude starts to this app, through the real Credential Manager. Nobody is
-    signed in to the trial, so the right answer is no."""
+    signed in to the trial, so the right answer is no. Connected before an update, it must still be after it, without the
+    professor doing anything; coming from a version that had no such connection, it starts here."""
     import subprocess
 
     from musai.own_ai import catalog, door
 
-    connected = door.turn_on("selftest@example.com") if connect else door._door is not None
+    connected = door._door is not None if door.saved() else door.turn_on("selftest@example.com")
     helper = subprocess.Popen(door.program(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               env={**os.environ, "MUSAI_KEYS": "MUS+AI selftest"}, creationflags=subprocess.CREATE_NO_WINDOW)
     stop = threading.Timer(60, helper.kill)
@@ -86,8 +87,7 @@ def run() -> int:
             from musai.assistant import help as guide
 
             seen["help"] = len(guide.index())
-            # After the update it must still be connected, without the professor doing anything.
-            seen["own_ai"] = own_ai(connect=result.name != "updated.json")
+            seen["own_ai"] = own_ai()
             seen["ok"] = bool(seen["own_ai"]["ok"] and seen["page"]["heading"] and seen["page"]["fonts"] and seen["locked"] == 403 and seen["vault"]
                               and seen["help"] and answer.get("ok") and seen["browser"].get("ok") == "True")
         except Exception as error:

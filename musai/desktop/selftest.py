@@ -27,9 +27,9 @@ def wanted() -> bool:
     return True
 
 
-def own_ai(connect: bool, stay: bool) -> dict:
+def own_ai(connect: bool) -> dict:
     """The professor's own AI, from the program Claude starts to this app, through the real Credential Manager. Nobody is
-    signed in to the trial, so the right answer is no. `stay`: leave one open, as Claude would, while the app updates."""
+    signed in to the trial, so the right answer is no."""
     import subprocess
 
     from musai.own_ai import catalog, door
@@ -50,9 +50,8 @@ def own_ai(connect: bool, stay: bool) -> dict:
     helper.stdin.write(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\n')
     tools, said = len(ask(2, "tools/list")["tools"]), ask(3, "tools/call", name="list_groups", arguments={})["content"][0]["text"]
     stop.cancel()
-    if not stay:
-        helper.stdin.close()
-        helper.wait(10)
+    helper.stdin.close()
+    helper.wait(10)
     return {"ok": connected and tools == len(catalog.TOOLS) and said == door.SIGNED_OUT, "connected": connected, "tools": tools, "said": said[:120]}
 
 
@@ -88,7 +87,7 @@ def run() -> int:
 
             seen["help"] = len(guide.index())
             # After the update it must still be connected, without the professor doing anything.
-            seen["own_ai"] = own_ai(connect=result.name != "updated.json", stay=bool(argument("--update-from")))
+            seen["own_ai"] = own_ai(connect=result.name != "updated.json")
             seen["ok"] = bool(seen["own_ai"]["ok"] and seen["page"]["heading"] and seen["page"]["fonts"] and seen["locked"] == 403 and seen["vault"]
                               and seen["help"] and answer.get("ok") and seen["browser"].get("ok") == "True")
         except Exception as error:

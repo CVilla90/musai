@@ -20,12 +20,18 @@ Check 'start menu' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Program
 # The next version, served like GitHub does: one folder for each version.
 $site = "$out\site"; mkdir "$site" | Out-Null; Copy-Item releases/next "$site\v$($next.Split(' ')[0])" -Recurse
 $web = Start-Process python "-m http.server 8123 --bind 127.0.0.1 --directory $site" -PassThru -WindowStyle Hidden
+# Claude has the small program open during the update, as it does all day: it must not keep the old version in place.
+$start = New-Object Diagnostics.ProcessStartInfo "$app\current\musai-mcp.exe"; $start.UseShellExecute = $false
+$start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true; $claude = [Diagnostics.Process]::Start($start)
+Start-Sleep 3; Check 'the own AI program stays open' (-not $claude.HasExited)
 Start-Process "$app\MUS+AI.exe" "--selftest $out\first.json --update-from http://127.0.0.1:8123 --release `"$next`""
 $first = Result "$out\first.json" 240; Say 'first run' ($first | ConvertTo-Json -Compress -Depth 5)
 Check 'runs' ($first.ok -and $first.version -eq $this.Split(' ')[0])
 Check 'update downloaded' ($first.update -eq 'ready')
 $second = Result "$out\updated.json" 180; Say 'updated' ($second | ConvertTo-Json -Compress -Depth 5)
 Check 'runs after the update' ($second.ok -and $second.version -eq $next.Split(' ')[0])
+Say 'own AI program after the update' "the one that was open was closed: $($claude.HasExited)"
+if (-not $claude.HasExited) { $claude.Kill() }
 Stop-Process $web -ErrorAction SilentlyContinue
 
 # As a professor opens it, with its own data folder.
